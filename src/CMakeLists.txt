@@ -2,8 +2,8 @@
 
 set(APP_SOURCES
     main.cpp
-    MyVtkItem.h
-    MyVtkItem.cpp
+    VtkViewport.h
+    VtkViewport.cpp
     ConfigManager.h
     ConfigManager.cpp
     CurrentProject.h

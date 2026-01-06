@@ -181,7 +181,7 @@ Rectangle {
                     }
 
                     // VTK View
-                    MyVtkItem {
+                    VtkViewport {
                         id: vtkView
                         Layout.fillWidth: true
                         Layout.fillHeight: true

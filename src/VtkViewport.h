@@ -1,9 +1,9 @@
-#ifndef MYVTKITEM_H
-#define MYVTKITEM_H
+#ifndef VTKVIEWPORT_H
+#define VTKVIEWPORT_H
 
 #include "../third-party/QQuickVtkItem.h"
 
-class MyVtkItem : public QQuickVtkItem {
+class VtkViewport : public QQuickVtkItem {
   Q_OBJECT
 public:
   vtkUserData initializeVTK(vtkRenderWindow *renderWindow) override;
@@ -13,4 +13,4 @@ public:
   Q_INVOKABLE void setWireframe(bool enable);
 };
 
-#endif // MYVTKITEM_H
+#endif // VTKVIEWPORT_H
