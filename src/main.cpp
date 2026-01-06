@@ -51,7 +51,7 @@ int main(int argc, char *argv[])
         &app,
         []() { QCoreApplication::exit(-1); },
         Qt::QueuedConnection);
-    engine.loadFromModule("cfd_first_iteration", "Main");
+    engine.loadFromModule("STORM", "Main");
 
     return app.exec();
 }

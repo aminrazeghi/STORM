@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=STORM
+Comment=Simulation Toolkit for OpenFOAM Runs and Monitoring
+Exec=STORM
+Icon=STORM
+Categories=Science;Engineering;
+Terminal=false

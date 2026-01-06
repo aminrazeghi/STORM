@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=CFD First Iteration
-Comment=CFD Preprocessing and Visualization Tool
-Exec=appcfd_first_iteration
-Icon=cfd_first_iteration
-Categories=Science;Engineering;
-Terminal=false

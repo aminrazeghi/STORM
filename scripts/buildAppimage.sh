@@ -38,7 +38,7 @@ export NO_STRIP=1
 export EXTRA_QT_PLUGINS=
 ./linuxdeploy-x86_64.AppImage \
 --appdir AppDir \
--d cfd_first_iteration.desktop \
--i cfd_first_iteration.png \
+-d ../linux_build/STORM.desktop \
+-i ../linux_build/STORM.png \
 --plugin qt \
 --output appimage
