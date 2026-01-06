@@ -2,6 +2,8 @@
 
 set(APP_SOURCES
     main.cpp
+    Application.h
+    Application.cpp
     VtkViewport.h
     VtkViewport.cpp
     ConfigManager.h

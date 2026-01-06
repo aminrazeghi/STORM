@@ -1,0 +1,78 @@
+#include "Application.h"
+
+#include <QQmlContext>
+#include <QQuickWindow>
+#include <QSGRendererInterface>
+#include <QStandardItemModel>
+
+#include <QVTKRenderWindowAdapter.h>
+
+#include "ConfigManager.h"
+#include "CurrentProject.h"
+#include "ProjectViewItemModel.h"
+#include "VtkViewport.h"
+
+Application::Application(int argc, char *argv[])
+    : m_app(nullptr), m_engine(nullptr) {
+  setupGraphicsApi();
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+  QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+#endif
+
+  m_app = new QGuiApplication(argc, argv);
+  m_engine = new QQmlApplicationEngine();
+
+  registerQmlTypes();
+  setupQmlEngine();
+}
+
+Application::~Application() {
+  delete m_engine;
+  delete m_app;
+}
+
+int Application::run() {
+  if (!m_app) {
+    return -1;
+  }
+  return m_app->exec();
+}
+
+void Application::setupGraphicsApi() {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+  QQuickWindow::setSceneGraphBackend(QSGRendererInterface::OpenGLRhi);
+#else
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGLRhi);
+#endif
+  QSurfaceFormat::setDefaultFormat(QVTKRenderWindowAdapter::defaultFormat());
+}
+
+void Application::registerQmlTypes() {
+  qmlRegisterType<VtkViewport>("Vtk", 1, 0, "VtkViewport");
+
+  // Register CurrentProject as a singleton
+  qmlRegisterSingletonInstance("AppConfig", 1, 0, "AppProject",
+                               &CurrentProject::instance());
+
+  qmlRegisterSingletonType<ConfigManager>(
+      "AppConfig", 1, 0, "ConfigManager",
+      [](QQmlEngine *engine, QJSEngine *scriptEngine) -> QObject * {
+        Q_UNUSED(engine)
+        Q_UNUSED(scriptEngine)
+        return new ConfigManager();
+      });
+}
+
+void Application::setupQmlEngine() {
+  // Project view item on left panel (project panel)
+  QStandardItemModel *model = new QStandardItemModel(m_engine);
+  ProjectViewItemModel::setup(model);
+  m_engine->rootContext()->setContextProperty("ProjectViewItemModel", model);
+
+  QObject::connect(
+      m_engine, &QQmlApplicationEngine::objectCreationFailed, m_app,
+      []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
+
+  m_engine->loadFromModule("STORM", "Main");
+}

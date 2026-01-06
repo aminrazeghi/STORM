@@ -1,55 +1,6 @@
-#include <QGuiApplication>
-#include <QQmlApplicationEngine>
-#include <QQmlContext>
-#include <QQuickWindow>
-#include <QSGRendererInterface>
-#include <QStandardItemModel>
-
-#include <QVTKRenderWindowAdapter.h>
-
-#include "VtkViewport.h"
-
-#include "ConfigManager.h"
-#include "CurrentProject.h"
-#include "ProjectViewItemModel.h"
+#include "Application.h"
 
 int main(int argc, char *argv[]) {
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-  QQuickWindow::setSceneGraphBackend(QSGRendererInterface::OpenGLRhi);
-#else
-  QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGLRhi);
-#endif
-  QSurfaceFormat::setDefaultFormat(QVTKRenderWindowAdapter::defaultFormat());
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-  QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
-#endif
-  QGuiApplication app(argc, argv);
-
-  qmlRegisterType<VtkViewport>("Vtk", 1, 0, "VtkViewport");
-  // Register CurrentProject as a singleton
-  qmlRegisterSingletonInstance("AppConfig", 1, 0, "AppProject",
-                               &CurrentProject::instance());
-  qmlRegisterSingletonType<ConfigManager>(
-      "AppConfig", 1, 0, "ConfigManager",
-      [](QQmlEngine *engine, QJSEngine *scriptEngine) -> QObject * {
-        Q_UNUSED(engine)
-        Q_UNUSED(scriptEngine)
-        return new ConfigManager();
-      });
-
-  QQmlApplicationEngine engine;
-
-  // project view item on left panel (project panel)
-  QStandardItemModel model;
-  ProjectViewItemModel::setup(&model);
-  engine.rootContext()->setContextProperty("ProjectViewItemModel", &model);
-
-  QObject::connect(
-      &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
-      []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
-  engine.loadFromModule("STORM", "Main");
-
-  return app.exec();
+  Application app(argc, argv);
+  return app.run();
 }
