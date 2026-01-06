@@ -1,0 +1,182 @@
+import QtQuick
+import QtQuick.Controls
+
+MenuBar {
+    background: Rectangle {
+        color: Style.panelColor
+    }
+
+    delegate: MenuBarItem {
+        id: menuBarItem
+        contentItem: Text {
+            text: menuBarItem.text
+            font: menuBarItem.font
+            opacity: enabled ? 1.0 : 0.3
+            color: Style.textColor
+            horizontalAlignment: Text.AlignLeft
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            implicitWidth: 40
+            implicitHeight: 40
+            opacity: enabled ? 1 : 0.3
+            color: menuBarItem.highlighted ? Style.highlightColor : "transparent"
+        }
+    }
+
+    Menu {
+        title: qsTr("File")
+        delegate: MenuItem {
+            id: menuItem
+            implicitWidth: 200
+            implicitHeight: 40
+
+            arrow: Canvas {
+                x: parent.width - width
+                implicitWidth: 40
+                implicitHeight: 40
+                visible: menuItem.subMenu
+                onPaint: {
+                    var ctx = getContext("2d");
+                    ctx.fillStyle = menuItem.highlighted ? "#ffffff" : Style.textColor;
+                    ctx.moveTo(15, 15);
+                    ctx.lineTo(width - 15, height / 2);
+                    ctx.lineTo(15, height - 15);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+            }
+
+            indicator: Item {
+                implicitWidth: 40
+                implicitHeight: 40
+                Rectangle {
+                    width: 26
+                    height: 26
+                    anchors.centerIn: parent
+                    visible: menuItem.checkable
+                    border.color: Style.textColor
+                    radius: 3
+                    Rectangle {
+                        width: 14
+                        height: 14
+                        anchors.centerIn: parent
+                        visible: menuItem.checked
+                        color: Style.textColor
+                        radius: 2
+                    }
+                }
+            }
+
+            contentItem: Text {
+                leftPadding: menuItem.indicator.width
+                rightPadding: menuItem.arrow.width
+                text: menuItem.text
+                font: menuItem.font
+                opacity: enabled ? 1.0 : 0.3
+                color: menuItem.highlighted ? "#ffffff" : Style.textColor
+                horizontalAlignment: Text.AlignLeft
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+
+            background: Rectangle {
+                implicitWidth: 200
+                implicitHeight: 40
+                opacity: enabled ? 1 : 0.3
+                color: menuItem.highlighted ? Style.highlightColor : "transparent"
+            }
+        }
+        background: Rectangle {
+            implicitWidth: 200
+            implicitHeight: 40
+            color: Style.panelColor
+            border.color: Style.headerColor
+            radius: 2
+        }
+
+        MenuItem {
+            text: qsTr("&New Project")
+            icon.name: "document-new"
+        }
+        MenuItem {
+            text: qsTr("&Open Project")
+            icon.name: "document-open"
+        }
+        MenuItem {
+            text: qsTr("&Save Project")
+            icon.name: "document-save"
+        }
+        MenuSeparator {
+            contentItem: Rectangle {
+                implicitWidth: 200
+                implicitHeight: 1
+                color: Style.headerColor
+            }
+        }
+        Menu {
+            title: qsTr("Import")
+            icon.name: "document-import"
+            MenuItem {
+                text: qsTr("stl")
+            }
+            MenuItem {
+                text: qsTr("step")
+            }
+        }
+
+        Menu {
+            title: qsTr("Import Mesh")
+            icon.name: "document-import"
+            MenuItem {
+                text: qsTr("OpenFOAM Mesh")
+            }
+            MenuItem {
+                text: qsTr("Fluent Mesh")
+            }
+            MenuItem {
+                text: qsTr("inv")
+            }
+        }
+        MenuSeparator {
+            contentItem: Rectangle {
+                implicitWidth: 200
+                implicitHeight: 1
+                color: Style.headerColor
+            }
+        }
+        MenuItem {
+            text: qsTr("&Preferences")
+            icon.name: "preferences-system"
+            onTriggered: preferencesDialog.show()
+        }
+
+        PreferencesDialog {
+            id: preferencesDialog
+        }
+        MenuSeparator {
+            contentItem: Rectangle {
+                implicitWidth: 200
+                implicitHeight: 1
+                color: Style.headerColor
+            }
+        }
+        MenuItem {
+            text: qsTr("E&xit")
+            icon.name: "application-exit"
+        }
+    }
+    Menu {
+        title: qsTr("Edit")
+    }
+    Menu {
+        title: qsTr("View")
+    }
+    Menu {
+        title: qsTr("Tools")
+    }
+    Menu {
+        title: qsTr("Help")
+    }
+}

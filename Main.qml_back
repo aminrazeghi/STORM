@@ -1,0 +1,109 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+ApplicationWindow {
+    width: 1000
+    height: 700
+    visible: true
+    title: qsTr("OpenFAOM GUI")
+
+
+    Material.theme: Material.Light
+    // Material.accent: "Orange"
+
+
+
+    // --- Top Menu Bar (Simplified Placeholder) ---
+    menuBar: MenuBar {
+        Menu { title: qsTr("&File") }
+        Menu { title: qsTr("&Edit") }
+        Menu { title: qsTr("&View") }
+        Menu { title: qsTr("&Tools") }
+        Menu { title: qsTr("&Help") }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 1
+
+        SplitView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            handle: Rectangle {
+                implicitWidth: 2
+                color: "black"
+            }
+            // left panel
+            Rectangle {
+                SplitView.preferredWidth: 250
+                SplitView.minimumWidth: 200
+                SplitView.maximumWidth: 400
+                color: "#f3f3f3"
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    Text {text: "Project"; font.bold: true; font.pixelSize: 12}
+
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+
+                        Column {
+                            width: parent.width
+                            spacing: 1
+
+                            TreeItem {
+                                id: geom
+                                text: "Geometry"
+                                isCategory: true
+                                isOpen: true
+                            }
+                            Column {
+                                width: parent.width
+                                visible: geom.isOpen
+                                TreeItem {text: "CAD file"; indent: 20; pageIndex: 0}
+                            }
+                            TreeItem {
+                                id: mesh
+                                text: "Mesh"
+                                isCategory: true
+                                isOpen: true
+                            }
+                            Column {
+                                width: parent.width
+                                visible: mesh.isOpen
+                                TreeItem {text: "Mesh"; indent: 20; pageIndex: 0}
+                            }
+                            TreeItem {
+                                id: sim
+                                text: "Simulation"
+                                isCategory: true
+                                isOpen: true
+                            }
+                            Column {
+                                width: parent.width
+                                visible: sim.isOpen
+                                TreeItem {text: "Simulation"; indent: 20; pageIndex: 0}
+                            }
+                        }
+
+                    }
+
+                }
+            }
+
+            Rectangle {
+                SplitView.fillWidth: true
+                color: "lightblue"
+
+            }
+        }
+
+    }
+
+}

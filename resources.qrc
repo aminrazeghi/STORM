@@ -1,0 +1,10 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/">
+        <file>icons/setup.png</file>
+        <file>icons/gear.png</file>
+        <file>icons/tech.png</file>
+        <file>icons/material.png</file>
+        <file>icons/vectors.png</file>
+    </qresource>
+</RCC>
