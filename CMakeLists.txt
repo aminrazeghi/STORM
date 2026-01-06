@@ -16,18 +16,15 @@ endif()
 
 qt_standard_project_setup(REQUIRES 6.8)
 
+# Add subdirectories
+add_subdirectory(third-party)
+add_subdirectory(src)
+
+# Prefix source files with src/ directory
+list(TRANSFORM APP_SOURCES PREPEND "src/")
+
 qt_add_executable(appSTORM
-    src/main.cpp
-    src/MyVtkItem.h
-    src/MyVtkItem.cpp
-    src/QQuickVtkItem.h
-    src/QQuickVtkItem.cpp
-    src/ConfigManager.h
-    src/ConfigManager.cpp
-    src/CurrentProject.h
-    src/CurrentProject.cpp
-    src/ProjectViewItemModel.h
-    src/ProjectViewItemModel.cpp
+    ${APP_SOURCES}
 )
 
 qt_add_qml_module(appSTORM
@@ -73,10 +70,8 @@ set_target_properties(appSTORM PROPERTIES
 
 target_link_libraries(appSTORM
     PRIVATE Qt6::Quick
-    ${VTK_LIBRARIES}
+    PRIVATE qquickvtkitem
 )
-
-vtk_module_autoinit( TARGETS appSTORM MODULES ${VTK_LIBRARIES} )
 
 if(WIN32)
     set_target_properties(appSTORM PROPERTIES

@@ -288,7 +288,7 @@ Rectangle {
                             onHoveredChanged: delegateItem.isHovered = hovered
                         }
 
-                        Controls.ToolTip {
+                        ToolTip {
                             visible: delegateItem.isHovered
                             text: solverList.getSolverTooltip(modelData)
                             delay: 500

@@ -1,0 +1,16 @@
+# Application source files
+
+set(APP_SOURCES
+    main.cpp
+    MyVtkItem.h
+    MyVtkItem.cpp
+    ConfigManager.h
+    ConfigManager.cpp
+    CurrentProject.h
+    CurrentProject.cpp
+    ProjectViewItemModel.h
+    ProjectViewItemModel.cpp
+)
+
+# Make sources available to parent scope
+set(APP_SOURCES ${APP_SOURCES} PARENT_SCOPE)
