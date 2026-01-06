@@ -178,5 +178,13 @@ MenuBar {
     }
     Menu {
         title: qsTr("Help")
+        MenuItem {
+            text: qsTr("&About")
+            onTriggered: aboutDialog.show()
+        }
+    }
+
+    AboutDialog {
+        id: aboutDialog
     }
 }

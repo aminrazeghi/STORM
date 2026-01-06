@@ -39,6 +39,7 @@ qt_add_qml_module(appSTORM
         qml/WorkspaceArea.qml
         qml/Style.qml
         qml/PreferencesDialog.qml
+        qml/AboutDialog.qml
         qml/WelcomeScreen.qml
     RESOURCES
         qml/qmldir
