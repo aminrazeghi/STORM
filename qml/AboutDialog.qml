@@ -21,7 +21,7 @@ Window {
 
         Image {
             id: logo
-            source: "../icons/tech.png" // Using an existing icon as a placeholder logo
+            source: "../icons/tech.png"
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 64
             Layout.preferredHeight: 64

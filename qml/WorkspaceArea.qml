@@ -98,7 +98,7 @@ Rectangle {
                             Button {
                                 id: wireframeButton
                                 // text: "Wireframe"
-                                icon.source: "qrc:/qt/qml/STORM/icons/wireframe.png"
+                                icon.source: "../icons/wireframe.png"
                                 checkable: true
                                 checked: false
                                 Layout.preferredWidth: 40
@@ -110,7 +110,7 @@ Rectangle {
                             }
                             Button {
                                 id: frontButton
-                                icon.source: "qrc:/qt/qml/STORM/icons/view-front.svg"
+                                icon.source: "../icons/view-front.svg"
                                 Layout.preferredWidth: 40
                                 Layout.preferredHeight: 40
                                 ToolTip.text: "Front View"
@@ -121,7 +121,7 @@ Rectangle {
                             }
                             Button {
                                 id: backButton
-                                icon.source: "qrc:/qt/qml/STORM/icons/view-rear.svg"
+                                icon.source: "../icons/view-rear.svg"
                                 Layout.preferredWidth: 40
                                 Layout.preferredHeight: 40
                                 ToolTip.text: "Back View"
@@ -132,7 +132,7 @@ Rectangle {
                             }
                             Button {
                                 id: leftButton
-                                icon.source: "qrc:/qt/qml/STORM/icons/view-left.svg"
+                                icon.source: "../icons/view-left.svg"
                                 Layout.preferredWidth: 40
                                 Layout.preferredHeight: 40
                                 ToolTip.text: "Left View"
@@ -143,7 +143,7 @@ Rectangle {
                             }
                             Button {
                                 id: rightButton
-                                icon.source: "qrc:/qt/qml/STORM/icons/view-right.svg"
+                                icon.source: "../icons/view-right.svg"
                                 Layout.preferredWidth: 40
                                 Layout.preferredHeight: 40
                                 ToolTip.text: "Right View"
@@ -154,7 +154,7 @@ Rectangle {
                             }
                             Button {
                                 id: topButton
-                                icon.source: "qrc:/qt/qml/STORM/icons/view-top.svg"
+                                icon.source: "../icons/view-top.svg"
                                 Layout.preferredWidth: 40
                                 Layout.preferredHeight: 40
                                 ToolTip.text: "Top View"
@@ -165,7 +165,7 @@ Rectangle {
                             }
                             Button {
                                 id: bottomButton
-                                icon.source: "qrc:/qt/qml/STORM/icons/view-bottom.svg"
+                                icon.source: "../icons/view-bottom.svg"
                                 Layout.preferredWidth: 40
                                 Layout.preferredHeight: 40
                                 ToolTip.text: "Bottom View"
