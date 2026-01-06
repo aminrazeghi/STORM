@@ -13,7 +13,7 @@ ApplicationWindow {
     width: 1000
     height: 700
     visible: true
-    title: qsTr("OpenFAOM GUI")
+    title: qsTr("STORM")
 
     Material.theme: ConfigManager.isDarkMode ? Material.Dark : Material.Light
     // Material.accent: "Orange"

@@ -207,7 +207,30 @@ Rectangle {
         }
 
         // 3. Solver Selection Page
-        Item {
+        FocusScope {
+            focus: stackLayout.currentIndex === 2
+
+            Keys.onReturnPressed: {
+                // Trigger Create Project action when Enter is pressed
+                if (solverList.currentIndex !== -1 && projectPathField.text !== "") {
+                    var path = projectPathField.text;
+
+                    // Validate that the path exists and is a directory
+                    if (!AppProject.directoryExists(path)) {
+                        console.warn("Invalid path: directory does not exist - " + path);
+                        errorDialog.text = "Invalid path: The directory '" + path + "' does not exist.\n\nPlease select or enter a valid directory path.";
+                        errorDialog.open();
+                        return;
+                    }
+
+                    var solver = solverList.model[solverList.currentIndex];
+                    console.log("Creating project at: " + path + " with solver: " + solver);
+                    console.log("CurrentProject object: " + AppProject);
+                    AppProject.createProject(path, solver);
+                    root.finished();
+                }
+            }
+
             ColumnLayout {
                 anchors.centerIn: parent
                 spacing: 20
@@ -309,6 +332,7 @@ Rectangle {
                     }
 
                     Button {
+                        id: createProjectButton
                         text: qsTr("Create Project")
                         enabled: solverList.currentIndex !== -1 && projectPathField.text !== ""
                         contentItem: Text {

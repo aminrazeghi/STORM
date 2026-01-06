@@ -11,7 +11,7 @@ ConfigManager::ConfigManager(QObject *parent)
 
 void ConfigManager::init()
 {
-    QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/cfdGUIAPP";
+    QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/STORM";
     QDir dir(configDir);
     if (!dir.exists()) {
         dir.mkpath(".");
