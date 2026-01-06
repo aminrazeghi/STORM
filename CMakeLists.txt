@@ -50,6 +50,14 @@ qt_add_qml_module(appSTORM
         icons/tech.png
         icons/material.png
         icons/vectors.png
+        icons/view-front.svg
+        icons/view-rear.svg
+        icons/view-left.svg
+        icons/view-right.svg
+        icons/view-top.svg
+        icons/view-bottom.svg
+        icons/view-perspective.svg
+        icons/wireframe.png
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.

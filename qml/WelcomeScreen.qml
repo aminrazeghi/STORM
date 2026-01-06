@@ -250,10 +250,26 @@ Rectangle {
                     Layout.preferredHeight: 200
                     clip: true
                     model: ["simpleFoam", "pimpleFoam", "icoFoam", "interFoam", "rhoSimpleFoam"]
+
+                    function getSolverTooltip(solverName) {
+                        var tooltips = {
+                            "simpleFoam": "Steady-state solver for incompressible, turbulent flows",
+                            "pimpleFoam": "Transient solver for incompressible, turbulent flows using PIMPLE algorithm",
+                            "icoFoam": "Transient solver for incompressible, laminar flows of Newtonian fluids",
+                            "interFoam": "Solver for two incompressible, isothermal immiscible fluids using VOF method",
+                            "rhoSimpleFoam": "Steady-state solver for compressible, turbulent flows"
+                        };
+                        return tooltips[solverName] || "";
+                    }
+
                     delegate: ItemDelegate {
+                        id: delegateItem
                         width: parent.width
                         text: modelData
                         highlighted: ListView.isCurrentItem
+
+                        property bool isHovered: false
+
                         contentItem: Text {
                             text: parent.text
                             color: Style.textColor
@@ -266,6 +282,17 @@ Rectangle {
                             opacity: parent.highlighted ? 0.3 : 1.0
                         }
                         onClicked: solverList.currentIndex = index
+
+                        HoverHandler {
+                            id: hoverHandler
+                            onHoveredChanged: delegateItem.isHovered = hovered
+                        }
+
+                        Controls.ToolTip {
+                            visible: delegateItem.isHovered
+                            text: solverList.getSolverTooltip(modelData)
+                            delay: 500
+                        }
                     }
 
                     // background: Rectangle {
