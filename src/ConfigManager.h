@@ -8,12 +8,14 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStringList>
 
 class ConfigManager : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool isDarkMode READ isDarkMode WRITE setIsDarkMode NOTIFY isDarkModeChanged)
     Q_PROPERTY(QString openFoamPath READ openFoamPath WRITE setOpenFoamPath NOTIFY openFoamPathChanged)
+    Q_PROPERTY(QStringList openFoamPaths READ openFoamPaths NOTIFY openFoamPathsChanged)
     Q_PROPERTY(QString paraviewPath READ paraviewPath WRITE setParaviewPath NOTIFY paraviewPathChanged)
 
 public:
@@ -25,6 +27,8 @@ public:
     QString openFoamPath() const;
     void setOpenFoamPath(const QString &openFoamPath);
 
+    QStringList openFoamPaths() const;
+
     QString paraviewPath() const;
     void setParaviewPath(const QString &paraviewPath);
 
@@ -34,11 +38,13 @@ public:
 signals:
     void isDarkModeChanged();
     void openFoamPathChanged();
+    void openFoamPathsChanged();
     void paraviewPathChanged();
 
 private:
     bool m_isDarkMode;
     QString m_openFoamPath;
+    QStringList m_openFoamPaths;
     QString m_paraviewPath;
     QString m_configFilePath;
 

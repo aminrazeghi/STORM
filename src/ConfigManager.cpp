@@ -21,7 +21,7 @@ void ConfigManager::init()
 
     // check if openfoam exits in ~/OpenFOAM/OpenFOAM-{version_number=v2312 or v2406 or v2412 or v2506 or v2512}/etc/bashrc or /usr/lib/openfoam/openfoam{version number} or ~/OpenFOAM/OpenFOAM-{version_number=10,11,12,13}
     QString homeDir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
-    std::vector<QString> openfoamPaths = {
+    QStringList candidateOpenFoamPaths = {
         homeDir + "/OpenFOAM/OpenFOAM-10/etc/bashrc",
         homeDir + "/OpenFOAM/OpenFOAM-11/etc/bashrc",
         homeDir + "/OpenFOAM/OpenFOAM-12/etc/bashrc",
@@ -42,11 +42,18 @@ void ConfigManager::init()
         "/usr/lib/openfoam/openfoam12",
         "/usr/lib/openfoam/openfoam13",
     };
-    for (const QString &path : openfoamPaths) {
+
+    for (const QString &path : candidateOpenFoamPaths) {
         if (QFile::exists(path)) {
-            m_openFoamPath = path;
-            break;
+            m_openFoamPaths.append(path);
+            if (m_openFoamPath.isEmpty()) {
+                m_openFoamPath = path;
+            }
         }
+    }
+
+    if (!m_openFoamPaths.isEmpty()) {
+        emit openFoamPathsChanged();
     }
 
     //
@@ -86,6 +93,11 @@ void ConfigManager::setOpenFoamPath(const QString &openFoamPath)
         emit openFoamPathChanged();
         save();
     }
+}
+
+QStringList ConfigManager::openFoamPaths() const
+{
+    return m_openFoamPaths;
 }
 
 QString ConfigManager::paraviewPath() const

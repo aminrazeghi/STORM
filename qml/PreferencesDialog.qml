@@ -128,6 +128,31 @@ Window {
                     columnSpacing: 10
 
                     Label {
+                        text: qsTr("Detected OpenFOAM Installations:")
+                        color: Style.textColor
+                    }
+                    ComboBox {
+                        id: openFoamDetectedCombo
+                        Layout.fillWidth: true
+                        model: ConfigManager.openFoamPaths
+                        textRole: ""
+                        enabled: ConfigManager.openFoamPaths.length > 0
+                        currentIndex: {
+                            // Try to match the current openFoamPath to one of the detected entries
+                            var idx = ConfigManager.openFoamPaths.indexOf(ConfigManager.openFoamPath);
+                            return idx >= 0 ? idx : 0;
+                        }
+                        onActivated: function(index) {
+                            if (index >= 0 && index < ConfigManager.openFoamPaths.length) {
+                                ConfigManager.openFoamPath = ConfigManager.openFoamPaths[index];
+                            }
+                        }
+                    }
+                    Item {
+                        // filler to complete the row
+                    }
+
+                    Label {
                         text: qsTr("OpenFOAM Installation Path:")
                         color: Style.textColor
                     }
