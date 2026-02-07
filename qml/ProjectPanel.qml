@@ -22,6 +22,18 @@ Rectangle {
             model: treeView.model
         }
 
+        Component.onCompleted: {
+            // Expand the first top-level item (e.g. "Setup") recursively so the tree is visible
+            try {
+                var firstIndex = model.index(0, 0);
+                if (firstIndex) {
+                    expandRecursively(firstIndex);
+                }
+            } catch (e) {
+                // Ignore errors if model/index API differs
+            }
+        }
+
         delegate: TreeViewDelegate {
             id: treeDelegate
 
