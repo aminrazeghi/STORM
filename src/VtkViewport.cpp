@@ -1,12 +1,14 @@
 
 #include "VtkViewport.h"
 
+#include <array>
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkCameraOrientationRepresentation.h>
 #include <vtkCameraOrientationWidget.h>
 #include <vtkConeSource.h>
 #include <vtkInteractorStyleTrackballCamera.h>
+#include <vtkMath.h>
 #include <vtkMinimalStandardRandomSequence.h>
 #include <vtkNamedColors.h>
 #include <vtkNew.h>
@@ -96,34 +98,21 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
 
   // A renderer and render window
   vtkNew<vtkRenderer> renderer;
-  // remove    vtkNew<vtkRenderWindow> renderWindow;
-  //  renderWindow->SetSize(640, 480);
   renderWindow->AddRenderer(renderer);
   vtk->renderer = renderer;
-  // renderWindow->SetWindowName("HighlightPickedActor");
-
-  // An interactor
-  // remove    vtkNew<vtkRenderWindowInteractor> renderWindowInteractor;
-  // remove    renderWindowInteractor->SetRenderWindow(renderWindow);
 
   // Set the custom type to use for interaction.
   vtkNew<MouseInteractorHighLightActor> style;
   style->SetDefaultRenderer(renderer);
-
-  // adjust    renderWindowInteractor->SetInteractorStyle(style);
   renderWindow->GetInteractor()->SetInteractorStyle(style);
 
   vtkNew<vtkMinimalStandardRandomSequence> randomSequence;
   randomSequence->SetSeed(8775070);
 
   vtkNew<vtkConeSource> coneSource;
-  // vtkNew<vtkSTLReader> reader;
-  // reader->SetFileName("/home/amin/work/2-layer_spiral_die_water_tight.stl");
-  // reader->Update();
 
   vtkNew<vtkPolyDataMapper> mapper;
   mapper->SetInputConnection(coneSource->GetOutputPort());
-  // mapper->SetInputConnection(reader->GetOutputPort());;
   vtkNew<vtkActor> actor;
   actor->SetMapper(mapper);
   renderer->AddActor(actor);
@@ -131,6 +120,14 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
 
   renderer->SetBackground(colors->GetColor3d("SteelBlue").GetData());
   return vtk;
+}
+
+VtkViewport::VtkViewport(QQuickItem *parent) : QQuickVtkItem(parent) {
+  // Timer lives on the GUI thread - safe to create here
+  m_cameraTimer = new QTimer(this);
+  m_cameraTimer->setInterval(16); // ~60 FPS
+  connect(m_cameraTimer, &QTimer::timeout, this,
+          &VtkViewport::onCameraTimerTick);
 }
 
 void VtkViewport::importStl(const QString &path) {
@@ -179,36 +176,133 @@ void VtkViewport::importStl(const QString &path) {
       });
 }
 
-void VtkViewport::setCameraView(const QString &view) {
-  // Adjust camera orientation on render thread
-  dispatch_async([view](vtkRenderWindow *renderWindow, vtkUserData userData) {
+// animateCameraTo - called from the GUI thread.
+// dispatch_async blocks the GUI thread while the lambda runs, so writing back
+// to member variables from within the lambda is safe.
+void VtkViewport::animateCameraTo(const double targetPos[3],
+                                  const double targetFocal[3],
+                                  const double targetViewUp[3],
+                                  double targetScale) {
+  for (int i = 0; i < 3; ++i) {
+    m_targetPos[i] = targetPos[i];
+    m_targetFocal[i] = targetFocal[i];
+    m_targetViewUp[i] = targetViewUp[i];
+  }
+  m_targetScale = targetScale;
+  m_currentStep = 0;
+
+  // Read start camera state from VTK thread. GUI thread is blocked during this
+  // lambda, so writing to member vars is safe. Then queue the timer start.
+  dispatch_async([this](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
     auto *camera = vtk->renderer->GetActiveCamera();
-    if (!camera)
+    camera->GetPosition(m_startPos);
+    camera->GetFocalPoint(m_startFocal);
+    camera->GetViewUp(m_startViewUp);
+    m_startScale = camera->GetParallelScale();
+    // Queue timer start on the GUI thread (cannot call start() from here
+    // directly as QTimer is not thread-safe from the VTK render thread).
+    QMetaObject::invokeMethod(m_cameraTimer, "start", Qt::QueuedConnection);
+  });
+}
+
+// setStandardView - called from the GUI thread.
+// Uses dispatch_async to read bounds + camera start state, computes targets,
+// then queues the animation start.
+void VtkViewport::setStandardView(double posX, double posY, double posZ,
+                                  double upX, double upY, double upZ) {
+  dispatch_async([this, posX, posY, posZ, upX, upY, upZ](vtkRenderWindow *,
+                                                         vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
       return;
-    if (view == "front") {
-      camera->SetPosition(0, 0, 1);
-      camera->SetViewUp(0, 1, 0);
-    } else if (view == "back") {
-      camera->SetPosition(0, 0, -1);
-      camera->SetViewUp(0, 1, 0);
-    } else if (view == "left") {
-      camera->SetPosition(-1, 0, 0);
-      camera->SetViewUp(0, 1, 0);
-    } else if (view == "right") {
-      camera->SetPosition(1, 0, 0);
-      camera->SetViewUp(0, 1, 0);
-    } else if (view == "top") {
-      camera->SetPosition(0, 1, 0);
-      camera->SetViewUp(0, 0, 1);
-    } else if (view == "bottom") {
-      camera->SetPosition(0, -1, 0);
-      camera->SetViewUp(0, 0, -1);
+
+    // Read bounds and start-camera state (GUI thread is blocked here)
+    double bounds[6] = {};
+    vtk->renderer->ComputeVisiblePropBounds(bounds);
+    auto *camera = vtk->renderer->GetActiveCamera();
+    camera->GetPosition(m_startPos);
+    camera->GetFocalPoint(m_startFocal);
+    camera->GetViewUp(m_startViewUp);
+    m_startScale = camera->GetParallelScale();
+
+    double center[3] = {(bounds[0] + bounds[1]) * 0.5,
+                        (bounds[2] + bounds[3]) * 0.5,
+                        (bounds[4] + bounds[5]) * 0.5};
+    // Use full bounding-box diagonal (corners 0,1,2 to 3,4,5)
+    double diag = vtkMath::Distance2BetweenPoints(&bounds[0], &bounds[3]);
+    diag = std::sqrt(diag);
+    double distance = 3.0 * diag;
+
+    for (int i = 0; i < 3; ++i) {
+      double axis[3] = {posX, posY, posZ};
+      m_targetPos[i] = center[i] + axis[i] * distance;
+      m_targetFocal[i] = center[i];
     }
-    vtk->renderer->ResetCamera(); // fit the model
-    camera->SetFocalPoint(0, 0, 0);
+    m_targetViewUp[0] = upX;
+    m_targetViewUp[1] = upY;
+    m_targetViewUp[2] = upZ;
+    m_targetScale = diag * 0.6;
+    m_currentStep = 0;
+
+    // Queue timer start on GUI thread
+    QMetaObject::invokeMethod(m_cameraTimer, "start", Qt::QueuedConnection);
+  });
+}
+
+void VtkViewport::setCameraView(const QString &view) {
+  // All branches now use setStandardView (GUI thread, no dispatch_async)
+  if (view == "front")
+    setStandardView(0, 0, 1, 0, 1, 0);
+  else if (view == "back")
+    setStandardView(0, 0, -1, 0, 1, 0);
+  else if (view == "left")
+    setStandardView(-1, 0, 0, 0, 1, 0);
+  else if (view == "right")
+    setStandardView(1, 0, 0, 0, 1, 0);
+  else if (view == "top")
+    setStandardView(0, 1, 0, 0, 0, 1);
+  else if (view == "bottom")
+    setStandardView(0, -1, 0, 0, 0, -1);
+}
+
+// GUI timer tick: interpolates camera state and pushes it to the VTK thread.
+void VtkViewport::onCameraTimerTick() {
+  m_currentStep++;
+  if (m_currentStep > m_animationSteps) {
+    m_cameraTimer->stop();
+    return;
+  }
+
+  double t = static_cast<double>(m_currentStep) / m_animationSteps;
+  // Ease in-out: smooth step
+  t = t * t * (3.0 - 2.0 * t);
+
+  // Interpolated values (captured by value into the lambda)
+  double pos[3], focal[3], viewUp[3];
+  for (int i = 0; i < 3; ++i) {
+    pos[i] = m_startPos[i] + t * (m_targetPos[i] - m_startPos[i]);
+    focal[i] = m_startFocal[i] + t * (m_targetFocal[i] - m_startFocal[i]);
+    viewUp[i] = m_startViewUp[i] + t * (m_targetViewUp[i] - m_startViewUp[i]);
+  }
+  double scale = m_startScale + t * (m_targetScale - m_startScale);
+
+  std::array<double, 3> aPos{pos[0], pos[1], pos[2]};
+  std::array<double, 3> aFocal{focal[0], focal[1], focal[2]};
+  std::array<double, 3> aViewUp{viewUp[0], viewUp[1], viewUp[2]};
+
+  dispatch_async([aPos, aFocal, aViewUp, scale](vtkRenderWindow *renderWindow,
+                                                vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    auto *camera = vtk->renderer->GetActiveCamera();
+    camera->SetPosition(aPos[0], aPos[1], aPos[2]);
+    camera->SetFocalPoint(aFocal[0], aFocal[1], aFocal[2]);
+    camera->SetViewUp(aViewUp[0], aViewUp[1], aViewUp[2]);
+    camera->SetParallelScale(scale);
     vtk->renderer->ResetCameraClippingRange();
     renderWindow->Render();
   });
