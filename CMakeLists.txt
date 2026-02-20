@@ -20,6 +20,10 @@ qt_standard_project_setup(REQUIRES 6.8)
 add_subdirectory(third-party)
 add_subdirectory(src)
 
+# Tests
+enable_testing()
+add_subdirectory(tests)
+
 # Prefix source files with src/ directory
 list(TRANSFORM APP_SOURCES PREPEND "src/")
 

@@ -67,7 +67,7 @@ ApplicationWindow {
             Console {
                 SplitView.preferredHeight: isVisible ? 150 : 20
                 SplitView.minimumHeight: 20
-                SplitView.maximumHeight: 300
+                SplitView.maximumHeight: 500
             }
         }
     }

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import AppConfig
 
 MenuBar {
     background: Rectangle {
@@ -175,6 +176,10 @@ MenuBar {
     }
     Menu {
         title: qsTr("Tools")
+        MenuItem {
+            text: qsTr("Run 'cat ~/.zshrc'")
+            onTriggered: ShellRunner.run("cat ~/.zshrc")
+        }
     }
     Menu {
         title: qsTr("Help")

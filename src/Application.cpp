@@ -10,6 +10,7 @@
 #include "ConfigManager.h"
 #include "CurrentProject.h"
 #include "ProjectViewItemModel.h"
+#include "ShellRunner.h"
 #include "VtkViewport.h"
 
 Application::Application(int argc, char *argv[])
@@ -54,6 +55,13 @@ void Application::registerQmlTypes() {
   // Register CurrentProject as a singleton
   qmlRegisterSingletonInstance("AppConfig", 1, 0, "AppProject",
                                &CurrentProject::instance());
+
+  qmlRegisterSingletonType<ShellRunner>(
+      "AppConfig", 1, 0, "ShellRunner",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        auto *runner = new ShellRunner(engine);
+        return runner;
+      });
 
   qmlRegisterSingletonType<ConfigManager>(
       "AppConfig", 1, 0, "ConfigManager",

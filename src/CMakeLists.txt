@@ -6,6 +6,8 @@ set(APP_SOURCES
     Application.cpp
     VtkViewport.h
     VtkViewport.cpp
+    ShellRunner.h
+    ShellRunner.cpp
     ConfigManager.h
     ConfigManager.cpp
     CurrentProject.h
