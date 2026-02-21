@@ -57,7 +57,7 @@ void Application::registerQmlTypes() {
                                &CurrentProject::instance());
 
   qmlRegisterSingletonType<ShellRunner>(
-      "AppConfig", 1, 0, "ShellRunner",
+      "ShellRunner", 1, 0, "ShellRunner",
       [](QQmlEngine *engine, QJSEngine *) -> QObject * {
         auto *runner = new ShellRunner(engine);
         return runner;

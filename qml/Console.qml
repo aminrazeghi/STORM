@@ -1,12 +1,21 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import ShellRunner
 import "."
 
 Column {
     Layout.fillWidth: true
 
     property bool isVisible: false
+
+    Connections {
+        target: ShellRunner
+        function onOutputChanged() {
+            isVisible = true;
+            consoleTextArea.cursorPosition = consoleTextArea.length;
+        }
+    }
 
     Rectangle {
         id: header
@@ -61,6 +70,7 @@ Column {
             }
 
             TextArea {
+                id: consoleTextArea
                 width: parent.width
                 wrapMode: Text.Wrap
                 readOnly: true
@@ -69,7 +79,11 @@ Column {
                 font.family: "Courier New"
                 font.pixelSize: 14
                 selectByMouse: true
-                text: "Initliazzed"
+                text: ShellRunner.output
+
+                onTextChanged: {
+                    cursorPosition = length;
+                }
             }
         }
     }
