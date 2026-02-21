@@ -45,6 +45,17 @@ Item {
                 indeterminate: true
             }
             Text {
+                text: "■ Abort"
+                color: "#ff4444"
+                font.pixelSize: 11
+                visible: ShellRunner.running
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: ShellRunner.stop()
+                }
+            }
+            Text {
                 text: isVisible ? "▼ Hide" : "▲ Show Logs"
                 color: Style.textColor
                 font.pixelSize: 11

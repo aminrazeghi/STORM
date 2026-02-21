@@ -179,7 +179,7 @@ MenuBar {
         title: qsTr("Tools")
         MenuItem {
             text: qsTr("Run 'cat ~/.zshrc'")
-            onTriggered: ShellRunner.run("cat ~/.zshrc")
+            onTriggered: ShellRunner.run("sleep 2; cat ~/.zshrc")
         }
     }
     Menu {
