@@ -112,13 +112,6 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
 
   vtkNew<vtkConeSource> coneSource;
 
-  vtkNew<vtkPolyDataMapper> mapper;
-  mapper->SetInputConnection(coneSource->GetOutputPort());
-  vtkNew<vtkActor> actor;
-  actor->SetMapper(mapper);
-  renderer->AddActor(actor);
-  vtk->currentActor = actor;
-
   renderer->SetBackground(colors->GetColor3d("SteelBlue").GetData());
   return vtk;
 }
