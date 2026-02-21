@@ -37,6 +37,13 @@ Item {
             Item {
                 Layout.fillWidth: true
             }
+            ProgressBar {
+                id: progressBar
+                width: 100
+                height: 10
+                visible: ShellRunner.running
+                indeterminate: true
+            }
             Text {
                 text: isVisible ? "▼ Hide" : "▲ Show Logs"
                 color: Style.textColor
