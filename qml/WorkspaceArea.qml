@@ -5,6 +5,7 @@ import Vtk 1.0
 import "."
 
 Rectangle {
+    property alias vtkViewport: vtkView
     SplitView.fillWidth: true
     color: Style.backgroundColor
 

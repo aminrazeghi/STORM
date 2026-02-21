@@ -7,6 +7,7 @@ import AppConfig
 import "."
 
 import Vtk 1.0 as Vtk
+import ReadSTL
 
 ApplicationWindow {
     id: mainWindow
@@ -21,6 +22,9 @@ ApplicationWindow {
     // --- Top Menu Bar ---
     menuBar: TopMenuBar {
         visible: !welcomeScreen.visible
+        onImportStlRequested: function(path) {
+            ReadSTL.read(workspaceArea.vtkViewport, path)
+        }
     }
 
     SplitView {
@@ -61,6 +65,7 @@ ApplicationWindow {
 
             // right panel
             WorkspaceArea {
+                id: workspaceArea
                 SplitView.fillHeight: true
             }
 

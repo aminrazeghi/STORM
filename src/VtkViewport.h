@@ -4,6 +4,9 @@
 #include "../third-party/QQuickVtkItem.h"
 #include <QTimer>
 
+class vtkRenderer;
+class vtkActor;
+
 class VtkViewport : public QQuickVtkItem {
   Q_OBJECT
 public:
@@ -15,10 +18,13 @@ public:
   Q_INVOKABLE void setCameraView(const QString &view);
   Q_INVOKABLE void setWireframe(bool enable);
 
+  void addActor(vtkSmartPointer<vtkActor> actor);
+
 private slots:
   void onCameraTimerTick();
 
 private:
+  vtkRenderer *m_renderer = nullptr;
   QTimer *m_cameraTimer = nullptr;
   int m_animationSteps = 30;
   int m_currentStep = 0;

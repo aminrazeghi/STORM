@@ -10,6 +10,7 @@
 #include "ConfigManager.h"
 #include "CurrentProject.h"
 #include "ProjectViewItemModel.h"
+#include "ReadSTL.h"
 #include "ShellRunner.h"
 #include "VtkViewport.h"
 
@@ -69,6 +70,11 @@ void Application::registerQmlTypes() {
         Q_UNUSED(engine)
         Q_UNUSED(scriptEngine)
         return new ConfigManager();
+      });
+  qmlRegisterSingletonType<ReadSTL>(
+      "ReadSTL", 1, 0, "ReadSTL",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        return new ReadSTL(engine);
       });
 }
 

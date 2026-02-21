@@ -1,9 +1,13 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import AppConfig
 import ShellRunner
+import ReadSTL
 
 MenuBar {
+    signal importStlRequested(string path)
+
     background: Rectangle {
         color: Style.panelColor
     }
@@ -122,6 +126,7 @@ MenuBar {
             icon.name: "document-import"
             MenuItem {
                 text: qsTr("stl")
+                onTriggered: stlFileDialog.open()
             }
             MenuItem {
                 text: qsTr("step")
@@ -192,5 +197,15 @@ MenuBar {
 
     AboutDialog {
         id: aboutDialog
+    }
+
+    FileDialog {
+        id: stlFileDialog
+        title: qsTr("Please choose an STL file")
+        nameFilters: ["STL files (*.stl)", "All files (*)"]
+        onAccepted: {
+            var path = selectedFile.toString();
+            importStlRequested(path)
+        }
     }
 }

@@ -100,6 +100,7 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   vtkNew<vtkRenderer> renderer;
   renderWindow->AddRenderer(renderer);
   vtk->renderer = renderer;
+  m_renderer = renderer; // Store the renderer for external access
 
   // Set the custom type to use for interaction.
   vtkNew<MouseInteractorHighLightActor> style;
@@ -128,6 +129,17 @@ VtkViewport::VtkViewport(QQuickItem *parent) : QQuickVtkItem(parent) {
   m_cameraTimer->setInterval(16); // ~60 FPS
   connect(m_cameraTimer, &QTimer::timeout, this,
           &VtkViewport::onCameraTimerTick);
+}
+
+void VtkViewport::addActor(vtkSmartPointer<vtkActor> actor) {
+  dispatch_async([actor](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtk->renderer->AddActor(actor);
+    vtk->renderer->ResetCamera();
+    renderWindow->Render();
+  });
 }
 
 void VtkViewport::importStl(const QString &path) {
