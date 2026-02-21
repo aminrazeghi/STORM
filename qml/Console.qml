@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import ShellRunner
 import "."
 
-Column {
+Item {
     Layout.fillWidth: true
 
     property bool isVisible: false
@@ -21,6 +21,7 @@ Column {
         id: header
         width: parent.width
         height: 20
+        anchors.top: parent.top
         color: Style.headerColor
 
         RowLayout {
@@ -52,15 +53,10 @@ Column {
     Item {
         id: consoleArea
         width: parent.width
-        height: isVisible ? 150 : 0
+        anchors.top: header.bottom
+        anchors.bottom: parent.bottom
+        visible: isVisible
         clip: true
-
-        Behavior on height {
-            NumberAnimation {
-                duration: 250
-                easing.type: Easing.InOutQuad
-            }
-        }
         ScrollView {
             anchors.fill: parent
             clip: true
