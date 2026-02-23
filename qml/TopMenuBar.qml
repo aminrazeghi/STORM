@@ -208,4 +208,9 @@ MenuBar {
             importStlRequested(path)
         }
     }
+
+    Shortcut {
+        sequence: "Ctrl+I"
+        onActivated: stlFileDialog.open()
+    }
 }
