@@ -23,6 +23,9 @@ Application::Application(int argc, char *argv[])
 #endif
 
   m_app = new QGuiApplication(argc, argv);
+
+  m_app->setDesktopFileName("STORM");
+
   m_engine = new QQmlApplicationEngine();
 
   registerQmlTypes();
