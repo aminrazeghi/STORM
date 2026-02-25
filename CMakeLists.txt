@@ -17,7 +17,7 @@ endif()
 qt_standard_project_setup(REQUIRES 6.8)
 
 
-set(QT_QML_GENERATE_QMLLS_INI ON)
+set(QT_QML_GENERATE_QMLLS_INI ON) # everytime qt6_add_qml_module is called `.qmlls.ini` will be generated too.
 
 # Add subdirectories
 add_subdirectory(third-party)
