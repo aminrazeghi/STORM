@@ -8,6 +8,8 @@ Makefile
 [Oo]ut/
 bld/
 
+.qmlls.ini
+
 # Platform-specific build results and executables
 # The actual names may vary based on your add_executable() names
 *.o
