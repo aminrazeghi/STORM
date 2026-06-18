@@ -1,5 +1,6 @@
 
 CMakeCache.txt
+CMakePresets.json
 CMakeFiles/
 CMakeScripts/
 cmake_install.cmake

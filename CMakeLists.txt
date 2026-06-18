@@ -11,6 +11,7 @@ find_package(VTK)
 
 if (NOT VTK_FOUND OR VTK_VERSION VERSION_LESS "9.0.0")
   message("Skipping ${CFDGUIAPP}: ${VTK_NOT_FOUND_MESSAGE}")
+  message("VTK>9.3 is required!")
   return ()
 endif()
 
