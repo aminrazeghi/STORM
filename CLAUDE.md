@@ -10,7 +10,7 @@ STORM (Simulation Toolkit for OpenFOAM Runs and Monitoring) is a desktop GUI for
 |---|---|
 | Frontend | Qt6 QML (QtQuick, Material theme) |
 | Backend | C++17 |
-| 3D rendering | VTK via `QQuickVtkItem` (third-party bridge in `third-party/`) |
+| 3D rendering | VTK 9.3+ `QQuickVTKItem` (built into VTK's `GUISupportQtQuick` module) |
 | Build | CMake 3.16+, CMake presets |
 | Config | JSON file under `~/.config` (managed by `ConfigManager`) |
 
@@ -34,7 +34,7 @@ The `localvtk` preset expects Qt6 and VTK installed under `~/.local`. `compile_c
 ```
 qml/          QML UI files (loaded as a QML module named "STORM")
 src/          C++ backend
-third-party/  QQuickVtkItem bridge (QQuickItem ↔ VTK render window)
+third-party/  Unused — kept for reference only (replaced by VTK's GUISupportQtQuick)
 tests/        Unit tests (CTest)
 icons/        SVG/PNG assets bundled as Qt resources
 ```
@@ -51,7 +51,7 @@ All C++ types are registered in `Application::registerQmlTypes()` (`src/Applicat
 | `AppProject` | `CurrentProject` | singleton (`AppConfig` module) |
 | `ShellRunner` | `ShellRunner` | singleton (`ShellRunner` module) |
 | `ReadSTL` | `ReadSTL` | singleton (`ReadSTL` module) |
-| `VtkViewport` | `VtkViewport` | instantiable QML type (`Vtk 1.0` module) |
+| `VtkViewport` | `VtkViewport` | QML_ELEMENT in `STORM` module — `import STORM 1.0` |
 
 `ProjectViewItemModel` is a `QStandardItemModel` exposed as a context property named `"ProjectViewItemModel"`.
 
@@ -72,7 +72,9 @@ The app starts with `WelcomeScreen` overlaid (full-screen). It hides itself afte
 
 ### VTK rendering
 
-`VtkViewport` extends `QQuickVtkItem` and owns a `vtkRenderer`. All VTK mutations must happen on the VTK render thread (override `initializeVTK`). Camera animations run on the Qt GUI thread via `QTimer` and lerp camera position/focal/up over 30 steps.
+`VtkViewport` extends VTK's built-in `QQuickVTKItem` (`GUISupportQtQuick` component, available since VTK 9.3). It uses `QML_ELEMENT` so it registers automatically in the `STORM` QML module — no manual `qmlRegisterType` call needed.
+
+All VTK mutations must happen on the VTK render thread via `initializeVTK` or `dispatch_async`. Camera animations run on the Qt GUI thread via `QTimer` and lerp camera position/focal/up over 30 steps, pushing each frame to VTK via `dispatch_async`.
 
 Graphics API is forced to **OpenGL** before `QGuiApplication` is created — required for VTK compatibility.
 

@@ -6,7 +6,6 @@ import QtQuick.Layouts
 import AppConfig
 import "."
 
-import Vtk 1.0 as Vtk
 import ReadSTL
 
 ApplicationWindow {

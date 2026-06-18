@@ -90,7 +90,7 @@ struct MyVtkData : vtkObject {
 vtkStandardNewMacro(MyVtkData);
 } // namespace
 
-QQuickVtkItem::vtkUserData
+QQuickVTKItem::vtkUserData
 VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   auto vtk = vtkNew<MyVtkData>();
 
@@ -100,7 +100,6 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   vtkNew<vtkRenderer> renderer;
   renderWindow->AddRenderer(renderer);
   vtk->renderer = renderer;
-  m_renderer = renderer; // Store the renderer for external access
 
   // Set the custom type to use for interaction.
   vtkNew<MouseInteractorHighLightActor> style;
@@ -113,10 +112,11 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   vtkNew<vtkConeSource> coneSource;
 
   renderer->SetBackground(colors->GetColor3d("SteelBlue").GetData());
+  renderer->SetBackgroundAlpha(1.0);
   return vtk;
 }
 
-VtkViewport::VtkViewport(QQuickItem *parent) : QQuickVtkItem(parent) {
+VtkViewport::VtkViewport(QQuickItem *parent) : QQuickVTKItem(parent) {
   // Timer lives on the GUI thread - safe to create here
   m_cameraTimer = new QTimer(this);
   m_cameraTimer->setInterval(16); // ~60 FPS

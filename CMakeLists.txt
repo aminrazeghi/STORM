@@ -2,41 +2,50 @@ cmake_minimum_required(VERSION 3.16)
 
 project(STORM VERSION 0.1 LANGUAGES CXX C)
 
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
 
-# VTK setup
-find_package(VTK)
-
-if (NOT VTK_FOUND OR VTK_VERSION VERSION_LESS "9.0.0")
-  message("Skipping ${CFDGUIAPP}: ${VTK_NOT_FOUND_MESSAGE}")
-  message("VTK>9.3 is required!")
-  return ()
+find_package(VTK 9.3 REQUIRED COMPONENTS
+    CommonCore
+    CommonColor
+    CommonDataModel
+    FiltersSources
+    InteractionStyle
+    InteractionWidgets
+    RenderingContextOpenGL2
+    RenderingCore
+    RenderingFreeType
+    RenderingGL2PSOpenGL2
+    RenderingOpenGL2
+    GUISupportQtQuick
+    IOGeometry
+)
+if(NOT VTK_FOUND)
+    message(FATAL_ERROR "VTK 9.3+ is required!")
 endif()
 
 qt_standard_project_setup(REQUIRES 6.8)
 
+set(QT_QML_GENERATE_QMLLS_INI ON)
 
-set(QT_QML_GENERATE_QMLLS_INI ON) # everytime qt6_add_qml_module is called `.qmlls.ini` will be generated too.
+set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
-# Add subdirectories
-add_subdirectory(third-party)
-add_subdirectory(src)
-
-# Tests
 enable_testing()
 add_subdirectory(tests)
 
-# Prefix source files with src/ directory
-list(TRANSFORM APP_SOURCES PREPEND "src/")
-
 qt_add_executable(appSTORM
-    ${APP_SOURCES}
+    src/main.cpp
+    src/Application.h
+    src/Application.cpp
 )
+
+target_include_directories(appSTORM PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
 qt_add_qml_module(appSTORM
     URI STORM
+    VERSION 1.0
     QML_FILES
         qml/Main.qml
         qml/TreeItem.qml
@@ -49,8 +58,20 @@ qt_add_qml_module(appSTORM
         qml/PreferencesDialog.qml
         qml/AboutDialog.qml
         qml/WelcomeScreen.qml
+    SOURCES
+        src/VtkViewport.h
+        src/VtkViewport.cpp
+        src/ReadSTL.h
+        src/ReadSTL.cpp
+        src/ShellRunner.h
+        src/ShellRunner.cpp
+        src/ConfigManager.h
+        src/ConfigManager.cpp
+        src/CurrentProject.h
+        src/CurrentProject.cpp
+        src/ProjectViewItemModel.h
+        src/ProjectViewItemModel.cpp
     RESOURCES
-        qml/qmldir
         icons/setup.png
         icons/gear.png
         icons/tech.png
@@ -66,34 +87,31 @@ qt_add_qml_module(appSTORM
         icons/wireframe.png
 )
 
-# Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
-# If you are developing for iOS or macOS you should consider setting an
-# explicit, fixed bundle identifier manually though.
 set_target_properties(appSTORM PROPERTIES
-#    MACOSX_BUNDLE_GUI_IDENTIFIER com.example.appSTORM
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     MACOSX_BUNDLE TRUE
     WIN32_EXECUTABLE TRUE
 )
 
-target_link_libraries(appSTORM
-    PRIVATE Qt6::Quick
-    PRIVATE qquickvtkitem
-)
-
 if(WIN32)
     set_target_properties(appSTORM PROPERTIES
-      VS_DEBUGGER_ENVIRONMENT "PATH=%PATH%;${VTK_DIR}/Bin/Debug;${QT_TOP}/bin;${QT_TOP}/plugins/platforms"
+        VS_DEBUGGER_ENVIRONMENT "PATH=%PATH%;${VTK_DIR}/Bin/Debug;${QT_TOP}/bin;${QT_TOP}/plugins/platforms"
+        LINK_FLAGS_DEBUG "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
+        LINK_FLAGS_RELEASE "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
     )
-    set_target_properties(appSTORM PROPERTIES
-      LINK_FLAGS_DEBUG "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
-      LINK_FLAGS_RELEASE "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
-    )
-    set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY
-      VS_STARTUP_PROJECT appSTORM
-    )
+    set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT appSTORM)
 endif()
+
+target_link_libraries(appSTORM
+    PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick
+    PRIVATE ${VTK_LIBRARIES}
+)
+
+vtk_module_autoinit(
+    TARGETS appSTORM
+    MODULES ${VTK_LIBRARIES}
+)
 
 include(GNUInstallDirs)
 install(TARGETS appSTORM

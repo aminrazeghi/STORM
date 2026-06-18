@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Vtk 1.0
+import STORM 1.0
 import "."
 
 Rectangle {

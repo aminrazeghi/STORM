@@ -1,14 +1,16 @@
 #ifndef VTKVIEWPORT_H
 #define VTKVIEWPORT_H
 
-#include "../third-party/QQuickVtkItem.h"
+#include <QQuickVTKItem.h>
 #include <QTimer>
 
-class vtkRenderer;
-class vtkActor;
+#include <vtkActor.h>
+#include <vtkSmartPointer.h>
 
-class VtkViewport : public QQuickVtkItem {
+class VtkViewport : public QQuickVTKItem {
   Q_OBJECT
+  QML_ELEMENT
+
 public:
   explicit VtkViewport(QQuickItem *parent = nullptr);
 
@@ -24,7 +26,6 @@ private slots:
   void onCameraTimerTick();
 
 private:
-  vtkRenderer *m_renderer = nullptr;
   QTimer *m_cameraTimer = nullptr;
   int m_animationSteps = 30;
   int m_currentStep = 0;
@@ -38,11 +39,8 @@ private:
   double m_startScale = 1.0;
   double m_targetScale = 1.0;
 
-  // Called on the GUI thread; computes scene bounds then fires animateCameraTo
   void setStandardView(double posX, double posY, double posZ, double upX,
                        double upY, double upZ);
-
-  // Captures start state from VTK thread, then kicks off the GUI-side timer
   void animateCameraTo(const double targetPos[3], const double targetFocal[3],
                        const double targetViewUp[3], double targetScale);
 };

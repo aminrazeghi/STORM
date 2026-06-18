@@ -12,7 +12,6 @@
 #include "ProjectViewItemModel.h"
 #include "ReadSTL.h"
 #include "ShellRunner.h"
-#include "VtkViewport.h"
 
 Application::Application(int argc, char *argv[])
     : m_app(nullptr), m_engine(nullptr) {
@@ -54,8 +53,6 @@ void Application::setupGraphicsApi() {
 }
 
 void Application::registerQmlTypes() {
-  qmlRegisterType<VtkViewport>("Vtk", 1, 0, "VtkViewport");
-
   // Register CurrentProject as a singleton
   qmlRegisterSingletonInstance("AppConfig", 1, 0, "AppProject",
                                &CurrentProject::instance());
