@@ -40,19 +40,21 @@ ApplicationWindow {
             SplitView.preferredWidth: 400
             SplitView.minimumWidth: 300
             SplitView.maximumWidth: 600
-            orientation: Qt.Horizontal
+            orientation: Qt.Vertical
             handle: Rectangle {
-                implicitWidth: 1
+                implicitHeight: 1
                 color: Style.handleColor
             }
-            // left panel
+            // top panel
             ProjectPanel {
-                SplitView.preferredWidth: 200
-                SplitView.minimumWidth: 150
+                SplitView.preferredHeight: 0.5 * parent.height
+                SplitView.minimumHeight: 150
             }
 
-            // middle panel
-            PropertiesPanel {}
+            // bottom panel
+            PropertiesPanel {
+                SplitView.fillHeight: true
+            }
         }
 
         SplitView {
