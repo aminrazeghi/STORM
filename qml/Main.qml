@@ -35,24 +35,35 @@ ApplicationWindow {
             color: Style.handleColor
         }
 
-        SplitView {
-            SplitView.preferredWidth: 400
-            SplitView.minimumWidth: 300
-            SplitView.maximumWidth: 600
-            orientation: Qt.Vertical
-            handle: Rectangle {
-                implicitHeight: 1
-                color: Style.handleColor
-            }
-            // top panel
-            ProjectPanel {
-                SplitView.preferredHeight: 0.5 * parent.height
-                SplitView.minimumHeight: 150
-            }
+        Rectangle {
+            SplitView.preferredWidth: parent.width * 0.2
+            SplitView.minimumWidth: 250
+            SplitView.maximumWidth: 650
+            color: Style.handleColor
 
-            // bottom panel
-            PropertiesPanel {
-                SplitView.fillHeight: true
+            Row {
+                anchors.fill: parent
+
+                ProjectPanel {
+                    id: projectDock
+                    width: 64
+                    height: parent.height
+                    onTabSelected: function(tab) {
+                        propertiesPanel.currentTab = tab
+                    }
+                }
+
+                Rectangle {
+                    width: 1
+                    height: parent.height
+                    color: Style.handleColor
+                }
+
+                PropertiesPanel {
+                    id: propertiesPanel
+                    width: parent.width - projectDock.width - 1
+                    height: parent.height
+                }
             }
         }
 

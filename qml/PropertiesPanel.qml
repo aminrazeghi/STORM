@@ -4,19 +4,35 @@ import QtQuick.Layouts
 import "."
 
 Rectangle {
-    SplitView.preferredWidth: 200
-    SplitView.minimumWidth: 150
-    SplitView.maximumWidth: 400
     color: Style.backgroundColor
+
+    property string currentTab: ""
+
+    readonly property var tabTitles: ({
+        "general":    "General",
+        "models":     "Models",
+        "materials":  "Materials",
+        "boundaries": "Boundary Conditions",
+    })
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 10
+        spacing: 0
 
-        Text {
-            text: "Properties"
-            font.bold: true
-            font.pixelSize: 12
+        Rectangle {
+            Layout.fillWidth: true
+            height: 32
+            color: Style.headerColor
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                anchors.leftMargin: 12
+                text: currentTab !== "" ? (tabTitles[currentTab] ?? currentTab) : "Properties"
+                font.bold: true
+                font.pixelSize: 12
+                color: Style.white
+            }
         }
 
         ScrollView {
@@ -24,15 +40,14 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
 
-            Column {
-                width: parent.width
-                spacing: 5
-
-                Text {
-                    text: "Panel content will be added here"
-                    color: Style.textColor
-                    font.pixelSize: 11
-                }
+            Text {
+                padding: 12
+                text: currentTab !== ""
+                    ? (tabTitles[currentTab] ?? currentTab) + " panel coming soon"
+                    : "Select a section from the dock"
+                color: Style.textColor
+                font.pixelSize: 11
+                wrapMode: Text.Wrap
             }
         }
     }

@@ -1,121 +1,75 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 import "."
 
 Rectangle {
-    color: Style.panelColor
+    id: root
+    color: Style.headerColor
 
-    TreeView {
-        id: treeView
-        anchors.fill: parent
-        anchors.margins: 5
+    property string currentTab: ""
+    signal tabSelected(string tab)
 
-        // The C++ model we exposed
-        model: ProjectViewItemModel
+    readonly property var tabs: [
+        { id: "general",    label: "General",    icon: "../icons/gear.png" },
+        { id: "models",     label: "Models",     icon: "../icons/tech.png" },
+        { id: "materials",  label: "Materials",  icon: "../icons/material.png" },
+        { id: "boundaries", label: "Boundaries", icon: "../icons/setup.png" },
+    ]
 
-        // Define which part of the model is the "selected" one
-        // Using a property to track the current index
-        property var currentModelIndex: null
+    Column {
+        anchors.top: parent.top
+        anchors.topMargin: 8
+        width: parent.width
+        spacing: 2
 
-        selectionModel: ItemSelectionModel {
-            model: treeView.model
-        }
+        Repeater {
+            model: root.tabs
 
-        Component.onCompleted: {
-            // Expand the first top-level item (e.g. "Setup") recursively so the tree is visible
-            try {
-                var firstIndex = model.index(0, 0);
-                if (firstIndex) {
-                    expandRecursively(firstIndex);
-                }
-            } catch (e) {
-                // Ignore errors if model/index API differs
-            }
-        }
+            delegate: Item {
+                width: root.width
+                height: 60
 
-        delegate: TreeViewDelegate {
-            id: treeDelegate
+                property bool isSelected: root.currentTab === modelData.id
 
-            // Indentation per depth level (mimicking the image)
-            indentation: 20
+                Rectangle {
+                    anchors.fill: parent
+                    color: isSelected ? Qt.rgba(0.51, 0.91, 0.54, 0.15) : "transparent"
 
-            // Logic to handle selection color
-            property bool isSelected: treeView.currentModelIndex === model.index
+                    Rectangle {
+                        width: 3
+                        height: parent.height
+                        anchors.left: parent.left
+                        color: Style.highlightColor
+                        visible: isSelected
+                    }
 
-            background: Rectangle {
-                color: isSelected ? "#3399ff" : "transparent" // The blue highlight color
-                // The image shows the highlight spans the full width,
-                // but the text is indented.
-            }
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 4
 
-            contentItem: RowLayout {
-                spacing: 5
+                        Image {
+                            source: modelData.icon
+                            width: 22
+                            height: 22
+                            fillMode: Image.PreserveAspectFit
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            opacity: isSelected ? 1.0 : 0.6
+                        }
 
-                // 1. The Arrow (Indicator)
-                // TreeViewDelegate provides a 'current' (expanded/collapsed) state
-                Item {
-                    visible: treeDelegate.hasChildren
-                    width: 20
-                    height: 20
-
-                    // Text {
-                    //     anchors.centerIn: parent
-                    //     text: treeDelegate.expanded ? "▼" : "▶"
-                    //     color: isSelected ? "white" : "#444"
-                    //     font.pixelSize: 10
-                    // }
+                        Text {
+                            text: modelData.label
+                            color: isSelected ? Style.highlightColor : Style.textColor
+                            font.pixelSize: 9
+                            anchors.horizontalCenter: parent.horizontalCenter
+                        }
+                    }
 
                     TapHandler {
-                        onTapped: treeDelegate.toggleExpanded()
+                        onTapped: {
+                            root.currentTab = modelData.id
+                            root.tabSelected(modelData.id)
+                        }
                     }
-                }
-
-                // Spacer for items with no children (to align icons)
-                Item {
-                    visible: !treeDelegate.hasChildren
-                    width: 20
-                    height: 20
-                }
-
-                // 2. The Icon
-                // In a real app, use Image { source: model.iconPath }
-                // Here we use a colored text character to simulate your icons
-                // Text {
-                //     text: getIconChar(model.display) // Helper function below
-                //     font.family: "Material Icons" // Or standard font
-                //     color: isSelected ? "white" : getIconColor(model.display)
-                //     font.pixelSize: 16
-                //     Layout.alignment: Qt.AlignVCenter
-                // }
-                Image {
-                    source: model.decoration || " "
-
-                    sourceSize.width: 20  // Optimize memory for small icons
-                    sourceSize.height: 20
-                    width: 40
-                    height: 40
-
-                    // Optional: keeps icons visible if the file is missing
-                    fillMode: Image.PreserveAspectFit
-                    Layout.alignment: Qt.AlignVCenter
-                }
-
-                // 3. The Text Label
-                Text {
-                    text: model.display
-                    color: (Style.isDarkMode || isSelected) ? "white" : "black"
-                    font.pixelSize: 13
-                    elide: Text.ElideRight
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                }
-            }
-
-            // Handle row selection
-            TapHandler {
-                onTapped: {
-                    treeView.currentModelIndex = model.index;
                 }
             }
         }
