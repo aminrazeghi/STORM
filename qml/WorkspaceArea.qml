@@ -74,118 +74,140 @@ Rectangle {
             currentIndex: tabBar.currentIndex
 
             // 3D View Tab
-            Rectangle {
-                color: Style.backgroundColor
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                ColumnLayout {
+                VtkViewport {
+                    id: vtkView
                     anchors.fill: parent
-                    spacing: 0
+                }
 
-                    // Toolbar
+                // Transparent overlay — Item itself passes events through to VTK;
+                // only the Button children consume their own click area.
+                Item {
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 12
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: overlayRow.width + 16
+                    height: 44
+
                     Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 40
-                        color: Style.panelColor
-                        border.color: Style.headerColor
-                        border.width: 1
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.margins: 5
-                            spacing: 5
-
-                            Button {
-                                id: wireframeButton
-                                // text: "Wireframe"
-                                icon.source: "../icons/wireframe.png"
-                                checkable: true
-                                checked: false
-                                Layout.preferredWidth: 40
-                                ToolTip.text: "Wireframe"
-                                ToolTip.visible: hovered
-                                onToggled: {
-                                    vtkView.setWireframe(checked);
-                                }
-                            }
-                            Button {
-                                id: frontButton
-                                icon.source: "../icons/view-front.svg"
-                                Layout.preferredWidth: 40
-                                Layout.preferredHeight: 40
-                                ToolTip.text: "Front View"
-                                ToolTip.visible: hovered
-                                onClicked: {
-                                    vtkView.setCameraView("front");
-                                }
-                            }
-                            Button {
-                                id: backButton
-                                icon.source: "../icons/view-rear.svg"
-                                Layout.preferredWidth: 40
-                                Layout.preferredHeight: 40
-                                ToolTip.text: "Back View"
-                                ToolTip.visible: hovered
-                                onClicked: {
-                                    vtkView.setCameraView("back");
-                                }
-                            }
-                            Button {
-                                id: leftButton
-                                icon.source: "../icons/view-left.svg"
-                                Layout.preferredWidth: 40
-                                Layout.preferredHeight: 40
-                                ToolTip.text: "Left View"
-                                ToolTip.visible: hovered
-                                onClicked: {
-                                    vtkView.setCameraView("left");
-                                }
-                            }
-                            Button {
-                                id: rightButton
-                                icon.source: "../icons/view-right.svg"
-                                Layout.preferredWidth: 40
-                                Layout.preferredHeight: 40
-                                ToolTip.text: "Right View"
-                                ToolTip.visible: hovered
-                                onClicked: {
-                                    vtkView.setCameraView("right");
-                                }
-                            }
-                            Button {
-                                id: topButton
-                                icon.source: "../icons/view-top.svg"
-                                Layout.preferredWidth: 40
-                                Layout.preferredHeight: 40
-                                ToolTip.text: "Top View"
-                                ToolTip.visible: hovered
-                                onClicked: {
-                                    vtkView.setCameraView("top");
-                                }
-                            }
-                            Button {
-                                id: bottomButton
-                                icon.source: "../icons/view-bottom.svg"
-                                Layout.preferredWidth: 40
-                                Layout.preferredHeight: 40
-                                ToolTip.text: "Bottom View"
-                                ToolTip.visible: hovered
-                                onClicked: {
-                                    vtkView.setCameraView("bottom");
-                                }
-                            }
-                            Item {
-                                Layout.fillWidth: true
-                            }
-                        }
+                        anchors.fill: parent
+                        color: Qt.rgba(0, 0, 0, 0.45)
+                        radius: 8
                     }
 
-                    // VTK View
-                    VtkViewport {
-                        id: vtkView
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
+                    Row {
+                        id: overlayRow
+                        anchors.centerIn: parent
+                        spacing: 2
+
+                        ToolButton {
+                            id: wireframeButton
+                            icon.source: "../icons/wireframe.png"
+                            icon.width: 20
+                            icon.height: 20
+                            checkable: true
+                            checked: false
+                            width: 36
+                            height: 36
+                            ToolTip.text: "Wireframe"
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            onToggled: vtkView.setWireframe(checked)
+                            background: Rectangle {
+                                radius: 6
+                                color: parent.checked
+                                    ? Qt.rgba(0.51, 0.91, 0.54, 0.35)
+                                    : (parent.hovered ? Qt.rgba(1,1,1,0.12) : "transparent")
+                            }
+                        }
+
+                        Rectangle {
+                            width: 1; height: 26
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "#666666"
+                        }
+
+                        ToolButton {
+                            icon.source: "../icons/view-front.svg"
+                            icon.width: 20; icon.height: 20
+                            width: 36; height: 36
+                            ToolTip.text: "Front View"
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            onClicked: vtkView.setCameraView("front")
+                            background: Rectangle {
+                                radius: 6
+                                color: parent.hovered ? Qt.rgba(1,1,1,0.12) : "transparent"
+                            }
+                        }
+                        ToolButton {
+                            icon.source: "../icons/view-rear.svg"
+                            icon.width: 20; icon.height: 20
+                            width: 36; height: 36
+                            ToolTip.text: "Back View"
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            onClicked: vtkView.setCameraView("back")
+                            background: Rectangle {
+                                radius: 6
+                                color: parent.hovered ? Qt.rgba(1,1,1,0.12) : "transparent"
+                            }
+                        }
+                        ToolButton {
+                            icon.source: "../icons/view-left.svg"
+                            icon.width: 20; icon.height: 20
+                            width: 36; height: 36
+                            ToolTip.text: "Left View"
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            onClicked: vtkView.setCameraView("left")
+                            background: Rectangle {
+                                radius: 6
+                                color: parent.hovered ? Qt.rgba(1,1,1,0.12) : "transparent"
+                            }
+                        }
+                        ToolButton {
+                            icon.source: "../icons/view-right.svg"
+                            icon.width: 20; icon.height: 20
+                            width: 36; height: 36
+                            ToolTip.text: "Right View"
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            onClicked: vtkView.setCameraView("right")
+                            background: Rectangle {
+                                radius: 6
+                                color: parent.hovered ? Qt.rgba(1,1,1,0.12) : "transparent"
+                            }
+                        }
+                        ToolButton {
+                            icon.source: "../icons/view-top.svg"
+                            icon.width: 20; icon.height: 20
+                            width: 36; height: 36
+                            ToolTip.text: "Top View"
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            onClicked: vtkView.setCameraView("top")
+                            background: Rectangle {
+                                radius: 6
+                                color: parent.hovered ? Qt.rgba(1,1,1,0.12) : "transparent"
+                            }
+                        }
+                        ToolButton {
+                            icon.source: "../icons/view-bottom.svg"
+                            icon.width: 20; icon.height: 20
+                            width: 36; height: 36
+                            ToolTip.text: "Bottom View"
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            onClicked: vtkView.setCameraView("bottom")
+                            background: Rectangle {
+                                radius: 6
+                                color: parent.hovered ? Qt.rgba(1,1,1,0.12) : "transparent"
+                            }
+                        }
                     }
                 }
             }
