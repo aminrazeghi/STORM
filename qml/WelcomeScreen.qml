@@ -474,6 +474,14 @@ Rectangle {
         }
     }
 
+    Connections {
+        target: ConfigManager
+        function onOpenFoamPathValidationFailed(error) {
+            errorDialog.text = error;
+            errorDialog.open();
+        }
+    }
+
     // Error dialog for validation errors
     Dialog {
         id: errorDialog

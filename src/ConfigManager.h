@@ -34,12 +34,14 @@ public:
 
     Q_INVOKABLE void save();
     Q_INVOKABLE void load();
+    Q_INVOKABLE QString validateOpenFoamPath(const QString &path) const;
 
 signals:
     void isDarkModeChanged();
     void openFoamPathChanged();
     void openFoamPathsChanged();
     void paraviewPathChanged();
+    void openFoamPathValidationFailed(const QString &error);
 
 private:
     bool m_isDarkMode;

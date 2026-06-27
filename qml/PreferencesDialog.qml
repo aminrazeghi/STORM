@@ -260,6 +260,53 @@ Window {
         }
     }
 
+    Connections {
+        target: ConfigManager
+        function onOpenFoamPathValidationFailed(error) {
+            validationDialog.text = error;
+            validationDialog.open();
+        }
+    }
+
+    Dialog {
+        id: validationDialog
+        property alias text: validationLabel.text
+        title: qsTr("Invalid OpenFOAM Path")
+        modal: true
+        anchors.centerIn: parent
+
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                id: validationLabel
+                color: Style.textColor
+                wrapMode: Text.WordWrap
+                Layout.preferredWidth: 380
+            }
+            Button {
+                text: qsTr("OK")
+                Layout.alignment: Qt.AlignRight
+                contentItem: Text {
+                    text: parent.text
+                    font: parent.font
+                    color: Style.textColor
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    color: parent.down ? Style.highlightColor : Style.panelColor
+                    radius: 4
+                }
+                onClicked: validationDialog.close()
+            }
+        }
+        background: Rectangle {
+            color: Style.backgroundColor
+            border.color: Style.headerColor
+            radius: 8
+        }
+    }
+
     Platform.FolderDialog {
         id: openFoamFolderDialog
         title: qsTr("Select OpenFOAM Installation Directory")

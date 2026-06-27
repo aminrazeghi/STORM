@@ -88,11 +88,69 @@ QString ConfigManager::openFoamPath() const
 
 void ConfigManager::setOpenFoamPath(const QString &openFoamPath)
 {
-    if (m_openFoamPath != openFoamPath) {
-        m_openFoamPath = openFoamPath;
-        emit openFoamPathChanged();
-        save();
+    if (m_openFoamPath == openFoamPath)
+        return;
+
+    const QString error = validateOpenFoamPath(openFoamPath);
+    if (!error.isEmpty()) {
+        emit openFoamPathValidationFailed(error);
+        return;
     }
+
+    m_openFoamPath = openFoamPath;
+    emit openFoamPathChanged();
+    save();
+}
+
+QString ConfigManager::validateOpenFoamPath(const QString &path) const
+{
+    if (path.trimmed().isEmpty())
+        return QStringLiteral("Path cannot be empty.");
+
+    const QString bashrc = path ;
+    if (!QFile::exists(bashrc))
+        return QStringLiteral("Not a valid OpenFOAM installation: etc/bashrc not found in\n") + path;
+
+    static const QStringList kRequired = {
+        QStringLiteral("blockMesh"),
+        // QStringLiteral("simpleFoam"),
+        // QStringLiteral("pimpleFoam"),
+        // QStringLiteral("decomposePar"),
+        // QStringLiteral("checkMesh"),
+        // QStringLiteral("foamToVTK"),
+    };
+
+    // Source bashrc then verify every required command is on PATH.
+    QString script = QStringLiteral("source ") + bashrc + QStringLiteral(" 2>/dev/null");
+    for (const QString &cmd : kRequired)
+        script += QStringLiteral(" && command -v ") + cmd + QStringLiteral(" >/dev/null 2>&1");
+
+	qDebug() << "script: " << script << "\n";
+	qDebug() << "bashrc: " << bashrc << "\n";
+    QProcess proc;
+    proc.start(QStringLiteral("bash"), {QStringLiteral("-c"), script});
+    if (!proc.waitForFinished(15000))
+        return QStringLiteral("Validation timed out while sourcing etc/bashrc.");
+
+    if (proc.exitCode() != 0) {
+        // Find the first missing command to give a precise error.
+        for (const QString &cmd : kRequired) {
+            QProcess check;
+            check.start(QStringLiteral("bash"),
+                        {QStringLiteral("-c"),
+                         QStringLiteral("source \"") + bashrc +
+                         QStringLiteral("\" 2>/dev/null && command -v ") + cmd +
+                         QStringLiteral(" >/dev/null 2>&1")});
+            check.waitForFinished(10000);
+            if (check.exitCode() != 0)
+                return QStringLiteral("Command '") + cmd +
+                       QStringLiteral("' not found after sourcing etc/bashrc.\n"
+                                      "Is this a complete OpenFOAM installation?");
+        }
+        return QStringLiteral("OpenFOAM environment could not be sourced correctly.");
+    }
+
+    return QString();
 }
 
 QStringList ConfigManager::openFoamPaths() const
