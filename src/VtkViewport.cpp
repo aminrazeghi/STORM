@@ -3,6 +3,7 @@
 
 #include <array>
 #include <vtkActor.h>
+#include <vtkActorCollection.h>
 #include <vtkCamera.h>
 #include <vtkCameraOrientationRepresentation.h>
 #include <vtkCameraOrientationWidget.h>
@@ -153,7 +154,7 @@ void VtkViewport::importStl(const QString &path) {
   }
 
   dispatch_async(
-      [filePath](vtkRenderWindow *renderWindow, vtkUserData userData) {
+      [filePath, wireframe = m_wireframe](vtkRenderWindow *renderWindow, vtkUserData userData) {
         qDebug() << "dispatch_async started for STL import";
         auto *vtk = MyVtkData::SafeDownCast(userData);
         if (!vtk) {
@@ -174,6 +175,8 @@ void VtkViewport::importStl(const QString &path) {
         mapper->SetInputConnection(reader->GetOutputPort());
         vtkNew<vtkActor> actor;
         actor->SetMapper(mapper);
+        actor->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME
+                                                           : VTK_SURFACE);
         vtk->renderer->AddActor(actor);
         vtk->currentActor = actor;
         vtk->renderer->ResetCamera();
@@ -314,14 +317,16 @@ void VtkViewport::onCameraTimerTick() {
 }
 
 void VtkViewport::setWireframe(bool enable) {
-  // Toggle wireframe/solid representation on render thread
+  m_wireframe = enable;
   dispatch_async([enable](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
-    if (vtk->currentActor) {
-      vtk->currentActor->GetProperty()->SetRepresentation(enable ? VTK_WIREFRAME
-                                                                 : VTK_SURFACE);
+    vtkActorCollection *actors = vtk->renderer->GetActors();
+    actors->InitTraversal();
+    while (vtkActor *actor = actors->GetNextActor()) {
+      actor->GetProperty()->SetRepresentation(enable ? VTK_WIREFRAME
+                                                     : VTK_SURFACE);
     }
     renderWindow->Render();
   });

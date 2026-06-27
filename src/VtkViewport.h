@@ -27,6 +27,7 @@ private slots:
 
 private:
   QTimer *m_cameraTimer = nullptr;
+  bool m_wireframe = false;
   int m_animationSteps = 30;
   int m_currentStep = 0;
 
