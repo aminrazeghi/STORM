@@ -71,6 +71,8 @@ qt_add_qml_module(appSTORM
         src/CurrentProject.cpp
         src/ProjectViewItemModel.h
         src/ProjectViewItemModel.cpp
+        src/ProjectManager.h
+        src/ProjectManager.cpp
     RESOURCES
         icons/setup.png
         icons/gear.png

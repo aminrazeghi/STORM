@@ -9,6 +9,7 @@
 
 #include "ConfigManager.h"
 #include "CurrentProject.h"
+#include "ProjectManager.h"
 #include "ProjectViewItemModel.h"
 #include "ReadSTL.h"
 #include "ShellRunner.h"
@@ -56,6 +57,9 @@ void Application::registerQmlTypes() {
   // Register CurrentProject as a singleton
   qmlRegisterSingletonInstance("AppConfig", 1, 0, "AppProject",
                                &CurrentProject::instance());
+
+  qmlRegisterSingletonInstance("AppConfig", 1, 0, "ProjectManager",
+                               &ProjectManager::instance());
 
   qmlRegisterSingletonType<ShellRunner>(
       "ShellRunner", 1, 0, "ShellRunner",

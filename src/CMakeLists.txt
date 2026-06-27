@@ -16,6 +16,8 @@ set(APP_SOURCES
     ProjectViewItemModel.cpp
     ReadSTL.h
     ReadSTL.cpp
+    ProjectManager.h
+    ProjectManager.cpp
 )
 
 # Make sources available to parent scope

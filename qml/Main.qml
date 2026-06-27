@@ -13,7 +13,9 @@ ApplicationWindow {
     width: 1000
     height: 700
     visible: true
-    title: qsTr("STORM")
+    title: ProjectManager.hasProject
+        ? "STORM — " + ProjectManager.projectName + (ProjectManager.isModified ? " •" : "")
+        : "STORM"
 
     Material.theme: ConfigManager.isDarkMode ? Material.Dark : Material.Light
     // Material.accent: "Orange"
@@ -23,6 +25,10 @@ ApplicationWindow {
         visible: !welcomeScreen.visible
         onImportStlRequested: function(path) {
             ReadSTL.read(workspaceArea.vtkViewport, path)
+        }
+        onNewProjectRequested: {
+            welcomeScreen.visible = true;
+            welcomeScreen.showSolvers();
         }
     }
 

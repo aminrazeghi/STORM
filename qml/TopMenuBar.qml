@@ -7,6 +7,7 @@ import ReadSTL
 
 MenuBar {
     signal importStlRequested(string path)
+    signal newProjectRequested()
 
     background: Rectangle {
         color: Style.panelColor
@@ -105,14 +106,24 @@ MenuBar {
         MenuItem {
             text: qsTr("&New Project")
             icon.name: "document-new"
+            onTriggered: newProjectRequested()
         }
         MenuItem {
             text: qsTr("&Open Project")
             icon.name: "document-open"
+            onTriggered: openProjectDialog.open()
         }
         MenuItem {
             text: qsTr("&Save Project")
             icon.name: "document-save"
+            enabled: ProjectManager.hasProject
+            onTriggered: ProjectManager.saveProject()
+        }
+        MenuItem {
+            text: qsTr("Save Project &As…")
+            icon.name: "document-save-as"
+            enabled: ProjectManager.hasProject
+            onTriggered: saveProjectAsDialog.open()
         }
         MenuSeparator {
             contentItem: Rectangle {
@@ -209,8 +220,37 @@ MenuBar {
         }
     }
 
+    FileDialog {
+        id: openProjectDialog
+        title: qsTr("Open Project")
+        nameFilters: ["STORM project files (*.foam)", "All files (*)"]
+        onAccepted: {
+            var path = selectedFile.toString().replace(/^file:\/\//, "");
+            ProjectManager.openProject(path);
+        }
+    }
+
+    FileDialog {
+        id: saveProjectAsDialog
+        title: qsTr("Save Project As")
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["STORM project files (*.foam)", "All files (*)"]
+        defaultSuffix: "foam"
+        onAccepted: {
+            var path = selectedFile.toString().replace(/^file:\/\//, "");
+            ProjectManager.saveProjectAs(path);
+        }
+    }
+
     Shortcut {
         sequence: "Ctrl+I"
         onActivated: stlFileDialog.open()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+S"
+        onActivated: {
+            if (ProjectManager.hasProject) ProjectManager.saveProject();
+        }
     }
 }

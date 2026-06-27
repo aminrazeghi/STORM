@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import Qt.labs.platform as Platform
 import AppConfig
@@ -200,7 +201,7 @@ Rectangle {
                             radius: 8
                             border.color: Style.headerColor
                         }
-                        onClicked: root.finished()
+                        onClicked: openFoamFileDialog.open()
                     }
                 }
             }
@@ -211,23 +212,15 @@ Rectangle {
             focus: stackLayout.currentIndex === 2
 
             Keys.onReturnPressed: {
-                // Trigger Create Project action when Enter is pressed
-                if (solverList.currentIndex !== -1 && projectPathField.text !== "") {
-                    var path = projectPathField.text;
-
-                    // Validate that the path exists and is a directory
-                    if (!AppProject.directoryExists(path)) {
-                        console.warn("Invalid path: directory does not exist - " + path);
-                        errorDialog.text = "Invalid path: The directory '" + path + "' does not exist.\n\nPlease select or enter a valid directory path.";
-                        errorDialog.open();
-                        return;
-                    }
-
+                if (solverList.currentIndex !== -1
+                        && projectPathField.text !== ""
+                        && projectNameField.text.trim() !== "") {
                     var solver = solverList.model[solverList.currentIndex];
-                    console.log("Creating project at: " + path + " with solver: " + solver);
-                    console.log("CurrentProject object: " + AppProject);
-                    AppProject.createProject(path, solver);
-                    root.finished();
+                    if (ProjectManager.newProject(projectPathField.text,
+                                                  projectNameField.text.trim(),
+                                                  solver)) {
+                        root.finished();
+                    }
                 }
             }
 
@@ -237,11 +230,31 @@ Rectangle {
                 width: 400
 
                 Label {
-                    text: qsTr("Select Solver")
+                    text: qsTr("New Project")
                     font.pixelSize: 24
                     font.bold: true
                     color: Style.textColor
                     Layout.alignment: Qt.AlignHCenter
+                }
+
+                Label {
+                    text: qsTr("Project Name:")
+                    color: Style.textColor
+                }
+                TextField {
+                    id: projectNameField
+                    Layout.fillWidth: true
+                    color: Style.textColor
+                    placeholderText: qsTr("e.g. cavity_flow")
+                    background: Rectangle {
+                        color: Style.consoleBackground
+                        border.color: Style.panelColor
+                    }
+                }
+
+                Label {
+                    text: qsTr("Select Solver:")
+                    color: Style.textColor
                 }
 
                 ListView {
@@ -361,7 +374,9 @@ Rectangle {
                     Button {
                         id: createProjectButton
                         text: qsTr("Create Project")
-                        enabled: solverList.currentIndex !== -1 && projectPathField.text !== ""
+                        enabled: solverList.currentIndex !== -1
+                                 && projectPathField.text !== ""
+                                 && projectNameField.text.trim() !== ""
                         contentItem: Text {
                             text: parent.text
                             font: parent.font
@@ -375,21 +390,12 @@ Rectangle {
                             opacity: parent.enabled ? 1.0 : 0.5
                         }
                         onClicked: {
-                            var path = projectPathField.text;
-
-                            // Validate that the path exists and is a directory
-                            if (!AppProject.directoryExists(path)) {
-                                console.warn("Invalid path: directory does not exist - " + path);
-                                errorDialog.text = "Invalid path: The directory '" + path + "' does not exist.\n\nPlease select or enter a valid directory path.";
-                                errorDialog.open();
-                                return;
-                            }
-
                             var solver = solverList.model[solverList.currentIndex];
-                            console.log("Creating project at: " + path + " with solver: " + solver);
-                            console.log("CurrentProject object: " + AppProject);
-                            AppProject.createProject(path, solver);
-                            root.finished();
+                            if (ProjectManager.newProject(projectPathField.text,
+                                                          projectNameField.text.trim(),
+                                                          solver)) {
+                                root.finished();
+                            }
                         }
                     }
                 }
@@ -445,6 +451,26 @@ Rectangle {
             var path = file.toString();
             path = path.replace(/^(file:\/{2})|(qrc:\/{2})|(http:\/{2})/, "");
             ConfigManager.paraviewPath = path;
+        }
+    }
+
+    FileDialog {
+        id: openFoamFileDialog
+        title: qsTr("Open Project")
+        nameFilters: ["STORM project files (*.foam)", "All files (*)"]
+        onAccepted: {
+            var path = selectedFile.toString().replace(/^file:\/\//, "");
+            if (ProjectManager.openProject(path)) {
+                root.finished();
+            }
+        }
+    }
+
+    Connections {
+        target: ProjectManager
+        function onErrorOccurred(message) {
+            errorDialog.text = message;
+            errorDialog.open();
         }
     }
 

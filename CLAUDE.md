@@ -13,6 +13,7 @@ STORM (Simulation Toolkit for OpenFOAM Runs and Monitoring) is a desktop GUI for
 | 3D rendering | VTK 9.3+ `QQuickVTKItem` (built into VTK's `GUISupportQtQuick` module) |
 | Build | CMake 3.16+, CMake presets |
 | Config | JSON file under `~/.config` (managed by `ConfigManager`) |
+| Project file | `.foam` JSON file in the project directory (managed by `ProjectManager`) |
 
 ## Building
 
@@ -48,27 +49,59 @@ All C++ types are registered in `Application::registerQmlTypes()` (`src/Applicat
 | QML name | C++ class | Type |
 |---|---|---|
 | `ConfigManager` | `ConfigManager` | singleton (`AppConfig` module) |
-| `AppProject` | `CurrentProject` | singleton (`AppConfig` module) |
+| `AppProject` | `CurrentProject` | singleton (`AppConfig` module) — legacy, will be replaced by `ProjectManager` |
+| `ProjectManager` | `ProjectManager` | singleton (`AppConfig` module) |
 | `ShellRunner` | `ShellRunner` | singleton (`ShellRunner` module) |
 | `ReadSTL` | `ReadSTL` | singleton (`ReadSTL` module) |
 | `VtkViewport` | `VtkViewport` | QML_ELEMENT in `STORM` module — `import STORM 1.0` |
 
-`ProjectViewItemModel` is a `QStandardItemModel` exposed as a context property named `"ProjectViewItemModel"`.
+`ProjectViewItemModel` is a `QStandardItemModel` exposed as a context property named `"ProjectViewItemModel"` (currently unused by QML — the dock tabs replaced the tree view).
 
 ### UI layout (Main.qml)
 
 ```
-ApplicationWindow
+ApplicationWindow  (title: "STORM — <projectName> [•]")
 └── SplitView (horizontal)
-    ├── SplitView (vertical, width 300–600)
-    │   ├── ProjectPanel  — tree view of simulation setup nodes
-    │   └── PropertiesPanel — property editor (placeholder)
+    ├── Rectangle (width 250–650)
+    │   └── Row
+    │       ├── ProjectPanel (64 px wide) — vertical dock: General / Models / Materials / Boundaries tabs
+    │       └── PropertiesPanel — shows content for selected dock tab (placeholder)
     └── SplitView (vertical, fills remaining width)
-        ├── WorkspaceArea — tabbed: 3D View (VTK), Mesh, Results
+        ├── WorkspaceArea — TabBar: 3D View (VTK + overlay toolbar), Mesh, Results
         └── Console       — collapsible shell output log
 ```
 
-The app starts with `WelcomeScreen` overlaid (full-screen). It hides itself after setup/project selection fires the `finished` signal.
+The app starts with `WelcomeScreen` overlaid (full-screen). It hides itself after `finished` is emitted. `File → New Project` from the menu re-shows the welcome screen at the solver-selection page.
+
+### ProjectManager (`src/ProjectManager.h/cpp`)
+
+Owns the active `.foam` project file. Exposed as `ProjectManager` QML singleton in `AppConfig`.
+
+**File format** — pretty-printed JSON:
+```json
+{
+  "version": "1.0",
+  "name": "cavity_flow",
+  "solver": "simpleFoam",
+  "created": "2026-06-27T10:00:00Z",
+  "modified": "2026-06-27T10:05:00Z"
+}
+```
+
+**Key properties** (all notifiable, bindable from QML):
+- `projectName` — display name (also the stem of the `.foam` filename)
+- `filePath` — absolute path to the `.foam` file
+- `isModified` — true when unsaved changes exist (title bar shows `•`)
+- `hasProject` — true when a project is open
+
+**Key invokables**:
+- `newProject(dirPath, name, solver)` — creates `<dir>/<name>.foam` and writes initial JSON
+- `openProject(filePath)` — reads and parses an existing `.foam` file
+- `saveProject()` — overwrites current file
+- `saveProjectAs(filePath)` — writes to a new path
+- `setSolver(solver)` — updates solver and marks project modified
+
+Errors are reported via the `errorOccurred(message)` signal — QML connects to it to show a dialog.
 
 ### VTK rendering
 
@@ -77,6 +110,8 @@ The app starts with `WelcomeScreen` overlaid (full-screen). It hides itself afte
 All VTK mutations must happen on the VTK render thread via `initializeVTK` or `dispatch_async`. Camera animations run on the Qt GUI thread via `QTimer` and lerp camera position/focal/up over 30 steps, pushing each frame to VTK via `dispatch_async`.
 
 Graphics API is forced to **OpenGL** before `QGuiApplication` is created — required for VTK compatibility.
+
+The 3D View toolbar (wireframe toggle + camera preset buttons) is rendered as a transparent overlay pinned to the bottom of the VTK viewport. The overlay `Item` passes pointer events through — only the `ToolButton` children consume their own hit area.
 
 ### ShellRunner
 
@@ -95,8 +130,9 @@ Persists settings (OpenFOAM path, ParaView path, dark mode) as JSON. Call `Confi
 
 ## Currently stubbed / in progress
 
-- `ProjectPanel` tree nodes (General, Models, Materials, Boundary Conditions) are static — no real OpenFOAM file I/O yet.
-- `PropertiesPanel` content is a placeholder.
+- `ProjectPanel` dock tabs (General, Models, Materials, Boundaries) are visual only — selecting a tab shows a placeholder in `PropertiesPanel`. No real panel content yet.
+- `PropertiesPanel` content is a placeholder per tab.
 - Mesh and Results tabs in `WorkspaceArea` show placeholder text.
-- Several `ProjectViewItemModel` nodes are commented out (Solution, Results branches).
-- File → New/Open/Save Project menu items have no handlers yet.
+- `ProjectViewItemModel` / `CurrentProject` are legacy — not used by QML anymore but still registered. Plan to remove once `ProjectManager` covers all use cases.
+- `.foam` file only stores `name`, `solver`, `created`, `modified` — geometry, boundary conditions, mesh references, and run history to be added incrementally.
+- `File → Save As` dialog is wired but `File → New Project` from the menu re-uses the WelcomeScreen solver page (no standalone dialog yet).
