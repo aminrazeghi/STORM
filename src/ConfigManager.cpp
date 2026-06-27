@@ -3,7 +3,7 @@
 #include <QProcess>
 
 ConfigManager::ConfigManager(QObject *parent)
-    : QObject(parent), m_isDarkMode(false)
+    : QObject(parent), m_theme(QStringLiteral("catppuccin"))
 {
     init();
     load();
@@ -67,18 +67,18 @@ void ConfigManager::init()
     m_paraviewPath = process.readAllStandardOutput();
 }
 
-bool ConfigManager::isDarkMode() const
+QString ConfigManager::theme() const
 {
-    return m_isDarkMode;
+    return m_theme;
 }
 
-void ConfigManager::setIsDarkMode(bool isDarkMode)
+void ConfigManager::setTheme(const QString &theme)
 {
-    if (m_isDarkMode != isDarkMode) {
-        m_isDarkMode = isDarkMode;
-        emit isDarkModeChanged();
-        save();
-    }
+    if (m_theme == theme)
+        return;
+    m_theme = theme;
+    emit themeChanged();
+    save();
 }
 
 QString ConfigManager::openFoamPath() const
@@ -113,8 +113,8 @@ QString ConfigManager::validateOpenFoamPath(const QString &path) const
 
     static const QStringList kRequired = {
         QStringLiteral("blockMesh"),
-        // QStringLiteral("simpleFoam"),
-        // QStringLiteral("pimpleFoam"),
+        QStringLiteral("simpleFoam"),
+        QStringLiteral("pimpleFoam"),
         // QStringLiteral("decomposePar"),
         // QStringLiteral("checkMesh"),
         // QStringLiteral("foamToVTK"),
@@ -175,7 +175,7 @@ void ConfigManager::setParaviewPath(const QString &paraviewPath)
 void ConfigManager::save()
 {
     QJsonObject jsonObj;
-    jsonObj["isDarkMode"] = m_isDarkMode;
+    jsonObj["theme"] = m_theme;
     jsonObj["openFoamPath"] = m_openFoamPath;
     jsonObj["paraviewPath"] = m_paraviewPath;
 
@@ -197,9 +197,15 @@ void ConfigManager::load()
         QJsonDocument jsonDoc = QJsonDocument::fromJson(data);
         QJsonObject jsonObj = jsonDoc.object();
 
-        if (jsonObj.contains("isDarkMode")) {
-            m_isDarkMode = jsonObj["isDarkMode"].toBool();
-            emit isDarkModeChanged();
+        if (jsonObj.contains("theme")) {
+            m_theme = jsonObj["theme"].toString();
+            emit themeChanged();
+        } else if (jsonObj.contains("isDarkMode")) {
+            // migrate from old boolean dark-mode setting
+            m_theme = jsonObj["isDarkMode"].toBool()
+                          ? QStringLiteral("catppuccin")
+                          : QStringLiteral("catppuccin-latte");
+            emit themeChanged();
         }
         if (jsonObj.contains("openFoamPath")) {
             m_openFoamPath = jsonObj["openFoamPath"].toString();

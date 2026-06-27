@@ -61,7 +61,7 @@ Window {
             background: Rectangle { color: Style.panelColor }
 
             TabButton {
-                text: qsTr("Style")
+                text: qsTr("Theme")
                 contentItem: Text {
                     text: parent.text; font: parent.font; color: Style.textColor
                     horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
@@ -89,37 +89,113 @@ Window {
             Layout.fillHeight: true
             currentIndex: tabBar.currentIndex
 
-            // ── Style tab ─────────────────────────────────────────────────
+            // ── Theme tab ─────────────────────────────────────────────────
             Item {
-                ColumnLayout {
+                id: themeTab
+                readonly property var themes: [
+                    { id: "catppuccin",       label: "Catppuccin",       dark: true,  swatches: ["#1e1e2e","#313244","#a6e3a1","#cdd6f4"] },
+                    { id: "catppuccin-latte", label: "Catppuccin Latte", dark: false, swatches: ["#eff1f5","#e6e9ef","#40a02b","#4c4f69"] },
+                    { id: "tokyo-night",      label: "Tokyo Night",      dark: true,  swatches: ["#1a1b26","#24283b","#9ece6a","#c0caf5"] },
+                    { id: "tokyo-night-day",  label: "Tokyo Night Day",  dark: false, swatches: ["#e1e2e7","#d5d6db","#587539","#3760bf"] },
+                    { id: "dracula",          label: "Dracula",          dark: true,  swatches: ["#282a36","#383a4a","#50fa7b","#f8f8f2"] },
+                    { id: "nord",             label: "Nord",             dark: true,  swatches: ["#2e3440","#3b4252","#a3be8c","#eceff4"] },
+                    { id: "gruvbox",          label: "Gruvbox",          dark: true,  swatches: ["#282828","#3c3836","#8ec07c","#ebdbb2"] },
+                    { id: "gruvbox-light",    label: "Gruvbox Light",    dark: false, swatches: ["#fbf1c7","#ebdbb2","#79740e","#3c3836"] },
+                    { id: "solarized",        label: "Solarized",        dark: true,  swatches: ["#002b36","#073642","#859900","#93a1a1"] },
+                    { id: "solarized-light",  label: "Solarized Light",  dark: false, swatches: ["#fdf6e3","#eee8d5","#859900","#586e75"] },
+                ]
+
+                ScrollView {
                     anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 10
+                    anchors.margins: 12
+                    clip: true
 
-                    Label { text: qsTr("Theme"); font.bold: true; color: Style.textColor }
+                    Flow {
+                        width: themeTab.width - 24
+                        spacing: 10
 
-                    RadioButton {
-                        text: qsTr("Light Mode")
-                        checked: !ConfigManager.isDarkMode
-                        contentItem: Text {
-                            text: parent.text; font: parent.font; color: Style.textColor
-                            leftPadding: parent.indicator.width + parent.spacing
-                            verticalAlignment: Text.AlignVCenter
+                        Repeater {
+                            model: themeTab.themes
+
+                            delegate: Rectangle {
+                                property bool isSelected: ConfigManager.theme === modelData.id
+                                width: 148; height: 86
+                                color: modelData.swatches[0]
+                                radius: 8
+                                border.color: isSelected ? Style.highlightColor : "transparent"
+                                border.width: isSelected ? 2 : 0
+
+                                // checkmark
+                                Rectangle {
+                                    visible: isSelected
+                                    anchors.top: parent.top; anchors.right: parent.right
+                                    anchors.margins: 5
+                                    width: 18; height: 18; radius: 9
+                                    color: Style.highlightColor
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "✓"; color: "#000000"
+                                        font.pixelSize: 11; font.bold: true
+                                    }
+                                }
+
+                                Column {
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    spacing: 8
+
+                                    // colour swatches row
+                                    Row {
+                                        spacing: 5
+                                        Repeater {
+                                            model: modelData.swatches
+                                            delegate: Rectangle {
+                                                width: 20; height: 20; radius: 4
+                                                color: modelData
+                                                border.color: Qt.rgba(0,0,0,0.2)
+                                                border.width: 1
+                                            }
+                                        }
+                                    }
+
+                                    // theme name + dark/light badge
+                                    Row {
+                                        spacing: 6
+                                        Text {
+                                            text: modelData.label
+                                            color: modelData.dark ? "#ffffff" : "#1a1a1a"
+                                            font.pixelSize: 11; font.bold: true
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                        Rectangle {
+                                            width: badgeText.width + 8; height: 14; radius: 3
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            color: modelData.dark
+                                                ? Qt.rgba(0,0,0,0.35)
+                                                : Qt.rgba(1,1,1,0.45)
+                                            Text {
+                                                id: badgeText
+                                                anchors.centerIn: parent
+                                                text: modelData.dark ? "dark" : "light"
+                                                color: modelData.dark ? "#aaaaaa" : "#444444"
+                                                font.pixelSize: 9
+                                            }
+                                        }
+                                    }
+                                }
+
+                                HoverHandler { id: cardHover }
+                                Rectangle {
+                                    anchors.fill: parent; radius: parent.radius
+                                    color: cardHover.hovered && !isSelected
+                                        ? Qt.rgba(1,1,1,0.06) : "transparent"
+                                }
+                                TapHandler {
+                                    onTapped: ConfigManager.theme = modelData.id
+                                }
+                            }
                         }
-                        onToggled: { if (checked) ConfigManager.isDarkMode = false; }
                     }
-                    RadioButton {
-                        text: qsTr("Dark Mode")
-                        checked: ConfigManager.isDarkMode
-                        contentItem: Text {
-                            text: parent.text; font: parent.font; color: Style.textColor
-                            leftPadding: parent.indicator.width + parent.spacing
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        onToggled: { if (checked) ConfigManager.isDarkMode = true; }
-                    }
-
-                    Item { Layout.fillHeight: true }
                 }
             }
 

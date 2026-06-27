@@ -17,7 +17,7 @@ ApplicationWindow {
         ? "STORM — " + ProjectManager.projectName + (ProjectManager.isModified ? " •" : "")
         : "STORM"
 
-    Material.theme: ConfigManager.isDarkMode ? Material.Dark : Material.Light
+    Material.theme: Style.isDark ? Material.Dark : Material.Light
     // Material.accent: "Orange"
 
     // --- Top Menu Bar ---

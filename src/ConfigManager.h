@@ -13,7 +13,7 @@
 class ConfigManager : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(bool isDarkMode READ isDarkMode WRITE setIsDarkMode NOTIFY isDarkModeChanged)
+    Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged)
     Q_PROPERTY(QString openFoamPath READ openFoamPath WRITE setOpenFoamPath NOTIFY openFoamPathChanged)
     Q_PROPERTY(QStringList openFoamPaths READ openFoamPaths NOTIFY openFoamPathsChanged)
     Q_PROPERTY(QString paraviewPath READ paraviewPath WRITE setParaviewPath NOTIFY paraviewPathChanged)
@@ -21,8 +21,8 @@ class ConfigManager : public QObject
 public:
     explicit ConfigManager(QObject *parent = nullptr);
 
-    bool isDarkMode() const;
-    void setIsDarkMode(bool isDarkMode);
+    QString theme() const;
+    void setTheme(const QString &theme);
 
     QString openFoamPath() const;
     void setOpenFoamPath(const QString &openFoamPath);
@@ -37,14 +37,14 @@ public:
     Q_INVOKABLE QString validateOpenFoamPath(const QString &path) const;
 
 signals:
-    void isDarkModeChanged();
+    void themeChanged();
     void openFoamPathChanged();
     void openFoamPathsChanged();
     void paraviewPathChanged();
     void openFoamPathValidationFailed(const QString &error);
 
 private:
-    bool m_isDarkMode;
+    QString m_theme;
     QString m_openFoamPath;
     QStringList m_openFoamPaths;
     QString m_paraviewPath;
