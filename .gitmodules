@@ -1,0 +1,3 @@
+[submodule "third-party/inja"]
+	path = third-party/inja
+	url = https://github.com/pantor/inja

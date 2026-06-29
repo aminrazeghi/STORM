@@ -35,6 +35,9 @@ set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 enable_testing()
 add_subdirectory(tests)
 
+
+add_subdirectory(third-party)
+
 qt_add_executable(appSTORM
     src/main.cpp
     src/Application.h
@@ -108,6 +111,7 @@ endif()
 target_link_libraries(appSTORM
     PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick
     PRIVATE ${VTK_LIBRARIES}
+    PRIVATE pantor::inja
 )
 
 vtk_module_autoinit(
