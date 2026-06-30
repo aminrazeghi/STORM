@@ -61,3 +61,5 @@ _deps/
 # OS generated files
 .DS_Store
 .cache/
+
+vtk_architecture.md

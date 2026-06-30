@@ -1,24 +1,18 @@
-# Application source files
-
+# Sources for the QML module (excludes main.cpp / Application which live in qt_add_executable)
 set(APP_SOURCES
-    main.cpp
-    Application.h
-    Application.cpp
-    VtkViewport.h
-    VtkViewport.cpp
-    ShellRunner.h
-    ShellRunner.cpp
-    ConfigManager.h
-    ConfigManager.cpp
-    CurrentProject.h
-    CurrentProject.cpp
-    ProjectViewItemModel.h
-    ProjectViewItemModel.cpp
-    ReadSTL.h
-    ReadSTL.cpp
-    ProjectManager.h
-    ProjectManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ConfigManager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ConfigManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/CurrentProject.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CurrentProject.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ProjectViewItemModel.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ProjectViewItemModel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ReadSTL.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ReadSTL.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.cpp
 )
-
-# Make sources available to parent scope
 set(APP_SOURCES ${APP_SOURCES} PARENT_SCOPE)

@@ -32,6 +32,9 @@ set(QT_QML_GENERATE_QMLLS_INI ON)
 
 set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
+add_subdirectory(qml)
+add_subdirectory(src)
+
 enable_testing()
 add_subdirectory(tests)
 
@@ -50,32 +53,9 @@ qt_add_qml_module(appSTORM
     URI STORM
     VERSION 1.0
     QML_FILES
-        qml/Main.qml
-        qml/TreeItem.qml
-        qml/Console.qml
-        qml/TopMenuBar.qml
-        qml/ProjectPanel.qml
-        qml/PropertiesPanel.qml
-        qml/WorkspaceArea.qml
-        qml/Style.qml
-        qml/PreferencesDialog.qml
-        qml/AboutDialog.qml
-        qml/WelcomeScreen.qml
+        ${APP_QML_SOURCES}
     SOURCES
-        src/VtkViewport.h
-        src/VtkViewport.cpp
-        src/ReadSTL.h
-        src/ReadSTL.cpp
-        src/ShellRunner.h
-        src/ShellRunner.cpp
-        src/ConfigManager.h
-        src/ConfigManager.cpp
-        src/CurrentProject.h
-        src/CurrentProject.cpp
-        src/ProjectViewItemModel.h
-        src/ProjectViewItemModel.cpp
-        src/ProjectManager.h
-        src/ProjectManager.cpp
+        ${APP_SOURCES}
     RESOURCES
         icons/setup.png
         icons/gear.png
