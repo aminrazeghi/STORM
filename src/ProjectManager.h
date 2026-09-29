@@ -34,6 +34,8 @@ public:
     Q_INVOKABLE bool saveProjectAs(const QString &filePath);
     Q_INVOKABLE void setSolver(const QString &solver);
 
+    Q_INVOKABLE bool isDebugBuild() const;
+
 signals:
     void projectNameChanged();
     void filePathChanged();

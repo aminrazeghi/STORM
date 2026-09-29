@@ -2,6 +2,7 @@
 #define VTKVIEWPORT_H
 
 #include <QQuickVTKItem.h>
+#include <QStringList>
 #include <QTimer>
 
 #include <vtkActor.h>
@@ -16,18 +17,23 @@ public:
 
   vtkUserData initializeVTK(vtkRenderWindow *renderWindow) override;
 
-  Q_INVOKABLE void importStl(const QString &path);
+  Q_INVOKABLE void importStl(const QString &id, const QString &path);
   Q_INVOKABLE void setCameraView(const QString &view);
   Q_INVOKABLE void setWireframe(bool enable);
 
-  void addActor(vtkSmartPointer<vtkActor> actor);
+  void addActor(const QString &id, vtkSmartPointer<vtkActor> actor);
+  Q_INVOKABLE void removeActor(const QString &id);
+  Q_INVOKABLE void setActorVisible(const QString &id, bool visible);
+  Q_INVOKABLE void requestActorList();
+
+signals:
+  void actorListChanged(QStringList ids);
 
 private slots:
   void onCameraTimerTick();
 
 private:
   QTimer *m_cameraTimer = nullptr;
-  bool m_wireframe = false;
   int m_animationSteps = 30;
   int m_currentStep = 0;
 

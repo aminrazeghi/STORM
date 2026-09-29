@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Qt.labs.platform as Platform
+import QtQuick.Dialogs
 import AppConfig
 
 Window {
@@ -443,38 +443,54 @@ Window {
 
                             // editable path override
                             Label { text: "Custom path:"; color: Style.textColor; font.pixelSize: 11 }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-                                TextField {
-                                    id: foamPathField
-                                    Layout.fillWidth: true
-                                    text: basePath(ConfigManager.openFoamPath)
-                                    color: Style.white
-                                    font.pixelSize: 11
-                                    placeholderText: "/path/to/OpenFOAM-12"
-                                    background: Rectangle {
-                                        color: Style.consoleBackground
-                                        border.color: Style.panelColor; radius: 3
-                                    }
-                                    onEditingFinished: ConfigManager.openFoamPath = text
-                                    Connections {
-                                        target: ConfigManager
-                                        function onOpenFoamPathChanged() {
-                                            foamPathField.text = basePath(ConfigManager.openFoamPath);
-                                        }
-                                    }
-                                }
-                                Button {
-                                    text: qsTr("Browse…")
-                                    contentItem: Text {
-                                        text: parent.text; font: parent.font; color: Style.textColor
-                                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                                    }
-                                    background: Rectangle { color: parent.down ? Style.highlightColor : Style.panelColor; radius: 4 }
-                                    onClicked: openFoamFolderDialog.open()
-                                }
-                            }
+							ColumnLayout {
+								RowLayout {
+									Layout.fillWidth: true
+									spacing: 6
+									TextField {
+										id: foamPathField
+										Layout.fillWidth: true
+										text: basePath(ConfigManager.openFoamPath)
+										color: Style.white
+										font.pixelSize: 11
+										placeholderText: "/path/to/OpenFOAM-12"
+										background: Rectangle {
+											color: Style.consoleBackground
+											border.color: Style.panelColor; radius: 3
+										}
+										onEditingFinished: ConfigManager.openFoamPath = text
+										Connections {
+											target: ConfigManager
+											function onOpenFoamPathChanged() {
+												foamPathField.text = basePath(ConfigManager.openFoamPath);
+											}
+										}
+									}
+									Button {
+										text: qsTr("Browse…")
+										contentItem: Text {
+											text: parent.text; font: parent.font; color: Style.textColor
+											horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+										}
+										background: Rectangle { color: parent.down ? Style.highlightColor : Style.panelColor; radius: 4 }
+										onClicked: openFoamFolderDialog.open()
+									}
+								}
+								Button {
+									text: qsTr("Validate OpenFOAM Installation")
+									contentItem: Text {
+										text: parent.text; font: parent.font; color: Style.textColor
+										horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+									}
+									background: Rectangle { color: parent.down ? Style.highlightColor : Style.panelColor; radius: 4 }
+									onClicked: {
+										var error = ConfigManager.validateOpenFoamPath(ConfigManager.openFoamPath);
+										validationDialog.title = error ? qsTr("Invalid OpenFOAM Path") : qsTr("Validation Successful");
+										validationDialog.text = error || qsTr("OpenFOAM installation at \"%1\" is valid.").arg(ConfigManager.openFoamPath);
+										validationDialog.open();
+									}
+								}
+							}
 
                             Item { Layout.fillHeight: true }
                         }
@@ -601,27 +617,27 @@ Window {
     }
 
     // ── file / folder dialogs ─────────────────────────────────────────────
-    Platform.FolderDialog {
+    FolderDialog {
         id: openFoamFolderDialog
         title: qsTr("Select OpenFOAM Installation Directory")
-        folder: ConfigManager.openFoamPath
-            ? "file://" + basePath(ConfigManager.openFoamPath)
-            : Platform.StandardPaths.standardLocations(Platform.StandardPaths.HomeLocation)[0]
+        currentFolder: ConfigManager.openFoamPath
+            ? Qt.resolvedUrl(ConfigManager.openFoamPath)
+            : StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
         onAccepted: {
-            var path = folder.toString().replace(/^(file:\/{2})|(qrc:\/{2})|(http:\/{2})/, "");
+            var path = selectedFolder.toString().replace(/^(file:\/{2})|(qrc:\/{2})|(http:\/{2})/, "");
             ConfigManager.openFoamPath = path;
         }
     }
 
-    Platform.FileDialog {
+    FileDialog {
         id: paraviewFileDialog
         title: qsTr("Select ParaView Executable")
-        folder: ConfigManager.paraviewPath
-            ? "file://" + ConfigManager.paraviewPath
-            : Platform.StandardPaths.standardLocations(Platform.StandardPaths.HomeLocation)[0]
+        currentFolder: ConfigManager.paraviewPath
+            ? Qt.resolvedUrl(ConfigManager.paraviewPath)
+            : StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
         nameFilters: ["Executables (*)"]
         onAccepted: {
-            var path = file.toString().replace(/^(file:\/{2})|(qrc:\/{2})|(http:\/{2})/, "");
+            var path = selectedFile.toString().replace(/^(file:\/{2})|(qrc:\/{2})|(http:\/{2})/, "");
             ConfigManager.paraviewPath = path;
         }
     }

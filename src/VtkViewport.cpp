@@ -3,6 +3,7 @@
 
 #include <array>
 #include <vtkActor.h>
+#include <vtkAlgorithm.h>
 #include <vtkActorCollection.h>
 #include <vtkCamera.h>
 #include <vtkCameraOrientationRepresentation.h>
@@ -22,13 +23,16 @@
 #include <vtkRenderWindowInteractor.h>
 #include <vtkRenderer.h>
 #include <vtkSTLReader.h>
+#include <vtkSmartPointer.h>
 #include <vtkSphereSource.h>
 
 #include <QDebug>
 #include <QFileInfo>
+#include <QMap>
+#include <QStringList>
 
 namespace {
-// Handle mouse events
+
 class MouseInteractorHighLightActor : public vtkInteractorStyleTrackballCamera {
 public:
   static MouseInteractorHighLightActor *New();
@@ -45,20 +49,15 @@ public:
 
     int *clickPos = this->GetInteractor()->GetEventPosition();
 
-    // Pick from this location.
     vtkNew<vtkPropPicker> picker;
     picker->Pick(clickPos[0], clickPos[1], 0, this->GetDefaultRenderer());
 
-    // If we picked something before, reset its property
     if (this->LastPickedActor) {
       this->LastPickedActor->GetProperty()->DeepCopy(this->LastPickedProperty);
     }
     this->LastPickedActor = picker->GetActor();
     if (this->LastPickedActor) {
-      // Save the property of the picked actor so that we can
-      // restore it next time
       this->LastPickedProperty->DeepCopy(this->LastPickedActor->GetProperty());
-      // Highlight the picked actor by changing its properties
       this->LastPickedActor->GetProperty()->SetColor(
           colors->GetColor3d("Red").GetData());
       this->LastPickedActor->GetProperty()->SetDiffuse(1.0);
@@ -66,7 +65,6 @@ public:
       this->LastPickedActor->GetProperty()->EdgeVisibilityOn();
     }
 
-    // Forward events
     vtkInteractorStyleTrackballCamera::OnLeftButtonDown();
   }
 
@@ -76,19 +74,30 @@ private:
 };
 
 vtkStandardNewMacro(MouseInteractorHighLightActor);
+
 } // namespace
 
 namespace {
+
+struct ActorEntry {
+  vtkSmartPointer<vtkActor> actor;
+  bool visible = true;
+};
+
 struct MyVtkData : vtkObject {
   static MyVtkData *New();
   vtkTypeMacro(MyVtkData, vtkObject);
 
-  // Place all your persistant VTK objects here
   vtkSmartPointer<vtkRenderer> renderer;
-  vtkSmartPointer<vtkActor> currentActor;
+
+  bool wireframe = false;
+
+  QMap<QString, ActorEntry> actors;
+  QMap<vtkActor *, QString> actorToId;
 };
 
 vtkStandardNewMacro(MyVtkData);
+
 } // namespace
 
 QQuickVTKItem::vtkUserData
@@ -97,20 +106,13 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
 
   vtkNew<vtkNamedColors> colors;
 
-  // A renderer and render window
   vtkNew<vtkRenderer> renderer;
   renderWindow->AddRenderer(renderer);
   vtk->renderer = renderer;
 
-  // Set the custom type to use for interaction.
   vtkNew<MouseInteractorHighLightActor> style;
   style->SetDefaultRenderer(renderer);
   renderWindow->GetInteractor()->SetInteractorStyle(style);
-
-  vtkNew<vtkMinimalStandardRandomSequence> randomSequence;
-  randomSequence->SetSeed(8775070);
-
-  vtkNew<vtkConeSource> coneSource;
 
   renderer->SetBackground(colors->GetColor3d("SteelBlue").GetData());
   renderer->SetBackgroundAlpha(1.0);
@@ -118,33 +120,40 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
 }
 
 VtkViewport::VtkViewport(QQuickItem *parent) : QQuickVTKItem(parent) {
-  // Timer lives on the GUI thread - safe to create here
   m_cameraTimer = new QTimer(this);
-  m_cameraTimer->setInterval(16); // ~60 FPS
+  m_cameraTimer->setInterval(16);
   connect(m_cameraTimer, &QTimer::timeout, this,
           &VtkViewport::onCameraTimerTick);
 }
 
-void VtkViewport::addActor(vtkSmartPointer<vtkActor> actor) {
-  dispatch_async([actor](vtkRenderWindow *renderWindow, vtkUserData userData) {
+void VtkViewport::addActor(const QString &id, vtkSmartPointer<vtkActor> actor) {
+  dispatch_async([this, id, actor](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
+    if (vtk->actors.contains(id)) {
+      vtkActor *old = vtk->actors[id].actor;
+      vtk->renderer->RemoveActor(old);
+      vtk->actorToId.remove(old);
+    }
+    actor->GetProperty()->SetRepresentation(vtk->wireframe ? VTK_WIREFRAME
+                                                           : VTK_SURFACE);
     vtk->renderer->AddActor(actor);
     vtk->renderer->ResetCamera();
+    vtk->actors[id] = ActorEntry{actor};
+    vtk->actorToId[actor.Get()] = id;
     renderWindow->Render();
+    emit actorListChanged(vtk->actors.keys());
   });
 }
 
-void VtkViewport::importStl(const QString &path) {
+void VtkViewport::importStl(const QString &id, const QString &path) {
   QString filePath = path;
-  if (filePath.startsWith("file://")) {
+  if (filePath.startsWith("file://"))
     filePath = filePath.mid(7);
-  }
-  qDebug() << "importStl called with path:" << filePath;
-  // Guard against empty or non-existent file paths to avoid crashes
+
   if (filePath.isEmpty()) {
-    qWarning() << "importStl called with empty file path";
+    qWarning() << "importStl: empty path for id" << id;
     return;
   }
   QFileInfo info(filePath);
@@ -153,40 +162,85 @@ void VtkViewport::importStl(const QString &path) {
     return;
   }
 
-  dispatch_async(
-      [filePath, wireframe = m_wireframe](vtkRenderWindow *renderWindow, vtkUserData userData) {
-        qDebug() << "dispatch_async started for STL import";
-        auto *vtk = MyVtkData::SafeDownCast(userData);
-        if (!vtk) {
-          qWarning() << "vtk data is null";
-          return;
-        }
-        if (!vtk->renderer) {
-          qWarning() << "renderer is null";
-          return;
-        }
-        if (vtk->currentActor) {
-          vtk->renderer->RemoveActor(vtk->currentActor);
-        }
-        vtkNew<vtkSTLReader> reader;
-        reader->SetFileName(filePath.toStdString().c_str());
-        reader->Update();
-        vtkNew<vtkPolyDataMapper> mapper;
-        mapper->SetInputConnection(reader->GetOutputPort());
-        vtkNew<vtkActor> actor;
-        actor->SetMapper(mapper);
-        actor->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME
+  dispatch_async([this, id, filePath](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+
+    if (vtk->actors.contains(id)) {
+      vtkActor *old = vtk->actors[id].actor;
+      vtk->renderer->RemoveActor(old);
+      vtk->actorToId.remove(old);
+      vtk->actors.remove(id);
+    }
+
+    vtkNew<vtkSTLReader> reader;
+    reader->SetFileName(filePath.toStdString().c_str());
+    reader->Update();
+
+    vtkNew<vtkPolyDataMapper> mapper;
+    mapper->SetInputConnection(reader->GetOutputPort());
+
+    vtkNew<vtkActor> actor;
+    actor->SetMapper(mapper);
+    actor->GetProperty()->SetRepresentation(vtk->wireframe ? VTK_WIREFRAME
                                                            : VTK_SURFACE);
-        vtk->renderer->AddActor(actor);
-        vtk->currentActor = actor;
-        vtk->renderer->ResetCamera();
-        renderWindow->Render();
-      });
+    vtk->renderer->AddActor(actor);
+    vtk->renderer->ResetCamera();
+    vtk->actors[id] = ActorEntry{vtkSmartPointer<vtkActor>(actor)};
+    vtk->actorToId[actor.GetPointer()] = id;
+    renderWindow->Render();
+
+    emit actorListChanged(vtk->actors.keys());
+  });
 }
 
-// animateCameraTo - called from the GUI thread.
-// dispatch_async blocks the GUI thread while the lambda runs, so writing back
-// to member variables from within the lambda is safe.
+void VtkViewport::removeActor(const QString &id) {
+  dispatch_async([this, id](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer || !vtk->actors.contains(id))
+      return;
+    vtkActor *actor = vtk->actors[id].actor;
+    vtk->renderer->RemoveActor(actor);
+    vtk->actorToId.remove(actor);
+    vtk->actors.remove(id);
+    renderWindow->Render();
+    emit actorListChanged(vtk->actors.keys());
+  });
+}
+
+void VtkViewport::setActorVisible(const QString &id, bool visible) {
+  dispatch_async([id, visible](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->actors.contains(id))
+      return;
+    vtk->actors[id].visible = visible;
+    vtk->actors[id].actor->SetVisibility(visible ? 1 : 0);
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::requestActorList() {
+  dispatch_async([this](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk) return;
+    emit actorListChanged(vtk->actors.keys());
+  });
+}
+
+void VtkViewport::setWireframe(bool enable) {
+  dispatch_async([enable](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtk->wireframe = enable;
+    for (auto &entry : vtk->actors)
+      entry.actor->GetProperty()->SetRepresentation(enable ? VTK_WIREFRAME
+                                                           : VTK_SURFACE);
+    renderWindow->Render();
+  });
+}
+
 void VtkViewport::animateCameraTo(const double targetPos[3],
                                   const double targetFocal[3],
                                   const double targetViewUp[3],
@@ -199,8 +253,6 @@ void VtkViewport::animateCameraTo(const double targetPos[3],
   m_targetScale = targetScale;
   m_currentStep = 0;
 
-  // Read start camera state from VTK thread. GUI thread is blocked during this
-  // lambda, so writing to member vars is safe. Then queue the timer start.
   dispatch_async([this](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
@@ -210,15 +262,10 @@ void VtkViewport::animateCameraTo(const double targetPos[3],
     camera->GetFocalPoint(m_startFocal);
     camera->GetViewUp(m_startViewUp);
     m_startScale = camera->GetParallelScale();
-    // Queue timer start on the GUI thread (cannot call start() from here
-    // directly as QTimer is not thread-safe from the VTK render thread).
     QMetaObject::invokeMethod(m_cameraTimer, "start", Qt::QueuedConnection);
   });
 }
 
-// setStandardView - called from the GUI thread.
-// Uses dispatch_async to read bounds + camera start state, computes targets,
-// then queues the animation start.
 void VtkViewport::setStandardView(double posX, double posY, double posZ,
                                   double upX, double upY, double upZ) {
   dispatch_async([this, posX, posY, posZ, upX, upY, upZ](vtkRenderWindow *,
@@ -227,7 +274,6 @@ void VtkViewport::setStandardView(double posX, double posY, double posZ,
     if (!vtk || !vtk->renderer)
       return;
 
-    // Read bounds and start-camera state (GUI thread is blocked here)
     double bounds[6] = {};
     vtk->renderer->ComputeVisiblePropBounds(bounds);
     auto *camera = vtk->renderer->GetActiveCamera();
@@ -239,7 +285,6 @@ void VtkViewport::setStandardView(double posX, double posY, double posZ,
     double center[3] = {(bounds[0] + bounds[1]) * 0.5,
                         (bounds[2] + bounds[3]) * 0.5,
                         (bounds[4] + bounds[5]) * 0.5};
-    // Use full bounding-box diagonal (corners 0,1,2 to 3,4,5)
     double diag = vtkMath::Distance2BetweenPoints(&bounds[0], &bounds[3]);
     diag = std::sqrt(diag);
     double distance = 3.0 * diag;
@@ -255,13 +300,11 @@ void VtkViewport::setStandardView(double posX, double posY, double posZ,
     m_targetScale = diag * 0.6;
     m_currentStep = 0;
 
-    // Queue timer start on GUI thread
     QMetaObject::invokeMethod(m_cameraTimer, "start", Qt::QueuedConnection);
   });
 }
 
 void VtkViewport::setCameraView(const QString &view) {
-  // All branches now use setStandardView (GUI thread, no dispatch_async)
   if (view == "front")
     setStandardView(0, 0, 1, 0, 1, 0);
   else if (view == "back")
@@ -276,7 +319,6 @@ void VtkViewport::setCameraView(const QString &view) {
     setStandardView(0, -1, 0, 0, 0, -1);
 }
 
-// GUI timer tick: interpolates camera state and pushes it to the VTK thread.
 void VtkViewport::onCameraTimerTick() {
   m_currentStep++;
   if (m_currentStep > m_animationSteps) {
@@ -285,10 +327,8 @@ void VtkViewport::onCameraTimerTick() {
   }
 
   double t = static_cast<double>(m_currentStep) / m_animationSteps;
-  // Ease in-out: smooth step
   t = t * t * (3.0 - 2.0 * t);
 
-  // Interpolated values (captured by value into the lambda)
   double pos[3], focal[3], viewUp[3];
   for (int i = 0; i < 3; ++i) {
     pos[i] = m_startPos[i] + t * (m_targetPos[i] - m_startPos[i]);
@@ -312,22 +352,6 @@ void VtkViewport::onCameraTimerTick() {
     camera->SetViewUp(aViewUp[0], aViewUp[1], aViewUp[2]);
     camera->SetParallelScale(scale);
     vtk->renderer->ResetCameraClippingRange();
-    renderWindow->Render();
-  });
-}
-
-void VtkViewport::setWireframe(bool enable) {
-  m_wireframe = enable;
-  dispatch_async([enable](vtkRenderWindow *renderWindow, vtkUserData userData) {
-    auto *vtk = MyVtkData::SafeDownCast(userData);
-    if (!vtk || !vtk->renderer)
-      return;
-    vtkActorCollection *actors = vtk->renderer->GetActors();
-    actors->InitTraversal();
-    while (vtkActor *actor = actors->GetNextActor()) {
-      actor->GetProperty()->SetRepresentation(enable ? VTK_WIREFRAME
-                                                     : VTK_SURFACE);
-    }
     renderWindow->Render();
   });
 }

@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <qevent.h>
 
 static const QString kVersion = QStringLiteral("1.0");
 
@@ -49,9 +50,20 @@ bool ProjectManager::newProject(const QString &dirPath,
 }
 
 bool ProjectManager::openProject(const QString &filePath) {
-    QFile f(filePath);
+	// for debugging: using a predefined dummy project:
+	QString projectFilePath;
+	if (filePath == "dummy") {
+		projectFilePath = "/tmp/testProject/testProject.foam";
+		QDir dir;
+		if (dir.mkpath("/tmp/testProject/")) {
+			writeToFile(projectFilePath);
+		}
+	} else {
+		projectFilePath = filePath;
+	}
+    QFile f(projectFilePath);
     if (!f.open(QIODevice::ReadOnly)) {
-        emit errorOccurred(QStringLiteral("Cannot open file: ") + filePath);
+        emit errorOccurred(QStringLiteral("Cannot open file: ") + projectFilePath);
         return false;
     }
     QJsonParseError err;
@@ -65,7 +77,7 @@ bool ProjectManager::openProject(const QString &filePath) {
     if (!fromJson(doc.object()))
         return false;
 
-    m_filePath = filePath;
+    m_filePath = projectFilePath;
     m_modified = false;
 
     emit projectNameChanged();
@@ -111,6 +123,14 @@ void ProjectManager::setSolver(const QString &solver) {
     m_solver = solver;
     emit solverChanged();
     markModified();
+}
+
+bool ProjectManager::isDebugBuild() const {
+#ifdef QT_DEBUG
+		return true;
+#else
+		return false;
+#endif // QT_DEBUG
 }
 
 // --- private ---

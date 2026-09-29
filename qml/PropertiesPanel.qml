@@ -4,16 +4,41 @@ import QtQuick.Layouts
 import "."
 
 Rectangle {
+    id: root
     color: Style.backgroundColor
 
     property string currentTab: ""
+    property var vtkViewport: null
 
     readonly property var tabTitles: ({
         "general":    "General",
+        "geometry":    "Geometry",
         "models":     "Models",
         "materials":  "Materials",
         "boundaries": "Boundary Conditions",
     })
+
+    ListModel { id: actorModel }
+
+    function updateActorList(ids) {
+        console.log("[DBG] PropertiesPanel.updateActorList called, ids=", JSON.stringify(ids))
+        var vis = {}
+        for (var i = 0; i < actorModel.count; i++)
+            vis[actorModel.get(i).actorId] = actorModel.get(i).visible
+        actorModel.clear()
+        for (var j = 0; j < ids.length; j++)
+            actorModel.append({
+                actorId: ids[j],
+                visible: vis.hasOwnProperty(ids[j]) ? vis[ids[j]] : true
+            })
+        console.log("[DBG] PropertiesPanel.updateActorList done, actorModel.count=", actorModel.count)
+    }
+
+    onCurrentTabChanged: {
+        console.log("[DBG] PropertiesPanel.onCurrentTabChanged:", currentTab, "vtkViewport=", root.vtkViewport)
+        if (currentTab === "geometry" && root.vtkViewport)
+            root.vtkViewport.requestActorList()
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -35,19 +60,152 @@ Rectangle {
             }
         }
 
-        ScrollView {
+        StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
+            currentIndex: currentTab === "geometry" ? 0 : 1
 
-            Text {
-                padding: 12
-                text: currentTab !== ""
-                    ? (tabTitles[currentTab] ?? currentTab) + " panel coming soon"
-                    : "Select a section from the dock"
-                color: Style.textColor
-                font.pixelSize: 11
-                wrapMode: Text.Wrap
+            // ── General tab: geometry actor list ──────────────────────────
+            ColumnLayout {
+                spacing: 0
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 28
+                    color: Style.panelColor
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 4
+
+                        Text {
+                            text: "Geometry"
+                            font.pixelSize: 11
+                            font.bold: true
+                            color: Style.textColor
+                            Layout.fillWidth: true
+                        }
+
+                        ToolButton {
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            ToolTip.text: "Refresh list"
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 400
+                            onClicked: if (root.vtkViewport) root.vtkViewport.requestActorList()
+                            contentItem: Text {
+                                text: "↺"
+                                font.pixelSize: 14
+                                color: Style.textColor
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                radius: 4
+                                color: parent.hovered ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
+                            }
+                        }
+                    }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    ListView {
+                        id: actorListView
+                        anchors.fill: parent
+                        clip: true
+                        model: actorModel
+                        visible: actorModel.count > 0
+
+                        delegate: Rectangle {
+                            width: actorListView.width
+                            height: 34
+                            color: index % 2 === 0 ? Style.backgroundColor
+                                                   : Qt.rgba(0, 0, 0, 0.08)
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 4
+                                spacing: 4
+
+                                CheckBox {
+                                    checked: model.visible
+                                    implicitWidth: 28
+                                    implicitHeight: 28
+                                    ToolTip.text: model.visible ? "Hide" : "Show"
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 400
+                                    onToggled: {
+                                        actorModel.setProperty(index, "visible", checked)
+                                        if (root.vtkViewport)
+                                            root.vtkViewport.setActorVisible(model.actorId, checked)
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: model.actorId
+                                    font.pixelSize: 11
+                                    color: model.visible ? Style.white : Style.textColor
+                                    elide: Text.ElideRight
+                                }
+
+                                ToolButton {
+                                    implicitWidth: 28
+                                    implicitHeight: 28
+                                    ToolTip.text: "Remove"
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 400
+                                    onClicked: {
+                                        if (root.vtkViewport)
+                                            root.vtkViewport.removeActor(model.actorId)
+                                    }
+                                    contentItem: Text {
+                                        text: "✕"
+                                        font.pixelSize: 12
+                                        color: "#e06c75"
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    background: Rectangle {
+                                        radius: 4
+                                        color: parent.hovered
+                                            ? Qt.rgba(0.88, 0.42, 0.46, 0.15)
+                                            : "transparent"
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: actorModel.count === 0
+                        text: "No geometry loaded.\nImport an STL to begin."
+                        horizontalAlignment: Text.AlignHCenter
+                        color: Style.textColor
+                        font.pixelSize: 11
+                    }
+                }
+            }
+
+            // ── Placeholder for all other tabs ────────────────────────────
+            ScrollView {
+                clip: true
+
+                Text {
+                    padding: 12
+                    text: currentTab !== "" && currentTab !== "general"
+                        ? (tabTitles[currentTab] ?? currentTab) + " panel coming soon"
+                        : "Select a section from the dock"
+                    color: Style.textColor
+                    font.pixelSize: 11
+                    wrapMode: Text.Wrap
+                }
             }
         }
     }

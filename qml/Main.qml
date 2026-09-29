@@ -69,6 +69,7 @@ ApplicationWindow {
                     id: propertiesPanel
                     width: parent.width - projectDock.width - 1
                     height: parent.height
+                    vtkViewport: workspaceArea.vtkViewport
                 }
             }
         }
@@ -101,6 +102,14 @@ ApplicationWindow {
         visible: true // Default to visible, logic below will adjust
         onFinished: {
             visible = false;
+        }
+    }
+
+    Connections {
+        target: workspaceArea.vtkViewport
+        function onActorListChanged(ids) {
+            console.log("[DBG] Main: onActorListChanged received, ids=", JSON.stringify(ids))
+            propertiesPanel.updateActorList(ids)
         }
     }
 

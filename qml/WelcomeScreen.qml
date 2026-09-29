@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Qt.labs.platform as Platform
+import QtCore
 import AppConfig
 
 Rectangle {
@@ -201,7 +201,17 @@ Rectangle {
                             radius: 8
                             border.color: Style.headerColor
                         }
-                        onClicked: openFoamFileDialog.open()
+						onClicked:
+						{
+							if(ProjectManager.isDebugBuild()) {
+								console.log("debug build");
+								if (ProjectManager.openProject("dummy")) {
+									root.finished();
+								}
+							} else {
+								openFoamFileDialog.open()
+							}
+						}
                     }
                 }
             }
@@ -403,12 +413,12 @@ Rectangle {
         }
     }
 
-    Platform.FolderDialog {
+    FolderDialog {
         id: projectFolderDialog
         title: qsTr("Select New Project Folder")
-        folder: Platform.StandardPaths.standardLocations(Platform.StandardPaths.HomeLocation)[0]
+        currentFolder: StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
         onAccepted: {
-            var path = folder.toString();
+            var path = selectedFolder.toString();
             path = path.replace(/^(file:\/{2})|(qrc:\/{2})|(http:\/{2})/, "");
 
             // Validate that the path is not empty and exists
@@ -431,24 +441,24 @@ Rectangle {
         }
     }
 
-    Platform.FolderDialog {
+    FolderDialog {
         id: openFoamFolderDialog
         title: qsTr("Select OpenFOAM Installation Directory")
-        folder: ConfigManager.openFoamPath ? "file://" + ConfigManager.openFoamPath : Platform.StandardPaths.standardLocations(Platform.StandardPaths.HomeLocation)[0]
+        currentFolder: ConfigManager.openFoamPath ? "file://" + ConfigManager.openFoamPath : StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
         onAccepted: {
-            var path = folder.toString();
+            var path = selectedFolder.toString();
             path = path.replace(/^(file:\/{2})|(qrc:\/{2})|(http:\/{2})/, "");
             ConfigManager.openFoamPath = path;
         }
     }
 
-    Platform.FileDialog {
+    FileDialog {
         id: paraviewFileDialog
         title: qsTr("Select ParaView Executable")
-        folder: ConfigManager.paraviewPath ? "file://" + ConfigManager.paraviewPath : Platform.StandardPaths.standardLocations(Platform.StandardPaths.HomeLocation)[0]
+        currentFolder: ConfigManager.paraviewPath ? "file://" + ConfigManager.paraviewPath : StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
         nameFilters: ["Executables (*)"]
         onAccepted: {
-            var path = file.toString();
+            var path = selectedFile.toString();
             path = path.replace(/^(file:\/{2})|(qrc:\/{2})|(http:\/{2})/, "");
             ConfigManager.paraviewPath = path;
         }

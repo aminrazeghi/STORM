@@ -11,6 +11,7 @@ Rectangle {
 
     readonly property var tabs: [
         { id: "general",    label: "General",    icon: "../icons/gear.png" },
+        { id: "geometry",   label: "Geometry",   icon: "../icons/vectors.png" },
         { id: "models",     label: "Models",     icon: "../icons/tech.png" },
         { id: "materials",  label: "Materials",  icon: "../icons/material.png" },
         { id: "boundaries", label: "Boundaries", icon: "../icons/setup.png" },
