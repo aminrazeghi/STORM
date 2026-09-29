@@ -1,5 +1,6 @@
 
 #include "VtkViewport.h"
+#include "Logger.h"
 
 #include <array>
 #include <vtkActor.h>
@@ -15,6 +16,7 @@
 #include <vtkNamedColors.h>
 #include <vtkNew.h>
 #include <vtkObjectFactory.h>
+#include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProp.h>
 #include <vtkPropPicker.h>
@@ -153,14 +155,15 @@ void VtkViewport::importStl(const QString &id, const QString &path) {
     filePath = filePath.mid(7);
 
   if (filePath.isEmpty()) {
-    qWarning() << "importStl: empty path for id" << id;
+    Logger::error(QStringLiteral("STL import failed: empty path for '%1'").arg(id));
     return;
   }
   QFileInfo info(filePath);
   if (!info.exists() || !info.isFile()) {
-    qWarning() << "importStl: file does not exist:" << filePath;
+    Logger::error(QStringLiteral("STL import failed: file does not exist: ") + filePath);
     return;
   }
+  Logger::info(QStringLiteral("Importing STL '%1' from %2").arg(id, filePath));
 
   dispatch_async([this, id, filePath](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
@@ -178,6 +181,15 @@ void VtkViewport::importStl(const QString &id, const QString &path) {
     reader->SetFileName(filePath.toStdString().c_str());
     reader->Update();
 
+    vtkPolyData *polyData = reader->GetOutput();
+    if (reader->GetErrorCode() != 0 || !polyData ||
+        polyData->GetNumberOfPoints() == 0) {
+      Logger::error(QStringLiteral("STL import failed: could not read ") + filePath);
+      renderWindow->Render();
+      emit actorListChanged(vtk->actors.keys());
+      return;
+    }
+
     vtkNew<vtkPolyDataMapper> mapper;
     mapper->SetInputConnection(reader->GetOutputPort());
 
@@ -190,6 +202,15 @@ void VtkViewport::importStl(const QString &id, const QString &path) {
     vtk->actors[id] = ActorEntry{vtkSmartPointer<vtkActor>(actor)};
     vtk->actorToId[actor.GetPointer()] = id;
     renderWindow->Render();
+
+    double b[6];
+    polyData->GetBounds(b);
+    Logger::info(QStringLiteral("STL '%1' imported: %2 points, %3 triangles, "
+                                "bounds [%4, %5] x [%6, %7] x [%8, %9]")
+                     .arg(id)
+                     .arg(polyData->GetNumberOfPoints())
+                     .arg(polyData->GetNumberOfCells())
+                     .arg(b[0]).arg(b[1]).arg(b[2]).arg(b[3]).arg(b[4]).arg(b[5]));
 
     emit actorListChanged(vtk->actors.keys());
   });

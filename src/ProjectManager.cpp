@@ -1,4 +1,5 @@
 #include "ProjectManager.h"
+#include "Logger.h"
 
 #include <QDir>
 #include <QFile>
@@ -8,7 +9,11 @@
 
 static const QString kVersion = QStringLiteral("1.0");
 
-ProjectManager::ProjectManager(QObject *parent) : QObject(parent) {}
+ProjectManager::ProjectManager(QObject *parent) : QObject(parent) {
+    // Every reported error also shows up in the Console widget
+    connect(this, &ProjectManager::errorOccurred, this,
+            [](const QString &message) { Logger::error(message); });
+}
 
 ProjectManager &ProjectManager::instance() {
     static ProjectManager inst;
@@ -29,6 +34,8 @@ bool ProjectManager::newProject(const QString &dirPath,
     }
 
     const QString path = dir.filePath(name.trimmed() + QStringLiteral(".foam"));
+    Logger::info(QStringLiteral("Creating project '%1' (solver: %2) in %3")
+                     .arg(name.trimmed(), solver, dir.absolutePath()));
 
     m_projectName = name.trimmed();
     m_solver      = solver;
@@ -46,6 +53,7 @@ bool ProjectManager::newProject(const QString &dirPath,
     emit solverChanged();
     emit isModifiedChanged();
     emit projectOpened();
+    Logger::info(QStringLiteral("Project created: ") + path);
     return true;
 }
 
@@ -61,6 +69,7 @@ bool ProjectManager::openProject(const QString &filePath) {
 	} else {
 		projectFilePath = filePath;
 	}
+    Logger::info(QStringLiteral("Opening project: ") + projectFilePath);
     QFile f(projectFilePath);
     if (!f.open(QIODevice::ReadOnly)) {
         emit errorOccurred(QStringLiteral("Cannot open file: ") + projectFilePath);
@@ -85,6 +94,8 @@ bool ProjectManager::openProject(const QString &filePath) {
     emit solverChanged();
     emit isModifiedChanged();
     emit projectOpened();
+    Logger::info(QStringLiteral("Project '%1' opened (solver: %2)")
+                     .arg(m_projectName, m_solver));
     return true;
 }
 
@@ -99,6 +110,7 @@ bool ProjectManager::saveProject() {
     m_modified = false;
     emit isModifiedChanged();
     emit projectSaved();
+    Logger::info(QStringLiteral("Project saved: ") + m_filePath);
     return true;
 }
 
@@ -114,6 +126,7 @@ bool ProjectManager::saveProjectAs(const QString &filePath) {
         emit filePathChanged();
     emit isModifiedChanged();
     emit projectSaved();
+    Logger::info(QStringLiteral("Project saved as: ") + filePath);
     return true;
 }
 

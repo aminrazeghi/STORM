@@ -54,6 +54,8 @@ void ShellRunner::stop() {
   }
 }
 
+void ShellRunner::appendLog(const QString &text) { appendText(text); }
+
 void ShellRunner::clear() {
   m_output.clear();
   emit outputChanged();

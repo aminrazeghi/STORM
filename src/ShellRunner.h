@@ -36,6 +36,9 @@ public:
   /** Clear accumulated output. */
   Q_INVOKABLE void clear();
 
+  /** Append a log line (e.g. from Logger) to the console output. */
+  Q_INVOKABLE void appendLog(const QString &text);
+
 signals:
   void outputChanged();
   void runningChanged();

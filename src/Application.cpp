@@ -8,6 +8,7 @@
 #include <QVTKRenderWindowAdapter.h>
 
 #include "ConfigManager.h"
+#include "Logger.h"
 #include "CurrentProject.h"
 #include "ProjectManager.h"
 #include "ProjectViewItemModel.h"
@@ -65,6 +66,9 @@ void Application::registerQmlTypes() {
       "ShellRunner", 1, 0, "ShellRunner",
       [](QQmlEngine *engine, QJSEngine *) -> QObject * {
         auto *runner = new ShellRunner(engine);
+        // Route application log messages into the Console widget
+        QObject::connect(&Logger::instance(), &Logger::messageLogged, runner,
+                         &ShellRunner::appendLog);
         return runner;
       });
 
