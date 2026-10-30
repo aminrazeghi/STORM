@@ -28,7 +28,7 @@ cmake --build build/localvtk
 ./build/localvtk/appSTORM
 ```
 
-The `localvtk` preset expects Qt6 and VTK installed under `~/.local`. `compile_commands.json` is symlinked to `build/localvtk/compile_commands.json` for IDE tooling.
+`CMakePresets.json` holds the shared `debug` and `release` presets. `localvtk` is a personal preset in the untracked `CMakeUserPresets.json`; it inherits `debug` and expects Qt6 and VTK installed under `~/.local`. Without it, use `cmake --preset debug -DCMAKE_PREFIX_PATH=<prefix>`. `compile_commands.json` is symlinked to `build/localvtk/compile_commands.json` for IDE tooling.
 
 ## Project layout
 

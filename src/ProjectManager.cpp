@@ -5,7 +5,6 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <qevent.h>
 
 static const QString kVersion = QStringLiteral("1.0");
 
