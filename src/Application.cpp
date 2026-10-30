@@ -69,6 +69,14 @@ void Application::registerQmlTypes() {
         // Route application log messages into the Console widget
         QObject::connect(&Logger::instance(), &Logger::messageLogged, runner,
                          &ShellRunner::appendLog);
+        // OpenFOAM programs run in the installation chosen in Preferences
+        auto *config =
+            engine->singletonInstance<ConfigManager *>("AppConfig", "ConfigManager");
+        runner->setFoamBashrc(config->openFoamPath());
+        QObject::connect(config, &ConfigManager::openFoamPathChanged, runner,
+                         [runner, config] {
+                           runner->setFoamBashrc(config->openFoamPath());
+                         });
         return runner;
       });
 

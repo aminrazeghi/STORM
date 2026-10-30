@@ -16,5 +16,7 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Logger.h
     ${CMAKE_CURRENT_SOURCE_DIR}/Logger.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamEnvironment.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamEnvironment.cpp
 )
 set(APP_SOURCES ${APP_SOURCES} PARENT_SCOPE)

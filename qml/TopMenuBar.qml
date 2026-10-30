@@ -196,6 +196,10 @@ MenuBar {
             text: qsTr("Run 'cat ~/.zshrc'")
             onTriggered: ShellRunner.run("sleep 2; cat ~/.zshrc")
         }
+        MenuItem {
+            text: qsTr("Check OpenFOAM")
+            onTriggered: ShellRunner.runFoam("blockMesh", ["-help"])
+        }
     }
     Menu {
         title: qsTr("Help")
