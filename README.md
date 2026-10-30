@@ -1,6 +1,6 @@
-# STORM ( Simulation Toolkit for OpenFOAM Runs and Monitoring )
+# Ryujin
 
-STORM is a GUI for OpenFOAM.
+Ryujin (previously known as STORM) is a GUI for OpenFOAM. The name comes from Ryūjin, the Japanese dragon god symbolizing the power of the ocean.
 
 
 # TODOs:

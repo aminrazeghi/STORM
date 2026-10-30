@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(STORM VERSION 0.1 LANGUAGES CXX C)
+project(Ryujin VERSION 0.1 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,16 +41,16 @@ add_subdirectory(tests)
 
 add_subdirectory(third-party)
 
-qt_add_executable(appSTORM
+qt_add_executable(appRyujin
     src/main.cpp
     src/Application.h
     src/Application.cpp
 )
 
-target_include_directories(appSTORM PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(appRyujin PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
-qt_add_qml_module(appSTORM
-    URI STORM
+qt_add_qml_module(appRyujin
+    URI Ryujin
     VERSION 1.0
     QML_FILES
         ${APP_QML_SOURCES}
@@ -72,7 +72,7 @@ qt_add_qml_module(appSTORM
         icons/wireframe.png
 )
 
-set_target_properties(appSTORM PROPERTIES
+set_target_properties(appRyujin PROPERTIES
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     MACOSX_BUNDLE TRUE
@@ -80,27 +80,27 @@ set_target_properties(appSTORM PROPERTIES
 )
 
 if(WIN32)
-    set_target_properties(appSTORM PROPERTIES
+    set_target_properties(appRyujin PROPERTIES
         VS_DEBUGGER_ENVIRONMENT "PATH=%PATH%;${VTK_DIR}/Bin/Debug;${QT_TOP}/bin;${QT_TOP}/plugins/platforms"
         LINK_FLAGS_DEBUG "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
         LINK_FLAGS_RELEASE "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
     )
-    set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT appSTORM)
+    set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT appRyujin)
 endif()
 
-target_link_libraries(appSTORM
+target_link_libraries(appRyujin
     PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick
     PRIVATE ${VTK_LIBRARIES}
     PRIVATE pantor::inja
 )
 
 vtk_module_autoinit(
-    TARGETS appSTORM
+    TARGETS appRyujin
     MODULES ${VTK_LIBRARIES}
 )
 
 include(GNUInstallDirs)
-install(TARGETS appSTORM
+install(TARGETS appRyujin
     BUNDLE DESTINATION .
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}

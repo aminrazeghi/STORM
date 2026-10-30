@@ -222,7 +222,7 @@ MenuBar {
     FileDialog {
         id: openProjectDialog
         title: qsTr("Open Project")
-        nameFilters: ["STORM project files (*.foam)", "All files (*)"]
+        nameFilters: ["Ryujin project files (*.foam)", "All files (*)"]
         onAccepted: {
             var path = selectedFile.toString().replace(/^file:\/\//, "");
             ProjectManager.openProject(path);
@@ -233,7 +233,7 @@ MenuBar {
         id: saveProjectAsDialog
         title: qsTr("Save Project As")
         fileMode: FileDialog.SaveFile
-        nameFilters: ["STORM project files (*.foam)", "All files (*)"]
+        nameFilters: ["Ryujin project files (*.foam)", "All files (*)"]
         defaultSuffix: "foam"
         onAccepted: {
             var path = selectedFile.toString().replace(/^file:\/\//, "");

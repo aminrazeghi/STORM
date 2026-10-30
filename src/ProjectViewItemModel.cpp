@@ -4,14 +4,14 @@
 void ProjectViewItemModel::setup(QStandardItemModel *model) {
   QStandardItem *root = model->invisibleRootItem();
 
-  QStandardItem *setup = createNode("Setup", "qrc:/qt/qml/STORM/icons/setup.png");
+  QStandardItem *setup = createNode("Setup", "qrc:/qt/qml/Ryujin/icons/setup.png");
   root->appendRow(setup);
 
-  setup->appendRow(createNode("General", "qrc:/qt/qml/STORM/icons/gear.png"));
-  setup->appendRow(createNode("Models", "qrc:/qt/qml/STORM/icons/tech.png"));
-  setup->appendRow(createNode("Materials", "qrc:/qt/qml/STORM/icons/material.png"));
+  setup->appendRow(createNode("General", "qrc:/qt/qml/Ryujin/icons/gear.png"));
+  setup->appendRow(createNode("Models", "qrc:/qt/qml/Ryujin/icons/tech.png"));
+  setup->appendRow(createNode("Materials", "qrc:/qt/qml/Ryujin/icons/material.png"));
   // setup->appendRow(createNode("Cell Zone Conditions", "cube"));
-  setup->appendRow(createNode("Boundary Conditions", "qrc:/qt/qml/STORM/icons/vectors.png"));
+  setup->appendRow(createNode("Boundary Conditions", "qrc:/qt/qml/Ryujin/icons/vectors.png"));
   // setup->appendRow(createNode("Mesh Interfaces", "grid_on"));
   // setup->appendRow(createNode("Dynamic Mesh", "refresh"));
   // setup->appendRow(createNode("Reference Values", "book"));

@@ -25,7 +25,7 @@ Application::Application(int argc, char *argv[])
 
   m_app = new QGuiApplication(argc, argv);
 
-  m_app->setDesktopFileName("STORM");
+  m_app->setDesktopFileName("Ryujin");
 
   m_engine = new QQmlApplicationEngine();
 
@@ -96,5 +96,5 @@ void Application::setupQmlEngine() {
       m_engine, &QQmlApplicationEngine::objectCreationFailed, m_app,
       []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
 
-  m_engine->loadFromModule("STORM", "Main");
+  m_engine->loadFromModule("Ryujin", "Main");
 }

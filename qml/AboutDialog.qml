@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 Window {
     id: aboutWindow
-    title: qsTr("About STORM")
+    title: qsTr("About Ryujin")
     width: 500
     height: 300
     minimumWidth: 400
@@ -29,7 +29,7 @@ Window {
         }
 
         Label {
-            text: "STORM"
+            text: "Ryujin"
             font.pixelSize: 24
             font.bold: true
             color: Style.textColor
@@ -37,7 +37,7 @@ Window {
         }
 
         Label {
-            text: "Simulation Toolkit for OpenFOAM Runs and Monitoring"
+            text: "A desktop GUI for OpenFOAM simulations\nPreviously known as STORM"
             font.pixelSize: 14
             color: Style.textColor
             Layout.alignment: Qt.AlignHCenter

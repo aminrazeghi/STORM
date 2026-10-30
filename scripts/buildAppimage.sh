@@ -38,7 +38,7 @@ export NO_STRIP=1
 export EXTRA_QT_PLUGINS=
 ./linuxdeploy-x86_64.AppImage \
 --appdir AppDir \
--d ../linux_build/STORM.desktop \
--i ../linux_build/STORM.png \
+-d ../linux_build/Ryujin.desktop \
+-i ../linux_build/Ryujin.png \
 --plugin qt \
 --output appimage

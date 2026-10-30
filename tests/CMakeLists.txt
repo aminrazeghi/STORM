@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(stormTests LANGUAGES CXX)
+project(ryujinTests LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,21 +20,24 @@ find_package(Qt6 REQUIRED COMPONENTS Core)
 qt_standard_project_setup()
 
 # ── Test executable ───────────────────────────────────────────────────────────
-# We compile ShellRunner.cpp directly so the test binary has no dependency on
+# We compile the classes under test directly so the test binary has no dependency on
 # the main app target.
-qt_add_executable(stormTests
+qt_add_executable(ryujinTests
     ShellRunnerTest.cpp
+    ConfigManagerTest.cpp
     ${CMAKE_SOURCE_DIR}/src/ShellRunner.h
     ${CMAKE_SOURCE_DIR}/src/ShellRunner.cpp
+    ${CMAKE_SOURCE_DIR}/src/ConfigManager.h
+    ${CMAKE_SOURCE_DIR}/src/ConfigManager.cpp
 )
 
-target_include_directories(stormTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(ryujinTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
-target_link_libraries(stormTests
+target_link_libraries(ryujinTests
     PRIVATE GTest::gtest_main
     PRIVATE Qt6::Core
 )
 
 # ── CTest discovery ───────────────────────────────────────────────────────────
 include(GoogleTest)
-gtest_discover_tests(stormTests)
+gtest_discover_tests(ryujinTests)

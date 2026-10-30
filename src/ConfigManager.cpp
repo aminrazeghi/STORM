@@ -11,12 +11,21 @@ ConfigManager::ConfigManager(QObject *parent)
 
 void ConfigManager::init()
 {
-    QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/STORM";
+    const QString configRoot = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
+    QString configDir = configRoot + "/Ryujin";
     QDir dir(configDir);
     if (!dir.exists()) {
         dir.mkpath(".");
     }
     m_configFilePath = configDir + "/config.json";
+
+    // The app was previously named STORM: carry existing settings over once
+    if (!QFile::exists(m_configFilePath)) {
+        const QString legacyConfig = configRoot + "/STORM/config.json";
+        if (QFile::exists(legacyConfig)) {
+            QFile::copy(legacyConfig, m_configFilePath);
+        }
+    }
 
 
     // check if openfoam exits in ~/OpenFOAM/OpenFOAM-{version_number=v2312 or v2406 or v2412 or v2506 or v2512}/etc/bashrc or /usr/lib/openfoam/openfoam{version number} or ~/OpenFOAM/OpenFOAM-{version_number=10,11,12,13}

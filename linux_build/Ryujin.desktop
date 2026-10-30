@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ryujin
+Comment=Desktop GUI for OpenFOAM simulations
+Exec=Ryujin
+Icon=Ryujin
+Categories=Science;Engineering;
+Terminal=false

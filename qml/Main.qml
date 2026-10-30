@@ -14,8 +14,8 @@ ApplicationWindow {
     height: 700
     visible: true
     title: ProjectManager.hasProject
-        ? "STORM — " + ProjectManager.projectName + (ProjectManager.isModified ? " •" : "")
-        : "STORM"
+        ? "Ryujin — " + ProjectManager.projectName + (ProjectManager.isModified ? " •" : "")
+        : "Ryujin"
 
     Material.theme: Style.isDark ? Material.Dark : Material.Light
     // Material.accent: "Orange"
