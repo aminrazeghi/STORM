@@ -7,7 +7,6 @@ import ReadSTL
 
 MenuBar {
     signal importStlRequested(string path)
-    signal newProjectRequested()
 
     background: Rectangle {
         color: Style.panelColor
@@ -106,7 +105,7 @@ MenuBar {
         MenuItem {
             text: qsTr("&New Project")
             icon.name: "document-new"
-            onTriggered: newProjectRequested()
+            enabled: false // no UI yet: project setup will move into the main window
         }
         MenuItem {
             text: qsTr("&Open Project")

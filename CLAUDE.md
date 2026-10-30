@@ -71,7 +71,7 @@ ApplicationWindow  (title: "STORM — <projectName> [•]")
         └── Console       — collapsible shell output log
 ```
 
-The app starts with `WelcomeScreen` overlaid (full-screen). It hides itself after `finished` is emitted. `File → New Project` from the menu re-shows the welcome screen at the solver-selection page.
+The app opens directly into this layout, with no project loaded. OpenFOAM and ParaView paths are set in `PreferencesDialog`. `ProjectManager` and `ConfigManager` errors are shown by `ErrorDialog`, owned by `Main.qml`.
 
 ### ProjectManager (`src/ProjectManager.h/cpp`)
 
@@ -135,4 +135,4 @@ Persists settings (OpenFOAM path, ParaView path, dark mode) as JSON. Call `Confi
 - Mesh and Results tabs in `WorkspaceArea` show placeholder text.
 - `ProjectViewItemModel` / `CurrentProject` are legacy — not used by QML anymore but still registered. Plan to remove once `ProjectManager` covers all use cases.
 - `.foam` file only stores `name`, `solver`, `created`, `modified` — geometry, boundary conditions, mesh references, and run history to be added incrementally.
-- `File → Save As` dialog is wired but `File → New Project` from the menu re-uses the WelcomeScreen solver page (no standalone dialog yet).
+- `File → New Project` is disabled: project creation and solver selection will become part of the main UI, and OpenFOAM will be embedded in the app. `ProjectManager::newProject` has no caller until then.

@@ -22,19 +22,13 @@ ApplicationWindow {
 
     // --- Top Menu Bar ---
     menuBar: TopMenuBar {
-        visible: !welcomeScreen.visible
         onImportStlRequested: function(path) {
             ReadSTL.read(workspaceArea.vtkViewport, path)
-        }
-        onNewProjectRequested: {
-            welcomeScreen.visible = true;
-            welcomeScreen.showSolvers();
         }
     }
 
     SplitView {
         anchors.fill: parent
-        visible: !welcomeScreen.visible
         orientation: Qt.Horizontal
         handle: Rectangle {
             implicitWidth: 1
@@ -96,12 +90,23 @@ ApplicationWindow {
         }
     }
 
-    WelcomeScreen {
-        id: welcomeScreen
-        anchors.fill: parent
-        visible: true // Default to visible, logic below will adjust
-        onFinished: {
-            visible = false;
+    ErrorDialog {
+        id: errorDialog
+    }
+
+    Connections {
+        target: ProjectManager
+        function onErrorOccurred(message) {
+            errorDialog.text = message;
+            errorDialog.open();
+        }
+    }
+
+    Connections {
+        target: ConfigManager
+        function onOpenFoamPathValidationFailed(error) {
+            errorDialog.text = error;
+            errorDialog.open();
         }
     }
 
@@ -110,14 +115,6 @@ ApplicationWindow {
         function onActorListChanged(ids) {
             console.log("[DBG] Main: onActorListChanged received, ids=", JSON.stringify(ids))
             propertiesPanel.updateActorList(ids)
-        }
-    }
-
-    Component.onCompleted: {
-        if (ConfigManager.openFoamPath === "") {
-            welcomeScreen.showSetup();
-        } else {
-            welcomeScreen.showProjects();
         }
     }
 }
