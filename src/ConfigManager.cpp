@@ -1,5 +1,9 @@
 #include "ConfigManager.h"
+#include "cfdengine/FoamEnvironment.h"
+#include "cfdengine/FoamVariant.h"
+
 #include <QDebug>
+#include <QFileInfo>
 #include <QProcess>
 
 ConfigManager::ConfigManager(QObject *parent)
@@ -28,38 +32,26 @@ void ConfigManager::init()
     }
 
 
-    // check if openfoam exits in ~/OpenFOAM/OpenFOAM-{version_number=v2312 or v2406 or v2412 or v2506 or v2512}/etc/bashrc or /usr/lib/openfoam/openfoam{version number} or ~/OpenFOAM/OpenFOAM-{version_number=10,11,12,13}
-    QString homeDir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
-    QStringList candidateOpenFoamPaths = {
-        homeDir + "/OpenFOAM/OpenFOAM-10/etc/bashrc",
-        homeDir + "/OpenFOAM/OpenFOAM-11/etc/bashrc",
-        homeDir + "/OpenFOAM/OpenFOAM-12/etc/bashrc",
-        homeDir + "/OpenFOAM/OpenFOAM-13/etc/bashrc",
-        homeDir + "/OpenFOAM/OpenFOAM-v2306/etc/bashrc",
-        homeDir + "/OpenFOAM/OpenFOAM-v2312/etc/bashrc",
-        homeDir + "/OpenFOAM/OpenFOAM-v2406/etc/bashrc",
-        homeDir + "/OpenFOAM/OpenFOAM-v2412/etc/bashrc",
-        homeDir + "/OpenFOAM/OpenFOAM-v2506/etc/bashrc",
-        homeDir + "/OpenFOAM/OpenFOAM-v2512/etc/bashrc",
-        "/usr/lib/openfoam/openfoam2312",
-        "/usr/lib/openfoam/openfoam2406",
-        "/usr/lib/openfoam/openfoam2412",
-        "/usr/lib/openfoam/openfoam2506",
-        "/usr/lib/openfoam/openfoam2512",
-        "/usr/lib/openfoam/openfoam10",
-        "/usr/lib/openfoam/openfoam11",
-        "/usr/lib/openfoam/openfoam12",
-        "/usr/lib/openfoam/openfoam13",
-    };
-
-    for (const QString &path : candidateOpenFoamPaths) {
-        if (QFile::exists(path)) {
-            m_openFoamPaths.append(path);
-            if (m_openFoamPath.isEmpty()) {
-                m_openFoamPath = path;
-            }
+    // OpenFOAM installs in the usual places, newest first. OpenCFD/ESI releases
+    // come first, so they are the default: Ryujin's workflow needs them.
+    const QString homeDir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
+    const auto bashrcsIn = [](const QString &parent, const QString &pattern) {
+        QStringList bashrcs;
+        const QDir dir(parent);
+        const QStringList names = dir.entryList({pattern}, QDir::Dirs | QDir::NoDotAndDotDot,
+                                                QDir::Name | QDir::Reversed);
+        for (const QString &name : names) {
+            const QString bashrc = dir.filePath(name + "/etc/bashrc");
+            if (QFile::exists(bashrc))
+                bashrcs.append(bashrc);
         }
-    }
+        return bashrcs;
+    };
+    m_openFoamPaths = bashrcsIn("/usr/lib/openfoam", "openfoam*")
+                    + bashrcsIn(homeDir + "/OpenFOAM", "OpenFOAM-v*")
+                    + bashrcsIn(homeDir + "/OpenFOAM", "OpenFOAM-[0-9]*");
+    if (!m_openFoamPaths.isEmpty())
+        m_openFoamPath = m_openFoamPaths.first();
 
     if (!m_openFoamPaths.isEmpty()) {
         emit openFoamPathsChanged();
@@ -97,69 +89,38 @@ QString ConfigManager::openFoamPath() const
 
 void ConfigManager::setOpenFoamPath(const QString &openFoamPath)
 {
-    if (m_openFoamPath == openFoamPath)
+    // Always keep the bashrc, whichever of the two forms was given
+    QString path = openFoamPath.trimmed();
+    if (QFileInfo(path).isDir())
+        path = QDir(path).filePath(QStringLiteral("etc/bashrc"));
+
+    if (m_openFoamPath == path)
         return;
 
-    const QString error = validateOpenFoamPath(openFoamPath);
+    const QString error = validateOpenFoamPath(path);
     if (!error.isEmpty()) {
         emit openFoamPathValidationFailed(error);
         return;
     }
 
-    m_openFoamPath = openFoamPath;
+    m_openFoamPath = path;
     emit openFoamPathChanged();
     save();
 }
 
 QString ConfigManager::validateOpenFoamPath(const QString &path) const
 {
-    if (path.trimmed().isEmpty())
-        return QStringLiteral("Path cannot be empty.");
+    return foamInstallationProblem(FoamEnvironment(path));
+}
 
-    const QString bashrc = path ;
-    if (!QFile::exists(bashrc))
-        return QStringLiteral("Not a valid OpenFOAM installation: etc/bashrc not found in\n") + path;
-
-    static const QStringList kRequired = {
-        QStringLiteral("blockMesh"),
-        QStringLiteral("simpleFoam"),
-        QStringLiteral("pimpleFoam"),
-        // QStringLiteral("decomposePar"),
-        // QStringLiteral("checkMesh"),
-        // QStringLiteral("foamToVTK"),
-    };
-
-    // Source bashrc then verify every required command is on PATH.
-    QString script = QStringLiteral("source ") + bashrc + QStringLiteral(" 2>/dev/null");
-    for (const QString &cmd : kRequired)
-        script += QStringLiteral(" && command -v ") + cmd + QStringLiteral(" >/dev/null 2>&1");
-
-	qDebug() << "script: " << script << "\n";
-	qDebug() << "bashrc: " << bashrc << "\n";
-    QProcess proc;
-    proc.start(QStringLiteral("bash"), {QStringLiteral("-c"), script});
-    if (!proc.waitForFinished(15000))
-        return QStringLiteral("Validation timed out while sourcing etc/bashrc.");
-
-    if (proc.exitCode() != 0) {
-        // Find the first missing command to give a precise error.
-        for (const QString &cmd : kRequired) {
-            QProcess check;
-            check.start(QStringLiteral("bash"),
-                        {QStringLiteral("-c"),
-                         QStringLiteral("source \"") + bashrc +
-                         QStringLiteral("\" 2>/dev/null && command -v ") + cmd +
-                         QStringLiteral(" >/dev/null 2>&1")});
-            check.waitForFinished(10000);
-            if (check.exitCode() != 0)
-                return QStringLiteral("Command '") + cmd +
-                       QStringLiteral("' not found after sourcing etc/bashrc.\n"
-                                      "Is this a complete OpenFOAM installation?");
-        }
-        return QStringLiteral("OpenFOAM environment could not be sourced correctly.");
-    }
-
-    return QString();
+QString ConfigManager::describeOpenFoam(const QString &path) const
+{
+    const FoamEnvironment environment(path);
+    QStringList lines{QStringLiteral("OpenFOAM v%1 at %2").arg(environment.version().toString(), environment.root())};
+    const QStringList programs = IFoamVariant::create(environment.variant())->requiredPrograms();
+    for (const QString &program : programs)
+        lines << environment.programPath(program);
+    return lines.join(QLatin1Char('\n'));
 }
 
 QStringList ConfigManager::openFoamPaths() const

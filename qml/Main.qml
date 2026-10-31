@@ -25,6 +25,7 @@ ApplicationWindow {
         onImportStlRequested: function(path) {
             ReadSTL.read(workspaceArea.vtkViewport, path)
         }
+        onNewProjectRequested: newProjectDialog.open()
     }
 
     SplitView {
@@ -88,6 +89,10 @@ ApplicationWindow {
                 SplitView.maximumHeight: 500
             }
         }
+    }
+
+    NewProjectDialog {
+        id: newProjectDialog
     }
 
     ErrorDialog {

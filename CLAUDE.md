@@ -13,7 +13,7 @@ This file separates three things, so keep them separate when you update it:
 - **[Development plan](#development-plan)**: the phases, acceptance criteria, [testing strategy](#testing-strategy), [constraints](#engineering-constraints), and what is [out of scope](#out-of-scope-until-the-simplefoam-workflow-works). **Everything in it is planned.**
 - **[Development rules](#development-rules)**: how to work in this repository.
 
-**Today Ryujin is an application shell, not a working CFD workflow.** It can open and save a metadata file, import and view STL geometry, manage settings, and run shell commands. It can start OpenFOAM programs in the selected installation's environment, but nothing in the UI uses that for a simulation yet. It cannot create or generate an OpenFOAM case, run a solver on one from the UI, or display a mesh or results.
+**Today Ryujin is an application shell, not a working CFD workflow.** It can create a project with an empty OpenFOAM case skeleton, open and save project files, import and view STL geometry, manage settings, and run an OpenFOAM program in a case with logs and exit status. It cannot generate dictionaries or a mesh, configure or run a simulation, or display a mesh or results.
 
 ## Tech stack
 
@@ -27,7 +27,7 @@ This file separates three things, so keep them separate when you update it:
 | Tests | GoogleTest 1.14 (via `FetchContent`) and CTest |
 | Templating | inja (git submodule in `third-party/inja`); linked into the app, not used by any source file yet |
 | App settings | `~/.config/Ryujin/config.json` (`ConfigManager`) |
-| Project metadata | `.foam` JSON file (`ProjectManager`) |
+| Project metadata | `.foam` JSON file (`ProjectManager`), separate from the OpenFOAM case directory |
 
 ## Building and testing
 
@@ -56,8 +56,8 @@ ctest --preset localvtk
 ```
 qml/            QML UI (QML module "Ryujin"); sources listed in qml/CMakeLists.txt
 src/            C++ backend; sources listed in src/CMakeLists.txt (Application and main in the root CMakeLists.txt)
-src/cfdengine/  FoamEnvironment (compiled); DictRenderer (empty stub, NOT in any CMake target)
-tests/          ShellRunnerTest.cpp, ConfigManagerTest.cpp, FoamEnvironmentTest.cpp, compiled against the src/ classes directly
+src/cfdengine/  FoamEnvironment, FoamVariant, FoamJobRunner, CaseModel; DictRenderer (empty stub, NOT in any CMake target)
+tests/          One *Test.cpp per class, plus FakeFoamInstall.h, compiled against the src/ classes directly
 third-party/    inja submodule
 icons/          Assets bundled through qt_add_qml_module
 scripts/        Dependency and AppImage scripts
@@ -81,6 +81,7 @@ Types are registered in `Application::registerQmlTypes()` (`src/Application.cpp`
 | `ProjectManager` | `ProjectManager` | `AppConfig` | Singleton instance |
 | `AppProject` | `CurrentProject` | `AppConfig` | Legacy; no QML uses it |
 | `ShellRunner` | `ShellRunner` | `ShellRunner` | Singleton, created lazily by the QML engine |
+| `FoamJobRunner` | `FoamJobRunner` | `FoamJobRunner` | Singleton; wired to `ConfigManager` and `ShellRunner` in `Application.cpp` |
 | `ReadSTL` | `ReadSTL` | `ReadSTL` | Singleton; `read(viewport, filename)` |
 | `VtkViewport` | `VtkViewport` | `Ryujin 1.0` | `QML_ELEMENT`; no manual registration |
 
@@ -99,61 +100,84 @@ ApplicationWindow  (title: "Ryujin — <projectName> [•]")
 │   └── SplitView (vertical)
 │       ├── WorkspaceArea: tabs for 3D View (VTK + overlay toolbar), Mesh, Results
 │       └── Console: collapsible log, bound to ShellRunner.output
+├── NewProjectDialog: name and location for File → New Project
 └── ErrorDialog: shows ProjectManager and ConfigManager errors
 ```
 
-The app opens directly into this layout with no project loaded; there is no welcome screen. Other components are `PreferencesDialog` (theme, OpenFOAM, and ParaView settings) and `AboutDialog`. `TreeItem.qml` is unused.
+The app opens directly into this layout with no project loaded; there is no welcome screen. Solver selection is not in the UI yet: `NewProjectDialog` passes a fixed `simpleFoam`. Other components are `PreferencesDialog` (theme, OpenFOAM, and ParaView settings) and `AboutDialog`. `TreeItem.qml` is unused.
 
 The 3D View toolbar (wireframe toggle and camera presets) is a transparent overlay at the bottom of the viewport. The overlay `Item` passes pointer events through to VTK; only its `ToolButton` children take clicks.
 
 ### ProjectManager (`src/ProjectManager.h/cpp`)
 
-Owns the active `.foam` metadata file. It does not model or create an OpenFOAM case.
+Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It keeps the two separate:
+
+```
+<location>/<name>/
+├── <name>.foam     Metadata (JSON)
+└── case/           OpenFOAM case: 0/, constant/, system/, logs/, empty case.foam marker
+```
 
 ```json
 {
-  "version": "1.0",
+  "version": "1.1",
   "name": "cavity_flow",
   "solver": "simpleFoam",
+  "caseDirectory": "case",
   "created": "2026-06-27T10:00:00Z",
   "modified": "2026-06-27T10:05:00Z"
 }
 ```
 
-- **Properties** (read-only, notifiable): `projectName`, `filePath`, `isModified`, `hasProject`, `solver`.
+`caseDirectory` is relative to the `.foam` file. Files from before version 1.1 have none: they open with `hasCase` false and a Console warning, and nothing creates a case for them. Entries Ryujin does not recognize survive a save.
+
+- **Properties** (read-only, notifiable): `projectName`, `filePath`, `isModified`, `hasProject`, `solver`, `caseDirectory` (absolute), `hasCase`.
 - **Invokables**:
-  - `newProject(dirPath, name, solver)` writes `<dir>/<name>.foam`. No UI calls it, and it overwrites an existing file of that name without asking.
+  - `newProject(parentDir, name, solver)` creates the layout above. It refuses a name that already exists in `parentDir`, and names outside letters, digits, `_`, `-`, and `.`.
   - `openProject(filePath)` reads and validates `name` and `solver`. It ignores `version` and `modified`.
-  - `saveProject()`, `saveProjectAs(filePath)`.
+  - `saveProject()`, `saveProjectAs(filePath)`. "Save As" keeps pointing at the same case by rewriting the relative path. Writes go through `QSaveFile`.
   - `setSolver(solver)` marks the project modified. No UI calls it.
   - `isDebugBuild()` has no callers.
 - **Errors**: `errorOccurred(message)` is shown by `ErrorDialog` in `Main.qml` and also sent to `Logger::error`.
 - **Debug leftover**: `openProject("dummy")` writes and opens `/tmp/testProject/testProject.foam`. Nothing calls it now.
 
+`CaseModel` (`src/cfdengine/CaseModel.h/cpp`) is the typed part of the project file. It holds only `solver` and `caseDirectory` so far; later phases add to it. `createCaseSkeleton` creates the case directories.
+
 ### ConfigManager (`src/ConfigManager.h/cpp`)
 
 - **Persisted** to `~/.config/Ryujin/config.json`: `theme`, `openFoamPath`, `paraviewPath`. If that file is missing, `~/.config/STORM/config.json` is copied over once and the old file is left in place. The constructor loads the file, and the setters save automatically, so QML does not need to call `save()` or `load()`.
-- **Detection** (constructor): checks a fixed candidate list for OpenFOAM, filling `openFoamPaths` (not persisted), and runs `which paraview` synchronously. There is no install or download logic.
-- **`validateOpenFoamPath(path)`**: treats `path` as the file to source (an `etc/bashrc`), then checks that `blockMesh`, `simpleFoam`, and `pimpleFoam` are on `PATH`. Failures from the setter emit `openFoamPathValidationFailed(error)`.
-- **Known inconsistency**: the `~/OpenFOAM/...` candidates end in `etc/bashrc`, but the `/usr/lib/openfoam/...` candidates are directories, which validation cannot source.
+- **Detection** (constructor): lists `/usr/lib/openfoam/openfoam*`, `~/OpenFOAM/OpenFOAM-v*`, and `~/OpenFOAM/OpenFOAM-[0-9]*` installs that have `etc/bashrc`, newest first with ESI before Foundation, in `openFoamPaths` (not persisted). The first is the default. It also runs `which paraview` synchronously. There is no install or download logic.
+- **`openFoamPath`** always holds an `etc/bashrc` path; the setter converts an install directory.
+- **`validateOpenFoamPath(path)`**: returns `foamInstallationProblem`'s message, or an empty string. Failures from the setter emit `openFoamPathValidationFailed(error)`, and the path is left unchanged. `describeOpenFoam(path)` lists the version and resolved program paths.
 
 ### ShellRunner (`src/ShellRunner.h/cpp`)
 
-- Runs one command at a time with `QProcess` via `sh -c`. Starting a new command kills the current one.
+- Runs one plain shell command at a time with `QProcess` via `sh -c`, without OpenFOAM's environment. Starting a new command kills the current one.
 - Streams stdout and stderr (prefixed `[err] `) into the `output` property, with header and `─── exit N` lines. `running` reports process state; `run()`, `stop()`, `clear()`, and `appendLog(text)` are invokable.
-- `runFoam(program, arguments, processors)` starts an OpenFOAM program directly, in the environment from `FoamEnvironment`. `run()` resets the process to the system environment, so plain commands do not see OpenFOAM.
-- `stop()` sends SIGTERM to OpenFOAM programs, so `mpirun` can end its ranks, and kills shell commands.
-- `Application.cpp` keeps `setFoamBashrc` in step with `ConfigManager.openFoamPath`. Changing the path discards the captured environment.
-- `output` grows without limit, and there is no structured parsing of solver output.
+- `output` is the Console's text: `Logger` and `FoamJobRunner` feed it too. It grows without limit.
 
 ### FoamEnvironment (`src/cfdengine/FoamEnvironment.h/cpp`)
 
-Linux only. The constructor takes an `etc/bashrc` path or an installation directory, sources it once in bash (blocking, with a 30 s limit), and keeps the resulting environment. `ShellRunner` creates it on the first `runFoam`, not at startup.
+Linux only. The constructor takes an `etc/bashrc` path or an installation directory, sources it once in bash (blocking, with a 30 s limit), and keeps the resulting environment.
 
-- `start(process, command)` calls `setProcessEnvironment` on the `QProcess` and starts the program directly; `processors > 1` uses `mpirun --oversubscribe -np N`. The caller adds `-parallel` and sets the working directory. `ShellRunner` does not set a working directory yet.
-- `found()` and `error()` report failures. `variant()`, `version()`, `foamEtcPath()`, and `foamAppBin()` read the captured variables. `supportForFoamRun()` and `supportForMultiRun()` check `PATH` for those executables.
+- `start(process, command)` calls `setProcessEnvironment` on the `QProcess` and starts the program directly; `processors > 1` uses `mpirun --oversubscribe -np N`. The caller adds `-parallel` and sets the working directory.
+- `found()` and `error()` report failures. `variant()`, `version()`, `foamEtcPath()`, and `foamAppBin()` read the captured variables. `programPath(name)` resolves a program. `supportForFoamRun()` and `supportForMultiRun()` check for those programs.
 
-New code that starts OpenFOAM programs must go through `FoamEnvironment`, not `sh -c` or `source` in a command string. `ConfigManager::validateOpenFoamPath` still sources the file itself.
+### FoamVariant (`src/cfdengine/FoamVariant.h/cpp`)
+
+`IFoamVariant::create(variant)` is the adapter for distribution differences. So far it answers only `unsupportedReason()` and `requiredPrograms()`: ESI needs `blockMesh`, `snappyHexMesh`, `checkMesh`, and `simpleFoam`; Foundation and unknown releases are unsupported. Add dictionary and utility names here in later phases. `foamInstallationProblem(environment)` separates broken, unsupported, and incomplete installs in its message.
+
+### FoamJobRunner (`src/cfdengine/FoamJobRunner.h/cpp`)
+
+Runs one OpenFOAM program at a time through `FoamEnvironment`. **New code that starts OpenFOAM programs must use this**, not `ShellRunner`.
+
+- `run(program, arguments, workingDirectory, processors)` is refused while a job is running, so a solver is never ended by accident. An empty working directory means no log file.
+- `state` is `Idle`, `Running`, `Completed`, `Failed`, or `Cancelled`. `running`, `exitCode`, `errorString`, and `logFilePath` are also properties. Non-zero exits, crashes, failed starts, and a missing install or case directory are all `Failed`.
+- `cancel()` sends SIGTERM, so `mpirun` can end its ranks, and kills the job after 5 s.
+- stdout and stderr are merged. Output goes to `outputReceived` (the Console) and to `<case>/logs/<program>-<timestamp>.log`; logs are never overwritten.
+- The environment is captured on the first `run`, which blocks the GUI thread briefly, and again after the installation changes.
+
+The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRunner`. Output is not parsed yet.
 
 ### Logger (`src/Logger.h/cpp`)
 
@@ -173,26 +197,27 @@ New code that starts OpenFOAM programs must go through `FoamEnvironment`, not `s
 
 ### Tests
 
-`tests/ShellRunnerTest.cpp` has 7 tests running against a real `QProcess`. `tests/ConfigManagerTest.cpp` covers migrating settings from the old STORM config directory. `tests/FoamEnvironmentTest.cpp` uses a real bash and real scripts in a temporary installation. Its `RunsBlockMeshFromRealInstallation` test is skipped unless `RYUJIN_TEST_BASHRC` points at an installed OpenFOAM's `etc/bashrc`. Nothing else has test coverage.
+Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary installation with a real `bashrc` and real scripts, for tests of `FoamEnvironment`, `FoamVariant`, `FoamJobRunner`, and `ConfigManager`. `ProjectManagerTest.cpp` uses real files. `FoamJobRunnerInstallTest.RunsBlockMeshFromRealInstallation` is skipped unless `RYUJIN_TEST_BASHRC` points at an installed OpenFOAM's `etc/bashrc`. QML, `VtkViewport`, and `ReadSTL` have no automated tests.
 
 ## Status
 
 ### Working
 
-- Opening, saving, and "Save As" for `.foam` metadata files.
+- Creating projects with an OpenFOAM case skeleton (`File → New Project`), and opening, saving, and "Save As" for `.foam` files.
+- Running an OpenFOAM program in a case with job states, cancellation, a log file, and Console output. `Tools → Check OpenFOAM` runs `blockMesh -help` this way.
 - STL import with Console logging, and the Geometry tab's actor list (show, hide, remove).
 - VTK viewport: orbit, picking highlight, wireframe, animated camera presets.
-- Preferences: theme, OpenFOAM install selection and validation, ParaView path.
+- Preferences: theme, OpenFOAM install selection and validation (broken, incomplete, and unsupported are reported separately), ParaView path.
 - Asynchronous shell commands and Console output, including abort.
-- Starting OpenFOAM programs in the selected installation's environment (`Tools → Check OpenFOAM` runs `blockMesh -help`).
 
 ### Stubbed or incomplete
 
-- **Project creation**: `File → New Project` is disabled until project setup and solver selection move into the main UI. Without it, the app can only open existing `.foam` files.
+- **Solver selection**: `NewProjectDialog` always passes `simpleFoam`. `CaseModel` holds only the solver and case path.
+- **Older projects**: `.foam` files without `caseDirectory` have no way to get a case.
 - **Panels**: only the Geometry tab has real content. General, Models, Materials, and Boundaries show placeholder text or a prompt to select a section.
 - **Workspace**: Mesh and Results tabs show placeholder text.
 - **Menu items with no action**: `Import → step`, all of `Import Mesh`, and `E&xit`. Edit and View menus are empty. `Tools → Run 'cat ~/.zshrc'` and `Tools → Check OpenFOAM` are test items.
-- **`.foam` contents**: only `version`, `name`, `solver`, and timestamps. Imported geometry is not saved with the project.
+- **`.foam` contents**: only `version`, `name`, `solver`, `caseDirectory`, and timestamps. Imported geometry is not saved with the project.
 - **`src/cfdengine/DictRenderer`**: an empty stub, not compiled.
 - **Debug logging**: several `[DBG]` `console.log` calls remain in `Main.qml` and `PropertiesPanel.qml`.
 
@@ -203,19 +228,13 @@ New code that starts OpenFOAM programs must go through `FoamEnvironment`, not `s
 
 ### Not implemented
 
-Case generation or import, a simulation domain model, physics, boundary-condition, and numerics configuration, validation beyond the OpenFOAM path check, running a solver on a case from the UI, residual or other solver monitoring, mesh and results visualization, and OpenFOAM bundling.
+Dictionary generation, case import, the full simulation domain model, physics, boundary-condition, and numerics configuration, validation beyond the OpenFOAM path check, running a solver on a case from the UI, residual or other solver monitoring, mesh and results visualization, and OpenFOAM bundling.
 
-### Known discrepancies
+### Known issues
 
-Found while planning. These affect the phases below.
-
-- **Validation requires `simpleFoam`.** `validateOpenFoamPath` needs `simpleFoam` on `PATH`, so it rejects a built Foundation OpenFOAM 12, which has no such program. The message then reads as a broken install rather than an unsupported one.
-- **Validation is missing tools.** It does not check `snappyHexMesh` or `checkMesh`.
-- **OpenFOAM paths are inconsistent.** Candidates mix `etc/bashrc` files and directories. `FoamEnvironment` accepts both, but `validateOpenFoamPath` only works with a file. The `~/OpenFOAM` candidates are also a fixed list, so `OpenFOAM-v2606` there is not detected.
-- **`ShellRunner` is not enough for jobs.** It has no working directory, no states beyond `running`, ignores crash status, keeps no log file, and starting a new command ends the current one.
-- **No way to create a project in the UI**, and `newProject` overwrites an existing file.
-- **`.foam` has no case path.** It does not record a case directory or imported geometry.
-- **`ConfigManager` runs blocking processes at startup and on the GUI thread** (`which paraview`, and validation with up to 15 s and 10 s limits).
+- **Blocking work on the GUI thread**: `ConfigManager` runs `which paraview` at startup, validation sources `bashrc` when a path is set, and `FoamJobRunner` captures the environment on its first run.
+- **No unsaved-changes prompt** when opening or creating a project over a modified one.
+- **File paths from QML**: older file dialogs strip `file://` without decoding, so paths with special characters may break. `NewProjectDialog` decodes them.
 
 ## Product direction
 
@@ -262,7 +281,7 @@ The `README.md` TODO list names early ideas: `FoamEnvironment`, `IFoamVariant`, 
 
 ## Intended case-management architecture
 
-*Planned, not implemented. Class names are suggestions.*
+*The project layout and the Phase 0 components exist, as described under [Current implementation](#current-implementation). The rest is planned, and those class names are suggestions.*
 
 ### Project and case layout
 
@@ -281,24 +300,24 @@ Ryujin's JSON `.foam` file must stay outside the case directory. Store the case 
 
 ### Planned components
 
-| Component | Responsibility | Builds on |
+| Component | Responsibility | State |
 |---|---|---|
-| `FoamEnvironment` | Installation, environment, program paths | Exists; extend |
-| `IFoamVariant` | Distribution and version differences: file names, utility names, keywords | New; start with one implementation |
-| `CaseModel` | Typed state: domain, geometry, mesh settings, fluid, turbulence, patches, numerics | New; no Qt Quick dependency |
-| `CaseValidator` | Errors, warnings, and information for a `CaseModel` | New |
-| `DictRenderer` / `CaseWriter` | Render dictionaries from inja templates and write them safely | Stub and inja submodule |
-| `FoamJobRunner` | Run steps in a case: state, working directory, cancellation, log file | Refactor out of `ShellRunner` |
-| `SolverLogParser` | Turn solver output into iterations, residuals, and errors | New |
+| `FoamEnvironment` | Installation, environment, program paths | Exists |
+| `IFoamVariant` | Distribution and version differences: file names, utility names, keywords | Exists, minimal; extend per phase |
+| `CaseModel` | Typed state: domain, geometry, mesh settings, fluid, turbulence, patches, numerics | Exists, minimal; extend per phase |
+| `FoamJobRunner` | Run steps in a case: state, working directory, cancellation, log file | Exists; runs one step, so step sequences come with Phase 2 |
 | `ProjectManager` | Load and save metadata, including `CaseModel` | Exists; extend |
 | `VtkViewport` | Mesh, patch, and field display | Exists; extend |
+| `CaseValidator` | Errors, warnings, and information for a `CaseModel` | Planned |
+| `DictRenderer` / `CaseWriter` | Render dictionaries from inja templates and write them safely | Stub and inja submodule |
+| `SolverLogParser` | Turn solver output into iterations, residuals, and errors | Planned |
 
-`Console` keeps showing output. `ShellRunner` stays the Console's output sink until `FoamJobRunner` needs to replace part of it; do not keep two process-running implementations.
+`ShellRunner` keeps plain shell commands and the Console's text; it no longer starts OpenFOAM programs.
 
 ### Decisions for the plan
 
-- **First target is OpenCFD/ESI OpenFOAM (`vNNNN`)**, tested on the local v2306 and v2606 installs. They provide `simpleFoam`, `surfaceFeatureExtract`, and `constant/transportProperties` plus `turbulenceProperties`.
-- **Foundation releases are not interchangeable.** OpenFOAM 12 has no `simpleFoam`: it uses `foamRun` with the `incompressibleFluid` solver module, `surfaceFeatures`, and `constant/physicalProperties` plus `momentumTransport`. Until an adapter exists, report these installs as unsupported by the workflow rather than generating a case that will fail.
+- **First target is OpenCFD/ESI OpenFOAM (`vNNNN`)**, tested on the local v2306 and v2606 installs, and enforced by `IFoamVariant`. They provide `simpleFoam`, `surfaceFeatureExtract`, and `constant/transportProperties` plus `turbulenceProperties`.
+- **Foundation releases are not interchangeable.** OpenFOAM 12 has no `simpleFoam`: it uses `foamRun` with the `incompressibleFluid` solver module, `surfaceFeatures`, and `constant/physicalProperties` plus `momentumTransport`. Until an adapter exists, these installs are reported as unsupported.
 - **Results use `vtkOpenFOAMReader`.** It is in VTK's `IOGeometry` module, which is already a dependency, so no conversion step is needed. Verify it against the supported versions in Phase 1.
 - **Generated-file safety**: record a hash of each generated file. Regenerating a file whose hash no longer matches must ask for confirmation and show what would change.
 
@@ -306,13 +325,13 @@ The sibling project at `/home/amin/coding/cpp/tunneltest1` is a local reference,
 
 ## Development plan
 
-*All phases below are planned. "Already in place" lists the only parts that exist today. Update this section as work lands, and do not mark a phase done until its acceptance criteria have been demonstrated.*
+*Phase 0 is done; all later phases are planned. Update this section as work lands, and do not mark a phase done until its acceptance criteria have been demonstrated.*
 
 **Goal:** a user can create a project, import and view an STL, define a domain, generate a mesh with `blockMesh` and `snappyHexMesh`, inspect it and run `checkMesh`, configure a steady, incompressible, single-phase `simpleFoam` case, generate its dictionaries, run and monitor it, and view the results in Ryujin. The result must be a real, reproducible OpenFOAM case that also runs outside Ryujin with standard command-line tools.
 
 | Phase | Delivers | Depends on |
 |---|---|---|
-| 0 | OpenFOAM environment, case directory, job execution | Nothing |
+| 0 (done) | OpenFOAM environment, case directory, job execution | Nothing |
 | 1 | Case structure, `blockMesh`, `checkMesh`, mesh display | 0 |
 | 2 | STL-based `snappyHexMesh` | 1 |
 | 3 | `simpleFoam` configuration and dictionaries | 1 (2 for STL patches) |
@@ -322,25 +341,15 @@ The sibling project at `/home/amin/coding/cpp/tunneltest1` is a local reference,
 
 Phases 3 to 5 can be developed on a `blockMesh` case, so Case A can work end to end before Phase 2 is finished if that is useful.
 
-### Phase 0 — Architecture and OpenFOAM environment
+### Phase 0 — Architecture and OpenFOAM environment (done)
 
-Establish the foundation before adding more UI.
+Delivered `FoamEnvironment`, `IFoamVariant`, `FoamJobRunner`, a minimal `CaseModel`, the project and case layout, `File → New Project`, and validation that separates broken, incomplete, and unsupported installs.
 
-**Already in place:** `FoamEnvironment` captures the environment from `etc/bashrc` and starts programs in it. `ShellRunner::runFoam` shows output and exit codes in the Console. Preferences validates a selected install.
-
-**Scope:**
-- Detect and validate the configured installation, including its variant and whether it supports the workflow. Fix the validation problems listed under [Known discrepancies](#known-discrepancies).
-- Resolve the paths of `blockMesh`, `snappyHexMesh`, `checkMesh`, and `simpleFoam`, and report which are missing.
-- Track the case directory separately from the `.foam` metadata, and restore project creation in the main UI (`File → New Project` is disabled today).
-- Introduce the typed `CaseModel` and the `IFoamVariant` adapter, with only what later phases need.
-- Build `FoamJobRunner` with explicit states (idle, running, completed, failed, cancelled), working directory, error handling, cancellation, and log capture.
-
-**Acceptance:** Ryujin identifies a usable installation, creates a case directory, and runs a basic OpenFOAM utility in it with visible logs and exit status. An unsupported or broken install produces a clear message.
+**Acceptance (met):** Ryujin identifies a usable installation, creates a case directory, and runs a basic OpenFOAM utility in it with visible logs and exit status. An unsupported or broken install produces a clear message.
 
 ### Phase 1 — Case structure and blockMesh
 
 **Scope:**
-- Create the standard `0/`, `constant/`, and `system/` directories.
 - Provide a rectangular domain editor: dimensions, cell counts, and grading.
 - Generate a valid `system/blockMeshDict`, then run `blockMesh` asynchronously through `FoamJobRunner`.
 - Capture errors and completion status.
@@ -430,7 +439,7 @@ Follow the existing rule: test against real dependencies, not mocks.
 | Level | Covers | Needs OpenFOAM |
 |---|---|---|
 | Unit | Dictionary rendering, `CaseModel`, validation, log parsing against captured real logs, job states | No |
-| Process | Job runner states, cancellation, and failure, with real scripts in a temporary install (as `FoamEnvironmentTest.cpp` does) | No |
+| Process | Job runner states, cancellation, and failure, with real scripts in a temporary install (`FakeFoamInstall.h`) | No |
 | Installation | Generated dictionaries accepted by real tools: `blockMesh`, `checkMesh`, `snappyHexMesh`, a short `simpleFoam` run | Yes; skipped unless `RYUJIN_TEST_BASHRC` is set |
 | Acceptance | Cases A and B end to end | Yes |
 

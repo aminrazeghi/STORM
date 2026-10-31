@@ -486,7 +486,7 @@ Window {
 									onClicked: {
 										var error = ConfigManager.validateOpenFoamPath(ConfigManager.openFoamPath);
 										validationDialog.title = error ? qsTr("Invalid OpenFOAM Path") : qsTr("Validation Successful");
-										validationDialog.text = error || qsTr("OpenFOAM installation at \"%1\" is valid.").arg(ConfigManager.openFoamPath);
+										validationDialog.text = error || ConfigManager.describeOpenFoam(ConfigManager.openFoamPath);
 										validationDialog.open();
 									}
 								}

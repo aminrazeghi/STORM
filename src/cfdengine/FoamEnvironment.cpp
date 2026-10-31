@@ -82,14 +82,14 @@ QString FoamEnvironment::foamAppBin() const {
 }
 
 bool FoamEnvironment::supportForFoamRun() const {
-	return !executable(QStringLiteral("foamRun")).isEmpty();
+	return !programPath(QStringLiteral("foamRun")).isEmpty();
 }
 
 bool FoamEnvironment::supportForMultiRun() const {
-	return !executable(QStringLiteral("foamMultiRun")).isEmpty();
+	return !programPath(QStringLiteral("foamMultiRun")).isEmpty();
 }
 
-QString FoamEnvironment::executable(const QString &name) const {
+QString FoamEnvironment::programPath(const QString &name) const {
 	return QStandardPaths::findExecutable(
 	    name, m_environment.value(QStringLiteral("PATH")).split(QLatin1Char(':'), Qt::SkipEmptyParts));
 }
@@ -98,7 +98,7 @@ QString FoamEnvironment::start(QProcess *process, const Command &command) const 
 	process->setProcessEnvironment(m_environment);
 
 	// An unknown program is started by name, so it fails with "could not start"
-	QString program = executable(command.program);
+	QString program = programPath(command.program);
 	if (program.isEmpty())
 		program = command.program;
 
@@ -106,7 +106,7 @@ QString FoamEnvironment::start(QProcess *process, const Command &command) const 
 		// --oversubscribe: Open MPI counts physical cores, not threads
 		const QStringList mpiArguments{QStringLiteral("--oversubscribe"), QStringLiteral("-np"),
 		                               QString::number(command.processors)};
-		const QString mpirun = executable(QStringLiteral("mpirun"));
+		const QString mpirun = programPath(QStringLiteral("mpirun"));
 		process->start(mpirun.isEmpty() ? QStringLiteral("mpirun") : mpirun,
 		               mpiArguments + QStringList{program} + command.arguments);
 		return (QStringList{QStringLiteral("mpirun")} + mpiArguments +

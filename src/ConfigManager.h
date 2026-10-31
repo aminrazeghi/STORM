@@ -34,7 +34,10 @@ public:
 
     Q_INVOKABLE void save();
     Q_INVOKABLE void load();
+    // Why this installation cannot be used, or an empty string if it can
     Q_INVOKABLE QString validateOpenFoamPath(const QString &path) const;
+    // Version and resolved program paths of an installation that passed validation
+    Q_INVOKABLE QString describeOpenFoam(const QString &path) const;
 
 signals:
     void themeChanged();

@@ -1,0 +1,68 @@
+#include "FoamVariant.h"
+
+namespace {
+
+// OpenCFD/ESI releases (vNNNN)
+class EsiVariant : public IFoamVariant {
+public:
+	QString unsupportedReason() const override { return {}; }
+	QStringList requiredPrograms() const override {
+		return {QStringLiteral("blockMesh"), QStringLiteral("snappyHexMesh"),
+		        QStringLiteral("checkMesh"), QStringLiteral("simpleFoam")};
+	}
+};
+
+// Foundation releases: not interchangeable (OpenFOAM 11 onward has no simpleFoam,
+// and dictionary and utility names differ), so they need their own adapter.
+class FoundationVariant : public IFoamVariant {
+public:
+	QString unsupportedReason() const override {
+		return QStringLiteral("Ryujin does not support OpenFOAM Foundation releases yet. "
+		                      "Choose an OpenCFD/ESI release (vNNNN).");
+	}
+	QStringList requiredPrograms() const override { return {}; }
+};
+
+class UnknownVariant : public IFoamVariant {
+public:
+	QString unsupportedReason() const override {
+		return QStringLiteral("Ryujin does not recognize this OpenFOAM release. "
+		                      "Choose an OpenCFD/ESI release (vNNNN).");
+	}
+	QStringList requiredPrograms() const override { return {}; }
+};
+
+} // namespace
+
+std::unique_ptr<IFoamVariant> IFoamVariant::create(FoamEnvironment::Variant variant) {
+	switch (variant) {
+	case FoamEnvironment::Variant::Esi:
+		return std::make_unique<EsiVariant>();
+	case FoamEnvironment::Variant::Foundation:
+		return std::make_unique<FoundationVariant>();
+	case FoamEnvironment::Variant::Unknown:
+		break;
+	}
+	return std::make_unique<UnknownVariant>();
+}
+
+QString foamInstallationProblem(const FoamEnvironment &environment) {
+	if (!environment.found())
+		return environment.error();
+
+	const auto variant = IFoamVariant::create(environment.variant());
+	const QString reason = variant->unsupportedReason();
+	if (!reason.isEmpty())
+		return QStringLiteral("Unsupported OpenFOAM at %1:\n%2").arg(environment.root(), reason);
+
+	QStringList missing;
+	const QStringList programs = variant->requiredPrograms();
+	for (const QString &program : programs) {
+		if (environment.programPath(program).isEmpty())
+			missing << program;
+	}
+	if (!missing.isEmpty())
+		return QStringLiteral("Incomplete OpenFOAM at %1:\nnot found: %2\nIs it fully built?")
+		    .arg(environment.root(), missing.join(QStringLiteral(", ")));
+	return {};
+}

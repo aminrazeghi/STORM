@@ -26,12 +26,25 @@ qt_add_executable(ryujinTests
     ShellRunnerTest.cpp
     ConfigManagerTest.cpp
     FoamEnvironmentTest.cpp
+    FoamJobRunnerTest.cpp
+    ProjectManagerTest.cpp
+    FakeFoamInstall.h
     ${CMAKE_SOURCE_DIR}/src/ShellRunner.h
     ${CMAKE_SOURCE_DIR}/src/ShellRunner.cpp
     ${CMAKE_SOURCE_DIR}/src/ConfigManager.h
     ${CMAKE_SOURCE_DIR}/src/ConfigManager.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/FoamEnvironment.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/FoamEnvironment.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/FoamVariant.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/FoamVariant.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/FoamJobRunner.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/FoamJobRunner.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/CaseModel.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/CaseModel.cpp
+    ${CMAKE_SOURCE_DIR}/src/ProjectManager.h
+    ${CMAKE_SOURCE_DIR}/src/ProjectManager.cpp
+    ${CMAKE_SOURCE_DIR}/src/Logger.h
+    ${CMAKE_SOURCE_DIR}/src/Logger.cpp
 )
 
 target_include_directories(ryujinTests PRIVATE ${CMAKE_SOURCE_DIR}/src)

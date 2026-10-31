@@ -18,5 +18,11 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Logger.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamEnvironment.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamEnvironment.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamVariant.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamVariant.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamJobRunner.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamJobRunner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseModel.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseModel.cpp
 )
 set(APP_SOURCES ${APP_SOURCES} PARENT_SCOPE)

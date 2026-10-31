@@ -6,6 +6,8 @@
 #include <QObject>
 #include <QString>
 
+#include "cfdengine/CaseModel.h"
+
 class ProjectManager : public QObject {
     Q_OBJECT
 
@@ -14,6 +16,8 @@ class ProjectManager : public QObject {
     Q_PROPERTY(bool    isModified  READ isModified  NOTIFY isModifiedChanged)
     Q_PROPERTY(bool    hasProject  READ hasProject  NOTIFY filePathChanged)
     Q_PROPERTY(QString solver      READ solver      NOTIFY solverChanged)
+    Q_PROPERTY(QString caseDirectory READ caseDirectory NOTIFY filePathChanged)
+    Q_PROPERTY(bool    hasCase     READ hasCase     NOTIFY filePathChanged)
 
 public:
     explicit ProjectManager(QObject *parent = nullptr);
@@ -23,10 +27,14 @@ public:
     QString filePath()    const { return m_filePath; }
     bool    isModified()  const { return m_modified; }
     bool    hasProject()  const { return !m_filePath.isEmpty(); }
-    QString solver()      const { return m_solver; }
+    QString solver()      const { return m_case.solver; }
+    // Absolute path of the project's OpenFOAM case; empty if it has none
+    QString caseDirectory() const;
+    bool    hasCase()     const;
 
     // Called from QML
-    Q_INVOKABLE bool newProject(const QString &dirPath,
+    // Creates <parentDir>/<name>/<name>.foam and the case in <parentDir>/<name>/case
+    Q_INVOKABLE bool newProject(const QString &parentDir,
                                 const QString &name,
                                 const QString &solver);
     Q_INVOKABLE bool openProject(const QString &filePath);
@@ -53,7 +61,8 @@ private:
 
     QString   m_projectName;
     QString   m_filePath;
-    QString   m_solver;
+    CaseModel m_case;
+    QJsonObject m_document;   // as last read: keeps entries this version doesn't know
     QDateTime m_createdAt;
     bool      m_modified = false;
 };

@@ -3,10 +3,12 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import AppConfig
 import ShellRunner
+import FoamJobRunner
 import ReadSTL
 
 MenuBar {
     signal importStlRequested(string path)
+    signal newProjectRequested()
 
     background: Rectangle {
         color: Style.panelColor
@@ -105,7 +107,7 @@ MenuBar {
         MenuItem {
             text: qsTr("&New Project")
             icon.name: "document-new"
-            enabled: false // no UI yet: project setup will move into the main window
+            onTriggered: newProjectRequested()
         }
         MenuItem {
             text: qsTr("&Open Project")
@@ -198,7 +200,8 @@ MenuBar {
         }
         MenuItem {
             text: qsTr("Check OpenFOAM")
-            onTriggered: ShellRunner.runFoam("blockMesh", ["-help"])
+            enabled: !FoamJobRunner.running
+            onTriggered: FoamJobRunner.run("blockMesh", ["-help"], ProjectManager.caseDirectory)
         }
     }
     Menu {

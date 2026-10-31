@@ -1,8 +1,6 @@
 #include "ShellRunner.h"
-#include "cfdengine/FoamEnvironment.h"
 
 #include <QDateTime>
-#include <QProcessEnvironment>
 
 ShellRunner::ShellRunner(QObject *parent) : QObject(parent) {
   m_process = new QProcess(this);
@@ -18,7 +16,10 @@ ShellRunner::ShellRunner(QObject *parent) : QObject(parent) {
 }
 
 ShellRunner::~ShellRunner() {
-  endRunningProcess();
+  if (m_process->state() != QProcess::NotRunning) {
+    m_process->kill();
+    m_process->waitForFinished(2000);
+  }
 }
 
 QString ShellRunner::output() const { return m_output; }
@@ -28,15 +29,15 @@ bool ShellRunner::isRunning() const {
 }
 
 void ShellRunner::run(const QString &command) {
-  endRunningProcess();
+  if (m_process->state() != QProcess::NotRunning) {
+    m_process->kill();
+    m_process->waitForFinished(2000);
+  }
 
   // Print a header so multiple runs are easy to tell apart in the console
   QString timestamp = QDateTime::currentDateTime().toString("hh:mm:ss");
   appendText(QString("─── [%1] $ %2\n").arg(timestamp, command));
 
-  // A previous runFoam leaves OpenFOAM's environment on the process
-  m_process->setProcessEnvironment(QProcessEnvironment::systemEnvironment());
-  m_runningFoam = false;
   m_process->start("sh", {"-c", command});
 
   if (!m_process->waitForStarted(3000)) {
@@ -47,46 +48,10 @@ void ShellRunner::run(const QString &command) {
   emit runningChanged();
 }
 
-void ShellRunner::setFoamBashrc(const QString &path) {
-  if (m_foamBashrc == path)
-    return;
-  m_foamBashrc = path;
-  m_foam.reset();
-}
-
-void ShellRunner::runFoam(const QString &program, const QStringList &arguments,
-                          int processors) {
-  endRunningProcess();
-
-  if (!m_foam)
-    m_foam = std::make_unique<FoamEnvironment>(m_foamBashrc);
-  if (!m_foam->found()) {
-    appendText(QString("[error] %1\n").arg(m_foam->error()));
-    m_foam.reset(); // try again next time: the installation may be fixed by then
-    return;
-  }
-
-  m_runningFoam = true;
-  const QString line = m_foam->start(m_process, {program, arguments, processors});
-
-  QString timestamp = QDateTime::currentDateTime().toString("hh:mm:ss");
-  appendText(QString("─── [%1] $ %2\n").arg(timestamp, line));
-
-  if (!m_process->waitForStarted(3000)) {
-    appendText(QString("[error] Failed to start process: %1\n")
-                   .arg(m_process->errorString()));
-    return;
-  }
-  emit runningChanged();
-}
-
 void ShellRunner::stop() {
-  if (m_process->state() == QProcess::NotRunning)
-    return;
-  if (m_runningFoam)
-    FoamEnvironment::stop(m_process);
-  else
+  if (m_process->state() != QProcess::NotRunning) {
     m_process->kill();
+  }
 }
 
 void ShellRunner::appendLog(const QString &text) { appendText(text); }
@@ -126,18 +91,6 @@ void ShellRunner::onFinished(int exitCode, QProcess::ExitStatus status) {
 
 // ── private helpers
 // ───────────────────────────────────────────────────────────
-
-void ShellRunner::endRunningProcess() {
-  if (m_process->state() == QProcess::NotRunning)
-    return;
-  if (m_runningFoam) {
-    FoamEnvironment::stop(m_process);
-    if (m_process->waitForFinished(2000))
-      return;
-  }
-  m_process->kill();
-  m_process->waitForFinished(2000);
-}
 
 void ShellRunner::appendText(const QString &text) {
   m_output += text;

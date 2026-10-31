@@ -1,5 +1,6 @@
 set(APP_QML_SOURCES
     qml/Main.qml
+    qml/NewProjectDialog.qml
     qml/AboutDialog.qml
     qml/Console.qml
     qml/ErrorDialog.qml

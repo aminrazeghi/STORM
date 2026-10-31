@@ -2,12 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ShellRunner
+import FoamJobRunner
 import "."
 
 Item {
     Layout.fillWidth: true
 
     property bool isVisible: false
+    readonly property bool busy: ShellRunner.running || FoamJobRunner.running
 
     Connections {
         target: ShellRunner
@@ -41,18 +43,21 @@ Item {
                 id: progressBar
                 width: 100
                 height: 10
-                visible: ShellRunner.running
+                visible: busy
                 indeterminate: true
             }
             Text {
                 text: "■ Abort"
                 color: "#ff4444"
                 font.pixelSize: 11
-                visible: ShellRunner.running
+                visible: busy
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: ShellRunner.stop()
+                    onClicked: {
+                        ShellRunner.stop();
+                        FoamJobRunner.cancel();
+                    }
                 }
             }
             Text {

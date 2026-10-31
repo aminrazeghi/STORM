@@ -39,6 +39,9 @@ public:
 	QString foamEtcPath() const;
 	QString foamAppBin() const;
 
+	// Absolute path of a program in this installation's PATH, or empty
+	QString programPath(const QString &name) const;
+
 	bool supportForFoamRun() const;
 	bool supportForMultiRun() const;
 
@@ -49,8 +52,6 @@ public:
 	static void stop(QProcess *process);
 
 private:
-	QString executable(const QString &name) const;
-
 	QString m_root;
 	QString m_error;
 	QProcessEnvironment m_environment;

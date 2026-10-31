@@ -14,6 +14,7 @@
 #include "ProjectViewItemModel.h"
 #include "ReadSTL.h"
 #include "ShellRunner.h"
+#include "cfdengine/FoamJobRunner.h"
 
 Application::Application(int argc, char *argv[])
     : m_app(nullptr), m_engine(nullptr) {
@@ -69,7 +70,14 @@ void Application::registerQmlTypes() {
         // Route application log messages into the Console widget
         QObject::connect(&Logger::instance(), &Logger::messageLogged, runner,
                          &ShellRunner::appendLog);
-        // OpenFOAM programs run in the installation chosen in Preferences
+        return runner;
+      });
+
+  qmlRegisterSingletonType<FoamJobRunner>(
+      "FoamJobRunner", 1, 0, "FoamJobRunner",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        auto *runner = new FoamJobRunner(engine);
+        // Jobs run in the installation chosen in Preferences
         auto *config =
             engine->singletonInstance<ConfigManager *>("AppConfig", "ConfigManager");
         runner->setFoamBashrc(config->openFoamPath());
@@ -77,6 +85,10 @@ void Application::registerQmlTypes() {
                          [runner, config] {
                            runner->setFoamBashrc(config->openFoamPath());
                          });
+        // Job output goes to the Console widget
+        auto *shell = engine->singletonInstance<ShellRunner *>("ShellRunner", "ShellRunner");
+        QObject::connect(runner, &FoamJobRunner::outputReceived, shell,
+                         &ShellRunner::appendLog);
         return runner;
       });
 
