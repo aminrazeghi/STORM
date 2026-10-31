@@ -1,6 +1,8 @@
 #include "DictRenderer.h"
 
 #include <QLocale>
+#include <QMap>
+#include <QStringList>
 
 #include <inja/inja.hpp>
 
@@ -47,13 +49,8 @@ edges
 
 boundary
 (
-    xMin { type patch; faces ((0 4 7 3)); }
-    xMax { type patch; faces ((2 6 5 1)); }
-    yMin { type patch; faces ((1 5 4 0)); }
-    yMax { type patch; faces ((3 7 6 2)); }
-    zMin { type patch; faces ((0 3 2 1)); }
-    zMax { type patch; faces ((4 5 6 7)); }
-);
+{% for patch in patches %}    {{ patch.name }} { type patch; faces ({{ patch.faces }}); }
+{% endfor %});
 
 mergePatchPairs
 (
@@ -78,6 +75,10 @@ interpolationSchemes { default linear; }
 snGradSchemes        { default corrected; }
 )";
 
+// In the order of BlockMeshSettings::patches
+const char *const kSideVertices[6] = {"(0 4 7 3)", "(2 6 5 1)", "(1 5 4 0)",
+                                      "(3 7 6 2)", "(0 3 2 1)", "(4 5 6 7)"};
+
 // Shortest text that reads back as exactly this value
 std::string number(double value) {
   return QString::number(value, 'g', QLocale::FloatingPointShortest).toStdString();
@@ -100,6 +101,17 @@ QByteArray renderBlockMeshDict(const BlockMeshSettings &settings) {
     data["n" + name] = settings.cells[axis];
     data["g" + name] = number(settings.grading[axis]);
   }
+  // Sides sharing a name become one patch, placed where the name first appears
+  QStringList names;
+  QMap<QString, QStringList> faces;
+  for (int side = 0; side < 6; ++side) {
+    if (!names.contains(settings.patches[side]))
+      names << settings.patches[side];
+    faces[settings.patches[side]] << QLatin1String(kSideVertices[side]);
+  }
+  data["patches"] = inja::json::array();
+  for (const QString &name : names)
+    data["patches"].push_back({{"name", name.toStdString()}, {"faces", faces[name].join(' ').toStdString()}});
   return render("blockMeshDict", kBlockMeshDict, data);
 }
 

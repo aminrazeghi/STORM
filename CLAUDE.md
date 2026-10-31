@@ -13,7 +13,7 @@ This file separates three things, so keep them separate when you update it:
 - **[Development plan](#development-plan)**: the phases, acceptance criteria, [testing strategy](#testing-strategy), [constraints](#engineering-constraints), and what is [out of scope](#out-of-scope-until-the-simplefoam-workflow-works). **Everything in it is planned.**
 - **[Development rules](#development-rules)**: how to work in this repository.
 
-**Today Ryujin is an application shell, not a working CFD workflow.** It can create a project with an OpenFOAM case, open and save project files, import STL geometry into the project and view it, preview and generate a rectangular `blockMesh` mesh sized around an STL, run `checkMesh`, and display the mesh. Releases ship their own OpenFOAM. It cannot use the STL's shape in the mesh (`snappyHexMesh`), configure or run a simulation, or display results.
+**Today Ryujin is an application shell, not a working CFD workflow.** It can create a project with an OpenFOAM case, open and save project files, import STL geometry into the project and view it, preview and generate a rectangular `blockMesh` mesh sized around an STL with named patches, import a Fluent mesh, run `checkMesh`, and display the mesh. Releases ship their own OpenFOAM. It cannot use the STL's shape in the mesh (`snappyHexMesh`), configure or run a simulation, or display results.
 
 ## Tech stack
 
@@ -130,7 +130,8 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
   "name": "cavity_flow",
   "solver": "simpleFoam",
   "caseDirectory": "case",
-  "blockMesh": { "min": [0, 0, 0], "max": [2, 1, 1], "cells": [20, 10, 10], "grading": [1, 1, 1], "autosizePercent": 10 },
+  "blockMesh": { "min": [0, 0, 0], "max": [2, 1, 1], "cells": [20, 10, 10], "grading": [1, 1, 1], "autosizePercent": 10, "patches": ["inlet", "outlet", "farfield", "farfield", "farfield", "farfield"] },
+  "importedMesh": { "file": "part.msh", "scale": 1 },
   "generatedFiles": { "system/blockMeshDict": "<sha256>" },
   "geometry": [ "geometry/part.stl" ],
   "created": "2026-06-27T10:00:00Z",
@@ -192,17 +193,20 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 
 ### Meshing (`src/cfdengine/MeshWorkflow.h/cpp`, `qml/MeshPanel.qml`)
 
-`MeshWorkflow` holds no VTK or Qt Quick code. `VtkViewport` reports every actor's bounds through `actorBoundsChanged`, `Main.qml` passes them to `setStlBounds`, and `loadMesh` runs when `meshReady` fires.
+`MeshWorkflow` holds no VTK or Qt Quick code. The panel starts with the method: Hex mesh (`blockMesh`), snappyHexMesh (always disabled until Phase 2), or an imported mesh. `VtkViewport` reports every actor's bounds through `actorBoundsChanged`, `Main.qml` passes them to `setStlBounds`, and `loadMesh` runs when `meshReady` fires.
 
-- **An STL is required.** `blockedReason` stays non-empty, and generation is refused, until an STL is imported and the project has a case.
-- **The panel has two sections.** Geometry holds the STL, `Autosize`, and the domain's min and max. Mesh holds divisions (`cells` in code and in the `.foam` file), grading, `Generate`, and `Check`.
+- **Generating needs an STL.** `blockedReason` stays non-empty, and generation is refused, until an STL is imported and the project has a case.
+- **The panel has two sections.** Geometry holds the STL, `Autosize`, and the domain's min and max. Mesh holds divisions (`cells` in code and in the `.foam` file), grading, patch names, and `Generate`; `Check` is below them, as it also applies to an imported mesh.
 - **The domain is autosized around the selected STL**: its bounds plus a margin on each side, 5% or 10% (default) of the STL's size along that axis. The margin is saved with the project, and choosing one takes effect on `Autosize`. A flat STL has no margin along its flat axis, so that axis needs editing by hand. The fields can then be edited, and `Autosize` replaces them. Autosizing also happens on import of the first STL into a project with no domain, on selecting another STL, and on re-importing a name with a different shape. Cell counts already chosen are kept; otherwise they give roughly cubic cells, 20 along the longest side.
 - **Reopening** keeps the saved domain over the bounds of the project's STLs, which the viewport reloads and reports again.
 - **Preview**: `preview` holds each axis's cell divisions, from `BlockMeshSettings::segmentPositions`. Every domain change sends it to `VtkViewport::setBlockPreview`, and `PropertiesPanel` shows it only while the dock's Mesh tab is selected. Editing a value replaces a displayed mesh with the preview, and the mesh on disk stays until `Generate`; `Check` still runs on that older mesh.
 - `generateMesh(overwrite)` renders `system/blockMeshDict` (`DictRenderer`, inja templates embedded in the source), checks it with `CaseWriter`, and writes it. It saves the project, so the hash and settings match what is on disk, then runs `blockMesh`.
 - **Manual edits**: a `blockMeshDict` whose hash no longer matches, or that Ryujin did not write, is left alone until the user confirms `OverwriteDialog`, which lists the changed lines.
 - **Supporting files**: `controlDict`, `fvSchemes`, and `fvSolution` are created only if missing, because `blockMesh` and `checkMesh` need them. They are placeholders for Phase 3, and meshing never replaces them.
-- Patches are `xMin`, `xMax`, `yMin`, `yMax`, `zMin`, and `zMax`, all of type `patch`. Phase 3 assigns real boundary types.
+- **Patches**: each side of the block has a patch name, by default its own (`xMin` to `zMax`). Sides with the same name form one patch, such as `farfield` around an external flow. All are of type `patch`; Phase 3 assigns real boundary types. The preview labels show the names.
+- **Importing** (`importFluentMesh`) converts an ASCII Fluent `.msh` with `fluentMeshToFoam`; no STL is needed. Scale goes to `-scale`. The `.foam` file records the source's name and scale, and the case holds the mesh; the source is not kept. A source path OpenFOAM cannot read is converted from a temporary copy in the case.
+- **The converter's exit code cannot be trusted**: `fluentMeshToFoam` exits 0 and writes an empty mesh for a file it cannot understand (seen on v2306 and v2606). So the current `polyMesh` moves to `constant/polyMesh.beforeImport`, and comes back unless the job completed and the `owner` file's header reports cells.
+- **While a mesh is imported**, generating, autosizing, and editing the `blockMesh` values do nothing and the preview is empty, so a later STL import cannot replace the mesh. `removeImportedMesh` deletes `constant/polyMesh` after `ConfirmDialog`, and importing again replaces it, also after `ConfirmDialog`.
 - `checkMesh()` runs `checkMesh` and parses its log into `CheckMeshReport`, which is about mesh quality only.
 
 ### Logger (`src/Logger.h/cpp`)
@@ -244,7 +248,9 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 - Creating projects with an OpenFOAM case skeleton (`File → New Project`), and opening, saving, and "Save As" for `.foam` files.
 - Running an OpenFOAM program in a case with job states, cancellation, a log file, and Console output. `Tools → Check OpenFOAM` runs `blockMesh -help` this way.
 - STL import into the project's `geometry/` folder, reloaded on open, with Console logging, and the Geometry tab's actor list (show, hide, remove).
-- Rectangular meshing: domain autosized around an STL, editable bounds, divisions, and grading, a live preview of boundaries and divisions, `blockMesh`, `checkMesh` diagnostics, mesh display with per-patch visibility, and a prompt before replacing an edited `blockMeshDict`.
+- Rectangular meshing: domain autosized around an STL, editable bounds, divisions, grading, and patch names, a live preview of boundaries and divisions, `blockMesh`, `checkMesh` diagnostics, mesh display with per-patch visibility, and a prompt before replacing an edited `blockMeshDict`.
+- Importing an ASCII Fluent mesh in the Mesh tab, which disables the other mesh methods until it is removed.
+- Shortcuts: Ctrl+N, Ctrl+O, Ctrl+S, and Ctrl+I (import STL), shown in the File menu.
 - VTK viewport: orbit, picking highlight, wireframe, animated camera presets, and an orientation gizmo.
 - Preferences: theme, shipped or installed OpenFOAM, install selection and validation (broken, incomplete, and unsupported are reported separately), ParaView path.
 - Linux packages (AppImage, tar.gz) with OpenFOAM and Open MPI. Windows packaging exists but is untested.
@@ -256,8 +262,9 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 - **Meshing**: the `checkMesh` report is not saved. `Check` does not say when the mesh on disk is older than the settings shown.
 - **Older projects**: `.foam` files without `caseDirectory` have no way to get a case.
 - **Panels**: only the Geometry and Mesh tabs have real content. General, Models, Materials, and Boundaries show placeholder text or a prompt to select a section.
-- **Menu items with no action**: `Import → step`, all of `Import Mesh`, and `E&xit`. Edit and View menus are empty. `Tools → Run 'cat ~/.zshrc'` and `Tools → Check OpenFOAM` are test items.
-- **`.foam` contents**: `version`, `name`, `solver`, `caseDirectory`, `blockMesh`, `generatedFiles`, `geometry`, and timestamps.
+- **Importing meshes**: a 2-D Fluent mesh imports as one cell thick, the converter's default, with an `empty` front and back patch; there is no thickness option (`-2D`). Binary files and polyhedral meshes (`fluent3DMeshToFoam`) are not handled. Cell zones are not kept. Patch names and types come from the file as `fluentMeshToFoam` sets them.
+- **Menu items with no action**: `Import → step`, all of `File → Import Mesh` (the Mesh tab imports instead), and `E&xit`. Edit and View menus are empty. `Tools → Run 'cat ~/.zshrc'` and `Tools → Check OpenFOAM` are test items.
+- **`.foam` contents**: `version`, `name`, `solver`, `caseDirectory`, `blockMesh`, `importedMesh`, `generatedFiles`, `geometry`, and timestamps.
 - **Debug logging**: several `[DBG]` `console.log` calls remain in `Main.qml` and `PropertiesPanel.qml`.
 
 ### Legacy or unused
@@ -500,7 +507,7 @@ Add tests with each phase. A static check that a dictionary looks right is not e
 - Turbulence models other than `kOmegaSST`; LES.
 - Parallel runs from the UI, including `decomposePar` and `reconstructPar` handling. `FoamEnvironment` can already start a program under `mpirun`.
 - Foundation OpenFOAM support, unless the adapter is explicitly prioritized.
-- Importing arbitrary existing cases, and Fluent, inv, or STEP import.
+- Importing arbitrary existing cases, and inv or STEP import. Fluent import exists only as described under [Meshing](#meshing-srccfdenginemeshworkflowhcpp-qmlmeshpanelqml).
 - Installed OpenFOAM on Windows.
 - Custom or generated solvers, and advanced post-processing.
 

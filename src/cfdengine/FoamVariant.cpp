@@ -52,6 +52,8 @@ QString foamPathProblem(const QString &path) {
 			return QStringLiteral("contains spaces");
 		if (character.unicode() > 126)
 			return QStringLiteral("contains non-ASCII characters");
+		if (character == QLatin1Char('"') || character == QLatin1Char('\''))
+			return QStringLiteral("contains quotes");
 	}
 	return {};
 }

@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
+#include <QRegularExpression>
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +25,11 @@ template <typename T> void readArray(const QJsonValue &value, std::array<T, 3> &
 }
 
 } // namespace
+
+std::array<QString, 6> BlockMeshSettings::defaultPatchNames() {
+	return {QStringLiteral("xMin"), QStringLiteral("xMax"), QStringLiteral("yMin"),
+	        QStringLiteral("yMax"), QStringLiteral("zMin"), QStringLiteral("zMax")};
+}
 
 void BlockMeshSettings::fitToBounds(const std::array<double, 6> &bounds) {
 	hasDomain = true;
@@ -53,6 +59,12 @@ QString BlockMeshSettings::validationError() const {
 		if (!std::isfinite(grading[axis]) || !(grading[axis] > 0))
 			return QStringLiteral("Grading in %1 must be greater than zero.").arg(name);
 	}
+	static const QRegularExpression patchName(QStringLiteral("^[A-Za-z_][A-Za-z0-9_.-]*$"));
+	for (const QString &patch : patches) {
+		if (!patchName.match(patch).hasMatch())
+			return QStringLiteral("\"%1\" cannot name a patch: use letters, digits, _, -, and ., starting with a letter or _.")
+			    .arg(patch);
+	}
 	return {};
 }
 
@@ -74,11 +86,15 @@ QVector<double> BlockMeshSettings::segmentPositions(int axis) const {
 }
 
 QJsonObject BlockMeshSettings::toJson() const {
+	QJsonArray patchNames;
+	for (const QString &patch : patches)
+		patchNames.append(patch);
 	return {{QStringLiteral("min"), toArray(min)},
 	        {QStringLiteral("max"), toArray(max)},
 	        {QStringLiteral("cells"), toArray(cells)},
 	        {QStringLiteral("grading"), toArray(grading)},
-	        {QStringLiteral("autosizePercent"), autosizePercent}};
+	        {QStringLiteral("autosizePercent"), autosizePercent},
+	        {QStringLiteral("patches"), patchNames}};
 }
 
 BlockMeshSettings BlockMeshSettings::fromJson(const QJsonObject &obj) {
@@ -89,6 +105,11 @@ BlockMeshSettings BlockMeshSettings::fromJson(const QJsonObject &obj) {
 	readArray(obj[QStringLiteral("cells")], settings.cells);
 	readArray(obj[QStringLiteral("grading")], settings.grading);
 	settings.autosizePercent = obj[QStringLiteral("autosizePercent")].toInt(settings.autosizePercent);
+	const QJsonArray patchNames = obj[QStringLiteral("patches")].toArray();
+	if (patchNames.size() == 6) {
+		for (int side = 0; side < 6; ++side)
+			settings.patches[side] = patchNames[side].toString();
+	}
 	return settings;
 }
 
@@ -100,6 +121,11 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 		obj[QStringLiteral("caseDirectory")] = caseDirectory;
 	if (blockMesh.hasDomain)
 		obj[QStringLiteral("blockMesh")] = blockMesh.toJson();
+	if (importedMesh.exists())
+		obj[QStringLiteral("importedMesh")] = QJsonObject{{QStringLiteral("file"), importedMesh.file},
+		                                                  {QStringLiteral("scale"), importedMesh.scale}};
+	else
+		obj.remove(QStringLiteral("importedMesh"));
 	QJsonObject generated;
 	for (auto it = generatedFiles.cbegin(); it != generatedFiles.cend(); ++it)
 		generated[it.key()] = it.value();
@@ -117,6 +143,9 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 	model.caseDirectory = obj[QStringLiteral("caseDirectory")].toString();
 	if (obj.contains(QStringLiteral("blockMesh")))
 		model.blockMesh = BlockMeshSettings::fromJson(obj[QStringLiteral("blockMesh")].toObject());
+	const QJsonObject imported = obj[QStringLiteral("importedMesh")].toObject();
+	model.importedMesh.file = imported[QStringLiteral("file")].toString();
+	model.importedMesh.scale = imported[QStringLiteral("scale")].toDouble(1);
 	const QJsonObject generated = obj[QStringLiteral("generatedFiles")].toObject();
 	for (auto it = generated.constBegin(); it != generated.constEnd(); ++it)
 		model.generatedFiles[it.key()] = it.value().toString();

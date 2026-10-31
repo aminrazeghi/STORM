@@ -104,17 +104,20 @@ MenuBar {
             radius: 2
         }
 
-        MenuItem {
+        ShortcutMenuItem {
+            hint: "Ctrl+N"
             text: qsTr("&New Project")
             icon.name: "document-new"
             onTriggered: newProjectRequested()
         }
-        MenuItem {
+        ShortcutMenuItem {
+            hint: "Ctrl+O"
             text: qsTr("&Open Project")
             icon.name: "document-open"
             onTriggered: openProjectDialog.open()
         }
-        MenuItem {
+        ShortcutMenuItem {
+            hint: "Ctrl+S"
             text: qsTr("&Save Project")
             icon.name: "document-save"
             enabled: ProjectManager.hasProject
@@ -136,7 +139,8 @@ MenuBar {
         Menu {
             title: qsTr("Import")
             icon.name: "document-import"
-            MenuItem {
+            ShortcutMenuItem {
+                hint: "Ctrl+I"
                 text: qsTr("stl")
                 onTriggered: stlFileDialog.open()
             }
@@ -246,6 +250,16 @@ MenuBar {
             var path = ConfigManager.localPath(selectedFile);
             ProjectManager.saveProjectAs(path);
         }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+N"
+        onActivated: newProjectRequested()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+O"
+        onActivated: openProjectDialog.open()
     }
 
     Shortcut {

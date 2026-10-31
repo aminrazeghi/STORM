@@ -34,6 +34,7 @@ public:
     const CaseModel &caseModel() const { return m_case; }
 
     void setBlockMesh(const BlockMeshSettings &settings);
+    void setImportedMesh(const ImportedMesh &mesh);
     void recordGeneratedFile(const QString &relativePath, const QString &hash);
 
     // Copies an imported STL into <project>/geometry and lists it in the project

@@ -1,15 +1,18 @@
 set(APP_QML_SOURCES
     qml/Main.qml
+    qml/ConfirmDialog.qml
     qml/DomainTable.qml
     qml/MeshPanel.qml
     qml/NewProjectDialog.qml
     qml/NumberField.qml
     qml/OverwriteDialog.qml
+    qml/PatchNames.qml
     qml/AboutDialog.qml
     qml/Console.qml
     qml/ErrorDialog.qml
     qml/PreferencesDialog.qml
     qml/ProjectPanel.qml
+    qml/ShortcutMenuItem.qml
     qml/PropertiesPanel.qml
     qml/Style.qml
     qml/TopMenuBar.qml

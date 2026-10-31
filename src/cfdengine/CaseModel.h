@@ -21,6 +21,11 @@ struct BlockMeshSettings {
 	// Space autosizing adds beyond the geometry on each side, as a percentage of
 	// the geometry's size along that axis
 	int autosizePercent = 10;
+	// Patch of each side, in the order xMin, xMax, yMin, yMax, zMin, zMax. Sides
+	// with the same name form one patch.
+	std::array<QString, 6> patches = defaultPatchNames();
+
+	static std::array<QString, 6> defaultPatchNames();
 
 	// Sets the domain around geometry bounds {xMin, xMax, yMin, yMax, zMin, zMax}.
 	// Cell counts already chosen are kept; otherwise they give roughly cubic cells.
@@ -36,6 +41,18 @@ struct BlockMeshSettings {
 };
 
 /**
+ * ImportedMesh — a mesh converted into the case instead of generated there. The
+ * case holds the mesh, so this only records where it came from.
+ */
+struct ImportedMesh {
+	// Name of the source file; empty if the mesh was not imported
+	QString file;
+	double scale = 1;
+
+	bool exists() const { return !file.isEmpty(); }
+};
+
+/**
  * CaseModel — typed simulation settings saved in the .foam project file.
  * Later phases add the mesh, physics, and boundary settings here.
  */
@@ -45,6 +62,7 @@ struct CaseModel {
 	// before cases were tracked.
 	QString caseDirectory;
 	BlockMeshSettings blockMesh;
+	ImportedMesh importedMesh;
 	// Hash of each file Ryujin generated, by path relative to the case
 	QMap<QString, QString> generatedFiles;
 	// Imported STL files, relative to the .foam file

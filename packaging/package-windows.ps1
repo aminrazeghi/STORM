@@ -28,7 +28,7 @@ $Stage = Join-Path $Work 'Ryujin'
 # OpenFOAM programs the app runs; all of OpenFOAM's DLLs come along (solvers load function
 # objects, models and boundary conditions at run time).
 $OpenFoamPrograms = 'blockMesh', 'checkMesh', 'snappyHexMesh', 'surfaceFeatureExtract', 'surfaceCheck', 'simpleFoam',
-                    'foamDictionary', 'decomposePar', 'reconstructPar', 'reconstructParMesh'
+                    'foamDictionary', 'fluentMeshToFoam', 'decomposePar', 'reconstructPar', 'reconstructParMesh'
 
 function Log($message) { Write-Host "==> $message" -ForegroundColor Cyan }
 function Info($message) { Write-Host "    $message" }

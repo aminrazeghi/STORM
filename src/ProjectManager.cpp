@@ -227,6 +227,11 @@ void ProjectManager::setBlockMesh(const BlockMeshSettings &settings) {
     markModified();
 }
 
+void ProjectManager::setImportedMesh(const ImportedMesh &mesh) {
+    m_case.importedMesh = mesh;
+    markModified();
+}
+
 void ProjectManager::recordGeneratedFile(const QString &relativePath, const QString &hash) {
     m_case.generatedFiles[relativePath] = hash;
     markModified();

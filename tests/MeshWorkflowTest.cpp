@@ -60,6 +60,19 @@ Mesh OK.
 End
 )";
 
+// Behaves like the real one, which reports success and writes an empty mesh for
+// a file it cannot understand: an empty file here stands for that
+const char *const kFakeFluentMeshToFoam = R"(for last; do :; done
+test -f system/controlDict || exit 3
+test -f "$last" || exit 1
+grep -q fail "$last" && { mkdir -p constant/polyMesh; touch constant/polyMesh/partial; exit 1; }
+echo "$@" > args
+mkdir -p constant/polyMesh
+touch constant/polyMesh/boundary
+if [ -s "$last" ]; then cells=8; else cells=0; fi
+echo "note \"nPoints:27  nCells:$cells  nFaces:36  nInternalFaces:12\";" > constant/polyMesh/owner
+)";
+
 } // namespace
 
 class MeshWorkflowTest : public ::testing::Test {
@@ -69,7 +82,9 @@ protected:
     m_install.addProgram("blockMesh", "test -f system/blockMeshDict && test -f system/controlDict || exit 3\n"
                                       "mkdir -p constant/polyMesh && touch constant/polyMesh/boundary\n");
     m_install.addProgram("checkMesh", QByteArray("cat <<'EOF'\n") + kCheckMeshOk + "EOF\n");
+    m_install.addProgram("fluentMeshToFoam", kFakeFluentMeshToFoam);
     m_runner.setFoamBashrc(m_install.bashrc());
+    QObject::connect(&m_workflow, &MeshWorkflow::meshCleared, [this] { ++m_meshCleared; });
     QObject::connect(&m_workflow, &MeshWorkflow::errorOccurred,
                      [this](const QString &message) { m_errors << message; });
     QObject::connect(&m_workflow, &MeshWorkflow::overwriteConfirmationRequired,
@@ -100,6 +115,14 @@ protected:
   QStringList m_errors;
   QStringList m_conflicts;
   QStringList m_meshReady;
+  int m_meshCleared = 0;
+
+  QString fluentFile(const QByteArray &contents = "mesh", const QString &name = "part.msh") {
+    const QString path = m_dir.filePath(name);
+    writeFile(path, contents);
+    return path;
+  }
+  QString polyMesh() const { return m_project.caseDirectory() + "/constant/polyMesh"; }
 };
 
 TEST_F(MeshWorkflowTest, NoStlBlocksGeneration) {
@@ -400,6 +423,197 @@ TEST_F(MeshWorkflowTest, ForeignJobCompletionIsNotMistakenForMeshing) {
   EXPECT_TRUE(m_meshReady.isEmpty());
 }
 
+TEST_F(MeshWorkflowTest, PatchNamesReachTheDictionaryAndAreSavedWithTheProject) {
+  createProject();
+  importStl();
+  m_workflow.setPatchName(0, "inlet");
+  m_workflow.setPatchName(1, "outlet");
+  for (int side = 2; side < 6; ++side)
+    m_workflow.setPatchName(side, "farfield");
+  EXPECT_EQ(m_workflow.preview()["patches"].toStringList()[0], QStringLiteral("inlet"));
+
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+
+  const QByteArray dict = readFile(dictPath());
+  EXPECT_TRUE(dict.contains("    inlet { type patch; faces ((0 4 7 3)); }\n"));
+  EXPECT_TRUE(dict.contains("    outlet { type patch; faces ((2 6 5 1)); }\n"));
+  EXPECT_TRUE(dict.contains("    farfield { type patch; faces ((1 5 4 0) (3 7 6 2) (0 3 2 1) (4 5 6 7)); }\n"));
+  EXPECT_FALSE(dict.contains("xMin"));
+
+  const QString file = m_project.filePath();
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(file));
+  EXPECT_EQ(reopened.caseModel().blockMesh.patches[5], QStringLiteral("farfield"));
+}
+
+TEST_F(MeshWorkflowTest, DefaultPatchesAreTheSideNamesAlsoForOlderProjects) {
+  createProject();
+  importStl();
+  EXPECT_TRUE(renderBlockMeshDict(m_project.caseModel().blockMesh).contains("    zMax { type patch; faces ((4 5 6 7)); }\n"));
+
+  QJsonObject older = m_project.caseModel().blockMesh.toJson();
+  older.remove("patches");
+  EXPECT_EQ(BlockMeshSettings::fromJson(older).patches, BlockMeshSettings::defaultPatchNames());
+}
+
+TEST_F(MeshWorkflowTest, UnusablePatchNameBlocksGeneration) {
+  createProject();
+  importStl();
+  for (const char *name : {"", "two words", "semi;colon", "1st", "a{b"}) {
+    m_workflow.setPatchName(0, name);
+    EXPECT_FALSE(m_workflow.blockedReason().isEmpty()) << name;
+    EXPECT_TRUE(m_workflow.preview().isEmpty()) << name;
+  }
+  m_workflow.setPatchName(0, "_in-let.1");
+  EXPECT_TRUE(m_workflow.blockedReason().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, ImportedMeshNeedsNoStlAndBlocksBlockMesh) {
+  createProject();
+  m_workflow.importFluentMesh(fluentFile(), 1);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+
+  EXPECT_TRUE(m_workflow.hasMesh());
+  EXPECT_EQ(m_meshReady, QStringList{m_project.caseDirectory()});
+  EXPECT_EQ(m_workflow.importedMesh()["file"].toString(), QStringLiteral("part.msh"));
+  EXPECT_FALSE(m_project.isModified());
+  EXPECT_FALSE(m_workflow.blockedReason().isEmpty());
+
+  // A generated mesh and its settings cannot replace it
+  importStl();
+  EXPECT_FALSE(m_project.caseModel().blockMesh.hasDomain);
+  EXPECT_TRUE(m_workflow.preview().isEmpty());
+  m_workflow.setDomainValue("cells", 0, 5);
+  m_workflow.setPatchName(0, "inlet");
+  EXPECT_EQ(m_project.caseModel().blockMesh.patches[0], QStringLiteral("xMin"));
+  m_workflow.generateMesh();
+  EXPECT_EQ(m_errors.size(), 1);
+  EXPECT_FALSE(QFile::exists(dictPath()));
+
+  // Check still works on it
+  m_workflow.checkMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(m_workflow.checkReport()["ok"].toBool());
+}
+
+TEST_F(MeshWorkflowTest, ScaleIsPassedOnlyWhenNeededAndMustBePositive) {
+  createProject();
+  m_workflow.importFluentMesh(fluentFile(), 1);
+  ASSERT_TRUE(waitForJob());
+  const QString source = m_dir.filePath("part.msh");
+  EXPECT_EQ(readFile(m_project.caseDirectory() + "/args").trimmed(), source.toUtf8());
+
+  m_workflow.importFluentMesh(source, 0.001);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(readFile(m_project.caseDirectory() + "/args").trimmed(), "-scale 0.001 " + source.toUtf8());
+  EXPECT_EQ(m_workflow.importedMesh()["scale"].toDouble(), 0.001);
+
+  m_workflow.importFluentMesh(source, 0);
+  EXPECT_FALSE(m_workflow.isBusy());
+  EXPECT_EQ(m_errors.size(), 1);
+}
+
+TEST_F(MeshWorkflowTest, SourcePathOpenFoamCannotReadIsConvertedFromATemporaryCopy) {
+  createProject();
+  ASSERT_TRUE(QDir(m_dir.path()).mkpath("with space"));
+  m_workflow.importFluentMesh(fluentFile("mesh", "with space/my part.msh"), 1);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+
+  EXPECT_EQ(readFile(m_project.caseDirectory() + "/args").trimmed(), "importing.msh");
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/importing.msh"));
+  EXPECT_EQ(m_workflow.importedMesh()["file"].toString(), QStringLiteral("my part.msh"));
+}
+
+TEST_F(MeshWorkflowTest, FileWithNoMeshIsReportedAndKeepsTheCurrentMesh) {
+  createProject();
+  importStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  writeFile(polyMesh() + "/marker", "generated");
+  m_meshReady.clear();
+
+  // The converter reports success for this one
+  m_workflow.importFluentMesh(fluentFile(""), 1);
+  ASSERT_TRUE(waitForJob());
+
+  EXPECT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(QFile::exists(polyMesh() + "/marker"));
+  EXPECT_FALSE(QFile::exists(polyMesh() + "/owner"));
+  EXPECT_FALSE(QDir(polyMesh() + ".beforeImport").exists());
+  EXPECT_TRUE(m_workflow.importedMesh().isEmpty());
+  EXPECT_TRUE(m_meshReady.isEmpty());
+  EXPECT_TRUE(m_workflow.blockedReason().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, FailedConversionKeepsTheCurrentMesh) {
+  createProject();
+  importStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  writeFile(polyMesh() + "/marker", "generated");
+
+  m_workflow.importFluentMesh(fluentFile("fail"), 1);
+  ASSERT_TRUE(waitForJob());
+
+  EXPECT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(QFile::exists(polyMesh() + "/marker"));
+  EXPECT_FALSE(QFile::exists(polyMesh() + "/partial"));
+  EXPECT_TRUE(m_workflow.importedMesh().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, SuccessfulImportLeavesNoFileFromTheOldMesh) {
+  createProject();
+  importStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  writeFile(polyMesh() + "/cellZones", "stale");
+
+  m_workflow.importFluentMesh(fluentFile(), 1);
+  ASSERT_TRUE(waitForJob());
+
+  EXPECT_FALSE(QFile::exists(polyMesh() + "/cellZones"));
+  EXPECT_FALSE(QDir(polyMesh() + ".beforeImport").exists());
+}
+
+TEST_F(MeshWorkflowTest, ReopeningAnImportedMeshKeepsItAndItsSource) {
+  createProject();
+  m_workflow.importFluentMesh(fluentFile(), 0.01);
+  ASSERT_TRUE(waitForJob());
+  m_meshReady.clear();
+
+  ASSERT_TRUE(m_project.openProject(m_project.filePath()));
+
+  EXPECT_EQ(m_meshReady.size(), 1);
+  EXPECT_EQ(m_workflow.importedMesh()["scale"].toDouble(), 0.01);
+  EXPECT_FALSE(m_workflow.blockedReason().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, RemovingAnImportedMeshAllowsGeneratingAgain) {
+  createProject();
+  m_workflow.importFluentMesh(fluentFile(), 1);
+  ASSERT_TRUE(waitForJob());
+  importStl();
+  m_meshCleared = 0;
+
+  m_workflow.removeImportedMesh();
+
+  EXPECT_FALSE(m_workflow.hasMesh());
+  EXPECT_TRUE(m_workflow.importedMesh().isEmpty());
+  EXPECT_EQ(m_meshCleared, 1);
+  EXPECT_FALSE(m_project.isModified());
+  // The STL imported in the meantime now sets the domain
+  EXPECT_TRUE(m_project.caseModel().blockMesh.hasDomain);
+  EXPECT_TRUE(m_workflow.blockedReason().isEmpty());
+  EXPECT_TRUE(QFile::exists(m_dir.filePath("part.msh")));
+
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+}
+
 TEST(BlockMeshSettingsTest, RendersEveryValueAndRoundTripsJson) {
   BlockMeshSettings settings;
   settings.autosizePercent = 0;
@@ -519,4 +733,66 @@ TEST(MeshWorkflowInstallTest, GeneratedCaseIsAcceptedByRealBlockMeshAndCheckMesh
       found = found || std::abs(candidate - x.toDouble()) < 1e-5;
     EXPECT_TRUE(found) << x.toDouble();
   }
+}
+
+// Set RYUJIN_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
+TEST(MeshWorkflowInstallTest, NamedPatchesSurviveARoundTripThroughARealFluentMesh) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  MeshWorkflow workflow(&project, &runner);
+  QStringList errors;
+  QObject::connect(&workflow, &MeshWorkflow::errorOccurred,
+                   [&](const QString &message) { errors << message; });
+  const auto finish = [&] { return pumpUntil([&] { return !workflow.isBusy(); }, 60000); };
+
+  // Generate with named patches, and write that mesh as a Fluent file
+  ASSERT_TRUE(project.newProject(dir.path(), "source", "simpleFoam"));
+  workflow.setStlBounds({{"part", boundsList(0, 1, 0, 1, 0, 1)}});
+  workflow.setPatchName(0, "inlet");
+  workflow.setPatchName(1, "out-let.1");
+  for (int side = 2; side < 6; ++side)
+    workflow.setPatchName(side, "farfield");
+  workflow.generateMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  const QByteArray generated = readFile(project.caseDirectory() + "/constant/polyMesh/boundary");
+  EXPECT_TRUE(generated.contains("out-let.1"));
+  EXPECT_TRUE(generated.contains("farfield"));
+  EXPECT_FALSE(generated.contains("xMin"));
+
+  ASSERT_TRUE(runner.run("foamMeshToFluent", {}, project.caseDirectory()));
+  ASSERT_TRUE(pumpUntil([&] { return !runner.isRunning(); }, 60000));
+  ASSERT_TRUE(QDir(dir.path()).mkpath("not readable"));
+  const QString fluent = dir.filePath("not readable/my mesh.msh");
+  ASSERT_TRUE(QFile::copy(project.caseDirectory() + "/fluentInterface/case.msh", fluent));
+
+  // Import it, from a path OpenFOAM cannot read, into a new project
+  ASSERT_TRUE(project.newProject(dir.path(), "imported", "simpleFoam"));
+  workflow.importFluentMesh(fluent, 0.5);
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  const QByteArray imported = readFile(project.caseDirectory() + "/constant/polyMesh/boundary");
+  EXPECT_TRUE(imported.contains("inlet"));
+  EXPECT_TRUE(imported.contains("farfield"));
+
+  workflow.checkMesh();
+  ASSERT_TRUE(finish());
+  const QVariantMap report = workflow.checkReport();
+  EXPECT_TRUE(report["ok"].toBool());
+  EXPECT_EQ(report["boundingBox"].toString(), QStringLiteral("(-0.05 -0.05 -0.05) (0.55 0.55 0.55)"));
+
+  // The real converter's answer to something that is not a mesh: exit 0, no cells
+  const QByteArray goodMesh = readFile(project.caseDirectory() + "/constant/polyMesh/points");
+  writeFile(dir.filePath("bad.msh"), "not a mesh\n");
+  workflow.importFluentMesh(dir.filePath("bad.msh"), 1);
+  ASSERT_TRUE(finish());
+  EXPECT_EQ(errors.size(), 1);
+  EXPECT_EQ(readFile(project.caseDirectory() + "/constant/polyMesh/points"), goodMesh);
+  EXPECT_EQ(workflow.importedMesh()["file"].toString(), QStringLiteral("my mesh.msh"));
 }

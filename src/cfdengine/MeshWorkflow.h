@@ -1,6 +1,7 @@
 #ifndef MESHWORKFLOW_H
 #define MESHWORKFLOW_H
 
+#include "CaseModel.h"
 #include "CheckMeshReport.h"
 
 #include <QObject>
@@ -27,6 +28,7 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QString blockedReason READ blockedReason NOTIFY availabilityChanged)
   Q_PROPERTY(bool busy READ isBusy NOTIFY availabilityChanged)
   Q_PROPERTY(bool hasMesh READ hasMesh NOTIFY availabilityChanged)
+  Q_PROPERTY(QVariantMap importedMesh READ importedMesh NOTIFY availabilityChanged)
   Q_PROPERTY(QVariantMap checkReport READ checkReport NOTIFY checkReportChanged)
 
 public:
@@ -46,6 +48,8 @@ public:
   QString blockedReason() const;
   bool isBusy() const { return m_step != Step::None; }
   bool hasMesh() const;
+  /** The mesh's source as {file, scale}; empty unless the mesh was imported. */
+  QVariantMap importedMesh() const;
   QVariantMap checkReport() const { return m_report; }
 
   /** All imported STLs as {name: [xMin, xMax, yMin, yMax, zMin, zMax]}. */
@@ -57,11 +61,22 @@ public:
    *  count that is not a whole number is ignored. */
   Q_INVOKABLE void setDomainValue(const QString &kind, int axis, double value);
 
+  /** Names the patch of one side of the block, in the order xMin, xMax, yMin,
+   *  yMax, zMin, zMax. Sides with the same name form one patch. */
+  Q_INVOKABLE void setPatchName(int side, const QString &name);
+
   /** Writes the dictionaries and runs blockMesh. A blockMeshDict changed outside
    *  Ryujin is kept, and overwriteConfirmationRequired emitted, unless overwrite
    *  is true. */
   Q_INVOKABLE void generateMesh(bool overwrite = false);
   Q_INVOKABLE void checkMesh();
+
+  /** Converts an ASCII Fluent mesh into the case with fluentMeshToFoam, replacing
+   *  any mesh there. A conversion that fails or gives no cells leaves the old mesh
+   *  in place. An imported mesh blocks generation until it is removed. */
+  Q_INVOKABLE void importFluentMesh(const QString &file, double scale);
+  /** Deletes the imported mesh from the case, so a mesh can be generated. */
+  Q_INVOKABLE void removeImportedMesh();
 
 signals:
   void stlChanged();
@@ -75,12 +90,14 @@ signals:
   void meshCleared();
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh };
+  enum class Step { None, BlockMesh, CheckMesh, ImportMesh };
 
   void applySelectedBounds();
   void onProjectOpened();
   void onJobStateChanged();
   bool writeDictionaries(bool overwrite);
+  bool writeSupportingFiles();
+  void finishImport();
   void setReport(const QVariantMap &report);
 
   ProjectManager *m_project;
@@ -90,6 +107,7 @@ private:
   QVariantMap m_report;
   Step m_step = Step::None;
   QString m_jobCase;
+  ImportedMesh m_importing;
 };
 
 #endif // !MESHWORKFLOW_H

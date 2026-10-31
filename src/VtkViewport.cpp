@@ -208,7 +208,7 @@ vtkSmartPointer<vtkActor> previewActor(vtkPolyData *polyData) {
   return actor;
 }
 
-void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3]) {
+void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3], const QStringList &names) {
   const double min[3] = {axes[0].front(), axes[1].front(), axes[2].front()};
   const double max[3] = {axes[0].back(), axes[1].back(), axes[2].back()};
 
@@ -221,7 +221,6 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3]) {
   const vtkIdType sides[6][4] = {{0, 4, 7, 3}, {2, 6, 5, 1}, {1, 5, 4, 0},
                                  {3, 7, 6, 2}, {0, 3, 2, 1}, {4, 5, 6, 7}};
   const unsigned char tints[3][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}};
-  const char *const names[6] = {"xMin", "xMax", "yMin", "yMax", "zMin", "zMax"};
 
   // Labels float clear of the side, or geometry touching it would hide them
   const double labelOffset = 0.06 * std::sqrt(vtkMath::Distance2BetweenPoints(min, max));
@@ -238,7 +237,7 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3]) {
       center[axis] = (min[axis] + max[axis]) / 2;
     center[side / 2] = side % 2 ? max[side / 2] + labelOffset : min[side / 2] - labelOffset;
     vtkNew<vtkBillboardTextActor3D> label;
-    label->SetInput(names[side]);
+    label->SetInput(names.value(side).toUtf8().constData());
     label->SetPosition(center);
     label->GetTextProperty()->SetFontSize(14);
     label->GetTextProperty()->SetBold(true);
@@ -609,7 +608,7 @@ void VtkViewport::setBlockPreview(const QVariantMap &divisions) {
                                          doubles(divisions.value(QStringLiteral("y"))),
                                          doubles(divisions.value(QStringLiteral("z")))};
     if (axes[0].size() >= 2 && axes[1].size() >= 2 && axes[2].size() >= 2) {
-      addBlockPreview(vtk, axes);
+      addBlockPreview(vtk, axes, divisions.value(QStringLiteral("patches")).toStringList());
       // Leave the camera alone while values are being edited
       if (hadPreview || !vtk->previewVisible)
         vtk->renderer->ResetCameraClippingRange();
