@@ -46,9 +46,22 @@ std::unique_ptr<IFoamVariant> IFoamVariant::create(FoamEnvironment::Variant vari
 	return std::make_unique<UnknownVariant>();
 }
 
+QString foamPathProblem(const QString &path) {
+	for (const QChar character : path) {
+		if (character.isSpace())
+			return QStringLiteral("contains spaces");
+		if (character.unicode() > 126)
+			return QStringLiteral("contains non-ASCII characters");
+	}
+	return {};
+}
+
 QString foamInstallationProblem(const FoamEnvironment &environment) {
 	if (!environment.found())
 		return environment.error();
+	if (const QString problem = foamPathProblem(environment.root()); !problem.isEmpty())
+		return QStringLiteral("OpenFOAM cannot run from %1, which %2. Move it to a folder without them.")
+		    .arg(environment.root(), problem);
 
 	const auto variant = IFoamVariant::create(environment.variant());
 	const QString reason = variant->unsupportedReason();

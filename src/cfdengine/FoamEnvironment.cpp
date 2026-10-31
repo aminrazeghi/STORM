@@ -1,17 +1,69 @@
 #include "FoamEnvironment.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
 
-FoamEnvironment::FoamEnvironment(const QString &path) {
-	QString bashrc = path.trimmed();
-	if (bashrc.isEmpty()) {
+FoamEnvironment::FoamEnvironment(const QString &path, Layout layout) : m_layout(layout) {
+	if (path.trimmed().isEmpty()) {
 		m_error = QStringLiteral("No OpenFOAM installation is set. Choose one in Preferences.");
 		return;
 	}
+	if (layout == Layout::Windows)
+		readWindowsInstall(path.trimmed());
+	else
+		sourceBashrc(path.trimmed());
+}
+
+void FoamEnvironment::readWindowsInstall(const QString &path) {
+	const QDir root(path);
+	QString binDir;
+	const QDir platforms(root.filePath(QStringLiteral("platforms")));
+	const QStringList architectures = platforms.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+	for (const QString &architecture : architectures) {
+		const QString bin = platforms.filePath(architecture + QStringLiteral("/bin"));
+		if (QFileInfo::exists(bin + QStringLiteral("/blockMesh.exe"))) {
+			binDir = QDir(bin).absolutePath();
+			break;
+		}
+	}
+	if (binDir.isEmpty()) {
+		m_error = QStringLiteral("OpenFOAM programs not found in: ") + path;
+		return;
+	}
+
+	// From the directory name (OpenFOAM-v2606), else META-INFO/api-info
+	QString version;
+	static const QRegularExpression nameVersion(QStringLiteral("^OpenFOAM-(v\\d+)$"));
+	if (const auto match = nameVersion.match(root.dirName()); match.hasMatch()) {
+		version = match.captured(1);
+	} else {
+		QFile info(root.filePath(QStringLiteral("META-INFO/api-info")));
+		static const QRegularExpression api(QStringLiteral("^api=(\\d+)"), QRegularExpression::MultilineOption);
+		if (info.open(QIODevice::ReadOnly | QIODevice::Text)) {
+			if (const auto match = api.match(QString::fromLatin1(info.readAll())); match.hasMatch())
+				version = QStringLiteral("v") + match.captured(1);
+		}
+	}
+
+	m_root = root.absolutePath();
+	m_environment = QProcessEnvironment::systemEnvironment();
+	m_environment.insert(QStringLiteral("WM_PROJECT_DIR"), QDir::toNativeSeparators(m_root));
+	m_environment.insert(QStringLiteral("WM_PROJECT"), QStringLiteral("OpenFOAM"));
+	m_environment.insert(QStringLiteral("WM_PROJECT_VERSION"), version);
+	m_environment.insert(QStringLiteral("FOAM_ETC"), QDir::toNativeSeparators(root.filePath(QStringLiteral("etc"))));
+	m_environment.insert(QStringLiteral("FOAM_APPBIN"), QDir::toNativeSeparators(binDir));
+	m_environment.insert(QStringLiteral("FOAM_SIGFPE"), QStringLiteral("1"));
+	// The programs' DLLs and MS-MPI's msmpi.dll are in bin; MPI processes inherit this too
+	m_environment.insert(QStringLiteral("PATH"), QDir::toNativeSeparators(binDir) + QDir::listSeparator() +
+	                                                 m_environment.value(QStringLiteral("PATH")));
+}
+
+void FoamEnvironment::sourceBashrc(const QString &path) {
+	QString bashrc = path;
 	if (QFileInfo(bashrc).isDir())
 		bashrc = QDir(bashrc).filePath(QStringLiteral("etc/bashrc"));
 	if (!QFileInfo::exists(bashrc)) {
@@ -91,7 +143,7 @@ bool FoamEnvironment::supportForMultiRun() const {
 
 QString FoamEnvironment::programPath(const QString &name) const {
 	return QStandardPaths::findExecutable(
-	    name, m_environment.value(QStringLiteral("PATH")).split(QLatin1Char(':'), Qt::SkipEmptyParts));
+	    name, m_environment.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts));
 }
 
 QString FoamEnvironment::start(QProcess *process, const Command &command) const {
@@ -104,13 +156,16 @@ QString FoamEnvironment::start(QProcess *process, const Command &command) const 
 
 	if (command.processors > 1) {
 		// --oversubscribe: Open MPI counts physical cores, not threads
-		const QStringList mpiArguments{QStringLiteral("--oversubscribe"), QStringLiteral("-np"),
-		                               QString::number(command.processors)};
-		const QString mpirun = programPath(QStringLiteral("mpirun"));
-		process->start(mpirun.isEmpty() ? QStringLiteral("mpirun") : mpirun,
+		const bool windows = m_layout == Layout::Windows;
+		const QString launcher = windows ? QStringLiteral("mpiexec") : QStringLiteral("mpirun");
+		const QStringList mpiArguments =
+		    windows ? QStringList{QStringLiteral("-n"), QString::number(command.processors)}
+		            : QStringList{QStringLiteral("--oversubscribe"), QStringLiteral("-np"),
+		                          QString::number(command.processors)};
+		const QString launcherPath = programPath(launcher);
+		process->start(launcherPath.isEmpty() ? launcher : launcherPath,
 		               mpiArguments + QStringList{program} + command.arguments);
-		return (QStringList{QStringLiteral("mpirun")} + mpiArguments +
-		        QStringList{command.program} + command.arguments)
+		return (QStringList{launcher} + mpiArguments + QStringList{command.program} + command.arguments)
 		    .join(QLatin1Char(' '));
 	}
 
@@ -119,5 +174,13 @@ QString FoamEnvironment::start(QProcess *process, const Command &command) const 
 }
 
 void FoamEnvironment::stop(QProcess *process) {
+#ifdef Q_OS_WIN
+	// Console programs ignore terminate() on Windows, and mpiexec's ranks run under
+	// its smpd: end the whole process tree
+	QProcess::execute(QStringLiteral("taskkill"), {QStringLiteral("/PID"), QString::number(process->processId()),
+	                                               QStringLiteral("/T"), QStringLiteral("/F")});
+#else
+	// The program itself, or mpirun, which passes SIGTERM on to its ranks
 	process->terminate();
+#endif
 }

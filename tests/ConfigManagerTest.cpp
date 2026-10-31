@@ -27,6 +27,7 @@ protected:
   }
   void TearDown() override {
     qunsetenv("XDG_CONFIG_HOME");
+    qunsetenv("RYUJIN_SHIPPED_OPENFOAM");
     if (m_previousHome.isEmpty())
       qunsetenv("HOME");
     else
@@ -105,6 +106,60 @@ TEST_F(ConfigManagerTest, SetterRejectsUnsupportedInstallAndKeepsPath) {
 
   EXPECT_EQ(config.openFoamPath(), before);
   EXPECT_TRUE(failure.startsWith("Unsupported OpenFOAM")) << failure.toStdString();
+}
+
+TEST_F(ConfigManagerTest, WithoutShippedOpenFoamTheInstalledOneIsUsed) {
+  useHomeWithInstalls({"OpenFOAM-v2306"});
+  ConfigManager config;
+
+  EXPECT_TRUE(config.shippedOpenFoamPath().isEmpty());
+  EXPECT_FALSE(config.useShippedOpenFoam());
+  EXPECT_EQ(config.activeOpenFoamPath(), config.openFoamPath());
+}
+
+TEST_F(ConfigManagerTest, ShippedOpenFoamIsTheDefaultAndUserCanSwitchToInstalled) {
+  useHomeWithInstalls({"OpenFOAM-v2306"});
+  FakeFoamInstall shipped("v2606");
+  QFile::remove(shipped.root() + "/META-INFO");
+  QDir(shipped.root()).mkpath("META-INFO");
+  QFile info(shipped.root() + "/META-INFO/api-info");
+  ASSERT_TRUE(info.open(QIODevice::WriteOnly));
+  info.write("api=2606\npatch=0\n");
+  info.close();
+  qputenv("RYUJIN_SHIPPED_OPENFOAM", shipped.root().toLocal8Bit());
+
+  ConfigManager config;
+  const QString bashrc = QFileInfo(shipped.bashrc()).canonicalFilePath();
+  EXPECT_TRUE(config.useShippedOpenFoam());
+  EXPECT_EQ(config.activeOpenFoamPath(), bashrc);
+  EXPECT_EQ(config.shippedOpenFoamVersion(), QStringLiteral("v2606"));
+
+  int changes = 0;
+  QObject::connect(&config, &ConfigManager::activeOpenFoamPathChanged, [&] { ++changes; });
+  config.setUseShippedOpenFoam(false);
+  EXPECT_EQ(changes, 1);
+  EXPECT_FALSE(config.useShippedOpenFoam());
+  EXPECT_EQ(config.activeOpenFoamPath(), config.openFoamPath());
+
+  // The choice is kept; the shipped path is not, as an AppImage moves on each run
+  ConfigManager reloaded;
+  EXPECT_FALSE(reloaded.useShippedOpenFoam());
+  QFile saved(m_configRoot.filePath("Ryujin/config.json"));
+  ASSERT_TRUE(saved.open(QIODevice::ReadOnly));
+  EXPECT_FALSE(saved.readAll().contains(shipped.root().toLocal8Bit()));
+}
+
+TEST_F(ConfigManagerTest, InstallInAPathWithSpacesIsRejected) {
+  QTemporaryDir dir;
+  const QString root = dir.filePath("with space");
+  QDir().mkpath(root + "/etc");
+  QFile bashrc(root + "/etc/bashrc");
+  ASSERT_TRUE(bashrc.open(QIODevice::WriteOnly));
+  bashrc.write("export WM_PROJECT_DIR=\"" + root.toLocal8Bit() + "\"\nexport WM_PROJECT_VERSION=v2306\n");
+  bashrc.close();
+
+  ConfigManager config;
+  EXPECT_TRUE(config.validateOpenFoamPath(bashrc.fileName()).contains("contains spaces"));
 }
 
 TEST_F(ConfigManagerTest, DescribesInstallWithProgramPaths) {

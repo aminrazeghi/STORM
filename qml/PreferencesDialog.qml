@@ -45,6 +45,9 @@ Window {
         return path.replace(/\/etc\/bashrc$/, "");
     }
 
+    readonly property bool usingShipped: ConfigManager.useShippedOpenFoam
+    readonly property string activePath: ConfigManager.activeOpenFoamPath
+
     // ── state ─────────────────────────────────────────────────────────────
     property string selectedTool: "openfoam"
 
@@ -239,7 +242,7 @@ Window {
                             Repeater {
                                 model: [
                                     { id: "openfoam", label: "OpenFOAM",
-                                      badge: ConfigManager.openFoamPaths.length },
+                                      badge: ConfigManager.openFoamPaths.length + (ConfigManager.shippedOpenFoamPath !== "" ? 1 : 0) },
                                     { id: "paraview", label: "ParaView", badge: -1 },
                                 ]
 
@@ -301,7 +304,7 @@ Window {
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter
                                     anchors.left: parent.left; anchors.leftMargin: 10
-                                    text: selectedTool === "openfoam" ? "Installations" : "Version"
+                                    text: selectedTool === "openfoam" ? "Installed" : "Version"
                                     font.bold: true; font.pixelSize: 11; color: Style.white
                                 }
                             }
@@ -318,7 +321,9 @@ Window {
                                 Label {
                                     visible: ConfigManager.openFoamPaths.length === 0
                                     anchors.centerIn: parent
-                                    text: qsTr("None detected")
+                                    text: ConfigManager.installedOpenFoamAllowed
+                                        ? qsTr("None detected")
+                                        : qsTr("This build only uses the shipped OpenFOAM")
                                     color: Style.textColor; font.pixelSize: 11
                                     wrapMode: Text.Wrap; width: parent.width - 20
                                     horizontalAlignment: Text.AlignHCenter
@@ -327,7 +332,7 @@ Window {
                                 delegate: Rectangle {
                                     width: ListView.view.width
                                     height: 52
-                                    property bool isActive: modelData === ConfigManager.openFoamPath
+                                    property bool isActive: !usingShipped && modelData === ConfigManager.openFoamPath
                                     color: isActive
                                         ? Qt.rgba(0.51, 0.91, 0.54, 0.15)
                                         : (itemHover.hovered ? Qt.rgba(1,1,1,0.05) : "transparent")
@@ -357,7 +362,10 @@ Window {
 
                                     HoverHandler { id: itemHover }
                                     TapHandler {
-                                        onTapped: ConfigManager.openFoamPath = modelData
+                                        onTapped: {
+                                            ConfigManager.openFoamPath = modelData
+                                            ConfigManager.useShippedOpenFoam = false
+                                        }
                                     }
                                 }
                             }
@@ -404,9 +412,40 @@ Window {
                             anchors.margins: 16
                             spacing: 10
 
+                            ColumnLayout {
+                                spacing: 0
+                                RadioButton {
+                                    id: shippedOption
+                                    enabled: ConfigManager.shippedOpenFoamPath !== ""
+                                    checked: usingShipped
+                                    text: ConfigManager.shippedOpenFoamPath !== ""
+                                        ? qsTr("Shipped with Ryujin (%1)").arg(ConfigManager.shippedOpenFoamVersion)
+                                        : qsTr("Shipped with Ryujin (not in this build)")
+                                    contentItem: Text {
+                                        text: shippedOption.text; font: shippedOption.font; color: Style.white
+                                        opacity: shippedOption.enabled ? 1 : 0.5
+                                        leftPadding: shippedOption.indicator.width + shippedOption.spacing
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    onToggled: ConfigManager.useShippedOpenFoam = true
+                                }
+                                RadioButton {
+                                    id: installedOption
+                                    visible: ConfigManager.installedOpenFoamAllowed
+                                    checked: !usingShipped
+                                    text: qsTr("Installed on this computer")
+                                    contentItem: Text {
+                                        text: installedOption.text; font: installedOption.font; color: Style.white
+                                        leftPadding: installedOption.indicator.width + installedOption.spacing
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    onToggled: ConfigManager.useShippedOpenFoam = false
+                                }
+                            }
+
                             Label {
-                                text: ConfigManager.openFoamPath !== ""
-                                    ? shortLabel(ConfigManager.openFoamPath)
+                                text: usingShipped ? "OpenFOAM " + ConfigManager.shippedOpenFoamVersion + " (ESI)"
+                                    : activePath !== "" ? shortLabel(activePath)
                                     : "No installation selected"
                                 font.bold: true; font.pixelSize: 14
                                 color: Style.white
@@ -419,22 +458,21 @@ Window {
 
                                 Label { text: "Version:"; color: Style.textColor; font.pixelSize: 11 }
                                 Label {
-                                    text: ConfigManager.openFoamPath !== ""
-                                        ? extractVersion(ConfigManager.openFoamPath) : "—"
+                                    text: usingShipped ? ConfigManager.shippedOpenFoamVersion
+                                        : activePath !== "" ? extractVersion(activePath) : "—"
                                     color: Style.white; font.pixelSize: 11
                                 }
 
                                 Label { text: "Type:"; color: Style.textColor; font.pixelSize: 11 }
                                 Label {
-                                    text: ConfigManager.openFoamPath !== ""
-                                        ? extractType(ConfigManager.openFoamPath) : "—"
+                                    text: usingShipped ? "ESI (shipped)"
+                                        : activePath !== "" ? extractType(activePath) : "—"
                                     color: Style.white; font.pixelSize: 11
                                 }
 
                                 Label { text: "Path:"; color: Style.textColor; font.pixelSize: 11 }
                                 Label {
-                                    text: ConfigManager.openFoamPath !== ""
-                                        ? basePath(ConfigManager.openFoamPath) : "—"
+                                    text: activePath !== "" ? basePath(activePath) : "—"
                                     color: Style.white; font.pixelSize: 11
                                     elide: Text.ElideMiddle
                                     Layout.fillWidth: true
@@ -442,9 +480,13 @@ Window {
                             }
 
                             // editable path override
-                            Label { text: "Custom path:"; color: Style.textColor; font.pixelSize: 11 }
+                            Label {
+                                visible: !usingShipped
+                                text: "Custom path:"; color: Style.textColor; font.pixelSize: 11
+                            }
 							ColumnLayout {
 								RowLayout {
+									visible: !usingShipped
 									Layout.fillWidth: true
 									spacing: 6
 									TextField {
@@ -484,9 +526,9 @@ Window {
 									}
 									background: Rectangle { color: parent.down ? Style.highlightColor : Style.panelColor; radius: 4 }
 									onClicked: {
-										var error = ConfigManager.validateOpenFoamPath(ConfigManager.openFoamPath);
+										var error = ConfigManager.validateOpenFoamPath(activePath);
 										validationDialog.title = error ? qsTr("Invalid OpenFOAM Path") : qsTr("Validation Successful");
-										validationDialog.text = error || ConfigManager.describeOpenFoam(ConfigManager.openFoamPath);
+										validationDialog.text = error || ConfigManager.describeOpenFoam(activePath);
 										validationDialog.open();
 									}
 								}
@@ -624,7 +666,7 @@ Window {
             ? Qt.resolvedUrl(ConfigManager.openFoamPath)
             : StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
         onAccepted: {
-            var path = selectedFolder.toString().replace(/^(file:\/{2})|(qrc:\/{2})|(http:\/{2})/, "");
+            var path = ConfigManager.localPath(selectedFolder);
             ConfigManager.openFoamPath = path;
         }
     }
@@ -637,7 +679,7 @@ Window {
             : StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
         nameFilters: ["Executables (*)"]
         onAccepted: {
-            var path = selectedFile.toString().replace(/^(file:\/{2})|(qrc:\/{2})|(http:\/{2})/, "");
+            var path = ConfigManager.localPath(selectedFile);
             ConfigManager.paraviewPath = path;
         }
     }

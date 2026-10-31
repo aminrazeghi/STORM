@@ -35,11 +35,16 @@ set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 add_subdirectory(qml)
 add_subdirectory(src)
 
-enable_testing()
-add_subdirectory(tests)
+# The packaging scripts turn this off: tests download GoogleTest and are not shipped
+option(RYUJIN_BUILD_TESTS "Build the tests" ON)
 
 
 add_subdirectory(third-party)
+
+if(RYUJIN_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
 
 qt_add_executable(appRyujin
     src/main.cpp
@@ -80,6 +85,12 @@ set_target_properties(appRyujin PROPERTIES
 )
 
 if(WIN32)
+    # The icon in the executable; windows.h must leave min and max alone
+    target_sources(appRyujin PRIVATE packaging/windows/ryujin.rc)
+    target_compile_definitions(appRyujin PRIVATE NOMINMAX)
+    if(MSVC)
+        target_compile_options(appRyujin PRIVATE /utf-8)
+    endif()
     set_target_properties(appRyujin PROPERTIES
         VS_DEBUGGER_ENVIRONMENT "PATH=%PATH%;${VTK_DIR}/Bin/Debug;${QT_TOP}/bin;${QT_TOP}/plugins/platforms"
         LINK_FLAGS_DEBUG "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"

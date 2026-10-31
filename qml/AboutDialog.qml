@@ -4,6 +4,8 @@ import QtQuick.Layouts
 
 Window {
     id: aboutWindow
+    // The release version: a tag v<version> must match it (.github/workflows/build.yml)
+    readonly property string version: "0.1.0"
     title: qsTr("About Ryujin")
     width: 500
     height: 300
@@ -47,7 +49,7 @@ Window {
         }
 
         Label {
-            text: "Version 0.1"
+            text: "Version " + aboutWindow.version
             font.pixelSize: 12
             color: Style.textColor
             opacity: 0.7

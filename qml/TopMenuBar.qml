@@ -231,7 +231,7 @@ MenuBar {
         title: qsTr("Open Project")
         nameFilters: ["Ryujin project files (*.foam)", "All files (*)"]
         onAccepted: {
-            var path = selectedFile.toString().replace(/^file:\/\//, "");
+            var path = ConfigManager.localPath(selectedFile);
             ProjectManager.openProject(path);
         }
     }
@@ -243,7 +243,7 @@ MenuBar {
         nameFilters: ["Ryujin project files (*.foam)", "All files (*)"]
         defaultSuffix: "foam"
         onAccepted: {
-            var path = selectedFile.toString().replace(/^file:\/\//, "");
+            var path = ConfigManager.localPath(selectedFile);
             ProjectManager.saveProjectAs(path);
         }
     }

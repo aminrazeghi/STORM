@@ -13,7 +13,7 @@ This file separates three things, so keep them separate when you update it:
 - **[Development plan](#development-plan)**: the phases, acceptance criteria, [testing strategy](#testing-strategy), [constraints](#engineering-constraints), and what is [out of scope](#out-of-scope-until-the-simplefoam-workflow-works). **Everything in it is planned.**
 - **[Development rules](#development-rules)**: how to work in this repository.
 
-**Today Ryujin is an application shell, not a working CFD workflow.** It can create a project with an OpenFOAM case, open and save project files, import STL geometry into the project and view it, preview and generate a rectangular `blockMesh` mesh sized around an STL, run `checkMesh`, and display the mesh. It cannot use the STL's shape in the mesh (`snappyHexMesh`), configure or run a simulation, or display results.
+**Today Ryujin is an application shell, not a working CFD workflow.** It can create a project with an OpenFOAM case, open and save project files, import STL geometry into the project and view it, preview and generate a rectangular `blockMesh` mesh sized around an STL, run `checkMesh`, and display the mesh. Releases ship their own OpenFOAM. It cannot use the STL's shape in the mesh (`snappyHexMesh`), configure or run a simulation, or display results.
 
 ## Tech stack
 
@@ -49,7 +49,8 @@ ctest --preset localvtk
 - Without `localvtk`, use `cmake --preset debug -DCMAKE_PREFIX_PATH=<prefix>`.
 - `compile_commands.json` is an ignored symlink to `build/localvtk/compile_commands.json`.
 - Configuring also configures `tests/`, and the first configure downloads GoogleTest, so it needs network access.
-- `scripts/setup_dependencies.sh` builds VTK 9.4 into `~/.local`. `scripts/buildAppimage.sh` builds an AppImage with linuxdeploy; it does not bundle OpenFOAM.
+- `scripts/setup_dependencies.sh` builds VTK 9.4 into `~/.local`.
+- `-DRYUJIN_BUILD_TESTS=OFF` skips the tests and the GoogleTest download; the packaging scripts use it.
 
 ## Repository layout
 
@@ -60,7 +61,9 @@ src/cfdengine/  FoamEnvironment, FoamVariant, FoamJobRunner, CaseModel, DictRend
 tests/          One *Test.cpp per class, plus FakeFoamInstall.h, compiled against the src/ classes directly
 third-party/    inja submodule
 icons/          Assets bundled through qt_add_qml_module
-scripts/        Dependency and AppImage scripts
+scripts/        Dependency script
+packaging/      Linux and Windows packages that ship OpenFOAM; see Packaging below
+.github/        Workflow that builds packages and publishes a release on a tag
 linux_build/    .desktop file and icon
 research.md     Early notes, partly stale (still describes the old third-party VTK bridge)
 ```
@@ -153,8 +156,9 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
 ### ConfigManager (`src/ConfigManager.h/cpp`)
 
 - **Persisted** to `~/.config/Ryujin/config.json`: `theme`, `openFoamPath`, `paraviewPath`. If that file is missing, `~/.config/STORM/config.json` is copied over once and the old file is left in place. The constructor loads the file, and the setters save automatically, so QML does not need to call `save()` or `load()`.
-- **Detection** (constructor): lists `/usr/lib/openfoam/openfoam*`, `~/OpenFOAM/OpenFOAM-v*`, and `~/OpenFOAM/OpenFOAM-[0-9]*` installs that have `etc/bashrc`, newest first with ESI before Foundation, in `openFoamPaths` (not persisted). The first is the default. It also runs `which paraview` synchronously. There is no install or download logic.
-- **`openFoamPath`** always holds an `etc/bashrc` path; the setter converts an install directory.
+- **Detection** (constructor): lists `/usr/lib/openfoam/openfoam*`, `~/OpenFOAM/OpenFOAM-v*`, and `~/OpenFOAM/OpenFOAM-[0-9]*` installs that have `etc/bashrc`, newest first with ESI before Foundation, in `openFoamPaths` (not persisted). The first is the default. It also looks for `paraview` on `PATH`. There is no install or download logic.
+- **Shipped or installed**: `shippedOpenFoamPath` is found at run time (`<app>/../openfoam`, `<app>/OpenFOAM-v*` on Windows, or `RYUJIN_SHIPPED_OPENFOAM`) and never saved, as an AppImage moves on each run. `useShippedOpenFoam` is saved and defaults to true. `activeOpenFoamPath` is what `FoamJobRunner` runs: the shipped one if chosen and present, else `openFoamPath`. Developer builds have no shipped OpenFOAM, so they use the installed one. Windows only uses the shipped one (`installedOpenFoamAllowed`), and skips detection.
+- **`openFoamPath`** is the installed choice, and always holds an `etc/bashrc` path; the setter converts an install directory.
 - **`validateOpenFoamPath(path)`**: returns `foamInstallationProblem`'s message, or an empty string. Failures from the setter emit `openFoamPathValidationFailed(error)`, and the path is left unchanged. `describeOpenFoam(path)` lists the version and resolved program paths.
 
 ### ShellRunner (`src/ShellRunner.h/cpp`)
@@ -165,14 +169,14 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
 
 ### FoamEnvironment (`src/cfdengine/FoamEnvironment.h/cpp`)
 
-Linux only. The constructor takes an `etc/bashrc` path or an installation directory, sources it once in bash (blocking, with a 30 s limit), and keeps the resulting environment.
+The constructor sets up the environment once. Linux: it takes an `etc/bashrc` path or an installation directory, sources it in bash (blocking, with a 30 s limit), and keeps the result. Windows: it takes an `OpenFOAM-v<version>` directory and sets the variables OpenFOAM reads; the `Layout` argument lets tests on Linux exercise this.
 
-- `start(process, command)` calls `setProcessEnvironment` on the `QProcess` and starts the program directly; `processors > 1` uses `mpirun --oversubscribe -np N`. The caller adds `-parallel` and sets the working directory.
+- `start(process, command)` calls `setProcessEnvironment` on the `QProcess` and starts the program directly; `processors > 1` uses `mpirun --oversubscribe -np N`, or `mpiexec -n N` on Windows. The caller adds `-parallel` and sets the working directory.
 - `found()` and `error()` report failures. `variant()`, `version()`, `foamEtcPath()`, and `foamAppBin()` read the captured variables. `programPath(name)` resolves a program. `supportForFoamRun()` and `supportForMultiRun()` check for those programs.
 
 ### FoamVariant (`src/cfdengine/FoamVariant.h/cpp`)
 
-`IFoamVariant::create(variant)` is the adapter for distribution differences. So far it answers only `unsupportedReason()` and `requiredPrograms()`: ESI needs `blockMesh`, `snappyHexMesh`, `checkMesh`, and `simpleFoam`; Foundation and unknown releases are unsupported. Add dictionary and utility names here in later phases. `foamInstallationProblem(environment)` separates broken, unsupported, and incomplete installs in its message.
+`IFoamVariant::create(variant)` is the adapter for distribution differences. So far it answers only `unsupportedReason()` and `requiredPrograms()`: ESI needs `blockMesh`, `snappyHexMesh`, `checkMesh`, and `simpleFoam`; Foundation and unknown releases are unsupported. Add dictionary and utility names here in later phases. `foamInstallationProblem(environment)` separates broken, unsupported, and incomplete installs in its message, and refuses an install in a path `foamPathProblem` rejects: OpenFOAM cannot read paths with spaces or non-ASCII characters. `newProject` and `FoamJobRunner::run` check the case path the same way.
 
 ### FoamJobRunner (`src/cfdengine/FoamJobRunner.h/cpp`)
 
@@ -181,7 +185,7 @@ Runs one OpenFOAM program at a time through `FoamEnvironment`. **New code that s
 - `run(program, arguments, workingDirectory, processors)` is refused while a job is running, so a solver is never ended by accident. An empty working directory means no log file.
 - `state` is `Idle`, `Running`, `Completed`, `Failed`, or `Cancelled`. `running`, `exitCode`, `errorString`, and `logFilePath` are also properties. Non-zero exits, crashes, failed starts, and a missing install or case directory are all `Failed`.
 - `cancel()` sends SIGTERM, so `mpirun` can end its ranks, and kills the job after 5 s.
-- stdout and stderr are merged. Output goes to `outputReceived` (the Console) and to `<case>/logs/<program>-<timestamp>.log`; logs are never overwritten.
+- Each log starts with the OpenFOAM version and location. stdout and stderr are merged. Output goes to `outputReceived` (the Console) and to `<case>/logs/<program>-<timestamp>.log`; logs are never overwritten.
 - The environment is captured on the first `run`, which blocks the GUI thread briefly, and again after the installation changes.
 
 The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRunner`. Output is not parsed yet.
@@ -220,6 +224,15 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 
 `Style.qml` is a QML singleton (`qml/qmldir`, `QT_QML_SINGLETON_TYPE`) that maps `ConfigManager.theme` to a palette. Ten themes are defined, such as `catppuccin`, `tokyo-night`, and `gruvbox`.
 
+### Packaging (`packaging/`, `.github/workflows/build.yml`)
+
+Packages ship Qt, VTK, the OpenFOAM programs in `OPENFOAM_PROGRAMS` / `$OpenFoamPrograms` with all of OpenFOAM's libraries, and MPI. The scripts follow the sibling project `tunneltest1`. **Add a program to both lists when the app starts running it.**
+
+- **Linux** (`package-linux.sh`, Open MPI from `build-openmpi.sh`): an AppImage and a tar.gz. OpenFOAM is in `usr/openfoam`; its `etc/bashrc` is edited to find its own directory, and `prefs.sys-openmpi` points at `usr/openmpi`. The script checks that libraries resolve inside the bundle or to host libraries, then meshes a test case and checks it on 2 MPI processes. Packages need a glibc at least as new as the build machine's.
+- **Windows** (`package-windows.ps1`, `windows/ryujin.iss`): an Inno Setup installer with OpenCFD's MinGW build and MS-MPI, unpacked from OpenCFD's installer by `ci/install-deps-windows.ps1`. **Nothing for Windows has been built or run yet**: not the app, these scripts, or the installer.
+- **Release**: pushing a tag `v<version>` matching `version` in `qml/AboutDialog.qml` builds both on GitHub and publishes a release. "Run workflow" in the Actions tab builds without releasing.
+- **Style**: `Application.cpp` sets the Fusion Qt Quick Controls style, which nothing imports by name, so the scripts fail if it is not in the package.
+
 ### Tests
 
 Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary installation with a real `bashrc` and real scripts, for tests of `FoamEnvironment`, `FoamVariant`, `FoamJobRunner`, and `ConfigManager`. `ProjectManagerTest.cpp` and `MeshWorkflowTest.cpp` use real files. The `*InstallTest` tests, which run the real `blockMesh` and `checkMesh`, are skipped unless `RYUJIN_TEST_BASHRC` points at an installed OpenFOAM's `etc/bashrc`. QML, `VtkViewport`, and `ReadSTL` have no automated tests.
@@ -233,7 +246,8 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 - STL import into the project's `geometry/` folder, reloaded on open, with Console logging, and the Geometry tab's actor list (show, hide, remove).
 - Rectangular meshing: domain autosized around an STL, editable bounds, divisions, and grading, a live preview of boundaries and divisions, `blockMesh`, `checkMesh` diagnostics, mesh display with per-patch visibility, and a prompt before replacing an edited `blockMeshDict`.
 - VTK viewport: orbit, picking highlight, wireframe, animated camera presets, and an orientation gizmo.
-- Preferences: theme, OpenFOAM install selection and validation (broken, incomplete, and unsupported are reported separately), ParaView path.
+- Preferences: theme, shipped or installed OpenFOAM, install selection and validation (broken, incomplete, and unsupported are reported separately), ParaView path.
+- Linux packages (AppImage, tar.gz) with OpenFOAM and Open MPI. Windows packaging exists but is untested.
 - Asynchronous shell commands and Console output, including abort.
 
 ### Stubbed or incomplete
@@ -253,13 +267,13 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 
 ### Not implemented
 
-Solver dictionary generation, `snappyHexMesh`, case import, the full simulation domain model, physics, boundary-condition, and numerics configuration, validation beyond the OpenFOAM path check, running a solver on a case from the UI, residual or other solver monitoring, results visualization, and OpenFOAM bundling.
+Solver dictionary generation, `snappyHexMesh`, case import, the full simulation domain model, physics, boundary-condition, and numerics configuration, validation beyond the OpenFOAM path check, running a solver on a case from the UI, residual or other solver monitoring, and results visualization.
 
 ### Known issues
 
-- **Blocking work**: `ConfigManager` runs `which paraview` at startup, validation sources `bashrc` when a path is set, and `FoamJobRunner` captures the environment on its first run, all on the GUI thread. `loadMesh` reads the mesh on the render thread, so a large mesh will stall rendering.
+- **Blocking work**: validation sources `bashrc` when a path is set, and `FoamJobRunner` captures the environment on its first run, all on the GUI thread. `loadMesh` reads the mesh on the render thread, so a large mesh will stall rendering.
 - **No unsaved-changes prompt** when opening or creating a project over a modified one.
-- **File paths from QML**: older file dialogs strip `file://` without decoding, so paths with special characters may break. `NewProjectDialog` decodes them.
+- **Parallel in the package**: shipped Open MPI is tested by the Linux packaging script only; the UI has no parallel runs yet.
 
 ## Product direction
 
@@ -272,7 +286,7 @@ Ryujin serves both beginners and experienced OpenFOAM users through **one applic
 
 Both physics-first and solver-first paths use the same domain model, validation system, and case-generation pipeline. Use progressive disclosure and contextual expansion. Do not build two independent applications or rely only on a global basic/advanced mode.
 
-Project setup and solver selection belong in the main UI, not a separate startup screen. OpenFOAM integration is also planned to become part of the application; see licensing and distribution below.
+Project setup and solver selection belong in the main UI, not a separate startup screen. Release packages ship OpenFOAM, and Preferences can switch to an installed one on Linux.
 
 The first product milestone is the `simpleFoam` workflow in the [Development plan](#development-plan). Keep work on that path unless asked otherwise.
 
@@ -298,7 +312,7 @@ The first product milestone is the `simpleFoam` workflow in the [Development pla
 - **Layered validation**: distinguish errors, warnings, and informational recommendations. Passing static validation does not establish numerical convergence or physical correctness, and the UI must not imply that it does.
 - **Execution monitoring**: plan for process status, stdout and stderr, residual histories, continuity errors, engineering quantities, Courant numbers, mesh-quality indicators, and crash diagnostics. Residual reduction alone is not proof of convergence.
 - **VTK threading**: keep the `initializeVTK`/`dispatch_async` pattern and the OpenGL initialization described above.
-- **Licensing and distribution**: packaging must account for OpenFOAM binaries, runtime dependencies, supported distributions, and the relevant licenses. Do not assume bundling OpenFOAM is legally or technically straightforward.
+- **Licensing and distribution**: packages ship OpenFOAM (GPL-3.0) and MPI with their license files in `usr/share/licenses` or `licenses`, and the Windows installer shows the MS-MPI terms. Recheck the licenses whenever what is shipped changes.
 
 ### Existing sketches
 
@@ -385,7 +399,7 @@ Delivered the Mesh panel, `MeshWorkflow`, `DictRenderer`, `CaseWriter`, `CheckMe
 Start with a constrained workflow and safe defaults. Do not expose every `snappyHexMesh` parameter in the first UI.
 
 **Scope:**
-- Copy or link the STLs in `geometry/` into `constant/triSurface`.
+- Copy or link the STLs in `geometry/` into `constant/triSurface`, under names OpenFOAM can read: `geometry/` keeps names with spaces.
 - Check STL units, and review whether a 5% or 10% margin is enough for the flow: autosizing comes from Phase 1.
 - Configure geometry names, surface refinement levels, feature handling, refinement regions, and `locationInMesh`.
 - Provide basic castellated mesh, snapping, and layer settings.
@@ -487,7 +501,7 @@ Add tests with each phase. A static check that a dictionary looks right is not e
 - Parallel runs from the UI, including `decomposePar` and `reconstructPar` handling. `FoamEnvironment` can already start a program under `mpirun`.
 - Foundation OpenFOAM support, unless the adapter is explicitly prioritized.
 - Importing arbitrary existing cases, and Fluent, inv, or STEP import.
-- Bundling OpenFOAM, Windows support, and packaging work.
+- Installed OpenFOAM on Windows.
 - Custom or generated solvers, and advanced post-processing.
 
 ## Development rules

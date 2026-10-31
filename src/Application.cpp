@@ -25,6 +25,10 @@ Application::Application(int argc, char *argv[])
   QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
 #endif
 
+  // The same look everywhere: the default style differs per platform
+  if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE"))
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
+
   m_app = new QGuiApplication(argc, argv);
 
   m_app->setDesktopFileName("Ryujin");
@@ -78,13 +82,13 @@ void Application::registerQmlTypes() {
       "FoamJobRunner", 1, 0, "FoamJobRunner",
       [](QQmlEngine *engine, QJSEngine *) -> QObject * {
         auto *runner = new FoamJobRunner(engine);
-        // Jobs run in the installation chosen in Preferences
+        // Jobs run in the OpenFOAM chosen in Preferences
         auto *config =
             engine->singletonInstance<ConfigManager *>("AppConfig", "ConfigManager");
-        runner->setFoamBashrc(config->openFoamPath());
-        QObject::connect(config, &ConfigManager::openFoamPathChanged, runner,
+        runner->setFoamBashrc(config->activeOpenFoamPath());
+        QObject::connect(config, &ConfigManager::activeOpenFoamPathChanged, runner,
                          [runner, config] {
-                           runner->setFoamBashrc(config->openFoamPath());
+                           runner->setFoamBashrc(config->activeOpenFoamPath());
                          });
         // Job output goes to the Console widget
         auto *shell = engine->singletonInstance<ShellRunner *>("ShellRunner", "ShellRunner");

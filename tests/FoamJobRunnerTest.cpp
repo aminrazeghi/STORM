@@ -158,6 +158,17 @@ TEST_F(FoamJobRunnerTest, EmptyWorkingDirectoryRunsWithoutLog) {
   EXPECT_TRUE(m_runner.logFilePath().isEmpty());
 }
 
+TEST_F(FoamJobRunnerTest, CaseInAPathWithSpacesFailsWithAClearMessage) {
+  m_install.addPrograms({"tool"});
+  const QString caseDir = m_case.filePath("with space");
+  QDir().mkpath(caseDir);
+
+  ASSERT_TRUE(m_runner.run("tool", {}, caseDir));
+
+  EXPECT_EQ(m_runner.state(), FoamJobRunner::State::Failed);
+  EXPECT_TRUE(m_runner.errorString().contains("contains spaces")) << m_runner.errorString().toStdString();
+}
+
 // Set RYUJIN_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
 TEST(FoamJobRunnerInstallTest, RunsBlockMeshFromRealInstallation) {
   const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");

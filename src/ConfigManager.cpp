@@ -2,9 +2,43 @@
 #include "cfdengine/FoamEnvironment.h"
 #include "cfdengine/FoamVariant.h"
 
+#include <QCoreApplication>
 #include <QDebug>
 #include <QFileInfo>
-#include <QProcess>
+#include <QRegularExpression>
+
+namespace {
+
+// RYUJIN_SHIPPED_OPENFOAM (an installation directory) overrides where the
+// packaging scripts put it: <app>/../openfoam, or <app>/OpenFOAM-v* on Windows
+QString findShippedOpenFoam() {
+#ifdef Q_OS_WIN
+    const bool windows = true;
+#else
+    const bool windows = false;
+#endif
+    const QString relativeBashrc = QStringLiteral("etc/bashrc");
+    const QString override = qEnvironmentVariable("RYUJIN_SHIPPED_OPENFOAM");
+    if (!override.isEmpty()) {
+        if (windows)
+            return QFileInfo(override).isDir() ? QDir(override).absolutePath() : QString();
+        const QFileInfo bashrc(QDir(override).filePath(relativeBashrc));
+        return bashrc.exists() ? bashrc.canonicalFilePath() : QString();
+    }
+
+    if (!QCoreApplication::instance())
+        return {};
+    const QDir appDir(QCoreApplication::applicationDirPath());
+    if (windows) {
+        const QStringList names = appDir.entryList({QStringLiteral("OpenFOAM-v*")}, QDir::Dirs,
+                                                   QDir::Name | QDir::Reversed);
+        return names.isEmpty() ? QString() : appDir.filePath(names.first());
+    }
+    const QFileInfo bashrc(appDir.filePath(QStringLiteral("../openfoam/etc/bashrc")));
+    return bashrc.exists() ? bashrc.canonicalFilePath() : QString();
+}
+
+} // namespace
 
 ConfigManager::ConfigManager(QObject *parent)
     : QObject(parent), m_theme(QStringLiteral("catppuccin"))
@@ -32,6 +66,8 @@ void ConfigManager::init()
     }
 
 
+    m_shippedOpenFoamPath = findShippedOpenFoam();
+
     // OpenFOAM installs in the usual places, newest first. OpenCFD/ESI releases
     // come first, so they are the default: Ryujin's workflow needs them.
     const QString homeDir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
@@ -47,9 +83,10 @@ void ConfigManager::init()
         }
         return bashrcs;
     };
-    m_openFoamPaths = bashrcsIn("/usr/lib/openfoam", "openfoam*")
-                    + bashrcsIn(homeDir + "/OpenFOAM", "OpenFOAM-v*")
-                    + bashrcsIn(homeDir + "/OpenFOAM", "OpenFOAM-[0-9]*");
+    if (installedOpenFoamAllowed())
+        m_openFoamPaths = bashrcsIn("/usr/lib/openfoam", "openfoam*")
+                        + bashrcsIn(homeDir + "/OpenFOAM", "OpenFOAM-v*")
+                        + bashrcsIn(homeDir + "/OpenFOAM", "OpenFOAM-[0-9]*");
     if (!m_openFoamPaths.isEmpty())
         m_openFoamPath = m_openFoamPaths.first();
 
@@ -57,15 +94,7 @@ void ConfigManager::init()
         emit openFoamPathsChanged();
     }
 
-    //
-    QProcess process;
-    process.start("which", QStringList() << "paraview");
-    process.waitForFinished();
-    // if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
-    // {
-    //     m_paraviewPath = "";
-    // }
-    m_paraviewPath = process.readAllStandardOutput();
+    m_paraviewPath = QStandardPaths::findExecutable(QStringLiteral("paraview"));
 }
 
 QString ConfigManager::theme() const
@@ -91,7 +120,7 @@ void ConfigManager::setOpenFoamPath(const QString &openFoamPath)
 {
     // Always keep the bashrc, whichever of the two forms was given
     QString path = openFoamPath.trimmed();
-    if (QFileInfo(path).isDir())
+    if (FoamEnvironment::kNativeLayout == FoamEnvironment::Layout::Bashrc && QFileInfo(path).isDir())
         path = QDir(path).filePath(QStringLiteral("etc/bashrc"));
 
     if (m_openFoamPath == path)
@@ -105,7 +134,48 @@ void ConfigManager::setOpenFoamPath(const QString &openFoamPath)
 
     m_openFoamPath = path;
     emit openFoamPathChanged();
+    emit activeOpenFoamPathChanged();
     save();
+}
+
+QString ConfigManager::shippedOpenFoamVersion() const
+{
+    if (m_shippedOpenFoamPath.isEmpty())
+        return {};
+    // Without sourcing anything: <install>/META-INFO/api-info holds api=2606
+    QDir root(QFileInfo(m_shippedOpenFoamPath).isDir() ? m_shippedOpenFoamPath
+                                                       : QFileInfo(m_shippedOpenFoamPath).path() + "/..");
+    QFile info(root.filePath(QStringLiteral("META-INFO/api-info")));
+    if (info.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        static const QRegularExpression api(QStringLiteral("^api=(\\d+)"), QRegularExpression::MultilineOption);
+        if (const auto match = api.match(QString::fromLatin1(info.readAll())); match.hasMatch())
+            return QStringLiteral("v") + match.captured(1);
+    }
+    return {};
+}
+
+bool ConfigManager::installedOpenFoamAllowed() const
+{
+    return FoamEnvironment::kNativeLayout != FoamEnvironment::Layout::Windows;
+}
+
+bool ConfigManager::useShippedOpenFoam() const
+{
+    return !m_shippedOpenFoamPath.isEmpty() && (m_useShippedOpenFoam || !installedOpenFoamAllowed());
+}
+
+void ConfigManager::setUseShippedOpenFoam(bool useShipped)
+{
+    if (m_useShippedOpenFoam == useShipped)
+        return;
+    m_useShippedOpenFoam = useShipped;
+    emit activeOpenFoamPathChanged();
+    save();
+}
+
+QString ConfigManager::activeOpenFoamPath() const
+{
+    return useShippedOpenFoam() ? m_shippedOpenFoamPath : m_openFoamPath;
 }
 
 QString ConfigManager::validateOpenFoamPath(const QString &path) const
@@ -147,6 +217,7 @@ void ConfigManager::save()
     QJsonObject jsonObj;
     jsonObj["theme"] = m_theme;
     jsonObj["openFoamPath"] = m_openFoamPath;
+    jsonObj["useShippedOpenFoam"] = m_useShippedOpenFoam;
     jsonObj["paraviewPath"] = m_paraviewPath;
 
     QJsonDocument jsonDoc(jsonObj);
@@ -181,6 +252,8 @@ void ConfigManager::load()
             m_openFoamPath = jsonObj["openFoamPath"].toString();
             emit openFoamPathChanged();
         }
+        m_useShippedOpenFoam = jsonObj["useShippedOpenFoam"].toBool(true);
+        emit activeOpenFoamPathChanged();
         if (jsonObj.contains("paraviewPath")) {
             m_paraviewPath = jsonObj["paraviewPath"].toString();
             emit paraviewPathChanged();

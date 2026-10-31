@@ -1,5 +1,7 @@
 #include "FoamJobRunner.h"
 
+#include "FoamVariant.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QTimer>
@@ -70,6 +72,12 @@ bool FoamJobRunner::run(const QString &program, const QStringList &arguments,
       finish(State::Failed, {}, QStringLiteral("Case directory does not exist: ") + workingDirectory);
       return true;
     }
+    if (const QString problem = foamPathProblem(workingDirectory); !problem.isEmpty()) {
+      finish(State::Failed, {},
+             QStringLiteral("OpenFOAM cannot use this case: %1 %2. Move the project to a folder without them.")
+                 .arg(workingDirectory, problem));
+      return true;
+    }
     if (!openLogFile(workingDirectory, program)) {
       finish(State::Failed, {}, QStringLiteral("Cannot write log file: ") + m_logFile.fileName());
       return true;
@@ -79,6 +87,8 @@ bool FoamJobRunner::run(const QString &program, const QStringList &arguments,
     m_process->setWorkingDirectory(QString());
   }
 
+  // In each log, so it says which OpenFOAM produced it
+  emitOutput(QStringLiteral("OpenFOAM %1 at %2\n").arg(m_foam->version().toString(), m_foam->root()));
   m_state = State::Running;
   const QString line = m_foam->start(m_process, {program, arguments, processors});
   emitOutput(QStringLiteral("─── [%1] $ %2\n")

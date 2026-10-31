@@ -48,7 +48,7 @@ Dialog {
             id: locationField
             Layout.fillWidth: true
             color: Style.textColor
-            text: decodeURIComponent(folderDialog.currentFolder.toString().replace(/^file:\/\//, ""))
+            text: ConfigManager.localPath(folderDialog.currentFolder)
             onAccepted: root.create()
             background: Rectangle { color: Style.consoleBackground; border.color: Style.panelColor }
         }
@@ -76,6 +76,6 @@ Dialog {
         id: folderDialog
         title: qsTr("Select Project Location")
         currentFolder: StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
-        onAccepted: locationField.text = decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""))
+        onAccepted: locationField.text = ConfigManager.localPath(selectedFolder)
     }
 }

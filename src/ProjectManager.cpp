@@ -1,5 +1,6 @@
 #include "ProjectManager.h"
 #include "Logger.h"
+#include "cfdengine/FoamVariant.h"
 
 #include <QDir>
 #include <QFile>
@@ -59,6 +60,13 @@ bool ProjectManager::newProject(const QString &parentDir,
     const QString projectDir = parent.filePath(projectName);
     if (QFileInfo::exists(projectDir)) {
         emit errorOccurred(QStringLiteral("Already exists, choose another name or location: ") + projectDir);
+        return false;
+    }
+
+    const QString absoluteDir = QFileInfo(projectDir).absoluteFilePath();
+    if (const QString problem = foamPathProblem(absoluteDir); !problem.isEmpty()) {
+        emit errorOccurred(QStringLiteral("OpenFOAM cannot use this location: %1 %2. Choose a folder without them.")
+                               .arg(absoluteDir, problem));
         return false;
     }
 

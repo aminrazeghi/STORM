@@ -63,3 +63,6 @@ _deps/
 .cache/
 
 vtk_architecture.md
+
+# Packages from packaging/package-*
+dist/

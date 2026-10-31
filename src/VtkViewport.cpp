@@ -215,8 +215,9 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3]) {
   // One boundary per side, tinted by axis, with the names blockMeshDict gives them
   vtkNew<vtkPoints> corners;
   for (int k = 0; k < 2; ++k)
-    for (const auto &[x, y] : {std::pair(min[0], min[1]), {max[0], min[1]}, {max[0], max[1]}, {min[0], max[1]}})
-      corners->InsertNextPoint(x, y, k ? max[2] : min[2]);
+    for (int corner = 0; corner < 4; ++corner)
+      corners->InsertNextPoint(corner == 1 || corner == 2 ? max[0] : min[0], corner >= 2 ? max[1] : min[1],
+                               k ? max[2] : min[2]);
   const vtkIdType sides[6][4] = {{0, 4, 7, 3}, {2, 6, 5, 1}, {1, 5, 4, 0},
                                  {3, 7, 6, 2}, {0, 3, 2, 1}, {4, 5, 6, 7}};
   const unsigned char tints[3][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}};

@@ -109,3 +109,44 @@ TEST(FoamInstallationProblemTest, ReportsFoundationReleaseAsUnsupported) {
 TEST(FoamInstallationProblemTest, ReportsMissingBashrc) {
   EXPECT_TRUE(foamInstallationProblem(FoamEnvironment("/nonexistent/etc/bashrc")).contains("not found"));
 }
+
+TEST(FoamEnvironmentWindowsLayoutTest, FindsProgramsAndVersionWithoutABashrc) {
+  QTemporaryDir dir;
+  const QString root = dir.filePath("OpenFOAM-v2606");
+  const QString bin = root + "/platforms/linux64MingwDPInt32Opt/bin";
+  QDir().mkpath(bin);
+  QFile program(bin + "/blockMesh.exe");
+  ASSERT_TRUE(program.open(QIODevice::WriteOnly));
+  program.close();
+
+  const FoamEnvironment foam(root, FoamEnvironment::Layout::Windows);
+
+  ASSERT_TRUE(foam.found()) << foam.error().toStdString();
+  EXPECT_EQ(foam.root(), root);
+  EXPECT_EQ(foam.variant(), FoamEnvironment::Variant::Esi);
+  EXPECT_EQ(foam.version(), QVersionNumber(2606));
+  EXPECT_EQ(foam.foamAppBin(), bin);
+}
+
+TEST(FoamEnvironmentWindowsLayoutTest, VersionComesFromApiInfoUnderAnotherDirectoryName) {
+  QTemporaryDir dir;
+  const QString bin = dir.path() + "/platforms/any/bin";
+  QDir().mkpath(bin);
+  QDir(dir.path()).mkpath("META-INFO");
+  QFile program(bin + "/blockMesh.exe");
+  ASSERT_TRUE(program.open(QIODevice::WriteOnly));
+  program.close();
+  QFile info(dir.filePath("META-INFO/api-info"));
+  ASSERT_TRUE(info.open(QIODevice::WriteOnly));
+  info.write("api=2412\n");
+  info.close();
+
+  EXPECT_EQ(FoamEnvironment(dir.path(), FoamEnvironment::Layout::Windows).version(), QVersionNumber(2412));
+}
+
+TEST(FoamEnvironmentWindowsLayoutTest, DirectoryWithoutProgramsIsNotFound) {
+  QTemporaryDir dir;
+  const FoamEnvironment foam(dir.path(), FoamEnvironment::Layout::Windows);
+  EXPECT_FALSE(foam.found());
+  EXPECT_FALSE(foam.error().isEmpty());
+}

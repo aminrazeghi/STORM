@@ -9,24 +9,35 @@
 class QProcess;
 
 /**
- * FoamEnvironment — the environment an OpenFOAM installation's etc/bashrc sets
- * up, captured once from a bash that sources it. Programs then start directly
- * in that environment, with no shell in between.
+ * FoamEnvironment — the environment OpenFOAM's programs need, set up once.
+ * Programs then start directly in it, with no shell in between.
  *
- * Linux only. The constructor blocks while bash sources the file.
+ * Linux: what an installation's etc/bashrc sets up, captured from a bash that
+ * sources it, which blocks the constructor. Parallel runs use Open MPI's mpirun.
+ * Windows (OpenCFD's MinGW build): the few variables OpenFOAM reads, as its
+ * setEnvVariables batch file sets them. Parallel runs use MS-MPI's mpiexec from
+ * OpenFOAM's bin directory.
  */
 class FoamEnvironment {
 public:
 	enum class Variant{ Foundation, Esi, Unknown};
+	// How an installation is set up: this platform's, unless a test says otherwise
+	enum class Layout { Bashrc, Windows };
+#ifdef Q_OS_WIN
+	static constexpr Layout kNativeLayout = Layout::Windows;
+#else
+	static constexpr Layout kNativeLayout = Layout::Bashrc;
+#endif
 
 	struct Command {
 		QString program;      // OpenFOAM program name, e.g. blockMesh
 		QStringList arguments;
-		int processors = 1;   // > 1: run under mpirun; the caller adds -parallel
+		int processors = 1;   // > 1: run under MPI; the caller adds -parallel
 	};
 
-	// path is an etc/bashrc file or an installation directory containing one
-	explicit FoamEnvironment(const QString &path);
+	// path is an etc/bashrc file or an installation directory containing one; on
+	// Windows, an OpenFOAM-v<version> directory
+	explicit FoamEnvironment(const QString &path, Layout layout = kNativeLayout);
 
 	bool found() const { return !m_root.isEmpty(); }
 	// Why found() is false; empty otherwise
@@ -48,10 +59,14 @@ public:
 	// Starts command in process (the caller sets its working directory) and
 	// returns the command line, for logs.
 	QString start(QProcess *process, const Command &command) const;
-	// Stops a running command; mpirun passes SIGTERM on to its ranks.
+	// Stops a running command together with the MPI processes it started.
 	static void stop(QProcess *process);
 
 private:
+	void sourceBashrc(const QString &path);
+	void readWindowsInstall(const QString &path);
+
+	Layout m_layout;
 	QString m_root;
 	QString m_error;
 	QProcessEnvironment m_environment;

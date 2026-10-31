@@ -30,4 +30,8 @@ public:
  */
 QString foamInstallationProblem(const FoamEnvironment &environment);
 
+/** Why OpenFOAM cannot use this path, or empty: it cannot read paths with spaces
+ *  or non-ASCII characters. For messages like "<path> contains spaces". */
+QString foamPathProblem(const QString &path);
+
 #endif // !FOAMVARIANT_H

@@ -134,6 +134,15 @@ TEST_F(ProjectManagerTest, MissingGeometryFileIsSkippedAndSaveAsKeepsReferences)
   EXPECT_TRUE(m_errors.isEmpty());
 }
 
+TEST_F(ProjectManagerTest, NewProjectRefusesLocationOpenFoamCannotRead) {
+  for (const QString &folder : {QStringLiteral("with space"), QStringLiteral("r\u00e9sum\u00e9")}) {
+    QDir(m_dir.path()).mkpath(folder);
+    EXPECT_FALSE(m_manager.newProject(m_dir.filePath(folder), "cavity", "simpleFoam")) << folder.toStdString();
+    EXPECT_FALSE(QFileInfo::exists(m_dir.filePath(folder + "/cavity")));
+  }
+  EXPECT_EQ(m_errors.size(), 2);
+}
+
 TEST_F(ProjectManagerTest, NewProjectRefusesExistingDirectoryAndLeavesItAlone) {
   QDir(m_dir.path()).mkpath("cavity");
   writeFile(m_dir.filePath("cavity/cavity.foam"), "precious");
