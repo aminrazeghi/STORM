@@ -28,6 +28,7 @@ qt_add_executable(ryujinTests
     FoamEnvironmentTest.cpp
     FoamJobRunnerTest.cpp
     ProjectManagerTest.cpp
+    MeshWorkflowTest.cpp
     FakeFoamInstall.h
     ${CMAKE_SOURCE_DIR}/src/ShellRunner.h
     ${CMAKE_SOURCE_DIR}/src/ShellRunner.cpp
@@ -41,6 +42,14 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/FoamJobRunner.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/CaseModel.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/CaseModel.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/DictRenderer.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/DictRenderer.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/CaseWriter.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/CaseWriter.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/CheckMeshReport.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/CheckMeshReport.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/MeshWorkflow.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/MeshWorkflow.cpp
     ${CMAKE_SOURCE_DIR}/src/ProjectManager.h
     ${CMAKE_SOURCE_DIR}/src/ProjectManager.cpp
     ${CMAKE_SOURCE_DIR}/src/Logger.h
@@ -52,6 +61,7 @@ target_include_directories(ryujinTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(ryujinTests
     PRIVATE GTest::gtest_main
     PRIVATE Qt6::Core
+    PRIVATE pantor::inja
 )
 
 # ── CTest discovery ───────────────────────────────────────────────────────────

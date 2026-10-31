@@ -31,6 +31,19 @@ public:
     // Absolute path of the project's OpenFOAM case; empty if it has none
     QString caseDirectory() const;
     bool    hasCase()     const;
+    const CaseModel &caseModel() const { return m_case; }
+
+    void setBlockMesh(const BlockMeshSettings &settings);
+    void recordGeneratedFile(const QString &relativePath, const QString &hash);
+
+    // Copies an imported STL into <project>/geometry and lists it in the project
+    // file, replacing one of the same name. With no project open, it waits for
+    // the next newProject.
+    Q_INVOKABLE bool addGeometry(const QString &sourcePath);
+    // Unlists it, so it is not loaded again. The copy stays on disk.
+    Q_INVOKABLE void removeGeometry(const QString &id);
+    // Absolute paths of the project's STL files that exist
+    Q_INVOKABLE QStringList geometryFiles() const;
 
     // Called from QML
     // Creates <parentDir>/<name>/<name>.foam and the case in <parentDir>/<name>/case
@@ -58,10 +71,13 @@ private:
     bool        fromJson(const QJsonObject &obj);
     bool        writeToFile(const QString &path);
     void        markModified();
+    bool        storeGeometry(const QString &sourcePath);
+    QString     geometryPath(const QString &relativePath) const;
 
     QString   m_projectName;
     QString   m_filePath;
     CaseModel m_case;
+    QStringList m_pendingGeometry;  // imported before any project was open
     QJsonObject m_document;   // as last read: keeps entries this version doesn't know
     QDateTime m_createdAt;
     bool      m_modified = false;

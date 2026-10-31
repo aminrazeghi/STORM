@@ -13,7 +13,7 @@ This file separates three things, so keep them separate when you update it:
 - **[Development plan](#development-plan)**: the phases, acceptance criteria, [testing strategy](#testing-strategy), [constraints](#engineering-constraints), and what is [out of scope](#out-of-scope-until-the-simplefoam-workflow-works). **Everything in it is planned.**
 - **[Development rules](#development-rules)**: how to work in this repository.
 
-**Today Ryujin is an application shell, not a working CFD workflow.** It can create a project with an empty OpenFOAM case skeleton, open and save project files, import and view STL geometry, manage settings, and run an OpenFOAM program in a case with logs and exit status. It cannot generate dictionaries or a mesh, configure or run a simulation, or display a mesh or results.
+**Today Ryujin is an application shell, not a working CFD workflow.** It can create a project with an OpenFOAM case, open and save project files, import STL geometry into the project and view it, preview and generate a rectangular `blockMesh` mesh sized around an STL, run `checkMesh`, and display the mesh. It cannot use the STL's shape in the mesh (`snappyHexMesh`), configure or run a simulation, or display results.
 
 ## Tech stack
 
@@ -25,7 +25,7 @@ This file separates three things, so keep them separate when you update it:
 | Processes | `QProcess`, through `ShellRunner` |
 | Build | CMake 3.16+ (CMake 3.21+ to use presets) |
 | Tests | GoogleTest 1.14 (via `FetchContent`) and CTest |
-| Templating | inja (git submodule in `third-party/inja`); linked into the app, not used by any source file yet |
+| Templating | inja (git submodule in `third-party/inja`); used by `DictRenderer` |
 | App settings | `~/.config/Ryujin/config.json` (`ConfigManager`) |
 | Project metadata | `.foam` JSON file (`ProjectManager`), separate from the OpenFOAM case directory |
 
@@ -56,7 +56,7 @@ ctest --preset localvtk
 ```
 qml/            QML UI (QML module "Ryujin"); sources listed in qml/CMakeLists.txt
 src/            C++ backend; sources listed in src/CMakeLists.txt (Application and main in the root CMakeLists.txt)
-src/cfdengine/  FoamEnvironment, FoamVariant, FoamJobRunner, CaseModel; DictRenderer (empty stub, NOT in any CMake target)
+src/cfdengine/  FoamEnvironment, FoamVariant, FoamJobRunner, CaseModel, DictRenderer, CaseWriter, CheckMeshReport, MeshWorkflow
 tests/          One *Test.cpp per class, plus FakeFoamInstall.h, compiled against the src/ classes directly
 third-party/    inja submodule
 icons/          Assets bundled through qt_add_qml_module
@@ -82,6 +82,7 @@ Types are registered in `Application::registerQmlTypes()` (`src/Application.cpp`
 | `AppProject` | `CurrentProject` | `AppConfig` | Legacy; no QML uses it |
 | `ShellRunner` | `ShellRunner` | `ShellRunner` | Singleton, created lazily by the QML engine |
 | `FoamJobRunner` | `FoamJobRunner` | `FoamJobRunner` | Singleton; wired to `ConfigManager` and `ShellRunner` in `Application.cpp` |
+| `MeshWorkflow` | `MeshWorkflow` | `MeshWorkflow` | Singleton; STL bounds to checked mesh |
 | `ReadSTL` | `ReadSTL` | `ReadSTL` | Singleton; `read(viewport, filename)` |
 | `VtkViewport` | `VtkViewport` | `Ryujin 1.0` | `QML_ELEMENT`; no manual registration |
 
@@ -95,18 +96,19 @@ ApplicationWindow  (title: "Ryujin — <projectName> [•]")
 ├── SplitView (horizontal)
 │   ├── Rectangle (width 250–650)
 │   │   └── Row
-│   │       ├── ProjectPanel (64 px): General / Geometry / Models / Materials / Boundaries
+│   │       ├── ProjectPanel (64 px): General / Geometry / Mesh / Models / Materials / Boundaries
 │   │       └── PropertiesPanel: content for the selected dock tab
 │   └── SplitView (vertical)
-│       ├── WorkspaceArea: tabs for 3D View (VTK + overlay toolbar), Mesh, Results
+│       ├── WorkspaceArea: VTK viewport + overlay toolbar
 │       └── Console: collapsible log, bound to ShellRunner.output
 ├── NewProjectDialog: name and location for File → New Project
+├── OverwriteDialog: confirms replacing a generated file edited outside Ryujin
 └── ErrorDialog: shows ProjectManager and ConfigManager errors
 ```
 
 The app opens directly into this layout with no project loaded; there is no welcome screen. Solver selection is not in the UI yet: `NewProjectDialog` passes a fixed `simpleFoam`. Other components are `PreferencesDialog` (theme, OpenFOAM, and ParaView settings) and `AboutDialog`. `TreeItem.qml` is unused.
 
-The 3D View toolbar (wireframe toggle and camera presets) is a transparent overlay at the bottom of the viewport. The overlay `Item` passes pointer events through to VTK; only its `ToolButton` children take clicks.
+The viewport toolbar (wireframe toggle and camera presets) is a transparent overlay at the bottom of the viewport. The overlay `Item` passes pointer events through to VTK; only its `ToolButton` children take clicks.
 
 ### ProjectManager (`src/ProjectManager.h/cpp`)
 
@@ -115,6 +117,7 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
 ```
 <location>/<name>/
 ├── <name>.foam     Metadata (JSON)
+├── geometry/       Copies of imported STL files
 └── case/           OpenFOAM case: 0/, constant/, system/, logs/, empty case.foam marker
 ```
 
@@ -124,6 +127,9 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
   "name": "cavity_flow",
   "solver": "simpleFoam",
   "caseDirectory": "case",
+  "blockMesh": { "min": [0, 0, 0], "max": [2, 1, 1], "cells": [20, 10, 10], "grading": [1, 1, 1], "autosizePercent": 10 },
+  "generatedFiles": { "system/blockMeshDict": "<sha256>" },
+  "geometry": [ "geometry/part.stl" ],
   "created": "2026-06-27T10:00:00Z",
   "modified": "2026-06-27T10:05:00Z"
 }
@@ -136,12 +142,13 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
   - `newProject(parentDir, name, solver)` creates the layout above. It refuses a name that already exists in `parentDir`, and names outside letters, digits, `_`, `-`, and `.`.
   - `openProject(filePath)` reads and validates `name` and `solver`. It ignores `version` and `modified`.
   - `saveProject()`, `saveProjectAs(filePath)`. "Save As" keeps pointing at the same case by rewriting the relative path. Writes go through `QSaveFile`.
+  - `addGeometry(sourcePath)` copies a readable STL into `geometry/`, replaces a file of the same name, lists it, and saves the project. With no project open, it holds the path until `newProject`. `removeGeometry(id)` unlists it and saves, and keeps the file. `geometryFiles()` returns the listed files that exist; a missing one logs a warning on open.
   - `setSolver(solver)` marks the project modified. No UI calls it.
   - `isDebugBuild()` has no callers.
 - **Errors**: `errorOccurred(message)` is shown by `ErrorDialog` in `Main.qml` and also sent to `Logger::error`.
 - **Debug leftover**: `openProject("dummy")` writes and opens `/tmp/testProject/testProject.foam`. Nothing calls it now.
 
-`CaseModel` (`src/cfdengine/CaseModel.h/cpp`) is the typed part of the project file. It holds only `solver` and `caseDirectory` so far; later phases add to it. `createCaseSkeleton` creates the case directories.
+`CaseModel` (`src/cfdengine/CaseModel.h/cpp`) is the typed part of the project file: `solver`, `caseDirectory`, `BlockMeshSettings`, the hashes of generated files, and the geometry list. Later phases add to it. `createCaseSkeleton` creates the case directories.
 
 ### ConfigManager (`src/ConfigManager.h/cpp`)
 
@@ -179,6 +186,21 @@ Runs one OpenFOAM program at a time through `FoamEnvironment`. **New code that s
 
 The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRunner`. Output is not parsed yet.
 
+### Meshing (`src/cfdengine/MeshWorkflow.h/cpp`, `qml/MeshPanel.qml`)
+
+`MeshWorkflow` holds no VTK or Qt Quick code. `VtkViewport` reports every actor's bounds through `actorBoundsChanged`, `Main.qml` passes them to `setStlBounds`, and `loadMesh` runs when `meshReady` fires.
+
+- **An STL is required.** `blockedReason` stays non-empty, and generation is refused, until an STL is imported and the project has a case.
+- **The panel has two sections.** Geometry holds the STL, `Autosize`, and the domain's min and max. Mesh holds divisions (`cells` in code and in the `.foam` file), grading, `Generate`, and `Check`.
+- **The domain is autosized around the selected STL**: its bounds plus a margin on each side, 5% or 10% (default) of the STL's size along that axis. The margin is saved with the project, and choosing one takes effect on `Autosize`. A flat STL has no margin along its flat axis, so that axis needs editing by hand. The fields can then be edited, and `Autosize` replaces them. Autosizing also happens on import of the first STL into a project with no domain, on selecting another STL, and on re-importing a name with a different shape. Cell counts already chosen are kept; otherwise they give roughly cubic cells, 20 along the longest side.
+- **Reopening** keeps the saved domain over the bounds of the project's STLs, which the viewport reloads and reports again.
+- **Preview**: `preview` holds each axis's cell divisions, from `BlockMeshSettings::segmentPositions`. Every domain change sends it to `VtkViewport::setBlockPreview`, and `PropertiesPanel` shows it only while the dock's Mesh tab is selected. Editing a value replaces a displayed mesh with the preview, and the mesh on disk stays until `Generate`; `Check` still runs on that older mesh.
+- `generateMesh(overwrite)` renders `system/blockMeshDict` (`DictRenderer`, inja templates embedded in the source), checks it with `CaseWriter`, and writes it. It saves the project, so the hash and settings match what is on disk, then runs `blockMesh`.
+- **Manual edits**: a `blockMeshDict` whose hash no longer matches, or that Ryujin did not write, is left alone until the user confirms `OverwriteDialog`, which lists the changed lines.
+- **Supporting files**: `controlDict`, `fvSchemes`, and `fvSolution` are created only if missing, because `blockMesh` and `checkMesh` need them. They are placeholders for Phase 3, and meshing never replaces them.
+- Patches are `xMin`, `xMax`, `yMin`, `yMax`, `zMin`, and `zMax`, all of type `patch`. Phase 3 assigns real boundary types.
+- `checkMesh()` runs `checkMesh` and parses its log into `CheckMeshReport`, which is about mesh quality only.
+
 ### Logger (`src/Logger.h/cpp`)
 
 `Logger::info/warning/error(message)` emits formatted lines that `Application.cpp` connects to `ShellRunner::appendLog`, so they appear in the Console. It is safe from any thread, including VTK lambdas. Use it for user-relevant events such as project and import activity. Messages logged before QML first creates `ShellRunner` are lost.
@@ -187,6 +209,9 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 
 - **Threading**: all VTK mutations must happen on the render thread, in `initializeVTK` or a `dispatch_async` lambda. Do not touch VTK objects directly from GUI-thread code.
 - **OpenGL**: `Application::setupGraphicsApi()` forces the OpenGL RHI and sets `QVTKRenderWindowAdapter::defaultFormat()` before `QGuiApplication` is created. VTK requires this; keep the order.
+- **Project geometry**: `importStl` is a new import and emits `stlImported` only once the file has been read, so only valid STLs reach the project. `showProjectStl` loads a stored file and `clearActors` empties the scene; `Main.qml` uses both whenever a project opens or is created.
+- **Block preview**: `setBlockPreview` draws non-pickable tinted boundary faces, labels, block edges, and division lines, and `setBlockPreviewVisible` shows or hides them. `loadMesh` removes them.
+- **Mesh**: `loadMesh(caseDirectory)` reads `case.foam` with `vtkOpenFOAMReader` on the render thread and adds one see-through, non-pickable actor per boundary patch. These live in `meshPatches`, apart from `actors`, so they are not listed as geometry or used for bounds. `setMeshPatchVisible` shows or hides a patch; `meshLoaded` reports cells and patches. Opening a project loads its mesh if it has one.
 - **Actors**: `importStl`, `addActor`, `removeActor`, `setActorVisible`, and `requestActorList` manage actors by string id and emit `actorListChanged(ids)`. `ReadSTL` uses the file's base name as the id. Actor state lives in `MyVtkData`.
 - **Camera**: `setCameraView` accepts the toolbar's presets (`front`, `back`, `left`, `right`, `top`, `bottom`). A 16 ms GUI-thread `QTimer` interpolates position, focal point, view-up, and parallel scale over 30 steps with smoothstep easing, and pushes each frame through `dispatch_async`.
 - **Picking**: `MouseInteractorHighLightActor` highlights the actor under a left click. Selection is not exposed to QML.
@@ -197,7 +222,7 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 
 ### Tests
 
-Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary installation with a real `bashrc` and real scripts, for tests of `FoamEnvironment`, `FoamVariant`, `FoamJobRunner`, and `ConfigManager`. `ProjectManagerTest.cpp` uses real files. `FoamJobRunnerInstallTest.RunsBlockMeshFromRealInstallation` is skipped unless `RYUJIN_TEST_BASHRC` points at an installed OpenFOAM's `etc/bashrc`. QML, `VtkViewport`, and `ReadSTL` have no automated tests.
+Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary installation with a real `bashrc` and real scripts, for tests of `FoamEnvironment`, `FoamVariant`, `FoamJobRunner`, and `ConfigManager`. `ProjectManagerTest.cpp` and `MeshWorkflowTest.cpp` use real files. The `*InstallTest` tests, which run the real `blockMesh` and `checkMesh`, are skipped unless `RYUJIN_TEST_BASHRC` points at an installed OpenFOAM's `etc/bashrc`. QML, `VtkViewport`, and `ReadSTL` have no automated tests.
 
 ## Status
 
@@ -205,20 +230,20 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 
 - Creating projects with an OpenFOAM case skeleton (`File → New Project`), and opening, saving, and "Save As" for `.foam` files.
 - Running an OpenFOAM program in a case with job states, cancellation, a log file, and Console output. `Tools → Check OpenFOAM` runs `blockMesh -help` this way.
-- STL import with Console logging, and the Geometry tab's actor list (show, hide, remove).
+- STL import into the project's `geometry/` folder, reloaded on open, with Console logging, and the Geometry tab's actor list (show, hide, remove).
+- Rectangular meshing: domain autosized around an STL, editable bounds, divisions, and grading, a live preview of boundaries and divisions, `blockMesh`, `checkMesh` diagnostics, mesh display with per-patch visibility, and a prompt before replacing an edited `blockMeshDict`.
 - VTK viewport: orbit, picking highlight, wireframe, animated camera presets.
 - Preferences: theme, OpenFOAM install selection and validation (broken, incomplete, and unsupported are reported separately), ParaView path.
 - Asynchronous shell commands and Console output, including abort.
 
 ### Stubbed or incomplete
 
-- **Solver selection**: `NewProjectDialog` always passes `simpleFoam`. `CaseModel` holds only the solver and case path.
+- **Solver selection**: `NewProjectDialog` always passes `simpleFoam`.
+- **Meshing**: the `checkMesh` report is not saved. `Check` does not say when the mesh on disk is older than the settings shown.
 - **Older projects**: `.foam` files without `caseDirectory` have no way to get a case.
-- **Panels**: only the Geometry tab has real content. General, Models, Materials, and Boundaries show placeholder text or a prompt to select a section.
-- **Workspace**: Mesh and Results tabs show placeholder text.
+- **Panels**: only the Geometry and Mesh tabs have real content. General, Models, Materials, and Boundaries show placeholder text or a prompt to select a section.
 - **Menu items with no action**: `Import → step`, all of `Import Mesh`, and `E&xit`. Edit and View menus are empty. `Tools → Run 'cat ~/.zshrc'` and `Tools → Check OpenFOAM` are test items.
-- **`.foam` contents**: only `version`, `name`, `solver`, `caseDirectory`, and timestamps. Imported geometry is not saved with the project.
-- **`src/cfdengine/DictRenderer`**: an empty stub, not compiled.
+- **`.foam` contents**: `version`, `name`, `solver`, `caseDirectory`, `blockMesh`, `generatedFiles`, `geometry`, and timestamps.
 - **Debug logging**: several `[DBG]` `console.log` calls remain in `Main.qml` and `PropertiesPanel.qml`.
 
 ### Legacy or unused
@@ -228,11 +253,11 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 
 ### Not implemented
 
-Dictionary generation, case import, the full simulation domain model, physics, boundary-condition, and numerics configuration, validation beyond the OpenFOAM path check, running a solver on a case from the UI, residual or other solver monitoring, mesh and results visualization, and OpenFOAM bundling.
+Solver dictionary generation, `snappyHexMesh`, case import, the full simulation domain model, physics, boundary-condition, and numerics configuration, validation beyond the OpenFOAM path check, running a solver on a case from the UI, residual or other solver monitoring, results visualization, and OpenFOAM bundling.
 
 ### Known issues
 
-- **Blocking work on the GUI thread**: `ConfigManager` runs `which paraview` at startup, validation sources `bashrc` when a path is set, and `FoamJobRunner` captures the environment on its first run.
+- **Blocking work**: `ConfigManager` runs `which paraview` at startup, validation sources `bashrc` when a path is set, and `FoamJobRunner` captures the environment on its first run, all on the GUI thread. `loadMesh` reads the mesh on the render thread, so a large mesh will stall rendering.
 - **No unsaved-changes prompt** when opening or creating a project over a modified one.
 - **File paths from QML**: older file dialogs strip `file://` without decoding, so paths with special characters may break. `NewProjectDialog` decodes them.
 
@@ -277,7 +302,7 @@ The first product milestone is the `simpleFoam` workflow in the [Development pla
 
 ### Existing sketches
 
-The `README.md` TODO list names early ideas: `FoamEnvironment`, `IFoamVariant`, `DictRenderer`, `CaseParams`, `ISolverPlugin`, `CaseManager`, `ToolchainManager`. `FoamEnvironment` is implemented; `DictRenderer` is an uncompiled stub. Treat these names as starting points, and reconcile `ISolverPlugin` with the declarative registry before building on it.
+The `README.md` TODO list names early ideas: `FoamEnvironment`, `IFoamVariant`, `DictRenderer`, `CaseParams`, `ISolverPlugin`, `CaseManager`, `ToolchainManager`. `FoamEnvironment` and `DictRenderer` are implemented. Treat these names as starting points, and reconcile `ISolverPlugin` with the declarative registry before building on it.
 
 ## Intended case-management architecture
 
@@ -288,6 +313,7 @@ The `README.md` TODO list names early ideas: `FoamEnvironment`, `IFoamVariant`, 
 ```
 <project>/
 ├── <name>.foam          Ryujin metadata (JSON): solver, case path, STL references, model settings
+├── geometry/            Imported STL files; not part of the case
 └── case/                A standard OpenFOAM case, usable without Ryujin
     ├── 0/               U, p, and turbulence fields when required
     ├── constant/        triSurface/, polyMesh/, and physical and turbulence dictionaries
@@ -309,7 +335,8 @@ Ryujin's JSON `.foam` file must stay outside the case directory. Store the case 
 | `ProjectManager` | Load and save metadata, including `CaseModel` | Exists; extend |
 | `VtkViewport` | Mesh, patch, and field display | Exists; extend |
 | `CaseValidator` | Errors, warnings, and information for a `CaseModel` | Planned |
-| `DictRenderer` / `CaseWriter` | Render dictionaries from inja templates and write them safely | Stub and inja submodule |
+| `DictRenderer` / `CaseWriter` | Render dictionaries from inja templates and write them safely | Exist for `blockMeshDict`; extend per phase |
+| `MeshWorkflow` | The steps from an STL to a checked mesh | Exists for `blockMesh`; extend in Phase 2 |
 | `SolverLogParser` | Turn solver output into iterations, residuals, and errors | Planned |
 
 `ShellRunner` keeps plain shell commands and the Console's text; it no longer starts OpenFOAM programs.
@@ -318,21 +345,21 @@ Ryujin's JSON `.foam` file must stay outside the case directory. Store the case 
 
 - **First target is OpenCFD/ESI OpenFOAM (`vNNNN`)**, tested on the local v2306 and v2606 installs, and enforced by `IFoamVariant`. They provide `simpleFoam`, `surfaceFeatureExtract`, and `constant/transportProperties` plus `turbulenceProperties`.
 - **Foundation releases are not interchangeable.** OpenFOAM 12 has no `simpleFoam`: it uses `foamRun` with the `incompressibleFluid` solver module, `surfaceFeatures`, and `constant/physicalProperties` plus `momentumTransport`. Until an adapter exists, these installs are reported as unsupported.
-- **Results use `vtkOpenFOAMReader`.** It is in VTK's `IOGeometry` module, which is already a dependency, so no conversion step is needed. Verify it against the supported versions in Phase 1.
-- **Generated-file safety**: record a hash of each generated file. Regenerating a file whose hash no longer matches must ask for confirmation and show what would change.
+- **Results use `vtkOpenFOAMReader`.** It is in VTK's `IOGeometry` module, which is already a dependency, so no conversion step is needed. Mesh display was verified on a mesh from v2606 only; the v2306 and v2606 installation tests do not use VTK.
+- **Generated-file safety**: record a hash of each generated file. Regenerating a file whose hash no longer matches must ask for confirmation and show what would change. `CaseWriter` does this.
 
 The sibling project at `/home/amin/coding/cpp/tunneltest1` is a local reference, not a dependency. It uses inja templates (`templates/`), `vtkOpenFOAMReader` (`src/VtkView.cpp`), and a controller that runs meshing and solver steps (`src/SimulationController.cpp`).
 
 ## Development plan
 
-*Phase 0 is done; all later phases are planned. Update this section as work lands, and do not mark a phase done until its acceptance criteria have been demonstrated.*
+*Phases 0 and 1 are done; all later phases are planned. Update this section as work lands, and do not mark a phase done until its acceptance criteria have been demonstrated.*
 
 **Goal:** a user can create a project, import and view an STL, define a domain, generate a mesh with `blockMesh` and `snappyHexMesh`, inspect it and run `checkMesh`, configure a steady, incompressible, single-phase `simpleFoam` case, generate its dictionaries, run and monitor it, and view the results in Ryujin. The result must be a real, reproducible OpenFOAM case that also runs outside Ryujin with standard command-line tools.
 
 | Phase | Delivers | Depends on |
 |---|---|---|
 | 0 (done) | OpenFOAM environment, case directory, job execution | Nothing |
-| 1 | Case structure, `blockMesh`, `checkMesh`, mesh display | 0 |
+| 1 (done) | Case structure, `blockMesh`, `checkMesh`, mesh display | 0 |
 | 2 | STL-based `snappyHexMesh` | 1 |
 | 3 | `simpleFoam` configuration and dictionaries | 1 (2 for STL patches) |
 | 4 | Solver execution and monitoring | 0, 3 |
@@ -347,24 +374,19 @@ Delivered `FoamEnvironment`, `IFoamVariant`, `FoamJobRunner`, a minimal `CaseMod
 
 **Acceptance (met):** Ryujin identifies a usable installation, creates a case directory, and runs a basic OpenFOAM utility in it with visible logs and exit status. An unsupported or broken install produces a clear message.
 
-### Phase 1 — Case structure and blockMesh
+### Phase 1 — Case structure and blockMesh (done)
 
-**Scope:**
-- Provide a rectangular domain editor: dimensions, cell counts, and grading.
-- Generate a valid `system/blockMeshDict`, then run `blockMesh` asynchronously through `FoamJobRunner`.
-- Capture errors and completion status.
-- Load the mesh into `VtkViewport`, and show bounds, cell counts, and boundary patches where feasible.
-- Run `checkMesh` and report the important diagnostics.
+Delivered the Mesh panel, `MeshWorkflow`, `DictRenderer`, `CaseWriter`, `CheckMeshReport`, and mesh display, as described under [Meshing](#meshing-srccfdenginemeshworkflowhcpp-qmlmeshpanelqml). An imported STL is required, and the domain is autosized around it.
 
-**Acceptance:** a user creates a rectangular box mesh entirely through Ryujin, runs `blockMesh` and `checkMesh`, and inspects the mesh visually.
+**Acceptance (met):** a user creates a rectangular box mesh entirely through Ryujin, runs `blockMesh` and `checkMesh`, and inspects the mesh visually.
 
 ### Phase 2 — STL-based snappyHexMesh
 
 Start with a constrained workflow and safe defaults. Do not expose every `snappyHexMesh` parameter in the first UI.
 
 **Scope:**
-- Store STL references in the project (they are not saved today), and copy or link them into `constant/triSurface`.
-- Inspect STL bounds and units, and let the user define the background domain around the geometry.
+- Copy or link the STLs in `geometry/` into `constant/triSurface`.
+- Check STL units, and review whether a 5% or 10% margin is enough for the flow: autosizing comes from Phase 1.
 - Configure geometry names, surface refinement levels, feature handling, refinement regions, and `locationInMesh`.
 - Provide basic castellated mesh, snapping, and layer settings.
 - Generate `system/snappyHexMeshDict` and supporting dictionaries, using the variant's feature utility.
@@ -379,6 +401,7 @@ Start with a constrained workflow and safe defaults. Do not expose every `snappy
 
 **Scope:**
 - Generate `0/U`, `0/p`, and turbulence fields when required.
+- Replace the placeholder `controlDict`, `fvSchemes`, and `fvSolution` from Phase 1, with the same protection for edits as `blockMeshDict`.
 - Configure kinematic viscosity.
 - Support laminar flow and one RANS model, `kOmegaSST`, after verifying its dictionary requirements on the supported versions.
 - Provide a patch-aware boundary-condition editor with suitable velocity and pressure conditions for inlet, outlet, wall, and other relevant patch types.

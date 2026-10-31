@@ -24,5 +24,13 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamJobRunner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseModel.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseModel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/DictRenderer.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/DictRenderer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseWriter.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseWriter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CheckMeshReport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CheckMeshReport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.cpp
 )
 set(APP_SOURCES ${APP_SOURCES} PARENT_SCOPE)

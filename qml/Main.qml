@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import AppConfig
 import "."
 
+import MeshWorkflow
 import ReadSTL
 
 ApplicationWindow {
@@ -99,11 +100,22 @@ ApplicationWindow {
         id: errorDialog
     }
 
+    OverwriteDialog {
+        id: overwriteDialog
+        onAccepted: MeshWorkflow.generateMesh(true)
+    }
+
     Connections {
         target: ProjectManager
         function onErrorOccurred(message) {
             errorDialog.text = message;
             errorDialog.open();
+        }
+        // Includes a new project, which has any STLs imported before it existed
+        function onProjectOpened() {
+            workspaceArea.vtkViewport.clearActors()
+            for (const path of ProjectManager.geometryFiles())
+                workspaceArea.vtkViewport.showProjectStl(path)
         }
     }
 
@@ -120,6 +132,45 @@ ApplicationWindow {
         function onActorListChanged(ids) {
             console.log("[DBG] Main: onActorListChanged received, ids=", JSON.stringify(ids))
             propertiesPanel.updateActorList(ids)
+        }
+        function onActorBoundsChanged(bounds) {
+            MeshWorkflow.setStlBounds(bounds)
+        }
+        function onStlImported(path) {
+            ProjectManager.addGeometry(path)
+        }
+        function onMeshLoaded(mesh) {
+            propertiesPanel.meshInfo = mesh
+        }
+        function onMeshUnloaded() {
+            propertiesPanel.meshInfo = null
+        }
+        function onMeshLoadFailed(message) {
+            propertiesPanel.meshInfo = null
+            errorDialog.text = message;
+            errorDialog.open();
+        }
+    }
+
+    Connections {
+        target: MeshWorkflow
+        function onDomainChanged() {
+            workspaceArea.vtkViewport.setBlockPreview(MeshWorkflow.preview)
+        }
+        function onErrorOccurred(message) {
+            errorDialog.text = message;
+            errorDialog.open();
+        }
+        function onOverwriteConfirmationRequired(file, change) {
+            overwriteDialog.file = file;
+            overwriteDialog.change = change;
+            overwriteDialog.open();
+        }
+        function onMeshReady(caseDirectory) {
+            workspaceArea.vtkViewport.loadMesh(caseDirectory)
+        }
+        function onMeshCleared() {
+            workspaceArea.vtkViewport.clearMesh()
         }
     }
 }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import AppConfig
 import "."
 
 Rectangle {
@@ -9,10 +10,12 @@ Rectangle {
 
     property string currentTab: ""
     property var vtkViewport: null
+    property alias meshInfo: meshPanel.meshInfo
 
     readonly property var tabTitles: ({
         "general":    "General",
         "geometry":    "Geometry",
+        "mesh":       "Mesh",
         "models":     "Models",
         "materials":  "Materials",
         "boundaries": "Boundary Conditions",
@@ -36,6 +39,8 @@ Rectangle {
 
     onCurrentTabChanged: {
         console.log("[DBG] PropertiesPanel.onCurrentTabChanged:", currentTab, "vtkViewport=", root.vtkViewport)
+        if (root.vtkViewport)
+            root.vtkViewport.setBlockPreviewVisible(currentTab === "mesh")
         if (currentTab === "geometry" && root.vtkViewport)
             root.vtkViewport.requestActorList()
     }
@@ -63,7 +68,7 @@ Rectangle {
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: currentTab === "geometry" ? 0 : 1
+            currentIndex: currentTab === "geometry" ? 0 : (currentTab === "mesh" ? 1 : 2)
 
             // ── General tab: geometry actor list ──────────────────────────
             ColumnLayout {
@@ -161,6 +166,7 @@ Rectangle {
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 400
                                     onClicked: {
+                                        ProjectManager.removeGeometry(model.actorId)
                                         if (root.vtkViewport)
                                             root.vtkViewport.removeActor(model.actorId)
                                     }
@@ -191,6 +197,11 @@ Rectangle {
                         font.pixelSize: 11
                     }
                 }
+            }
+
+            MeshPanel {
+                id: meshPanel
+                vtkViewport: root.vtkViewport
             }
 
             // ── Placeholder for all other tabs ────────────────────────────

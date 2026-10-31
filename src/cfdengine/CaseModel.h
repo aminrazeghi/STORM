@@ -2,17 +2,53 @@
 #define CASEMODEL_H
 
 #include <QJsonObject>
+#include <QMap>
 #include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <array>
+
+/**
+ * BlockMeshSettings — one rectangular block: the background mesh's domain.
+ */
+struct BlockMeshSettings {
+	bool hasDomain = false;
+	std::array<double, 3> min{};
+	std::array<double, 3> max{};
+	std::array<int, 3> cells{};
+	std::array<double, 3> grading{1, 1, 1};
+	// Space autosizing adds beyond the geometry on each side, as a percentage of
+	// the geometry's size along that axis
+	int autosizePercent = 10;
+
+	// Sets the domain around geometry bounds {xMin, xMax, yMin, yMax, zMin, zMax}.
+	// Cell counts already chosen are kept; otherwise they give roughly cubic cells.
+	void fitToBounds(const std::array<double, 6> &bounds);
+	// Empty if a valid blockMeshDict can be generated
+	QString validationError() const;
+	// Coordinates of the cell divisions along an axis, including both ends, where
+	// blockMesh's simpleGrading puts them: grading is last cell size / first
+	QVector<double> segmentPositions(int axis) const;
+
+	QJsonObject toJson() const;
+	static BlockMeshSettings fromJson(const QJsonObject &obj);
+};
 
 /**
  * CaseModel — typed simulation settings saved in the .foam project file.
- * Later phases add the domain, mesh, physics, and boundary settings here.
+ * Later phases add the mesh, physics, and boundary settings here.
  */
 struct CaseModel {
 	QString solver;
 	// The OpenFOAM case, relative to the .foam file. Empty for projects saved
 	// before cases were tracked.
 	QString caseDirectory;
+	BlockMeshSettings blockMesh;
+	// Hash of each file Ryujin generated, by path relative to the case
+	QMap<QString, QString> generatedFiles;
+	// Imported STL files, relative to the .foam file
+	QStringList geometry;
 
 	// Only writes this model's keys, so obj keeps anything else it holds
 	void writeTo(QJsonObject &obj) const;

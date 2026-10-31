@@ -1,6 +1,10 @@
 set(APP_QML_SOURCES
     qml/Main.qml
+    qml/DomainTable.qml
+    qml/MeshPanel.qml
     qml/NewProjectDialog.qml
+    qml/NumberField.qml
+    qml/OverwriteDialog.qml
     qml/AboutDialog.qml
     qml/Console.qml
     qml/ErrorDialog.qml

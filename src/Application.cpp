@@ -15,6 +15,7 @@
 #include "ReadSTL.h"
 #include "ShellRunner.h"
 #include "cfdengine/FoamJobRunner.h"
+#include "cfdengine/MeshWorkflow.h"
 
 Application::Application(int argc, char *argv[])
     : m_app(nullptr), m_engine(nullptr) {
@@ -90,6 +91,14 @@ void Application::registerQmlTypes() {
         QObject::connect(runner, &FoamJobRunner::outputReceived, shell,
                          &ShellRunner::appendLog);
         return runner;
+      });
+
+  qmlRegisterSingletonType<MeshWorkflow>(
+      "MeshWorkflow", 1, 0, "MeshWorkflow",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        auto *runner =
+            engine->singletonInstance<FoamJobRunner *>("FoamJobRunner", "FoamJobRunner");
+        return new MeshWorkflow(&ProjectManager::instance(), runner, engine);
       });
 
   qmlRegisterSingletonType<ConfigManager>(

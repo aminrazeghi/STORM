@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -49,6 +50,88 @@ TEST_F(ProjectManagerTest, NewProjectCreatesMetadataAndCaseSeparately) {
   const QJsonObject json = readJson(m_manager.filePath());
   EXPECT_EQ(json["caseDirectory"].toString(), QStringLiteral("case"));
   EXPECT_EQ(json["solver"].toString(), QStringLiteral("simpleFoam"));
+}
+
+TEST_F(ProjectManagerTest, ImportedGeometryIsCopiedListedAndFoundOnReopen) {
+  const QString source = m_dir.filePath("my part.v2.stl");
+  writeFile(source, "solid");
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "cavity", "simpleFoam"));
+
+  ASSERT_TRUE(m_manager.addGeometry(source));
+
+  const QString stored = m_dir.filePath("cavity/geometry/my part.v2.stl");
+  EXPECT_TRUE(QFile::exists(stored));
+  EXPECT_TRUE(QFile::exists(source));
+  EXPECT_EQ(readJson(m_manager.filePath())["geometry"].toArray()[0].toString(),
+            QStringLiteral("geometry/my part.v2.stl"));
+
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(m_manager.filePath()));
+  EXPECT_EQ(reopened.geometryFiles(), QStringList{stored});
+}
+
+TEST_F(ProjectManagerTest, ReimportReplacesCopyAndStoredFileIsNotCopiedOntoItself) {
+  const QString source = m_dir.filePath("part.stl");
+  writeFile(source, "one");
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "cavity", "simpleFoam"));
+  ASSERT_TRUE(m_manager.addGeometry(source));
+  const QString stored = m_dir.filePath("cavity/geometry/part.stl");
+
+  ASSERT_TRUE(m_manager.addGeometry(stored));
+  QFile same(stored);
+  ASSERT_TRUE(same.open(QIODevice::ReadOnly));
+  EXPECT_EQ(same.readAll(), QByteArray("one"));
+  same.close();
+
+  writeFile(source, "two");
+  ASSERT_TRUE(m_manager.addGeometry(source));
+  ASSERT_TRUE(same.open(QIODevice::ReadOnly));
+  EXPECT_EQ(same.readAll(), QByteArray("two"));
+  EXPECT_EQ(m_manager.geometryFiles().size(), 1);
+  EXPECT_FALSE(QFile::exists(stored + ".part"));
+}
+
+TEST_F(ProjectManagerTest, GeometryImportedBeforeProjectIsStoredOnNewProject) {
+  const QString source = m_dir.filePath("part.stl");
+  writeFile(source, "solid");
+  ASSERT_TRUE(m_manager.addGeometry(source));
+  EXPECT_TRUE(m_manager.geometryFiles().isEmpty());
+
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "cavity", "simpleFoam"));
+
+  EXPECT_EQ(m_manager.geometryFiles(), QStringList{m_dir.filePath("cavity/geometry/part.stl")});
+  EXPECT_FALSE(m_manager.isModified());
+}
+
+TEST_F(ProjectManagerTest, RemovedGeometryIsUnlistedButItsFileIsKept) {
+  const QString source = m_dir.filePath("part.stl");
+  writeFile(source, "solid");
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "cavity", "simpleFoam"));
+  ASSERT_TRUE(m_manager.addGeometry(source));
+
+  m_manager.removeGeometry("part");
+
+  EXPECT_TRUE(m_manager.geometryFiles().isEmpty());
+  EXPECT_FALSE(readJson(m_manager.filePath()).contains("geometry"));
+  EXPECT_TRUE(QFile::exists(m_dir.filePath("cavity/geometry/part.stl")));
+}
+
+TEST_F(ProjectManagerTest, MissingGeometryFileIsSkippedAndSaveAsKeepsReferences) {
+  const QString source = m_dir.filePath("part.stl");
+  writeFile(source, "solid");
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "cavity", "simpleFoam"));
+  ASSERT_TRUE(m_manager.addGeometry(source));
+  const QString stored = m_dir.filePath("cavity/geometry/part.stl");
+
+  QDir(m_dir.path()).mkpath("elsewhere");
+  ASSERT_TRUE(m_manager.saveProjectAs(m_dir.filePath("elsewhere/copy.foam")));
+  EXPECT_EQ(m_manager.geometryFiles(), QStringList{stored});
+
+  QFile::remove(stored);
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(m_manager.filePath()));
+  EXPECT_TRUE(reopened.geometryFiles().isEmpty());
+  EXPECT_TRUE(m_errors.isEmpty());
 }
 
 TEST_F(ProjectManagerTest, NewProjectRefusesExistingDirectoryAndLeavesItAlone) {

@@ -10,6 +10,7 @@
 #include <QJsonObject>
 
 static const QString kCaseDirectoryName = QStringLiteral("case");
+static const QString kGeometryDirectoryName = QStringLiteral("geometry");
 static const QString kVersion = QStringLiteral("1.1");
 
 ProjectManager::ProjectManager(QObject *parent) : QObject(parent) {
@@ -78,7 +79,7 @@ bool ProjectManager::newProject(const QString &parentDir,
     const QJsonObject previousDocument = m_document;
 
     m_projectName = projectName;
-    m_case        = CaseModel{solver, kCaseDirectoryName};
+    m_case        = CaseModel{solver, kCaseDirectoryName, {}, {}, {}};
     m_createdAt   = QDateTime::currentDateTimeUtc();
     m_document    = QJsonObject();
 
@@ -93,6 +94,11 @@ bool ProjectManager::newProject(const QString &parentDir,
 
     m_filePath = path;
     m_modified = false;
+
+    const QStringList pending = m_pendingGeometry;
+    m_pendingGeometry.clear();
+    for (const QString &source : pending)
+        storeGeometry(source);
 
     emit projectNameChanged();
     emit filePathChanged();
@@ -135,6 +141,7 @@ bool ProjectManager::openProject(const QString &filePath) {
 
     m_filePath = projectFilePath;
     m_modified = false;
+    m_pendingGeometry.clear();
 
     emit projectNameChanged();
     emit filePathChanged();
@@ -147,6 +154,10 @@ bool ProjectManager::openProject(const QString &filePath) {
         Logger::warning(QStringLiteral("This project has no OpenFOAM case directory."));
     else if (!hasCase())
         Logger::warning(QStringLiteral("OpenFOAM case directory not found: ") + caseDirectory());
+    for (const QString &file : m_case.geometry) {
+        if (!QFile::exists(geometryPath(file)))
+            Logger::warning(QStringLiteral("Geometry file not found: ") + geometryPath(file));
+    }
     return true;
 }
 
@@ -168,11 +179,18 @@ bool ProjectManager::saveProject() {
 bool ProjectManager::saveProjectAs(const QString &filePath) {
     // The case stays where it is, so its relative path may change
     const QString previousCaseDirectory = m_case.caseDirectory;
+    const QStringList previousGeometry = m_case.geometry;
+    const QDir newDirectory = QFileInfo(filePath).absoluteDir();
     if (const QString dir = caseDirectory(); !dir.isEmpty())
-        m_case.caseDirectory = QFileInfo(filePath).absoluteDir().relativeFilePath(dir);
+        m_case.caseDirectory = newDirectory.relativeFilePath(dir);
+    if (!m_filePath.isEmpty()) {
+        for (QString &file : m_case.geometry)
+            file = newDirectory.relativeFilePath(geometryPath(file));
+    }
 
     if (!writeToFile(filePath)) {
         m_case.caseDirectory = previousCaseDirectory;
+        m_case.geometry = previousGeometry;
         return false;
     }
 
@@ -196,6 +214,46 @@ void ProjectManager::setSolver(const QString &solver) {
     markModified();
 }
 
+void ProjectManager::setBlockMesh(const BlockMeshSettings &settings) {
+    m_case.blockMesh = settings;
+    markModified();
+}
+
+void ProjectManager::recordGeneratedFile(const QString &relativePath, const QString &hash) {
+    m_case.generatedFiles[relativePath] = hash;
+    markModified();
+}
+
+bool ProjectManager::addGeometry(const QString &sourcePath) {
+    if (m_filePath.isEmpty()) {
+        const QString id = QFileInfo(sourcePath).completeBaseName();
+        m_pendingGeometry.removeIf([&](const QString &source) {
+            return QFileInfo(source).completeBaseName() == id;
+        });
+        m_pendingGeometry.append(sourcePath);
+        return true;
+    }
+    return storeGeometry(sourcePath);
+}
+
+void ProjectManager::removeGeometry(const QString &id) {
+    const auto matches = [&](const QString &file) { return QFileInfo(file).completeBaseName() == id; };
+    m_pendingGeometry.removeIf(matches);
+    if (m_case.geometry.removeIf(matches) > 0 && !m_filePath.isEmpty())
+        saveProject();
+}
+
+QStringList ProjectManager::geometryFiles() const {
+    QStringList files;
+    if (m_filePath.isEmpty())
+        return files;
+    for (const QString &file : m_case.geometry) {
+        if (const QString path = geometryPath(file); QFile::exists(path))
+            files.append(path);
+    }
+    return files;
+}
+
 bool ProjectManager::isDebugBuild() const {
 #ifdef QT_DEBUG
 		return true;
@@ -205,6 +263,40 @@ bool ProjectManager::isDebugBuild() const {
 }
 
 // --- private ---
+
+QString ProjectManager::geometryPath(const QString &relativePath) const {
+    return QDir::cleanPath(QFileInfo(m_filePath).absoluteDir().filePath(relativePath));
+}
+
+bool ProjectManager::storeGeometry(const QString &sourcePath) {
+    const QFileInfo source(sourcePath);
+    const QDir projectDir = QFileInfo(m_filePath).absoluteDir();
+    const QString relative = kGeometryDirectoryName + QLatin1Char('/') + source.fileName();
+    const QString destination = projectDir.filePath(relative);
+
+    if (source.canonicalFilePath() != QFileInfo(destination).canonicalFilePath()) {
+        // Through a temporary file: a failed copy cannot damage the stored one
+        const QString partial = destination + QStringLiteral(".part");
+        QFile::remove(partial);
+        if (!projectDir.mkpath(kGeometryDirectoryName) || !QFile::copy(sourcePath, partial) ||
+            (QFile::exists(destination) && !QFile::remove(destination)) ||
+            !QFile::rename(partial, destination)) {
+            QFile::remove(partial);
+            emit errorOccurred(QStringLiteral("Cannot copy %1 to the project: %2").arg(sourcePath, destination));
+            return false;
+        }
+        Logger::info(QStringLiteral("Stored STL in project: ") + destination);
+    }
+
+    if (m_case.geometry.contains(relative))
+        return true;
+    // Another extension may have the same name, and so the same viewport id
+    const QString id = source.completeBaseName();
+    m_case.geometry.removeIf([&](const QString &file) { return QFileInfo(file).completeBaseName() == id; });
+    m_case.geometry.append(relative);
+    // The copy is on disk already, so the reference must be too
+    return saveProject();
+}
 
 QJsonObject ProjectManager::toJson() const {
     QJsonObject obj = m_document;

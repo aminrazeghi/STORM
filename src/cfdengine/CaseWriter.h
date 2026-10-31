@@ -1,0 +1,24 @@
+#ifndef CASEWRITER_H
+#define CASEWRITER_H
+
+#include <QByteArray>
+#include <QString>
+
+/**
+ * CaseWriter — writes generated files into a case without losing manual edits.
+ * The project records a hash of each file it generated; a file on disk that no
+ * longer matches it was changed by someone else.
+ */
+QString contentHash(const QByteArray &contents);
+
+/** What writing contents to relativePath would destroy, as a readable change
+ *  summary. Empty if the file is missing, already has these contents, or still
+ *  matches recordedHash. */
+QString overwriteConflict(const QString &caseDirectory, const QString &relativePath,
+                          const QByteArray &contents, const QString &recordedHash);
+
+/** Atomically writes the file. Returns false and sets error on failure. */
+bool writeCaseFile(const QString &caseDirectory, const QString &relativePath,
+                   const QByteArray &contents, QString *error);
+
+#endif // !CASEWRITER_H

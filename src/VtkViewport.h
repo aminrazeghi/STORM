@@ -4,6 +4,7 @@
 #include <QQuickVTKItem.h>
 #include <QStringList>
 #include <QTimer>
+#include <QVariantMap>
 
 #include <vtkActor.h>
 #include <vtkSmartPointer.h>
@@ -17,7 +18,11 @@ public:
 
   vtkUserData initializeVTK(vtkRenderWindow *renderWindow) override;
 
+  // A new import, which is reported through stlImported if the file can be read
   Q_INVOKABLE void importStl(const QString &id, const QString &path);
+  // A file the project has already
+  Q_INVOKABLE void showProjectStl(const QString &path);
+  Q_INVOKABLE void clearActors();
   Q_INVOKABLE void setCameraView(const QString &view);
   Q_INVOKABLE void setWireframe(bool enable);
 
@@ -26,13 +31,33 @@ public:
   Q_INVOKABLE void setActorVisible(const QString &id, bool visible);
   Q_INVOKABLE void requestActorList();
 
+  // The OpenFOAM mesh is kept apart from the imported geometry
+  Q_INVOKABLE void loadMesh(const QString &caseDirectory);
+  Q_INVOKABLE void clearMesh();
+  Q_INVOKABLE void setMeshPatchVisible(const QString &patch, bool visible);
+  // Draws a block before it is meshed, replacing the mesh on display: its six
+  // named boundaries and cell divisions, from {x: [...], y: [...], z: [...]}. An
+  // empty map draws nothing. A loaded mesh replaces the preview.
+  Q_INVOKABLE void setBlockPreview(const QVariantMap &divisions);
+  // The preview is hidden until asked for, whatever setBlockPreview is given
+  Q_INVOKABLE void setBlockPreviewVisible(bool visible);
+
 signals:
   void actorListChanged(QStringList ids);
+  void stlImported(QString path);
+  // Every actor as {id: [xMin, xMax, yMin, yMax, zMin, zMax]}
+  void actorBoundsChanged(QVariantMap bounds);
+  // {cells, bounds, patches: [{name, faces}]}
+  void meshLoaded(QVariantMap mesh);
+  void meshUnloaded();
+  void meshLoadFailed(QString message);
 
 private slots:
   void onCameraTimerTick();
 
 private:
+  void loadStl(const QString &id, const QString &filePath, bool newImport);
+
   QTimer *m_cameraTimer = nullptr;
   int m_animationSteps = 30;
   int m_currentStep = 0;

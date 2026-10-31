@@ -3,19 +3,29 @@
 #include "Logger.h"
 
 #include <array>
+#include <vector>
 #include <vtkActor.h>
 #include <vtkAlgorithm.h>
 #include <vtkActorCollection.h>
+#include <vtkBillboardTextActor3D.h>
 #include <vtkCamera.h>
+#include <vtkCellArray.h>
+#include <vtkCellData.h>
 #include <vtkCameraOrientationRepresentation.h>
 #include <vtkCameraOrientationWidget.h>
 #include <vtkConeSource.h>
+#include <vtkCompositeDataSet.h>
+#include <vtkDataSet.h>
+#include <vtkInformation.h>
 #include <vtkInteractorStyleTrackballCamera.h>
 #include <vtkMath.h>
 #include <vtkMinimalStandardRandomSequence.h>
+#include <vtkMultiBlockDataSet.h>
 #include <vtkNamedColors.h>
 #include <vtkNew.h>
 #include <vtkObjectFactory.h>
+#include <vtkOpenFOAMReader.h>
+#include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProp.h>
@@ -27,9 +37,13 @@
 #include <vtkSTLReader.h>
 #include <vtkSmartPointer.h>
 #include <vtkSphereSource.h>
+#include <vtkTextProperty.h>
+#include <vtkUnsignedCharArray.h>
 
 #include <QDebug>
+#include <QFile>
 #include <QFileInfo>
+#include <QDir>
 #include <QMap>
 #include <QStringList>
 
@@ -42,7 +56,6 @@ public:
                vtkInteractorStyleTrackballCamera);
 
   MouseInteractorHighLightActor() {
-    LastPickedActor = NULL;
     LastPickedProperty = vtkProperty::New();
   }
   virtual ~MouseInteractorHighLightActor() { LastPickedProperty->Delete(); }
@@ -71,7 +84,8 @@ public:
   }
 
 private:
-  vtkActor *LastPickedActor;
+  // Keeps the actor alive: it may be removed from the scene while highlighted
+  vtkSmartPointer<vtkActor> LastPickedActor;
   vtkProperty *LastPickedProperty;
 };
 
@@ -96,9 +110,147 @@ struct MyVtkData : vtkObject {
 
   QMap<QString, ActorEntry> actors;
   QMap<vtkActor *, QString> actorToId;
+  QMap<QString, vtkSmartPointer<vtkActor>> meshPatches;
+  std::vector<vtkSmartPointer<vtkProp>> previewProps;
+  bool previewVisible = false;
 };
 
 vtkStandardNewMacro(MyVtkData);
+
+QVariantMap actorBounds(const MyVtkData *vtk) {
+  QVariantMap all;
+  for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it) {
+    double *b = it.value().actor->GetBounds();
+    all[it.key()] = QVariantList{b[0], b[1], b[2], b[3], b[4], b[5]};
+  }
+  return all;
+}
+
+void removeMeshPatches(MyVtkData *vtk) {
+  for (const auto &patch : vtk->meshPatches)
+    vtk->renderer->RemoveActor(patch);
+  vtk->meshPatches.clear();
+}
+
+void removeBlockPreview(MyVtkData *vtk) {
+  for (const auto &prop : vtk->previewProps)
+    vtk->renderer->RemoveViewProp(prop);
+  vtk->previewProps.clear();
+}
+
+std::vector<double> doubles(const QVariant &list) {
+  std::vector<double> values;
+  for (const QVariant &value : list.toList())
+    values.push_back(value.toDouble());
+  return values;
+}
+
+void addPreviewProp(MyVtkData *vtk, vtkProp *prop) {
+  // Not pickable: clicks reach the geometry inside
+  prop->SetPickable(false);
+  prop->SetVisibility(vtk->previewVisible);
+  vtk->renderer->AddViewProp(prop);
+  vtk->previewProps.emplace_back(prop);
+}
+
+vtkSmartPointer<vtkActor> previewActor(vtkPolyData *polyData) {
+  vtkNew<vtkPolyDataMapper> mapper;
+  mapper->SetInputData(polyData);
+  mapper->SetScalarModeToUseCellData();
+  vtkNew<vtkActor> actor;
+  actor->SetMapper(mapper);
+  return actor;
+}
+
+void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3]) {
+  const double min[3] = {axes[0].front(), axes[1].front(), axes[2].front()};
+  const double max[3] = {axes[0].back(), axes[1].back(), axes[2].back()};
+
+  // One boundary per side, tinted by axis, with the names blockMeshDict gives them
+  vtkNew<vtkPoints> corners;
+  for (int k = 0; k < 2; ++k)
+    for (const auto &[x, y] : {std::pair(min[0], min[1]), {max[0], min[1]}, {max[0], max[1]}, {min[0], max[1]}})
+      corners->InsertNextPoint(x, y, k ? max[2] : min[2]);
+  const vtkIdType sides[6][4] = {{0, 4, 7, 3}, {2, 6, 5, 1}, {1, 5, 4, 0},
+                                 {3, 7, 6, 2}, {0, 3, 2, 1}, {4, 5, 6, 7}};
+  const unsigned char tints[3][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}};
+  const char *const names[6] = {"xMin", "xMax", "yMin", "yMax", "zMin", "zMax"};
+
+  // Labels float clear of the side, or geometry touching it would hide them
+  const double labelOffset = 0.06 * std::sqrt(vtkMath::Distance2BetweenPoints(min, max));
+
+  vtkNew<vtkCellArray> faces;
+  vtkNew<vtkUnsignedCharArray> colors;
+  colors->SetNumberOfComponents(3);
+  for (int side = 0; side < 6; ++side) {
+    faces->InsertNextCell(4, sides[side]);
+    colors->InsertNextTypedTuple(tints[side / 2]);
+
+    double center[3];
+    for (int axis = 0; axis < 3; ++axis)
+      center[axis] = (min[axis] + max[axis]) / 2;
+    center[side / 2] = side % 2 ? max[side / 2] + labelOffset : min[side / 2] - labelOffset;
+    vtkNew<vtkBillboardTextActor3D> label;
+    label->SetInput(names[side]);
+    label->SetPosition(center);
+    label->GetTextProperty()->SetFontSize(14);
+    label->GetTextProperty()->SetBold(true);
+    label->GetTextProperty()->SetJustificationToCentered();
+    addPreviewProp(vtk, label);
+  }
+  vtkNew<vtkPolyData> facesData;
+  facesData->SetPoints(corners);
+  facesData->SetPolys(faces);
+  facesData->GetCellData()->SetScalars(colors);
+  auto facesActor = previewActor(facesData);
+  facesActor->GetProperty()->SetOpacity(0.35);
+  facesActor->GetProperty()->SetLighting(false);
+  addPreviewProp(vtk, facesActor);
+
+  // The block's own edges
+  vtkNew<vtkCellArray> edges;
+  const vtkIdType edgeEnds[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
+                                     {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+  for (const auto &ends : edgeEnds)
+    edges->InsertNextCell(2, ends);
+  vtkNew<vtkPolyData> edgesData;
+  edgesData->SetPoints(corners);
+  edgesData->SetLines(edges);
+  auto edgesActor = previewActor(edgesData);
+  edgesActor->GetProperty()->SetColor(1, 1, 1);
+  edgesActor->GetProperty()->SetLineWidth(3);
+  edgesActor->GetProperty()->SetLighting(false);
+  addPreviewProp(vtk, edgesActor);
+
+  // Where the cell divisions meet each side
+  vtkNew<vtkPoints> linePoints;
+  vtkNew<vtkCellArray> lines;
+  for (int normal = 0; normal < 3; ++normal) {
+    const int u = (normal + 1) % 3;
+    const int v = (normal + 2) % 3;
+    for (const double plane : {min[normal], max[normal]}) {
+      // Lines running along `along`, one at each division of `across`
+      for (const auto &[along, across] : {std::pair(u, v), std::pair(v, u)}) {
+        for (const double position : axes[across]) {
+          double start[3], end[3];
+          start[normal] = end[normal] = plane;
+          start[across] = end[across] = position;
+          start[along] = min[along];
+          end[along] = max[along];
+          const vtkIdType ids[2] = {linePoints->InsertNextPoint(start), linePoints->InsertNextPoint(end)};
+          lines->InsertNextCell(2, ids);
+        }
+      }
+    }
+  }
+  vtkNew<vtkPolyData> linesData;
+  linesData->SetPoints(linePoints);
+  linesData->SetLines(lines);
+  auto linesActor = previewActor(linesData);
+  linesActor->GetProperty()->SetColor(0.1, 0.1, 0.1);
+  linesActor->GetProperty()->SetLighting(false);
+  addPreviewProp(vtk, linesActor);
+}
 
 } // namespace
 
@@ -146,6 +298,7 @@ void VtkViewport::addActor(const QString &id, vtkSmartPointer<vtkActor> actor) {
     vtk->actorToId[actor.Get()] = id;
     renderWindow->Render();
     emit actorListChanged(vtk->actors.keys());
+    emit actorBoundsChanged(actorBounds(vtk));
   });
 }
 
@@ -164,8 +317,32 @@ void VtkViewport::importStl(const QString &id, const QString &path) {
     return;
   }
   Logger::info(QStringLiteral("Importing STL '%1' from %2").arg(id, filePath));
+  loadStl(id, filePath, true);
+}
 
-  dispatch_async([this, id, filePath](vtkRenderWindow *renderWindow, vtkUserData userData) {
+void VtkViewport::showProjectStl(const QString &path) {
+  const QString id = QFileInfo(path).completeBaseName();
+  Logger::info(QStringLiteral("Loading STL '%1' from %2").arg(id, path));
+  loadStl(id, path, false);
+}
+
+void VtkViewport::clearActors() {
+  dispatch_async([this](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    for (const auto &entry : vtk->actors)
+      vtk->renderer->RemoveActor(entry.actor);
+    vtk->actors.clear();
+    vtk->actorToId.clear();
+    renderWindow->Render();
+    emit actorListChanged(vtk->actors.keys());
+    emit actorBoundsChanged(actorBounds(vtk));
+  });
+}
+
+void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newImport) {
+  dispatch_async([this, id, filePath, newImport](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
@@ -187,6 +364,7 @@ void VtkViewport::importStl(const QString &id, const QString &path) {
       Logger::error(QStringLiteral("STL import failed: could not read ") + filePath);
       renderWindow->Render();
       emit actorListChanged(vtk->actors.keys());
+      emit actorBoundsChanged(actorBounds(vtk));
       return;
     }
 
@@ -213,6 +391,9 @@ void VtkViewport::importStl(const QString &id, const QString &path) {
                      .arg(b[0]).arg(b[1]).arg(b[2]).arg(b[3]).arg(b[4]).arg(b[5]));
 
     emit actorListChanged(vtk->actors.keys());
+    emit actorBoundsChanged(actorBounds(vtk));
+    if (newImport)
+      emit stlImported(filePath);
   });
 }
 
@@ -227,6 +408,7 @@ void VtkViewport::removeActor(const QString &id) {
     vtk->actors.remove(id);
     renderWindow->Render();
     emit actorListChanged(vtk->actors.keys());
+    emit actorBoundsChanged(actorBounds(vtk));
   });
 }
 
@@ -246,6 +428,147 @@ void VtkViewport::requestActorList() {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk) return;
     emit actorListChanged(vtk->actors.keys());
+    emit actorBoundsChanged(actorBounds(vtk));
+  });
+}
+
+void VtkViewport::loadMesh(const QString &caseDirectory) {
+  const QString marker = QDir(caseDirectory).filePath(QStringLiteral("case.foam"));
+  dispatch_async([this, marker](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    removeMeshPatches(vtk);
+    removeBlockPreview(vtk);
+
+    if (!QFile::exists(marker)) {
+      renderWindow->Render();
+      emit meshLoadFailed(QStringLiteral("Cannot display the mesh: missing ") + marker);
+      return;
+    }
+
+    // A new reader each time: the mesh on disk has changed
+    vtkNew<vtkOpenFOAMReader> reader;
+    reader->SetFileName(QFile::encodeName(marker).constData());
+    reader->SetCreateCellToPoint(0);
+    reader->UpdateInformation();
+    reader->EnableAllPatchArrays();
+    reader->Update();
+
+    vtkMultiBlockDataSet *output = reader->GetOutput();
+    vtkIdType cells = 0;
+    QVariantList patches;
+    for (unsigned int i = 0; output && i < output->GetNumberOfBlocks(); ++i) {
+      const char *name = output->GetMetaData(i)->Get(vtkCompositeDataSet::NAME());
+      if (name && QLatin1String(name) == QLatin1String("internalMesh")) {
+        if (auto *internal = vtkDataSet::SafeDownCast(output->GetBlock(i)))
+          cells = internal->GetNumberOfCells();
+      } else if (name && QLatin1String(name) == QLatin1String("boundary")) {
+        auto *boundary = vtkMultiBlockDataSet::SafeDownCast(output->GetBlock(i));
+        for (unsigned int j = 0; boundary && j < boundary->GetNumberOfBlocks(); ++j) {
+          auto *polyData = vtkPolyData::SafeDownCast(boundary->GetBlock(j));
+          const char *patchName = boundary->GetMetaData(j)->Get(vtkCompositeDataSet::NAME());
+          if (!polyData || !patchName || polyData->GetNumberOfCells() == 0)
+            continue;
+
+          vtkNew<vtkPolyDataMapper> mapper;
+          mapper->SetInputData(polyData);
+          mapper->ScalarVisibilityOff();
+          vtkNew<vtkActor> actor;
+          actor->SetMapper(mapper);
+          // See-through, so geometry inside stays visible; not pickable, so
+          // clicks reach that geometry
+          actor->SetPickable(false);
+          actor->GetProperty()->SetColor(0.85, 0.87, 0.9);
+          actor->GetProperty()->SetOpacity(0.25);
+          actor->GetProperty()->SetEdgeVisibility(true);
+          actor->GetProperty()->SetEdgeColor(0.1, 0.1, 0.1);
+          actor->GetProperty()->SetRepresentation(vtk->wireframe ? VTK_WIREFRAME : VTK_SURFACE);
+          vtk->renderer->AddActor(actor);
+          vtk->meshPatches[QString::fromUtf8(patchName)] = actor;
+
+          patches.append(QVariantMap{{QStringLiteral("name"), QString::fromUtf8(patchName)},
+                                     {QStringLiteral("faces"), polyData->GetNumberOfCells()}});
+        }
+      }
+    }
+
+    if (vtk->meshPatches.isEmpty()) {
+      renderWindow->Render();
+      emit meshLoadFailed(QStringLiteral("Cannot display the mesh: no boundary patches found in ") + marker);
+      return;
+    }
+
+    vtk->renderer->ResetCamera();
+    renderWindow->Render();
+
+    double b[6];
+    output->GetBounds(b);
+    Logger::info(QStringLiteral("Mesh loaded: %1 cells, %2 patches").arg(cells).arg(patches.size()));
+    emit meshLoaded({{QStringLiteral("cells"), cells},
+                     {QStringLiteral("bounds"), QVariantList{b[0], b[1], b[2], b[3], b[4], b[5]}},
+                     {QStringLiteral("patches"), patches}});
+  });
+}
+
+void VtkViewport::clearMesh() {
+  dispatch_async([this](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    removeMeshPatches(vtk);
+    renderWindow->Render();
+    emit meshUnloaded();
+  });
+}
+
+void VtkViewport::setBlockPreview(const QVariantMap &divisions) {
+  dispatch_async([this, divisions](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    const bool hadMesh = !vtk->meshPatches.isEmpty();
+    const bool hadPreview = !vtk->previewProps.empty();
+    removeMeshPatches(vtk);
+    removeBlockPreview(vtk);
+
+    const std::vector<double> axes[3] = {doubles(divisions.value(QStringLiteral("x"))),
+                                         doubles(divisions.value(QStringLiteral("y"))),
+                                         doubles(divisions.value(QStringLiteral("z")))};
+    if (axes[0].size() >= 2 && axes[1].size() >= 2 && axes[2].size() >= 2) {
+      addBlockPreview(vtk, axes);
+      // Leave the camera alone while values are being edited
+      if (hadPreview || !vtk->previewVisible)
+        vtk->renderer->ResetCameraClippingRange();
+      else
+        vtk->renderer->ResetCamera();
+    }
+    renderWindow->Render();
+    if (hadMesh)
+      emit meshUnloaded();
+  });
+}
+
+void VtkViewport::setBlockPreviewVisible(bool visible) {
+  dispatch_async([visible](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtk->previewVisible = visible;
+    for (const auto &prop : vtk->previewProps)
+      prop->SetVisibility(visible);
+    vtk->renderer->ResetCameraClippingRange();
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::setMeshPatchVisible(const QString &patch, bool visible) {
+  dispatch_async([patch, visible](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->meshPatches.contains(patch))
+      return;
+    vtk->meshPatches[patch]->SetVisibility(visible ? 1 : 0);
+    renderWindow->Render();
   });
 }
 
@@ -258,6 +581,8 @@ void VtkViewport::setWireframe(bool enable) {
     for (auto &entry : vtk->actors)
       entry.actor->GetProperty()->SetRepresentation(enable ? VTK_WIREFRAME
                                                            : VTK_SURFACE);
+    for (auto &patch : vtk->meshPatches)
+      patch->GetProperty()->SetRepresentation(enable ? VTK_WIREFRAME : VTK_SURFACE);
     renderWindow->Render();
   });
 }

@@ -1,16 +1,20 @@
 #ifndef DICTRENDERER_H
 #define DICTRENDERER_H
 
-#include <QObject>
-#include <QString>
+#include "CaseModel.h"
 
-class DictRenderer: public QObject {
-	Q_OBJECT
+#include <QByteArray>
 
-public:
-	explicit DictRenderer(QObject * parent = nullptr);
-	~DictRenderer();
+/**
+ * Renders OpenFOAM dictionaries from inja templates. Nothing here touches the
+ * disk; CaseWriter does that.
+ */
+QByteArray renderBlockMeshDict(const BlockMeshSettings &settings);
 
-};
+// The minimum blockMesh and checkMesh need in order to start. Phase 3 replaces
+// these with dictionaries configured for the solver.
+QByteArray renderDefaultControlDict(const QString &solver);
+QByteArray renderDefaultFvSchemes();
+QByteArray renderDefaultFvSolution();
 
 #endif // !DICTRENDERER_H
