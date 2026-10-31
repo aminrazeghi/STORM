@@ -13,6 +13,16 @@ Rectangle {
         anchors.fill: parent
     }
 
+    ViewGizmo {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 12
+        viewDirection: vtkView.viewDirection
+        viewUp: vtkView.viewUp
+        onAxisClicked: function(axis) { vtkView.viewFrom(axis) }
+        onHomeClicked: vtkView.setCameraView("front")
+    }
+
     // Transparent overlay — Item itself passes events through to VTK;
     // only the Button children consume their own click area.
     Item {

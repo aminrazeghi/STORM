@@ -108,7 +108,7 @@ ApplicationWindow  (title: "Ryujin — <projectName> [•]")
 
 The app opens directly into this layout with no project loaded; there is no welcome screen. Solver selection is not in the UI yet: `NewProjectDialog` passes a fixed `simpleFoam`. Other components are `PreferencesDialog` (theme, OpenFOAM, and ParaView settings) and `AboutDialog`. `TreeItem.qml` is unused.
 
-The viewport toolbar (wireframe toggle and camera presets) is a transparent overlay at the bottom of the viewport. The overlay `Item` passes pointer events through to VTK; only its `ToolButton` children take clicks.
+The viewport toolbar (wireframe toggle and camera presets) is a transparent overlay at the bottom of the viewport, and `ViewGizmo` is one at the top right. The overlay `Item` passes pointer events through to VTK; only its `ToolButton` children take clicks.
 
 ### ProjectManager (`src/ProjectManager.h/cpp`)
 
@@ -213,7 +213,7 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 - **Block preview**: `setBlockPreview` draws non-pickable tinted boundary faces, labels, block edges, and division lines, and `setBlockPreviewVisible` shows or hides them. `loadMesh` removes them.
 - **Mesh**: `loadMesh(caseDirectory)` reads `case.foam` with `vtkOpenFOAMReader` on the render thread and adds one see-through, non-pickable actor per boundary patch. These live in `meshPatches`, apart from `actors`, so they are not listed as geometry or used for bounds. `setMeshPatchVisible` shows or hides a patch; `meshLoaded` reports cells and patches. Opening a project loads its mesh if it has one.
 - **Actors**: `importStl`, `addActor`, `removeActor`, `setActorVisible`, and `requestActorList` manage actors by string id and emit `actorListChanged(ids)`. `ReadSTL` uses the file's base name as the id. Actor state lives in `MyVtkData`.
-- **Camera**: `setCameraView` accepts the toolbar's presets (`front`, `back`, `left`, `right`, `top`, `bottom`). A 16 ms GUI-thread `QTimer` interpolates position, focal point, view-up, and parallel scale over 30 steps with smoothstep easing, and pushes each frame through `dispatch_async`.
+- **Camera**: `setCameraView` accepts the toolbar's presets (`front`, `back`, `left`, `right`, `top`, `bottom`), and `viewFrom(axis)` looks from any side. A 16 ms GUI-thread `QTimer` turns the camera around the focal point by the shortest rotation, interpolates distance, focal point, and parallel scale over 30 steps with smoothstep easing, and pushes each frame through `dispatch_async`. `viewDirection` and `viewUp` report the camera after each render, for `qml/ViewGizmo.qml`, whose axis ends call `viewFrom` and whose reset button goes to the front view. Queued calls sent to the `QQuickVTKItem` itself are not delivered, so they go through `m_cameraTimer`.
 - **Picking**: `MouseInteractorHighLightActor` highlights the actor under a left click. Selection is not exposed to QML.
 
 ### Styling
@@ -232,7 +232,7 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 - Running an OpenFOAM program in a case with job states, cancellation, a log file, and Console output. `Tools → Check OpenFOAM` runs `blockMesh -help` this way.
 - STL import into the project's `geometry/` folder, reloaded on open, with Console logging, and the Geometry tab's actor list (show, hide, remove).
 - Rectangular meshing: domain autosized around an STL, editable bounds, divisions, and grading, a live preview of boundaries and divisions, `blockMesh`, `checkMesh` diagnostics, mesh display with per-patch visibility, and a prompt before replacing an edited `blockMeshDict`.
-- VTK viewport: orbit, picking highlight, wireframe, animated camera presets.
+- VTK viewport: orbit, picking highlight, wireframe, animated camera presets, and an orientation gizmo.
 - Preferences: theme, OpenFOAM install selection and validation (broken, incomplete, and unsupported are reported separately), ParaView path.
 - Asynchronous shell commands and Console output, including abort.
 

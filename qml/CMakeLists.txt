@@ -14,6 +14,7 @@ set(APP_QML_SOURCES
     qml/Style.qml
     qml/TopMenuBar.qml
     qml/TreeItem.qml
+    qml/ViewGizmo.qml
     qml/WorkspaceArea.qml
 )
 set(APP_QML_SOURCES ${APP_QML_SOURCES} PARENT_SCOPE)

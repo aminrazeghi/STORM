@@ -4,6 +4,7 @@
 #include <QQuickVTKItem.h>
 #include <QStringList>
 #include <QTimer>
+#include <QVector3D>
 #include <QVariantMap>
 
 #include <vtkActor.h>
@@ -12,6 +13,10 @@
 class VtkViewport : public QQuickVTKItem {
   Q_OBJECT
   QML_ELEMENT
+  // Camera orientation as unit vectors, updated after each render: camera to
+  // focal point, and the screen's up direction
+  Q_PROPERTY(QVector3D viewDirection READ viewDirection NOTIFY cameraChanged)
+  Q_PROPERTY(QVector3D viewUp READ viewUp NOTIFY cameraChanged)
 
 public:
   explicit VtkViewport(QQuickItem *parent = nullptr);
@@ -24,6 +29,10 @@ public:
   Q_INVOKABLE void showProjectStl(const QString &path);
   Q_INVOKABLE void clearActors();
   Q_INVOKABLE void setCameraView(const QString &view);
+  // Looks at the scene from the side axis points to
+  Q_INVOKABLE void viewFrom(const QVector3D &axis);
+  QVector3D viewDirection() const { return m_viewDirection; }
+  QVector3D viewUp() const { return m_viewUp; }
   Q_INVOKABLE void setWireframe(bool enable);
 
   void addActor(const QString &id, vtkSmartPointer<vtkActor> actor);
@@ -43,6 +52,7 @@ public:
   Q_INVOKABLE void setBlockPreviewVisible(bool visible);
 
 signals:
+  void cameraChanged();
   void actorListChanged(QStringList ids);
   void stlImported(QString path);
   // Every actor as {id: [xMin, xMax, yMin, yMax, zMin, zMax]}
@@ -58,6 +68,10 @@ private slots:
 private:
   void loadStl(const QString &id, const QString &filePath, bool newImport);
 
+  void setCameraOrientation(const QVector3D &direction, const QVector3D &up);
+
+  QVector3D m_viewDirection{0, 0, -1};
+  QVector3D m_viewUp{0, 1, 0};
   QTimer *m_cameraTimer = nullptr;
   int m_animationSteps = 30;
   int m_currentStep = 0;

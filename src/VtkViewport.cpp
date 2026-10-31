@@ -3,17 +3,20 @@
 #include "Logger.h"
 
 #include <array>
+#include <cmath>
 #include <vector>
 #include <vtkActor.h>
 #include <vtkAlgorithm.h>
 #include <vtkActorCollection.h>
 #include <vtkBillboardTextActor3D.h>
+#include <vtkCallbackCommand.h>
 #include <vtkCamera.h>
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
 #include <vtkCameraOrientationRepresentation.h>
 #include <vtkCameraOrientationWidget.h>
 #include <vtkConeSource.h>
+#include <vtkCommand.h>
 #include <vtkCompositeDataSet.h>
 #include <vtkDataSet.h>
 #include <vtkInformation.h>
@@ -116,6 +119,49 @@ struct MyVtkData : vtkObject {
 };
 
 vtkStandardNewMacro(MyVtkData);
+
+// Rows: screen right, screen up, and focal point to camera
+void cameraFrame(const double position[3], const double focal[3], const double up[3], double frame[3][3]) {
+  double back[3] = {position[0] - focal[0], position[1] - focal[1], position[2] - focal[2]};
+  vtkMath::Normalize(back);
+  double right[3], trueUp[3];
+  vtkMath::Cross(up, back, right);
+  vtkMath::Normalize(right);
+  vtkMath::Cross(back, right, trueUp);
+  for (int i = 0; i < 3; ++i) {
+    frame[0][i] = right[i];
+    frame[1][i] = trueUp[i];
+    frame[2][i] = back[i];
+  }
+}
+
+// The shortest rotation between two camera frames
+void interpolateFrames(const double from[3][3], const double to[3][3], double t, double result[3][3]) {
+  double a[4], b[4], q[4];
+  vtkMath::Matrix3x3ToQuaternion(from, a);
+  vtkMath::Matrix3x3ToQuaternion(to, b);
+  double dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  if (dot < 0) {
+    dot = -dot;
+    for (double &value : b)
+      value = -value;
+  }
+  double wa = 1 - t, wb = t;
+  if (dot < 0.9995) {
+    const double angle = std::acos(dot);
+    wa = std::sin((1 - t) * angle) / std::sin(angle);
+    wb = std::sin(t * angle) / std::sin(angle);
+  }
+  double length = 0;
+  for (int i = 0; i < 4; ++i) {
+    q[i] = wa * a[i] + wb * b[i];
+    length += q[i] * q[i];
+  }
+  length = std::sqrt(length);
+  for (double &value : q)
+    value /= length;
+  vtkMath::QuaternionToMatrix3x3(q, result);
+}
 
 QVariantMap actorBounds(const MyVtkData *vtk) {
   QVariantMap all;
@@ -264,6 +310,24 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   renderWindow->AddRenderer(renderer);
   vtk->renderer = renderer;
 
+  // Report the camera after every render, however it was moved
+  vtkNew<vtkCallbackCommand> cameraWatch;
+  cameraWatch->SetClientData(this);
+  cameraWatch->SetCallback([](vtkObject *caller, unsigned long, void *clientData, void *) {
+    auto *viewport = static_cast<VtkViewport *>(clientData);
+    vtkCamera *camera = static_cast<vtkRenderer *>(caller)->GetActiveCamera();
+    double up[3];
+    camera->GetViewUp(up);
+    const double *direction = camera->GetDirectionOfProjection();
+    const QVector3D viewDirection(direction[0], direction[1], direction[2]);
+    const QVector3D viewUp(up[0], up[1], up[2]);
+    // Through the timer: queued calls to a QQuickVTKItem are not delivered
+    QMetaObject::invokeMethod(viewport->m_cameraTimer, [viewport, viewDirection, viewUp] {
+      viewport->setCameraOrientation(viewDirection, viewUp);
+    }, Qt::QueuedConnection);
+  });
+  renderer->AddObserver(vtkCommand::EndEvent, cameraWatch);
+
   vtkNew<MouseInteractorHighLightActor> style;
   style->SetDefaultRenderer(renderer);
   renderWindow->GetInteractor()->SetInteractorStyle(style);
@@ -278,6 +342,14 @@ VtkViewport::VtkViewport(QQuickItem *parent) : QQuickVTKItem(parent) {
   m_cameraTimer->setInterval(16);
   connect(m_cameraTimer, &QTimer::timeout, this,
           &VtkViewport::onCameraTimerTick);
+}
+
+void VtkViewport::setCameraOrientation(const QVector3D &direction, const QVector3D &up) {
+  if (m_viewDirection == direction && m_viewUp == up)
+    return;
+  m_viewDirection = direction;
+  m_viewUp = up;
+  emit cameraChanged();
 }
 
 void VtkViewport::addActor(const QString &id, vtkSmartPointer<vtkActor> actor) {
@@ -631,8 +703,8 @@ void VtkViewport::setStandardView(double posX, double posY, double posZ,
     double center[3] = {(bounds[0] + bounds[1]) * 0.5,
                         (bounds[2] + bounds[3]) * 0.5,
                         (bounds[4] + bounds[5]) * 0.5};
-    double diag = vtkMath::Distance2BetweenPoints(&bounds[0], &bounds[3]);
-    diag = std::sqrt(diag);
+    const double diag = std::sqrt(std::pow(bounds[1] - bounds[0], 2) + std::pow(bounds[3] - bounds[2], 2) +
+                                  std::pow(bounds[5] - bounds[4], 2));
     double distance = 3.0 * diag;
 
     for (int i = 0; i < 3; ++i) {
@@ -665,6 +737,15 @@ void VtkViewport::setCameraView(const QString &view) {
     setStandardView(0, -1, 0, 0, 0, -1);
 }
 
+void VtkViewport::viewFrom(const QVector3D &axis) {
+  if (axis.isNull())
+    return;
+  const QVector3D side = axis.normalized();
+  // The same up directions as the camera presets
+  const QVector3D up = std::abs(side.y()) > 0.9f ? QVector3D(0, 0, side.y() > 0 ? 1 : -1) : QVector3D(0, 1, 0);
+  setStandardView(side.x(), side.y(), side.z(), up.x(), up.y(), up.z());
+}
+
 void VtkViewport::onCameraTimerTick() {
   m_currentStep++;
   if (m_currentStep > m_animationSteps) {
@@ -675,11 +756,22 @@ void VtkViewport::onCameraTimerTick() {
   double t = static_cast<double>(m_currentStep) / m_animationSteps;
   t = t * t * (3.0 - 2.0 * t);
 
+  // Turn the camera around the focal point rather than move it in a straight
+  // line, which passes through the focal point on the way to the opposite side
+  double startFrame[3][3], targetFrame[3][3], frame[3][3];
+  cameraFrame(m_startPos, m_startFocal, m_startViewUp, startFrame);
+  cameraFrame(m_targetPos, m_targetFocal, m_targetViewUp, targetFrame);
+  interpolateFrames(startFrame, targetFrame, t, frame);
+
+  const double startDistance = std::sqrt(vtkMath::Distance2BetweenPoints(m_startPos, m_startFocal));
+  const double targetDistance = std::sqrt(vtkMath::Distance2BetweenPoints(m_targetPos, m_targetFocal));
+  const double distance = startDistance + t * (targetDistance - startDistance);
+
   double pos[3], focal[3], viewUp[3];
   for (int i = 0; i < 3; ++i) {
-    pos[i] = m_startPos[i] + t * (m_targetPos[i] - m_startPos[i]);
     focal[i] = m_startFocal[i] + t * (m_targetFocal[i] - m_startFocal[i]);
-    viewUp[i] = m_startViewUp[i] + t * (m_targetViewUp[i] - m_startViewUp[i]);
+    pos[i] = focal[i] + distance * frame[2][i];
+    viewUp[i] = frame[1][i];
   }
   double scale = m_startScale + t * (m_targetScale - m_startScale);
 
