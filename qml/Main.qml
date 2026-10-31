@@ -136,6 +136,9 @@ ApplicationWindow {
         function onActorBoundsChanged(bounds) {
             MeshWorkflow.setStlBounds(bounds)
         }
+        function onBlockFaceDragged(side, position) {
+            MeshWorkflow.moveFace(side, position)
+        }
         function onStlImported(path) {
             ProjectManager.addGeometry(path)
         }

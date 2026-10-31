@@ -61,6 +61,9 @@ signals:
   void meshLoaded(QVariantMap mesh);
   void meshUnloaded();
   void meshLoadFailed(QString message);
+  // An arrow of the block preview is being dragged, in the order xMin, xMax, yMin,
+  // yMax, zMin, zMax; position is where the pointer would put that side
+  void blockFaceDragged(int side, double position);
 
 private slots:
   void onCameraTimerTick();

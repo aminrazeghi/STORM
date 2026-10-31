@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -172,6 +173,37 @@ void MeshWorkflow::setDomainValue(const QString &kind, int axis, double value) {
   m_project->setBlockMesh(settings);
   emit domainChanged();
   emit availabilityChanged();
+}
+
+void MeshWorkflow::moveFace(int side, double position) {
+  const BlockMeshSettings &settings = m_project->caseModel().blockMesh;
+  if (side < 0 || side > 5 || !settings.hasDomain || !std::isfinite(position))
+    return;
+  const int axis = side / 2;
+  const bool isMax = side % 2 == 1;
+  const double size = settings.max[axis] - settings.min[axis];
+  if (!(size > 0))
+    return;
+
+  // The gap comes from the longest side, which a drag along this axis cannot wear
+  // down the way it does this side's own size. An already thinner side stays as it
+  // is rather than jump.
+  double longest = 0;
+  for (int i = 0; i < 3; ++i)
+    longest = std::max(longest, settings.max[i] - settings.min[i]);
+  const double gap = std::min(size, 0.01 * longest);
+  const double clamped = isMax ? std::max(position, settings.min[axis] + gap)
+                               : std::min(position, settings.max[axis] - gap);
+
+  // About three significant figures of this side's size. Dividing by a power of
+  // ten keeps the result the shortest number that reads back as itself.
+  const double scale = std::pow(10.0, 2 - std::floor(std::log10(size)));
+  double moved = std::round(clamped * scale) / scale;
+  if (isMax ? moved <= settings.min[axis] : moved >= settings.max[axis])
+    moved = clamped;
+  if (moved == (isMax ? settings.max[axis] : settings.min[axis]))
+    return;
+  setDomainValue(isMax ? QStringLiteral("max") : QStringLiteral("min"), axis, moved);
 }
 
 void MeshWorkflow::setPatchName(int side, const QString &name) {

@@ -4,10 +4,12 @@
 
 #include <array>
 #include <cmath>
+#include <functional>
 #include <vector>
 #include <vtkActor.h>
 #include <vtkAlgorithm.h>
 #include <vtkActorCollection.h>
+#include <vtkArrowSource.h>
 #include <vtkBillboardTextActor3D.h>
 #include <vtkCallbackCommand.h>
 #include <vtkCamera.h>
@@ -42,6 +44,7 @@
 #include <vtkSphereSource.h>
 #include <vtkTextProperty.h>
 #include <vtkUnsignedCharArray.h>
+#include <vtkWeakPointer.h>
 
 #include <QDebug>
 #include <QFile>
@@ -52,6 +55,45 @@
 
 namespace {
 
+struct ActorEntry {
+  vtkSmartPointer<vtkActor> actor;
+  bool visible = true;
+};
+
+struct MyVtkData : vtkObject {
+  static MyVtkData *New();
+  vtkTypeMacro(MyVtkData, vtkObject);
+
+  vtkSmartPointer<vtkRenderer> renderer;
+
+  bool wireframe = false;
+
+  QMap<QString, ActorEntry> actors;
+  QMap<vtkActor *, QString> actorToId;
+  QMap<QString, vtkSmartPointer<vtkActor>> meshPatches;
+  std::vector<vtkSmartPointer<vtkProp>> previewProps;
+  // The arrows that move each side, in the order xMin, xMax, yMin, yMax, zMin, zMax
+  std::array<vtkSmartPointer<vtkActor>, 6> previewHandles;
+  int draggedSide = -1;
+  bool previewVisible = false;
+};
+
+vtkStandardNewMacro(MyVtkData);
+
+const unsigned char kAxisTints[3][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}};
+
+void setHandleActive(MyVtkData *vtk, int side, bool active) {
+  if (auto &handle = vtk->previewHandles[side]) {
+    const unsigned char *tint = kAxisTints[side / 2];
+    if (active)
+      handle->GetProperty()->SetColor(1, 1, 1);
+    else
+      handle->GetProperty()->SetColor(tint[0] / 255.0, tint[1] / 255.0, tint[2] / 255.0);
+  }
+}
+
+// Highlights the actor under a left click, and drags the preview's arrows. Runs on
+// the render thread.
 class MouseInteractorHighLightActor : public vtkInteractorStyleTrackballCamera {
 public:
   static MouseInteractorHighLightActor *New();
@@ -73,6 +115,11 @@ public:
     if (this->LastPickedActor) {
       this->LastPickedActor->GetProperty()->DeepCopy(this->LastPickedProperty);
     }
+    this->LastPickedActor = nullptr;
+
+    if (startFaceDrag(picker->GetActor(), clickPos))
+      return;
+
     this->LastPickedActor = picker->GetActor();
     if (this->LastPickedActor) {
       this->LastPickedProperty->DeepCopy(this->LastPickedActor->GetProperty());
@@ -86,39 +133,76 @@ public:
     vtkInteractorStyleTrackballCamera::OnLeftButtonDown();
   }
 
+  virtual void OnMouseMove() override {
+    if (!Data || Data->draggedSide < 0) {
+      vtkInteractorStyleTrackballCamera::OnMouseMove();
+      return;
+    }
+    const int *position = this->GetInteractor()->GetEventPosition();
+    const double dx = position[0] - DragStart[0];
+    const double dy = position[1] - DragStart[1];
+    if (FaceDragged && DragPixelsSquared > 0) {
+      FaceDragged(Data->draggedSide, DragValue + (dx * DragPixels[0] + dy * DragPixels[1]) / DragPixelsSquared);
+    }
+  }
+
+  virtual void OnLeftButtonUp() override {
+    if (!Data || Data->draggedSide < 0) {
+      vtkInteractorStyleTrackballCamera::OnLeftButtonUp();
+      return;
+    }
+    setHandleActive(Data, Data->draggedSide, false);
+    Data->draggedSide = -1;
+    this->GetInteractor()->Render();
+  }
+
+  vtkWeakPointer<MyVtkData> Data;
+  std::function<void(int side, double position)> FaceDragged;
+
 private:
+  bool startFaceDrag(vtkActor *picked, const int *clickPos) {
+    if (!Data || !picked)
+      return false;
+    for (int side = 0; side < 6; ++side) {
+      if (Data->previewHandles[side] != picked)
+        continue;
+      Data->draggedSide = side;
+      setHandleActive(Data, side, true);
+      DragStart[0] = clickPos[0];
+      DragStart[1] = clickPos[1];
+
+      // How far on screen one unit along the axis is, where the arrow is now
+      const int axis = side / 2;
+      const double *from = picked->GetPosition();
+      DragValue = from[axis];
+      double to[3] = {from[0], from[1], from[2]};
+      const double length = picked->GetScale()[0];
+      to[axis] += length;
+      double a[3], b[3];
+      vtkRenderer *renderer = this->GetDefaultRenderer();
+      ComputeWorldToDisplay(renderer, from[0], from[1], from[2], a);
+      ComputeWorldToDisplay(renderer, to[0], to[1], to[2], b);
+      DragPixels[0] = (b[0] - a[0]) / length;
+      DragPixels[1] = (b[1] - a[1]) / length;
+      const double onScreen = std::hypot(b[0] - a[0], b[1] - a[1]);
+      // An arrow pointing at the viewer has no direction to drag in
+      DragPixelsSquared = onScreen < 4 ? 0 : DragPixels[0] * DragPixels[0] + DragPixels[1] * DragPixels[1];
+      this->GetInteractor()->Render();
+      return true;
+    }
+    return false;
+  }
+
   // Keeps the actor alive: it may be removed from the scene while highlighted
   vtkSmartPointer<vtkActor> LastPickedActor;
   vtkProperty *LastPickedProperty;
+  int DragStart[2] = {0, 0};
+  double DragValue = 0;
+  double DragPixels[2] = {0, 0};
+  double DragPixelsSquared = 0;
 };
 
 vtkStandardNewMacro(MouseInteractorHighLightActor);
-
-} // namespace
-
-namespace {
-
-struct ActorEntry {
-  vtkSmartPointer<vtkActor> actor;
-  bool visible = true;
-};
-
-struct MyVtkData : vtkObject {
-  static MyVtkData *New();
-  vtkTypeMacro(MyVtkData, vtkObject);
-
-  vtkSmartPointer<vtkRenderer> renderer;
-
-  bool wireframe = false;
-
-  QMap<QString, ActorEntry> actors;
-  QMap<vtkActor *, QString> actorToId;
-  QMap<QString, vtkSmartPointer<vtkActor>> meshPatches;
-  std::vector<vtkSmartPointer<vtkProp>> previewProps;
-  bool previewVisible = false;
-};
-
-vtkStandardNewMacro(MyVtkData);
 
 // Rows: screen right, screen up, and focal point to camera
 void cameraFrame(const double position[3], const double focal[3], const double up[3], double frame[3][3]) {
@@ -182,6 +266,7 @@ void removeBlockPreview(MyVtkData *vtk) {
   for (const auto &prop : vtk->previewProps)
     vtk->renderer->RemoveViewProp(prop);
   vtk->previewProps.clear();
+  vtk->previewHandles = {};
 }
 
 std::vector<double> doubles(const QVariant &list) {
@@ -220,17 +305,19 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3], const
                                k ? max[2] : min[2]);
   const vtkIdType sides[6][4] = {{0, 4, 7, 3}, {2, 6, 5, 1}, {1, 5, 4, 0},
                                  {3, 7, 6, 2}, {0, 3, 2, 1}, {4, 5, 6, 7}};
-  const unsigned char tints[3][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}};
 
-  // Labels float clear of the side, or geometry touching it would hide them
-  const double labelOffset = 0.06 * std::sqrt(vtkMath::Distance2BetweenPoints(min, max));
+  // An arrow on each side moves it. Labels float past the arrow, clear of the
+  // side, or geometry touching it would hide them.
+  const double diagonal = std::sqrt(vtkMath::Distance2BetweenPoints(min, max));
+  const double arrowLength = 0.12 * diagonal;
+  const double labelOffset = arrowLength + 0.03 * diagonal;
 
   vtkNew<vtkCellArray> faces;
   vtkNew<vtkUnsignedCharArray> colors;
   colors->SetNumberOfComponents(3);
   for (int side = 0; side < 6; ++side) {
     faces->InsertNextCell(4, sides[side]);
-    colors->InsertNextTypedTuple(tints[side / 2]);
+    colors->InsertNextTypedTuple(kAxisTints[side / 2]);
 
     double center[3];
     for (int axis = 0; axis < 3; ++axis)
@@ -243,6 +330,28 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3], const
     label->GetTextProperty()->SetBold(true);
     label->GetTextProperty()->SetJustificationToCentered();
     addPreviewProp(vtk, label);
+
+    double onSide[3];
+    for (int axis = 0; axis < 3; ++axis)
+      onSide[axis] = (min[axis] + max[axis]) / 2;
+    onSide[side / 2] = side % 2 ? max[side / 2] : min[side / 2];
+    vtkNew<vtkArrowSource> arrow;
+    arrow->SetShaftRadius(0.07);
+    arrow->SetTipRadius(0.18);
+    arrow->SetTipLength(0.35);
+    vtkNew<vtkPolyDataMapper> arrowMapper;
+    arrowMapper->SetInputConnection(arrow->GetOutputPort());
+    vtkNew<vtkActor> handle;
+    handle->SetMapper(arrowMapper);
+    handle->SetPosition(onSide);
+    handle->SetScale(arrowLength);
+    // The source points along +x
+    const double orientations[6][3] = {{0, 0, 180}, {0, 0, 0}, {0, 0, -90}, {0, 0, 90}, {0, 90, 0}, {0, -90, 0}};
+    handle->SetOrientation(orientations[side][0], orientations[side][1], orientations[side][2]);
+    addPreviewProp(vtk, handle);
+    handle->SetPickable(true);
+    vtk->previewHandles[side] = handle.GetPointer();
+    setHandleActive(vtk, side, side == vtk->draggedSide);
   }
   vtkNew<vtkPolyData> facesData;
   facesData->SetPoints(corners);
@@ -330,6 +439,8 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
 
   vtkNew<MouseInteractorHighLightActor> style;
   style->SetDefaultRenderer(renderer);
+  style->Data = vtk.GetPointer();
+  style->FaceDragged = [this](int side, double position) { emit blockFaceDragged(side, position); };
   renderWindow->GetInteractor()->SetInteractorStyle(style);
 
   renderer->SetBackground(colors->GetColor3d("SteelBlue").GetData());

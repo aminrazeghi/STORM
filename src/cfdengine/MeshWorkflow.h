@@ -61,6 +61,10 @@ public:
    *  count that is not a whole number is ignored. */
   Q_INVOKABLE void setDomainValue(const QString &kind, int axis, double value);
 
+  /** Moves one side of the block along its axis, in the order xMin, xMax, yMin,
+   *  yMax, zMin, zMax. For dragging: the position is rounded to a tidy value and
+   *  stops short of the opposite side. */
+  Q_INVOKABLE void moveFace(int side, double position);
   /** Names the patch of one side of the block, in the order xMin, xMax, yMin,
    *  yMax, zMin, zMax. Sides with the same name form one patch. */
   Q_INVOKABLE void setPatchName(int side, const QString &name);

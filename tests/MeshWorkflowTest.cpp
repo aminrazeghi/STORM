@@ -423,6 +423,84 @@ TEST_F(MeshWorkflowTest, ForeignJobCompletionIsNotMistakenForMeshing) {
   EXPECT_TRUE(m_meshReady.isEmpty());
 }
 
+TEST_F(MeshWorkflowTest, MovingAFaceChangesOnlyThatSideToATidyValue) {
+  createProject();
+  importStl("part", boundsList(0, 1, 0, 1, 0, 1));
+  int changes = 0;
+  QObject::connect(&m_workflow, &MeshWorkflow::domainChanged, [&] { ++changes; });
+  const QVariantList before = m_workflow.domain()["cells"].toList();
+
+  m_workflow.moveFace(0, -0.5123456);
+  EXPECT_EQ(m_project.caseModel().blockMesh.min[0], -0.51);
+  EXPECT_EQ(m_project.caseModel().blockMesh.max[0], 1.1);
+  EXPECT_EQ(m_workflow.domain()["cells"].toList(), before);
+
+  m_workflow.moveFace(5, 3.14159);
+  EXPECT_EQ(m_project.caseModel().blockMesh.max[2], 3.14);
+  EXPECT_EQ(changes, 2);
+
+  // No change in value, no redraw
+  m_workflow.moveFace(5, 3.141);
+  EXPECT_EQ(changes, 2);
+}
+
+TEST_F(MeshWorkflowTest, MovedFaceStopsShortOfTheOppositeSideHoweverLongTheDrag) {
+  createProject();
+  importStl("part", boundsList(0, 1, 0, 1, 0, 1));
+  const BlockMeshSettings &settings = m_project.caseModel().blockMesh;
+
+  // A drag sends a position for every mouse move
+  for (int move = 0; move < 100; ++move) {
+    m_workflow.moveFace(0, 50);
+    m_workflow.moveFace(3, -50);
+    ASSERT_TRUE(m_workflow.domainError().isEmpty()) << move;
+  }
+  EXPECT_FALSE(m_workflow.preview().isEmpty());
+  EXPECT_NEAR(settings.max[0] - settings.min[0], 0.012, 0.002);
+  EXPECT_NEAR(settings.max[1] - settings.min[1], 0.012, 0.002);
+
+  // And it can be pulled back out
+  m_workflow.moveFace(0, -1);
+  EXPECT_EQ(settings.min[0], -1);
+}
+
+TEST_F(MeshWorkflowTest, ThinSideStaysValidWhenMovedInward) {
+  createProject();
+  importStl("part", boundsList(0, 1000, 0, 1000, 0, 0.001));
+  const BlockMeshSettings &settings = m_project.caseModel().blockMesh;
+  m_workflow.setDomainValue("min", 2, 0);
+  m_workflow.setDomainValue("max", 2, 0.001);
+
+  m_workflow.moveFace(4, 50);
+
+  EXPECT_LT(settings.min[2], settings.max[2]);
+  EXPECT_TRUE(m_workflow.domainError().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, MovingAFaceWorksAtAnyScaleAndNeedsADomain) {
+  createProject();
+  m_workflow.moveFace(0, 1);
+  EXPECT_FALSE(m_project.caseModel().blockMesh.hasDomain);
+
+  importStl("part", boundsList(0, 0.001, 0, 5000, 0, 1));
+  m_workflow.moveFace(1, 0.00123456);
+  EXPECT_NEAR(m_project.caseModel().blockMesh.max[0], 0.00123, 1e-12);
+  m_workflow.moveFace(3, 7654.3);
+  EXPECT_EQ(m_project.caseModel().blockMesh.max[1], 7650);
+}
+
+TEST_F(MeshWorkflowTest, FacesOfAnImportedMeshDoNotMove) {
+  createProject();
+  importStl("part", boundsList(0, 1, 0, 1, 0, 1));
+  m_workflow.importFluentMesh(fluentFile(), 1);
+  ASSERT_TRUE(waitForJob());
+  const double before = m_project.caseModel().blockMesh.min[0];
+
+  m_workflow.moveFace(0, -5);
+
+  EXPECT_EQ(m_project.caseModel().blockMesh.min[0], before);
+}
+
 TEST_F(MeshWorkflowTest, PatchNamesReachTheDictionaryAndAreSavedWithTheProject) {
   createProject();
   importStl();
