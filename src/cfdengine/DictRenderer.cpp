@@ -107,7 +107,7 @@ castellatedMeshControls
 
     refinementSurfaces
     {
-{% for surface in surfaces %}        {{ surface.name }} { level ({{ levelMin }} {{ levelMax }}); patchInfo { type wall; }{% if length(surface.patches) > 0 %} regions { {% for patch in surface.patches %}{{ patch.name }} { level ({{ levelMin }} {{ levelMax }}); patchInfo { type {{ patch.type }}; } } {% endfor %}}{% endif %} }
+{% for surface in surfaces %}        {{ surface.name }} { level ({{ surface.levelMin }} {{ surface.levelMax }}); patchInfo { type wall; }{% if length(surface.patches) > 0 %} regions { {% for patch in surface.patches %}{{ patch.name }} { level ({{ patch.levelMin }} {{ patch.levelMax }}); patchInfo { type {{ patch.type }}; } } {% endfor %}}{% endif %} }
 {% endfor %}    }
 
     resolveFeatureAngle 30;
@@ -138,9 +138,10 @@ addLayersControls
     relativeSizes       true;
     layers
     {
-{% for surface in surfaces %}        "{{ surface.name }}.*" { nSurfaceLayers {{ layers }}; }
+{% for surface in surfaces %}        "{{ surface.name }}.*" { nSurfaceLayers {{ surface.layers }}; }
 {% for patch in surface.patches %}        {{ patch.name }} { nSurfaceLayers {{ patch.layers }}; }
-{% endfor %}{% endfor %}    }
+{% endfor %}{% endfor %}{% for patch in blockLayers %}        {{ patch.name }} { nSurfaceLayers {{ patch.layers }}; }
+{% endfor %}    }
     expansionRatio      {{ expansionRatio }};
     finalLayerThickness {{ finalLayerThickness }};
     minThickness        {{ minThickness }};
@@ -284,11 +285,26 @@ QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMe
   for (const QString &surface : surfaces) {
     inja::json named = inja::json::array();
     for (const StlPatch &patch : patches.value(surface))
-      // Only walls get layers
+      // Unless a patch says otherwise, only walls get layers
       named.push_back({{"name", patch.name.toStdString()},
                        {"type", patch.foamType().toStdString()},
-                       {"layers", patch.foamType() == QLatin1String("wall") ? settings.layers : 0}});
-    data["surfaces"].push_back({{"name", surface.toStdString()}, {"patches", named}});
+                       {"levelMin", settings.patchLevelMin(patch.name)},
+                       {"levelMax", settings.patchLevelMax(patch.name)},
+                       {"layers", settings.patchLayers(patch.name, patch.foamType() == QLatin1String("wall"))}});
+    // With patches, their entries come after this one and win
+    const bool whole = named.empty();
+    data["surfaces"].push_back({{"name", surface.toStdString()}, {"patches", named},
+                                {"levelMin", whole ? settings.patchLevelMin(surface) : settings.surfaceLevelMin},
+                                {"levelMax", whole ? settings.patchLevelMax(surface) : settings.surfaceLevelMax},
+                                {"layers", whole ? settings.patchLayers(surface, true) : settings.layers}});
+  }
+  // The domain's sides have layers only when asked
+  data["blockLayers"] = inja::json::array();
+  QStringList sides;
+  for (const QString &side : domain.patches) {
+    if (!sides.contains(side) && settings.patchLayers(side, false) > 0)
+      data["blockLayers"].push_back({{"name", side.toStdString()}, {"layers", settings.patchLayers(side, false)}});
+    sides << side;
   }
   data["castellate"] = all || stage == SnappyStage::Castellate ? "true" : "false";
   data["snap"] = all || stage == SnappyStage::Snap ? "true" : "false";

@@ -164,6 +164,9 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::snappyChanged);
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::snappySurfacesChanged);
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::stlPatchesChanged);
+  connect(this, &MeshWorkflow::snappyChanged, this, &MeshWorkflow::snappyPatchesChanged);
+  connect(this, &MeshWorkflow::stlPatchesChanged, this, &MeshWorkflow::snappyPatchesChanged);
+  connect(this, &MeshWorkflow::domainChanged, this, &MeshWorkflow::snappyPatchesChanged);
 }
 
 QVariantMap MeshWorkflow::domain() const {
@@ -575,7 +578,10 @@ bool MeshWorkflow::renameStlPatch(const QString &id, const QString &name, const 
     if (const QString type = StlPatch::typeFromName(newName); type != QLatin1String("patch"))
       patch.type = type;
   }
-  return replaceStlPatches(id, patches);
+  if (!replaceStlPatches(id, patches))
+    return false;
+  movePatchSettings(name, newName);
+  return true;
 }
 
 void MeshWorkflow::setStlPatchType(const QString &id, const QString &name, const QString &type) {
@@ -613,6 +619,105 @@ QVariantList MeshWorkflow::snappySurfaces() const {
     surfaces.append(surface);
   }
   return surfaces;
+}
+
+QVariantList MeshWorkflow::snappyPatches() const {
+  const CaseModel &model = m_project->caseModel();
+  const SnappySettings &settings = model.snappy;
+  QVariantList list;
+  const auto add = [&](const QString &name, const QString &type, const QString &stl, bool refinable, bool wall) {
+    const PatchMeshSettings own = settings.patchMesh.value(name);
+    const int layers = settings.patchLayers(name, wall);
+    list.append(QVariantMap{{QStringLiteral("name"), name},
+                            {QStringLiteral("type"), type},
+                            {QStringLiteral("stl"), stl},
+                            {QStringLiteral("refinable"), refinable},
+                            {QStringLiteral("refine"), refinable && own.refine},
+                            {QStringLiteral("levelMin"), settings.patchLevelMin(name)},
+                            {QStringLiteral("levelMax"), settings.patchLevelMax(name)},
+                            {QStringLiteral("layersOn"), layers > 0},
+                            {QStringLiteral("layers"), layers}});
+  };
+  const QStringList files = m_project->geometryFiles();
+  const QStringList names = surfaceNames(files, model.blockMesh);
+  for (int i = 0; i < files.size(); ++i) {
+    const QString stl = QFileInfo(files[i]).completeBaseName();
+    const QVector<StlPatch> patches = model.stlPatches.value(stl);
+    if (patches.isEmpty())
+      add(names[i], QStringLiteral("wall"), stl, true, true);
+    for (const StlPatch &patch : patches)
+      add(patch.name, patch.type, stl, true, patch.foamType() == QLatin1String("wall"));
+  }
+  QStringList sides;
+  for (const QString &side : model.blockMesh.patches) {
+    if (!sides.contains(side))
+      add(side, QStringLiteral("patch"), QString(), false, false);
+    sides << side;
+  }
+  return list;
+}
+
+void MeshWorkflow::setPatchRefined(const QString &patch, bool refined) {
+  if (m_project->caseModel().importedMesh.exists())
+    return;
+  SnappySettings settings = m_project->caseModel().snappy;
+  PatchMeshSettings &own = settings.patchMesh[patch];
+  if (refined && !own.refine) {
+    own.levelMin = qMin(settings.surfaceLevelMin + 1, 10);
+    own.levelMax = qMin(settings.surfaceLevelMax + 1, 10);
+  }
+  own.refine = refined;
+  setSnappySettings(settings);
+}
+
+void MeshWorkflow::setPatchLevel(const QString &patch, const QString &which, int level) {
+  if (m_project->caseModel().importedMesh.exists())
+    return;
+  SnappySettings settings = m_project->caseModel().snappy;
+  PatchMeshSettings &own = settings.patchMesh[patch];
+  const int bounded = qBound(0, level, 10);
+  if (which == QLatin1String("min")) {
+    own.levelMin = bounded;
+    own.levelMax = qMax(own.levelMax, bounded);
+  } else {
+    own.levelMax = bounded;
+    own.levelMin = qMin(own.levelMin, bounded);
+  }
+  setSnappySettings(settings);
+}
+
+void MeshWorkflow::setPatchLayersEnabled(const QString &patch, bool enabled) {
+  if (m_project->caseModel().importedMesh.exists())
+    return;
+  SnappySettings settings = m_project->caseModel().snappy;
+  settings.patchMesh[patch].layers = enabled ? settings.layers : 0;
+  setSnappySettings(settings);
+}
+
+void MeshWorkflow::setPatchLayers(const QString &patch, int layers) {
+  if (m_project->caseModel().importedMesh.exists() || layers < 1)
+    return;
+  SnappySettings settings = m_project->caseModel().snappy;
+  settings.patchMesh[patch].layers = layers;
+  setSnappySettings(settings);
+}
+
+// So that a later patch of the same name starts from the project's settings
+void MeshWorkflow::dropSettingsOfGonePatches() {
+  QSet<QString> names;
+  for (const QVariant &patch : snappyPatches())
+    names.insert(patch.toMap().value(QStringLiteral("name")).toString());
+  SnappySettings settings = m_project->caseModel().snappy;
+  if (settings.patchMesh.removeIf([&names](auto it) { return !names.contains(it.key()); }) > 0)
+    m_project->setSnappy(settings);
+}
+
+void MeshWorkflow::movePatchSettings(const QString &from, const QString &to) {
+  SnappySettings settings = m_project->caseModel().snappy;
+  if (from == to || !settings.patchMesh.contains(from))
+    return;
+  settings.patchMesh[to] = settings.patchMesh.take(from);
+  setSnappySettings(settings);
 }
 
 QString MeshWorkflow::snappyBlockedReason() const {
@@ -906,8 +1011,13 @@ void MeshWorkflow::setPatchName(int side, const QString &name) {
   if (side < 0 || side > 5 || m_project->caseModel().importedMesh.exists())
     return;
   BlockMeshSettings settings = m_project->caseModel().blockMesh;
+  const QString previous = settings.patches[side];
+  const bool newName = std::find(settings.patches.cbegin(), settings.patches.cend(), name) == settings.patches.cend();
   settings.patches[side] = name;
   m_project->setBlockMesh(settings);
+  // The side keeps its layers, unless it joins a patch or others stay under the old name
+  if (newName && std::find(settings.patches.cbegin(), settings.patches.cend(), previous) == settings.patches.cend())
+    movePatchSettings(previous, name);
   emit domainChanged();
   emit availabilityChanged();
 }
@@ -942,6 +1052,7 @@ bool MeshWorkflow::writeDictionaries(bool overwrite) {
 }
 
 bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
+  dropSettingsOfGonePatches();
   QDir caseDirectory(m_project->caseDirectory());
   const CaseModel &model = m_project->caseModel();
   const QStringList files = m_project->geometryFiles();
@@ -1591,8 +1702,18 @@ bool MeshWorkflow::renameStl(const QString &id, const QString &newId) {
   const QString name = newId.trimmed();
   if (name == id)
     return false;
+  const auto surfaceOf = [this](const QString &stl) {
+    const QStringList files = m_project->geometryFiles();
+    for (int i = 0; i < files.size(); ++i) {
+      if (QFileInfo(files[i]).completeBaseName() == stl)
+        return surfaceNames(files, m_project->caseModel().blockMesh)[i];
+    }
+    return QString();
+  };
+  const QString surface = surfaceOf(id);
   if (!m_project->renameGeometry(id, name))
     return false;
+  movePatchSettings(surface, surfaceOf(name));
   if (m_stlBounds.contains(id)) {
     m_stlBounds[name] = m_stlBounds.take(id);
     if (m_selectedStl == id)

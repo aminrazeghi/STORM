@@ -11,12 +11,9 @@ Ryujin (previously known as STORM) is a GUI for OpenFOAM. The name comes from Ry
 - ISolverPlugin: base class for IncompressiblePlugin, simpleFoam plugins, etc
 - CaseManager: orchestration
 - ToolchainManager: OpenFOAM, cfMesh download/probe
-- Read multi-part stl, break stl files to create patches
-- Split, hide, rotate, Scale, etc of STL files
 - Import Obj, and Step files too (convert step to STL)
 - Console doesn't contain all the logs (fix)
 - Import obj and STL (and set scaling or dimension)
-- feature extract in snappyHexMesh
 
 ## Packages
 

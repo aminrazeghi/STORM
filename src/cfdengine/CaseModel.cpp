@@ -124,6 +124,19 @@ std::array<double, 3> SnappySettings::effectiveLocation(const BlockMeshSettings 
 	return point;
 }
 
+int SnappySettings::patchLayers(const QString &patch, bool wall) const {
+	const int own = patchMesh.value(patch).layers;
+	return own >= 0 ? own : (wall ? layers : 0);
+}
+
+int SnappySettings::patchLevelMin(const QString &patch) const {
+	return patchMesh.value(patch).refine ? patchMesh.value(patch).levelMin : surfaceLevelMin;
+}
+
+int SnappySettings::patchLevelMax(const QString &patch) const {
+	return patchMesh.value(patch).refine ? patchMesh.value(patch).levelMax : surfaceLevelMax;
+}
+
 QString SnappySettings::validationError(const BlockMeshSettings &domain) const {
 	if (surfaceLevelMin < 0 || surfaceLevelMax < surfaceLevelMin || surfaceLevelMax > 10)
 		return QStringLiteral("Surface levels must run from a minimum to a maximum at least as large, between 0 and 10.");
@@ -185,6 +198,14 @@ QJsonObject SnappySettings::toJson() const {
 	                {QStringLiteral("separateSteps"), separateSteps}};
 	if (hasLocation)
 		obj[QStringLiteral("location")] = toArray(location);
+	QJsonObject perPatch;
+	for (auto it = patchMesh.cbegin(); it != patchMesh.cend(); ++it)
+		perPatch[it.key()] = QJsonObject{{QStringLiteral("refine"), it.value().refine},
+		                                 {QStringLiteral("levelMin"), it.value().levelMin},
+		                                 {QStringLiteral("levelMax"), it.value().levelMax},
+		                                 {QStringLiteral("layers"), it.value().layers}};
+	if (!perPatch.isEmpty())
+		obj[QStringLiteral("patchMesh")] = perPatch;
 	return obj;
 }
 
@@ -222,6 +243,16 @@ SnappySettings SnappySettings::fromJson(const QJsonObject &obj) {
 	if (obj.contains(QStringLiteral("location"))) {
 		settings.hasLocation = true;
 		readArray(obj[QStringLiteral("location")], settings.location);
+	}
+	const QJsonObject perPatch = obj[QStringLiteral("patchMesh")].toObject();
+	for (auto it = perPatch.constBegin(); it != perPatch.constEnd(); ++it) {
+		const QJsonObject entry = it.value().toObject();
+		PatchMeshSettings patch;
+		patch.refine = entry[QStringLiteral("refine")].toBool();
+		patch.levelMin = qBound(0, entry[QStringLiteral("levelMin")].toInt(patch.levelMin), 10);
+		patch.levelMax = qBound(patch.levelMin, entry[QStringLiteral("levelMax")].toInt(patch.levelMax), 10);
+		patch.layers = entry[QStringLiteral("layers")].toInt(patch.layers);
+		settings.patchMesh[it.key()] = patch;
 	}
 	return settings;
 }

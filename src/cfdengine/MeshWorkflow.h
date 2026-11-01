@@ -37,6 +37,7 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QVariantMap checkReport READ checkReport NOTIFY checkReportChanged)
   Q_PROPERTY(QString meshMethod READ meshMethod NOTIFY availabilityChanged)
   Q_PROPERTY(QVariantMap snappy READ snappy NOTIFY snappyChanged)
+  Q_PROPERTY(QVariantList snappyPatches READ snappyPatches NOTIFY snappyPatchesChanged)
   Q_PROPERTY(QVariantList snappySurfaces READ snappySurfaces NOTIFY snappySurfacesChanged)
   Q_PROPERTY(QString snappyBlockedReason READ snappyBlockedReason NOTIFY snappyChanged)
   Q_PROPERTY(QString locationWarning READ locationWarning NOTIFY snappyChanged)
@@ -76,6 +77,10 @@ public:
   QVariantMap snappy() const;
   /** Each project STL as {file, patch}, with {report} once it has been checked. */
   QVariantList snappySurfaces() const;
+  // Every patch a mesh can have, each as {name, type, stl, refinable, refine, levelMin,
+  // levelMax, layersOn, layers}: an STL's patches, or the whole STL if it has none,
+  // then the domain's sides
+  QVariantList snappyPatches() const;
   QString snappyBlockedReason() const;
   /** Set when the location is within an STL's bounding box, where it may be inside
    *  the STL. snappyHexMesh would then mesh the inside, and report success. */
@@ -167,6 +172,13 @@ public:
    *  it only if the tool succeeded and wrote something; the imported original is
    *  not involved. id is the file's base name. Factors must be above zero, as a
    *  negative one would turn the surface inside out. */
+  // One patch's own refinement, starting a level above the project's
+  Q_INVOKABLE void setPatchRefined(const QString &patch, bool refined);
+  // Kept valid: raising the minimum above the maximum raises the maximum too, and the reverse
+  Q_INVOKABLE void setPatchLevel(const QString &patch, const QString &which, int level);
+  // One patch's own layers, starting at the project's count; off is none, even on a wall
+  Q_INVOKABLE void setPatchLayersEnabled(const QString &patch, bool enabled);
+  Q_INVOKABLE void setPatchLayers(const QString &patch, int layers);
   Q_INVOKABLE void scaleStl(const QString &id, double x, double y, double z);
   // What an STL's numbers can mean, as {id, label, metres}. OpenFOAM reads them as metres.
   Q_INVOKABLE QVariantList stlUnits() const;
@@ -229,6 +241,7 @@ signals:
   void stlSplit(const QString &id, const QStringList &solids);
   void snappyChanged();
   void snappySurfacesChanged();
+  void snappyPatchesChanged();
 
 private:
   enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, StlTransform, StlCheck, StlSplit };
@@ -250,6 +263,8 @@ private:
   bool writeDictionaries(bool overwrite);
   bool writeSupportingFiles();
   void finishImport();
+  void dropSettingsOfGonePatches();
+  void movePatchSettings(const QString &from, const QString &to);
   bool writeSnappyFiles(bool overwrite, SnappyStage stage);
   bool canStartSnappy();
   QString stlFile(const QString &id) const;

@@ -1590,6 +1590,91 @@ TEST_F(MeshWorkflowTest, AnStlInMetresIsLeftAloneAndAnUnknownUnitIsRefused) {
   EXPECT_EQ(m_errors.size(), 1);
 }
 
+TEST_F(MeshWorkflowTest, EachPatchCanHaveItsOwnLevelsAndLayers) {
+  createProject();
+  addStl(kPartedStl);
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "topWall", {"a"}));
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"b"}));
+  m_workflow.setStlPatchType("part", "part_rest", "symmetry");
+  m_workflow.setSnappyOption("addLayers", true);
+  m_workflow.setPatchName(0, "ground");
+
+  m_workflow.setPatchRefined("inlet", true);
+  m_workflow.setPatchLevel("inlet", "max", 6);
+  m_workflow.setPatchLayersEnabled("topWall", false);
+  m_workflow.setPatchLayersEnabled("inlet", true);
+  m_workflow.setPatchLayers("inlet", 7);
+  m_workflow.setPatchLayersEnabled("ground", true);
+
+  const auto dict = [this] {
+    const CaseModel &model = m_project.caseModel();
+    return renderSnappyHexMeshDict(model.snappy, model.blockMesh, {"part"}, SnappyStage::All, {{"part", model.stlPatches.value("part")}});
+  };
+  const QByteArray text = dict();
+  EXPECT_TRUE(text.contains("inlet { level (3 6);")) << text.toStdString();
+  EXPECT_TRUE(text.contains("topWall { level (2 2);"));
+  EXPECT_TRUE(text.contains("inlet { nSurfaceLayers 7; }"));
+  EXPECT_TRUE(text.contains("topWall { nSurfaceLayers 0; }"));
+  EXPECT_TRUE(text.contains("part_rest { nSurfaceLayers 0; }"));
+  EXPECT_TRUE(text.contains("ground { nSurfaceLayers 3; }"));
+  EXPECT_FALSE(text.contains("xMax { nSurfaceLayers"));
+
+  const auto row = [this](const QString &name) {
+    for (const QVariant &patch : m_workflow.snappyPatches()) {
+      if (patch.toMap()["name"] == name)
+        return patch.toMap();
+    }
+    return QVariantMap{};
+  };
+  EXPECT_TRUE(row("inlet")["refine"].toBool());
+  EXPECT_FALSE(row("ground")["refinable"].toBool());
+  EXPECT_TRUE(row("ground")["layersOn"].toBool());
+  EXPECT_FALSE(row("topWall")["layersOn"].toBool());
+  EXPECT_FALSE(row("xMax")["layersOn"].toBool());
+  EXPECT_EQ(row("xMax")["type"].toString(), QStringLiteral("patch"));
+
+  // Follows renames, and is saved
+  ASSERT_TRUE(m_workflow.renameStlPatch("part", "inlet", "inflow"));
+  EXPECT_EQ(row("inflow")["layers"].toInt(), 7);
+  m_workflow.setPatchName(0, "floor");
+  EXPECT_TRUE(row("floor")["layersOn"].toBool());
+  ASSERT_TRUE(m_project.saveProject());
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(m_project.filePath()));
+  EXPECT_EQ(reopened.caseModel().snappy.patchMesh.value("inflow").layers, 7);
+  EXPECT_EQ(reopened.caseModel().snappy.patchMesh.value("inflow").levelMax, 6);
+}
+
+TEST_F(MeshWorkflowTest, PatchLevelsStayValidAndAWholeStlIsOneRow) {
+  createProject();
+  addStl();
+  ASSERT_EQ(m_workflow.snappyPatches()[0].toMap()["name"].toString(), QStringLiteral("part"));
+  m_workflow.setPatchRefined("part", true);
+  m_workflow.setPatchLevel("part", "min", 5);
+  EXPECT_EQ(m_project.caseModel().snappy.patchMesh.value("part").levelMax, 5);
+  m_workflow.setPatchLevel("part", "max", 4);
+  EXPECT_EQ(m_project.caseModel().snappy.patchMesh.value("part").levelMin, 4);
+  m_workflow.setPatchLevel("part", "max", 99);
+  EXPECT_EQ(m_project.caseModel().snappy.patchMesh.value("part").levelMax, 10);
+  m_workflow.setPatchLayersEnabled("part", true);
+  m_workflow.setPatchLayers("part", 0); // the button turns them off, not the number
+  EXPECT_EQ(m_project.caseModel().snappy.patchMesh.value("part").layers, 3);
+
+  const CaseModel &model = m_project.caseModel();
+  const QByteArray text = renderSnappyHexMeshDict(model.snappy, model.blockMesh, {"part"});
+  EXPECT_TRUE(text.contains("part { level (4 10);")) << text.toStdString();
+  EXPECT_TRUE(text.contains(R"("part.*" { nSurfaceLayers 3; })"));
+}
+
+TEST_F(MeshWorkflowTest, SettingsOfAGonePatchAreDroppedWhenGenerating) {
+  createProject();
+  addStl();
+  m_workflow.setPatchRefined("nothing", true);
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(m_project.caseModel().snappy.patchMesh.isEmpty());
+}
+
 TEST_F(MeshWorkflowTest, FeatureOptionsReachTheDictionaries) {
   createProject();
   addStl();
@@ -2443,6 +2528,90 @@ TEST(MeshWorkflowInstallTest, SplitOfAShuffledStlCountsPartsNotBlocks) {
   EXPECT_EQ(solids.size(), 6) << solids.join(',').toStdString();
   const int blocks = QString::fromLatin1(readFile(project.geometryFiles().first())).count(QRegularExpression("^solid ", QRegularExpression::MultilineOption));
   EXPECT_GT(blocks, 6) << "the shuffle should make some part take several blocks";
+}
+
+TEST(MeshWorkflowInstallTest, OnePatchRefinedAndWithLayersIsWhatTheRealMeshHas) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  MeshWorkflow workflow(&project, &runner);
+  QStringList errors, solids;
+  QObject::connect(&workflow, &MeshWorkflow::errorOccurred, [&](const QString &message) { errors << message; });
+  QObject::connect(&workflow, &MeshWorkflow::stlSplit, [&](const QString &, const QStringList &list) { solids = list; });
+  const auto finish = [&] { return pumpUntil([&] { return !workflow.isBusy(); }, 300000); };
+  ASSERT_TRUE(project.newProject(dir.path(), "perpatch", "simpleFoam"));
+
+  const int corners[12][3] = {{0, 2, 1}, {0, 3, 2}, {4, 5, 6}, {4, 6, 7}, {0, 1, 5}, {0, 5, 4},
+                              {2, 3, 7}, {2, 7, 6}, {0, 4, 7}, {0, 7, 3}, {1, 2, 6}, {1, 6, 5}};
+  const char *const points[8] = {"0 0 0", "1 0 0", "1 1 0", "0 1 0", "0 0 1", "1 0 1", "1 1 1", "0 1 1"};
+  QByteArray text = "solid box\n";
+  for (const auto &triangle : corners) {
+    text += " facet normal 0 0 0\n  outer loop\n";
+    for (const int corner : triangle)
+      text += QByteArray("   vertex ") + points[corner] + "\n";
+    text += "  endloop\n endfacet\n";
+  }
+  text += "endsolid box\n";
+  const QString stl = dir.filePath("box.stl");
+  writeFile(stl, text);
+  ASSERT_TRUE(project.addGeometry(stl));
+  workflow.setStlBounds({{"box", boundsList(0, 1, 0, 1, 0, 1)}});
+  for (int axis = 0; axis < 3; ++axis) {
+    workflow.setDomainValue("min", axis, -1);
+    workflow.setDomainValue("max", axis, 2);
+    workflow.setDomainValue("cells", axis, 12);
+  }
+  workflow.splitStl("box", 30);
+  ASSERT_TRUE(finish());
+  ASSERT_EQ(solids.size(), 6) << solids.join(',').toStdString();
+  ASSERT_TRUE(workflow.createStlPatch("box", "fineWall", {solids[0]}));
+  ASSERT_TRUE(workflow.createStlPatch("box", "plainWall", {solids[1]}));
+  workflow.setSnappyValue("surfaceLevelMin", 1);
+  workflow.setSnappyValue("surfaceLevelMax", 1);
+  workflow.setSnappyValue("featureLevel", 1);
+
+  const auto faces = [&](const QString &patch) {
+    const QString boundary = QString::fromUtf8(readFile(project.caseDirectory() + "/constant/polyMesh/boundary"));
+    const QRegularExpression entry(patch + QStringLiteral(R"(\s*\{[^}]*nFaces\s+(\d+);)"));
+    return entry.match(boundary).captured(1).toLongLong();
+  };
+  workflow.generateSnappyMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  const qint64 evenFine = faces("fineWall"), evenPlain = faces("plainWall");
+  ASSERT_GT(evenFine, 0);
+  EXPECT_EQ(evenFine, evenPlain);
+
+  workflow.setPatchRefined("fineWall", true);
+  workflow.generateSnappyMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  // One level finer: four faces for each
+  EXPECT_EQ(faces("fineWall"), 4 * evenFine);
+
+  // Layers on one patch and one of the domain's sides, and off another wall
+  workflow.setSnappyOption("addLayers", true);
+  workflow.setPatchLayersEnabled("plainWall", false);
+  workflow.setPatchLayers("fineWall", 2);
+  workflow.setPatchLayersEnabled("box_rest", false);
+  workflow.setPatchLayers("xMin", 2);
+  workflow.generateSnappyMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_TRUE(workflow.checkReport()["complete"].toBool());
+  QDir logs(project.caseDirectory() + "/logs");
+  const QByteArray log = readFile(logs.filePath(logs.entryList({"snappyHexMesh-*.log"}, QDir::Files, QDir::Time).first()));
+  const QString table = QString::fromUtf8(log.mid(log.lastIndexOf("patch")));
+  const auto layersOn = [&table](const QString &patch) {
+    return QRegularExpression(patch + QStringLiteral(R"(\s+\d+\s+([\d.]+))")).match(table).captured(1).toDouble();
+  };
+  EXPECT_GT(layersOn("fineWall"), 0) << table.left(600).toStdString();
+  EXPECT_FALSE(table.left(600).contains("plainWall"));
 }
 
 TEST(MeshWorkflowInstallTest, PatchesOfAnStlAreRealPatchesInTheMeshAndTheSurfaceStaysClosed) {

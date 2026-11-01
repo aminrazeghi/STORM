@@ -47,6 +47,15 @@ enum class SnappyStage { All, Castellate, Snap, Layers };
  * SnappySettings — a constrained set of snappyHexMesh's options. The block in
  * BlockMeshSettings is its background mesh.
  */
+// What one patch does differently from the project's refinement and layers
+struct PatchMeshSettings {
+	bool refine = false;
+	int levelMin = 2;
+	int levelMax = 2;
+	// Below 0, follows the project: the layers count on a wall, none elsewhere
+	int layers = -1;
+};
+
 struct SnappySettings {
 	// The point in the region to keep. Until set, a point near the domain's minimum
 	// corner: outside the geometry, for an external flow.
@@ -83,7 +92,12 @@ struct SnappySettings {
 	bool reconstruct = true;
 	// Whether the panel offers each step on its own instead of one run
 	bool separateSteps = false;
+	// By patch name; an STL with no named patches goes by its surface name
+	QMap<QString, PatchMeshSettings> patchMesh;
 
+	int patchLayers(const QString &patch, bool wall) const;
+	int patchLevelMin(const QString &patch) const;
+	int patchLevelMax(const QString &patch) const;
 	std::array<double, 3> effectiveLocation(const BlockMeshSettings &domain) const;
 	// Empty if a valid snappyHexMeshDict can be generated
 	QString validationError(const BlockMeshSettings &domain) const;

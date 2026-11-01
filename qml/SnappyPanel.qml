@@ -337,6 +337,30 @@ ColumnLayout {
         }
     }
 
+    Label { text: qsTr("Patches"); font.pixelSize: 12; font.bold: true; color: Style.textColor; Layout.leftMargin: 8; Layout.topMargin: 6 }
+    Label {
+        Layout.fillWidth: true
+        Layout.leftMargin: 8
+        Layout.rightMargin: 8
+        wrapMode: Text.Wrap
+        font.pixelSize: 11
+        color: Style.textColor
+        text: root.settings.addLayers
+              ? qsTr("Refine gives a patch its own levels, for an STL's patches only. Layers chooses where layers go.")
+              : qsTr("Refine gives a patch its own levels, for an STL's patches only. Tick Add layers to choose where layers go.")
+    }
+    Repeater {
+        model: MeshWorkflow.snappyPatches
+        SnappyPatchRow {
+            required property var modelData
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            patch: modelData
+            layersAvailable: root.settings.addLayers
+        }
+    }
+
     Label { text: qsTr("Run"); font.pixelSize: 12; font.bold: true; color: Style.textColor; Layout.leftMargin: 8; Layout.topMargin: 6 }
     SettingRow {
         Layout.fillWidth: true
