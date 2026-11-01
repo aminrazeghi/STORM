@@ -15,6 +15,7 @@ ScrollView {
 
     property var vtkViewport: null
     property var meshInfo: null
+    signal renameStlRequested(string id, string newId)
     // Whether this panel is the one on display
     property bool active: false
     // "hexmesh" or "mesh"
@@ -238,6 +239,7 @@ ScrollView {
             visible: !root.showsHex && tabs.currentIndex === root.snappyTab
             domain: root.domain
             arrowsShown: root.showLocationArrows
+            onRenameStlRequested: function(id, newId) { root.renameStlRequested(id, newId) }
             onArrowsToggled: function(shown) {
                 root.showLocationArrows = shown
                 // A solid mesh's outer patches would hide them

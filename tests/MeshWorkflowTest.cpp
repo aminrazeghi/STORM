@@ -1599,19 +1599,17 @@ TEST_F(MeshWorkflowTest, EachPatchCanHaveItsOwnLevelsAndLayers) {
   m_workflow.setSnappyOption("addLayers", true);
   m_workflow.setPatchName(0, "ground");
 
-  m_workflow.setPatchRefined("inlet", true);
   m_workflow.setPatchLevel("inlet", "max", 6);
-  m_workflow.setPatchLayersEnabled("topWall", false);
-  m_workflow.setPatchLayersEnabled("inlet", true);
+  m_workflow.setPatchLayers("topWall", 0);
   m_workflow.setPatchLayers("inlet", 7);
-  m_workflow.setPatchLayersEnabled("ground", true);
+  m_workflow.setPatchLayers("ground", 3);
 
   const auto dict = [this] {
     const CaseModel &model = m_project.caseModel();
     return renderSnappyHexMeshDict(model.snappy, model.blockMesh, {"part"}, SnappyStage::All, {{"part", model.stlPatches.value("part")}});
   };
   const QByteArray text = dict();
-  EXPECT_TRUE(text.contains("inlet { level (3 6);")) << text.toStdString();
+  EXPECT_TRUE(text.contains("inlet { level (2 6);")) << text.toStdString();
   EXPECT_TRUE(text.contains("topWall { level (2 2);"));
   EXPECT_TRUE(text.contains("inlet { nSurfaceLayers 7; }"));
   EXPECT_TRUE(text.contains("topWall { nSurfaceLayers 0; }"));
@@ -1630,14 +1628,29 @@ TEST_F(MeshWorkflowTest, EachPatchCanHaveItsOwnLevelsAndLayers) {
   EXPECT_FALSE(row("ground")["refinable"].toBool());
   EXPECT_TRUE(row("ground")["layersOn"].toBool());
   EXPECT_FALSE(row("topWall")["layersOn"].toBool());
-  EXPECT_FALSE(row("xMax")["layersOn"].toBool());
-  EXPECT_EQ(row("xMax")["type"].toString(), QStringLiteral("patch"));
+  // Not named by the user, so not listed
+  EXPECT_TRUE(row("xMax").isEmpty());
+  EXPECT_EQ(row("ground")["kind"].toString(), QStringLiteral("side"));
+
+  // Back to the project's
+  m_workflow.resetPatchLayers("topWall");
+  EXPECT_TRUE(row("topWall")["layersOn"].toBool());
+  EXPECT_FALSE(row("topWall")["layersOwn"].toBool());
+  m_workflow.resetPatchLevels("inlet");
+  EXPECT_FALSE(row("inlet")["refine"].toBool());
+  EXPECT_EQ(row("inlet")["levelMax"].toInt(), 2);
+  m_workflow.setPatchLevel("inlet", "max", 6);
 
   // Follows renames, and is saved
   ASSERT_TRUE(m_workflow.renameStlPatch("part", "inlet", "inflow"));
   EXPECT_EQ(row("inflow")["layers"].toInt(), 7);
-  m_workflow.setPatchName(0, "floor");
+  ASSERT_TRUE(m_workflow.renameBlockPatch("ground", "floor"));
   EXPECT_TRUE(row("floor")["layersOn"].toBool());
+  EXPECT_EQ(m_project.caseModel().blockMesh.patches[0], QStringLiteral("floor"));
+  EXPECT_FALSE(m_workflow.renameBlockPatch("floor", "2bad"));
+  EXPECT_FALSE(m_workflow.renameBlockPatch("floor", "topWall"));
+  EXPECT_EQ(m_errors.size(), 2);
+  m_errors.clear();
   ASSERT_TRUE(m_project.saveProject());
   ProjectManager reopened;
   ASSERT_TRUE(reopened.openProject(m_project.filePath()));
@@ -1649,16 +1662,14 @@ TEST_F(MeshWorkflowTest, PatchLevelsStayValidAndAWholeStlIsOneRow) {
   createProject();
   addStl();
   ASSERT_EQ(m_workflow.snappyPatches()[0].toMap()["name"].toString(), QStringLiteral("part"));
-  m_workflow.setPatchRefined("part", true);
   m_workflow.setPatchLevel("part", "min", 5);
   EXPECT_EQ(m_project.caseModel().snappy.patchMesh.value("part").levelMax, 5);
   m_workflow.setPatchLevel("part", "max", 4);
   EXPECT_EQ(m_project.caseModel().snappy.patchMesh.value("part").levelMin, 4);
   m_workflow.setPatchLevel("part", "max", 99);
   EXPECT_EQ(m_project.caseModel().snappy.patchMesh.value("part").levelMax, 10);
-  m_workflow.setPatchLayersEnabled("part", true);
-  m_workflow.setPatchLayers("part", 0); // the button turns them off, not the number
-  EXPECT_EQ(m_project.caseModel().snappy.patchMesh.value("part").layers, 3);
+  m_workflow.setPatchLayers("part", -2); // not a count: ignored
+  EXPECT_EQ(m_project.caseModel().snappy.patchMesh.value("part").layers, -1);
 
   const CaseModel &model = m_project.caseModel();
   const QByteArray text = renderSnappyHexMeshDict(model.snappy, model.blockMesh, {"part"});
@@ -1669,7 +1680,7 @@ TEST_F(MeshWorkflowTest, PatchLevelsStayValidAndAWholeStlIsOneRow) {
 TEST_F(MeshWorkflowTest, SettingsOfAGonePatchAreDroppedWhenGenerating) {
   createProject();
   addStl();
-  m_workflow.setPatchRefined("nothing", true);
+  m_workflow.setPatchLevel("nothing", "max", 3);
   m_workflow.generateSnappyMesh();
   ASSERT_TRUE(waitForJob());
   EXPECT_TRUE(m_project.caseModel().snappy.patchMesh.isEmpty());
@@ -2587,7 +2598,7 @@ TEST(MeshWorkflowInstallTest, OnePatchRefinedAndWithLayersIsWhatTheRealMeshHas) 
   ASSERT_GT(evenFine, 0);
   EXPECT_EQ(evenFine, evenPlain);
 
-  workflow.setPatchRefined("fineWall", true);
+  workflow.setPatchLevel("fineWall", "min", 2);
   workflow.generateSnappyMesh();
   ASSERT_TRUE(finish());
   ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
@@ -2596,10 +2607,11 @@ TEST(MeshWorkflowInstallTest, OnePatchRefinedAndWithLayersIsWhatTheRealMeshHas) 
 
   // Layers on one patch and one of the domain's sides, and off another wall
   workflow.setSnappyOption("addLayers", true);
-  workflow.setPatchLayersEnabled("plainWall", false);
+  workflow.setPatchLayers("plainWall", 0);
   workflow.setPatchLayers("fineWall", 2);
-  workflow.setPatchLayersEnabled("box_rest", false);
-  workflow.setPatchLayers("xMin", 2);
+  workflow.setPatchLayers("box_rest", 0);
+  ASSERT_TRUE(workflow.renameBlockPatch("xMin", "tunnelWall"));
+  workflow.setPatchLayers("tunnelWall", 2);
   workflow.generateSnappyMesh();
   ASSERT_TRUE(finish());
   ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
@@ -2611,7 +2623,8 @@ TEST(MeshWorkflowInstallTest, OnePatchRefinedAndWithLayersIsWhatTheRealMeshHas) 
     return QRegularExpression(patch + QStringLiteral(R"(\s+\d+\s+([\d.]+))")).match(table).captured(1).toDouble();
   };
   EXPECT_GT(layersOn("fineWall"), 0) << table.left(600).toStdString();
-  EXPECT_FALSE(table.left(600).contains("plainWall"));
+  EXPECT_GT(layersOn("tunnelWall"), 0) << table.left(600).toStdString();
+  EXPECT_FALSE(table.left(600).contains("plainWall")) << table.left(600).toStdString();
 }
 
 TEST(MeshWorkflowInstallTest, PatchesOfAnStlAreRealPatchesInTheMeshAndTheSurfaceStaysClosed) {

@@ -1,0 +1,63 @@
+import QtQuick
+import QtQuick.Layouts
+import "."
+
+// A line of the patch tables in the Geometry and Mesh tabs: what it is, its name,
+// then whatever the tab puts at the end
+Rectangle {
+    id: root
+
+    required property string name
+    property string badge: "STL"
+    property bool italic: false
+    property bool active: false
+    property int indent: 8
+    default property alias trailing: endRow.data
+    signal renamed(string newName)
+    signal tapped()
+
+    implicitHeight: 30
+    color: active ? Qt.rgba(1, 1, 1, 0.08) : hover.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+
+    HoverHandler { id: hover }
+    TapHandler { onTapped: root.tapped() }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: root.indent
+        anchors.rightMargin: 4
+        spacing: 6
+
+        Rectangle {
+            implicitWidth: 24
+            implicitHeight: 13
+            radius: 2
+            color: root.badge === "STL" ? "#4a78c2" : "#7a7f8c"
+            Text {
+                anchors.centerIn: parent
+                text: root.badge
+                font.pixelSize: 8
+                font.bold: true
+                color: "#ffffff"
+            }
+        }
+        PatchNameCell {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 24
+            name: root.name
+            italic: root.italic
+            onRenamed: function(newName) { root.renamed(newName) }
+        }
+        RowLayout {
+            id: endRow
+            spacing: 2
+        }
+    }
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 1
+        color: Style.handleColor
+    }
+}

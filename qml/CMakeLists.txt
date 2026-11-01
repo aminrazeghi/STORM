@@ -22,6 +22,9 @@ set(APP_QML_SOURCES
     qml/SnappyPanel.qml
     qml/SnappyOption.qml
     qml/SnappyPatchRow.qml
+    qml/PatchNameCell.qml
+    qml/PatchTableRow.qml
+    qml/StepField.qml
     qml/ViewportMenu.qml
     qml/StlMenu.qml
     qml/StlEditDialog.qml

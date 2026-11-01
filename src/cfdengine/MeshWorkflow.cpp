@@ -625,10 +625,12 @@ QVariantList MeshWorkflow::snappyPatches() const {
   const CaseModel &model = m_project->caseModel();
   const SnappySettings &settings = model.snappy;
   QVariantList list;
-  const auto add = [&](const QString &name, const QString &type, const QString &stl, bool refinable, bool wall) {
+  const auto add = [&](const QString &name, const QString &kind, const QString &type, const QString &stl, bool wall) {
+    const bool refinable = kind != QLatin1String("side");
     const PatchMeshSettings own = settings.patchMesh.value(name);
     const int layers = settings.patchLayers(name, wall);
     list.append(QVariantMap{{QStringLiteral("name"), name},
+                            {QStringLiteral("kind"), kind},
                             {QStringLiteral("type"), type},
                             {QStringLiteral("stl"), stl},
                             {QStringLiteral("refinable"), refinable},
@@ -636,6 +638,7 @@ QVariantList MeshWorkflow::snappyPatches() const {
                             {QStringLiteral("levelMin"), settings.patchLevelMin(name)},
                             {QStringLiteral("levelMax"), settings.patchLevelMax(name)},
                             {QStringLiteral("layersOn"), layers > 0},
+                            {QStringLiteral("layersOwn"), own.layers >= 0},
                             {QStringLiteral("layers"), layers}});
   };
   const QStringList files = m_project->geometryFiles();
@@ -644,30 +647,20 @@ QVariantList MeshWorkflow::snappyPatches() const {
     const QString stl = QFileInfo(files[i]).completeBaseName();
     const QVector<StlPatch> patches = model.stlPatches.value(stl);
     if (patches.isEmpty())
-      add(names[i], QStringLiteral("wall"), stl, true, true);
+      add(names[i], QStringLiteral("stl"), QStringLiteral("wall"), stl, true);
     for (const StlPatch &patch : patches)
-      add(patch.name, patch.type, stl, true, patch.foamType() == QLatin1String("wall"));
+      add(patch.name, QStringLiteral("patch"), patch.type, stl, patch.foamType() == QLatin1String("wall"));
   }
+  const BlockMeshSettings defaults;
   QStringList sides;
-  for (const QString &side : model.blockMesh.patches) {
-    if (!sides.contains(side))
-      add(side, QStringLiteral("patch"), QString(), false, false);
-    sides << side;
+  for (int side = 0; side < 6; ++side) {
+    const QString &name = model.blockMesh.patches[side];
+    if (name != defaults.patches[side] && !sides.contains(name)) {
+      add(name, QStringLiteral("side"), QStringLiteral("patch"), QString(), false);
+      sides << name;
+    }
   }
   return list;
-}
-
-void MeshWorkflow::setPatchRefined(const QString &patch, bool refined) {
-  if (m_project->caseModel().importedMesh.exists())
-    return;
-  SnappySettings settings = m_project->caseModel().snappy;
-  PatchMeshSettings &own = settings.patchMesh[patch];
-  if (refined && !own.refine) {
-    own.levelMin = qMin(settings.surfaceLevelMin + 1, 10);
-    own.levelMax = qMin(settings.surfaceLevelMax + 1, 10);
-  }
-  own.refine = refined;
-  setSnappySettings(settings);
 }
 
 void MeshWorkflow::setPatchLevel(const QString &patch, const QString &which, int level) {
@@ -675,6 +668,11 @@ void MeshWorkflow::setPatchLevel(const QString &patch, const QString &which, int
     return;
   SnappySettings settings = m_project->caseModel().snappy;
   PatchMeshSettings &own = settings.patchMesh[patch];
+  if (!own.refine) {
+    own.refine = true;
+    own.levelMin = settings.surfaceLevelMin;
+    own.levelMax = settings.surfaceLevelMax;
+  }
   const int bounded = qBound(0, level, 10);
   if (which == QLatin1String("min")) {
     own.levelMin = bounded;
@@ -686,20 +684,57 @@ void MeshWorkflow::setPatchLevel(const QString &patch, const QString &which, int
   setSnappySettings(settings);
 }
 
-void MeshWorkflow::setPatchLayersEnabled(const QString &patch, bool enabled) {
-  if (m_project->caseModel().importedMesh.exists())
-    return;
+void MeshWorkflow::resetPatchLevels(const QString &patch) {
   SnappySettings settings = m_project->caseModel().snappy;
-  settings.patchMesh[patch].layers = enabled ? settings.layers : 0;
+  settings.patchMesh[patch].refine = false;
   setSnappySettings(settings);
 }
 
 void MeshWorkflow::setPatchLayers(const QString &patch, int layers) {
-  if (m_project->caseModel().importedMesh.exists() || layers < 1)
+  if (m_project->caseModel().importedMesh.exists() || layers < 0)
     return;
   SnappySettings settings = m_project->caseModel().snappy;
   settings.patchMesh[patch].layers = layers;
   setSnappySettings(settings);
+}
+
+void MeshWorkflow::resetPatchLayers(const QString &patch) {
+  SnappySettings settings = m_project->caseModel().snappy;
+  settings.patchMesh[patch].layers = -1;
+  setSnappySettings(settings);
+}
+
+bool MeshWorkflow::renameBlockPatch(const QString &name, const QString &newName) {
+  const CaseModel &model = m_project->caseModel();
+  if (isBusy() || model.importedMesh.exists())
+    return false;
+  if (name == newName)
+    return true;
+  static const QRegularExpression valid(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+  if (!valid.match(newName).hasMatch()) {
+    emit errorOccurred(tr("\"%1\" cannot name a patch: use letters, digits, and _, starting with a letter or _.").arg(newName));
+    return false;
+  }
+  for (const QVariant &patch : snappyPatches()) {
+    const QVariantMap row = patch.toMap();
+    if (row.value(QStringLiteral("name")).toString() == newName && row.value(QStringLiteral("kind")).toString() != QLatin1String("side")) {
+      emit errorOccurred(tr("%1 already has a patch named %2.").arg(row.value(QStringLiteral("stl")).toString(), newName));
+      return false;
+    }
+  }
+  BlockMeshSettings settings = model.blockMesh;
+  const bool joins = std::find(settings.patches.cbegin(), settings.patches.cend(), newName) != settings.patches.cend();
+  for (QString &side : settings.patches) {
+    if (side == name)
+      side = newName;
+  }
+  m_project->setBlockMesh(settings);
+  // Joining another patch takes on its settings
+  if (!joins)
+    movePatchSettings(name, newName);
+  emit domainChanged();
+  emit availabilityChanged();
+  return true;
 }
 
 // So that a later patch of the same name starts from the project's settings

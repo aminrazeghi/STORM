@@ -12,6 +12,34 @@ ColumnLayout {
     required property var domain
     property bool arrowsShown: true
     signal arrowsToggled(bool shown)
+    signal renameStlRequested(string id, string newId)
+
+    // The rows stay when only a patch's values change, so a field keeps its focus and
+    // a row its options
+    property var patchNames: []
+    function updatePatchNames() {
+        const names = MeshWorkflow.snappyPatches.map(function(patch) { return patch.name })
+        if (JSON.stringify(names) !== JSON.stringify(patchNames))
+            patchNames = names
+    }
+    function patchData(name) {
+        const found = MeshWorkflow.snappyPatches.find(function(patch) { return patch.name === name })
+        return found || { name: name, kind: "side", stl: "", refinable: false, refine: false, levelMin: 0, levelMax: 0, layersOn: false, layersOwn: false, layers: 0 }
+    }
+    Component.onCompleted: updatePatchNames()
+    Connections {
+        target: MeshWorkflow
+        function onSnappyPatchesChanged() { root.updatePatchNames() }
+    }
+
+    // One row's options at a time
+    property string openPatch: ""
+    property string openKind: ""
+    function toggleOptions(name, kind) {
+        const closing = openPatch === name && openKind === kind
+        openPatch = closing ? "" : name
+        openKind = closing ? "" : kind
+    }
     readonly property var settings: MeshWorkflow.snappy
     readonly property bool hasDomain: domain.min !== undefined
     readonly property var axisNames: ["x", "y", "z"]
@@ -345,19 +373,23 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 11
         color: Style.textColor
-        text: root.settings.addLayers
-              ? qsTr("Refine gives a patch its own levels, for an STL's patches only. Layers chooses where layers go.")
-              : qsTr("Refine gives a patch its own levels, for an STL's patches only. Tick Add layers to choose where layers go.")
+        text: qsTr("Double-click a name to rename it. Sides of the domain appear once renamed in the HexMesh tab.")
     }
-    Repeater {
-        model: MeshWorkflow.snappyPatches
-        SnappyPatchRow {
-            required property var modelData
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            patch: modelData
-            layersAvailable: root.settings.addLayers
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 0
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
+        Repeater {
+            model: root.patchNames
+            SnappyPatchRow {
+                required property string modelData
+                Layout.fillWidth: true
+                patch: root.patchData(modelData)
+                layersAvailable: root.settings.addLayers
+                open: root.openPatch === modelData ? root.openKind : ""
+                onOpenRequested: function(kind) { root.toggleOptions(modelData, kind) }
+                onRenameStlRequested: function(id, newId) { root.renameStlRequested(id, newId) }
+            }
         }
     }
 

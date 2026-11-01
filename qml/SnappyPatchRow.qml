@@ -1,96 +1,168 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.impl
 import QtQuick.Layouts
 import MeshWorkflow
 import "."
 
-// One patch in the Snappy panel, with the buttons for its own refinement and layers
+// One patch in the Snappy panel. Its icons open its refinement and layers below it.
 ColumnLayout {
     id: root
 
     required property var patch
     property bool layersAvailable: false
+    // "refine", "layers", or empty
+    property string open: ""
+    signal openRequested(string kind)
+    signal renameStlRequested(string id, string newId)
 
-    component Toggle: Button {
-        id: toggle
-        implicitWidth: 46
-        implicitHeight: 22
-        padding: 0
-        font.pixelSize: 10
-        checkable: true
-        contentItem: Text {
-            text: toggle.text
-            font: toggle.font
-            color: toggle.checked ? Style.backgroundColor : Style.textColor
-            opacity: toggle.enabled ? 1 : 0.4
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
+    component PatchIcon: ToolButton {
+        id: button
+        property bool selected: false
+        property bool applied: false
+        implicitWidth: 26
+        implicitHeight: 26
+        padding: 3
+        icon.width: 18
+        icon.height: 18
+        icon.color: applied ? Style.highlightColor : Style.textColor
+        ToolTip.visible: hovered
+        ToolTip.delay: 400
         background: Rectangle {
             radius: 3
-            color: toggle.checked ? Style.highlightColor : Style.consoleBackground
-            border.color: Style.panelColor
+            color: button.selected ? Qt.rgba(1, 1, 1, 0.14) : button.hovered ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+            border.color: button.selected ? Style.highlightColor : "transparent"
         }
     }
 
-    spacing: 2
+    spacing: 0
 
-    RowLayout {
+    function rename(newName) {
+        if (patch.kind === "side")
+            MeshWorkflow.renameBlockPatch(patch.name, newName)
+        else if (patch.kind === "stl")
+            renameStlRequested(patch.stl, newName)
+        else
+            MeshWorkflow.renameStlPatch(patch.stl, patch.name, newName)
+    }
+
+    PatchTableRow {
         Layout.fillWidth: true
-        spacing: 3
-        Label {
-            id: nameLabel
-            Layout.fillWidth: true
-            text: root.patch.name
-            font.pixelSize: 11
-            color: Style.textColor
-            elide: Text.ElideRight
-            ToolTip.text: root.patch.stl !== ""
-                          ? qsTr("%1: %2, on %3").arg(root.patch.name).arg(root.patch.type).arg(root.patch.stl)
-                          : qsTr("%1: a side of the domain").arg(root.patch.name)
-            ToolTip.visible: nameHover.hovered
-            ToolTip.delay: 500
-            HoverHandler { id: nameHover }
-        }
-        Toggle {
-            text: qsTr("Refine")
+        name: root.patch.name
+        badge: root.patch.kind === "side" ? "BOX" : "STL"
+        active: root.open !== ""
+        onRenamed: function(newName) { root.rename(newName) }
+
+        PatchIcon {
+            // Keeps the columns lined up: a side of the block is not a surface
+            opacity: root.patch.refinable ? 1 : 0
             enabled: root.patch.refinable
-            checked: root.patch.refine
-            onClicked: MeshWorkflow.setPatchRefined(root.patch.name, checked)
+            icon.source: "../icons/patch-refinement.svg"
+            selected: root.open === "refine"
+            applied: root.patch.refine
+            ToolTip.text: qsTr("Refinement of this patch")
+            onClicked: root.openRequested("refine")
         }
-        Toggle {
-            text: qsTr("Layers")
-            enabled: root.layersAvailable
-            checked: root.layersAvailable && root.patch.layersOn
-            onClicked: MeshWorkflow.setPatchLayersEnabled(root.patch.name, checked)
-        }
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.leftMargin: 8
-        visible: root.patch.refine
-        spacing: 4
-        Label { Layout.fillWidth: true; text: qsTr("Level min, max"); font.pixelSize: 11; color: Style.textColor; elide: Text.ElideRight }
-        NumberField {
-            Layout.preferredWidth: 36
-            integer: true; minimum: 0
-            value: root.patch.levelMin
-            onEdited: function(number) { MeshWorkflow.setPatchLevel(root.patch.name, "min", number) }
-        }
-        NumberField {
-            Layout.preferredWidth: 36
-            integer: true; minimum: 0
-            value: root.patch.levelMax
-            onEdited: function(number) { MeshWorkflow.setPatchLevel(root.patch.name, "max", number) }
+        PatchIcon {
+            icon.source: "../icons/patch-layers.svg"
+            selected: root.open === "layers"
+            applied: root.layersAvailable && root.patch.layersOn
+            ToolTip.text: qsTr("Boundary layers on this patch")
+            onClicked: root.openRequested("layers")
         }
     }
-    SettingRow {
+
+    Rectangle {
         Layout.fillWidth: true
-        Layout.leftMargin: 8
-        visible: root.layersAvailable && root.patch.layersOn
-        label: qsTr("Layers")
-        integer: true
-        value: root.patch.layers
-        onEdited: function(number) { MeshWorkflow.setPatchLayers(root.patch.name, number) }
+        visible: root.open !== ""
+        implicitHeight: options.implicitHeight + 12
+        color: Qt.rgba(1, 1, 1, 0.04)
+
+        RowLayout {
+            id: options
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 6
+            spacing: 6
+
+            IconImage {
+                Layout.alignment: Qt.AlignTop
+                sourceSize: Qt.size(16, 16)
+                color: Style.highlightColor
+                source: root.open === "layers" ? "../icons/patch-layers.svg" : "../icons/patch-refinement.svg"
+            }
+            Rectangle {
+                Layout.fillHeight: true
+                implicitWidth: 2
+                color: Style.handleColor
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                visible: root.open === "refine"
+
+                RowLayout {
+                    Label { Layout.fillWidth: true; text: qsTr("Refinement min"); font.pixelSize: 11; color: Style.textColor; elide: Text.ElideRight }
+                    StepField {
+                        value: root.patch.levelMin
+                        onEdited: function(number) { MeshWorkflow.setPatchLevel(root.patch.name, "min", number) }
+                    }
+                }
+                RowLayout {
+                    Label { Layout.fillWidth: true; text: qsTr("Refinement max"); font.pixelSize: 11; color: Style.textColor; elide: Text.ElideRight }
+                    StepField {
+                        value: root.patch.levelMax
+                        onEdited: function(number) { MeshWorkflow.setPatchLevel(root.patch.name, "max", number) }
+                    }
+                }
+                Button {
+                    Layout.fillWidth: true
+                    implicitHeight: 24
+                    font.pixelSize: 10
+                    visible: root.patch.refine
+                    text: qsTr("Use the Project's Levels")
+                    onClicked: MeshWorkflow.resetPatchLevels(root.patch.name)
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                visible: root.open === "layers"
+
+                RowLayout {
+                    enabled: root.layersAvailable
+                    Label { Layout.fillWidth: true; text: qsTr("Layers"); font.pixelSize: 11; color: Style.textColor; elide: Text.ElideRight }
+                    StepField {
+                        maximum: 100
+                        value: root.patch.layers
+                        onEdited: function(number) { MeshWorkflow.setPatchLayers(root.patch.name, number) }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !root.layersAvailable
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 11
+                    color: "#e5c07b"
+                    text: qsTr("Tick Add layers first.")
+                }
+                Button {
+                    Layout.fillWidth: true
+                    implicitHeight: 24
+                    font.pixelSize: 10
+                    visible: root.layersAvailable && root.patch.layersOwn
+                    text: qsTr("Use the Project's Layers")
+                    onClicked: MeshWorkflow.resetPatchLayers(root.patch.name)
+                }
+            }
+        }
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: Style.handleColor
+        }
     }
 }

@@ -76,6 +76,8 @@ qt_add_qml_module(appRyujin
         icons/view-bottom.svg
         icons/view-perspective.svg
         icons/wireframe.png
+        icons/patch-refinement.svg
+        icons/patch-layers.svg
 )
 
 set_target_properties(appRyujin PROPERTIES

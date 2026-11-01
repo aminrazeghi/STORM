@@ -45,6 +45,18 @@ Rectangle {
         onRenameRequested: function(patch) { root.renamePatchRequested(patch) }
     }
 
+    function renameStl(id, newId) {
+        if (!MeshWorkflow.renameStl(id, newId))
+            return
+        // Before the viewport's list arrives, so the row keeps its state
+        for (var i = 0; i < actorModel.count; i++) {
+            if (actorModel.get(i).actorId === id)
+                actorModel.setProperty(i, "actorId", newId)
+        }
+        if (root.vtkViewport)
+            root.vtkViewport.renameActor(id, newId)
+    }
+
     function updateActorList(ids) {
         console.log("[DBG] PropertiesPanel.updateActorList called, ids=", JSON.stringify(ids))
         var vis = {}
@@ -186,8 +198,15 @@ Rectangle {
                         Rectangle {
                             width: parent.width
                             height: 34
-                            color: index % 2 === 0 ? Style.backgroundColor
-                                                   : Qt.rgba(0, 0, 0, 0.08)
+                            color: Qt.rgba(1, 1, 1, 0.03)
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: Style.handleColor
+                            }
 
                             RowLayout {
                                 anchors.fill: parent
@@ -209,12 +228,12 @@ Rectangle {
                                     }
                                 }
 
-                                Text {
+                                PatchNameCell {
                                     Layout.fillWidth: true
-                                    text: model.actorId
-                                    font.pixelSize: 11
+                                    Layout.preferredHeight: 24
+                                    name: model.actorId
                                     color: model.visible ? Style.white : Style.textColor
-                                    elide: Text.ElideRight
+                                    onRenamed: function(newName) { root.renameStl(model.actorId, newName) }
                                 }
 
                                 ToolButton {
@@ -295,6 +314,7 @@ Rectangle {
 
             MeshPanel {
                 id: meshPanel
+                onRenameStlRequested: function(id, newId) { root.renameStl(id, newId) }
                 vtkViewport: root.vtkViewport
                 active: root.showsMesh
                 section: root.currentTab === "hexmesh" ? "hexmesh" : "mesh"
