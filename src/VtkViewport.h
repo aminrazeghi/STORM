@@ -54,6 +54,9 @@ public:
   void addActor(const QString &id, vtkSmartPointer<vtkActor> actor);
   Q_INVOKABLE void removeActor(const QString &id);
   Q_INVOKABLE void setActorVisible(const QString &id, bool visible);
+  // 1 is solid. Below any fading of the geometry as a whole.
+  Q_INVOKABLE void setActorOpacity(const QString &id, double opacity);
+  Q_INVOKABLE void renameActor(const QString &id, const QString &newId);
   Q_INVOKABLE void requestActorList();
 
   // The OpenFOAM mesh is kept apart from the imported geometry. A case whose mesh

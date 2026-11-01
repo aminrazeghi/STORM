@@ -133,6 +133,34 @@ cp processor0/constant/polyMesh/boundary processor0/constant/polyMesh/owner cons
 cat processor0/constant/polyMesh/stage >> constant/polyMesh/stages
 )SH";
 
+// Copies its input to its output, as the real one does with new coordinates
+const char *const kFakeSurfaceTransformPoints = R"SH(echo "surfaceTransformPoints $*" >> ran
+for out; do :; done
+in=stlEditing.in.stl
+test -f "$in" || exit 2
+grep -q failtransform "$in" && { echo '--> FOAM FATAL ERROR: (openfoam-2606)'; echo 'Cannot transform.'; echo; echo '    From somewhere'; exit 1; }
+grep -q writesnothing "$in" && { : > "$out"; exit 0; }
+{ cat "$in"; echo transformed; } > "$out"
+)SH";
+
+// Like the real one: it reads constant/triSurface, writes <name>_patched.stl there,
+// and writes nothing with no edge sharp enough, which a "smooth" STL stands for
+const char *const kFakeSurfacePatch = R"SH(test "$1" = "-dict" && test -f "$2" || exit 3
+echo "surfacePatch $(grep featureAngle "$2" | tr -s ' ' | sed 's,^ ,,')" >> ran
+in=constant/triSurface/stlEditing.stl
+test -f "$in" || exit 4
+grep -q smooth "$in" && exit 0
+grep -q failsplit "$in" && { echo '--> FOAM FATAL ERROR: (openfoam-2606)'; echo 'Cannot split.'; echo; echo '    From somewhere'; exit 1; }
+echo 'For region a creating region a0'; echo 'For region a creating region a1'
+if grep -q repeatedblocks "$in"; then
+  printf 'solid a0\nendsolid a0\nsolid a1\nendsolid a1\nsolid a0\nendsolid a0\n' > constant/triSurface/stlEditing_patched.stl
+elif grep -q lostparts "$in"; then
+  printf 'solid a\nendsolid a\n' > constant/triSurface/stlEditing_patched.stl
+else
+  printf 'solid a0\nendsolid a0\nsolid a1\nendsolid a1\n' > constant/triSurface/stlEditing_patched.stl
+fi
+)SH";
+
 // Takes the place of MPI: runs the program once, and records how it was asked to
 const char *const kFakeMpirun = R"SH(echo "mpirun $3" >> ran
 shift 3
@@ -152,6 +180,8 @@ protected:
     m_install.addProgram("surfaceCheck", kFakeSurfaceCheck);
     m_install.addProgram("surfaceFeatureExtract", "test -f system/surfaceFeatureExtractDict || exit 3\necho surfaceFeatureExtract >> ran\n");
     m_install.addProgram("snappyHexMesh", kFakeSnappyHexMesh);
+    m_install.addProgram("surfaceTransformPoints", kFakeSurfaceTransformPoints);
+    m_install.addProgram("surfacePatch", kFakeSurfacePatch);
     m_install.addProgram("decomposePar", kFakeDecomposePar);
     m_install.addProgram("reconstructParMesh", kFakeReconstructParMesh);
     m_install.addProgram("mpirun", kFakeMpirun);
@@ -1041,6 +1071,216 @@ TEST_F(MeshWorkflowTest, TooFewProcessesBlockSnappy) {
   EXPECT_FALSE(m_workflow.snappyBlockedReason().isEmpty());
 }
 
+TEST_F(MeshWorkflowTest, EditingAnStlReplacesTheProjectsCopyOnlyAndAsksForTheRightTransform) {
+  createProject();
+  addStl("solid", "my part.stl");
+  QStringList edited;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlEdited, [&](const QString &path) { edited << path; });
+  const QString copy = m_dir.filePath("box/geometry/my part.stl");
+
+  m_workflow.scaleStl("my part", 0.001, 0.001, 0.002);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran().last(), QStringLiteral("surfaceTransformPoints -write-scale (0.001 0.001 0.002) stlEditing.in.stl stlEditing.out.stl"));
+  EXPECT_EQ(edited, QStringList{copy});
+  EXPECT_TRUE(readFile(copy).contains("transformed"));
+  EXPECT_EQ(readFile(m_dir.filePath("my part.stl")), QByteArray("solid"));
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/stlEditing.in.stl"));
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/stlEditing.out.stl"));
+  EXPECT_FALSE(QFile::exists(copy + ".previous"));
+
+  m_workflow.translateStl("my part", 1, -2, 0.5);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(ran().last(), QStringLiteral("surfaceTransformPoints -translate (1 -2 0.5) stlEditing.in.stl stlEditing.out.stl"));
+  m_workflow.rotateStl("my part", 2, 90, false);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(ran().last(), QStringLiteral("surfaceTransformPoints -rotate-z 90 -auto-centre stlEditing.in.stl stlEditing.out.stl"));
+  m_workflow.rotateStl("my part", 0, -45, true);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(ran().last(), QStringLiteral("surfaceTransformPoints -rotate-x -45 stlEditing.in.stl stlEditing.out.stl"));
+  EXPECT_EQ(edited.size(), 4);
+}
+
+TEST_F(MeshWorkflowTest, EditsThatChangeNothingOrAreInvalidRunNothing) {
+  createProject();
+  addStl();
+  m_workflow.scaleStl("part", 1, 1, 1);
+  m_workflow.translateStl("part", 0, 0, 0);
+  m_workflow.rotateStl("part", 1, 0, false);
+  EXPECT_TRUE(ran().isEmpty());
+  EXPECT_TRUE(m_errors.isEmpty());
+
+  m_workflow.scaleStl("part", -1, 1, 1);
+  m_workflow.scaleStl("part", 0, 1, 1);
+  m_workflow.translateStl("part", std::nan(""), 0, 0);
+  m_workflow.rotateStl("part", 3, 10, false);
+  m_workflow.scaleStl("nothing", 2, 2, 2);
+  EXPECT_EQ(m_errors.size(), 5);
+  EXPECT_TRUE(ran().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, FailedOrEmptyTransformLeavesTheStlAlone) {
+  createProject();
+  addStl("failtransform");
+  const QString copy = m_project.geometryFiles().first();
+  QStringList edited;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlEdited, [&](const QString &path) { edited << path; });
+  m_workflow.scaleStl("part", 2, 2, 2);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(m_errors[0].contains("Cannot transform.")) << m_errors[0].toStdString();
+  EXPECT_EQ(readFile(copy), QByteArray("failtransform"));
+
+  m_errors.clear();
+  writeFile(copy, "writesnothing");
+  m_workflow.scaleStl("part", 2, 2, 2);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_errors.size(), 1);
+  EXPECT_EQ(readFile(copy), QByteArray("writesnothing"));
+  EXPECT_TRUE(edited.isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, SplittingAnStlReplacesItAndNamesTheParts) {
+  createProject();
+  addStl("solid", "my part.stl");
+  QStringList solids{"none yet"}, edited;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlSplit, [&](const QString &, const QStringList &list) { solids = list; });
+  QObject::connect(&m_workflow, &MeshWorkflow::stlEdited, [&](const QString &path) { edited << path; });
+  writeFile(m_project.caseDirectory() + "/keep", "x");
+  QDir(m_project.caseDirectory()).mkpath("system");
+  writeFile(m_project.caseDirectory() + "/system/surfacePatchDict", "the user's own");
+
+  m_workflow.splitStl("my part", 42.5);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran().last(), QStringLiteral("surfacePatch featureAngle 42.5;"));
+  EXPECT_EQ(solids, (QStringList{"a0", "a1"}));
+  EXPECT_EQ(edited.size(), 1);
+  EXPECT_TRUE(readFile(m_project.geometryFiles().first()).contains("solid a1"));
+  // Nothing of the job stays in the case, and the user's dictionary is not touched
+  const QString caseDir = m_project.caseDirectory();
+  EXPECT_FALSE(QFile::exists(caseDir + "/constant/triSurface/stlEditing.stl"));
+  EXPECT_FALSE(QFile::exists(caseDir + "/constant/triSurface/stlEditing_patched.stl"));
+  EXPECT_FALSE(QFile::exists(caseDir + "/system/stlEditingSurfacePatchDict"));
+  EXPECT_EQ(readFile(caseDir + "/system/surfacePatchDict"), QByteArray("the user's own"));
+}
+
+TEST_F(MeshWorkflowTest, SplitWithNoSharpEdgeIsReportedAndChangesNothing) {
+  createProject();
+  addStl("smooth");
+  QStringList solids{"none yet"}, edited;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlSplit, [&](const QString &, const QStringList &list) { solids = list; });
+  QObject::connect(&m_workflow, &MeshWorkflow::stlEdited, [&](const QString &path) { edited << path; });
+  m_workflow.splitStl("part", 30);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_TRUE(solids.isEmpty());
+  EXPECT_TRUE(edited.isEmpty());
+  EXPECT_EQ(readFile(m_project.geometryFiles().first()), QByteArray("smooth"));
+}
+
+TEST_F(MeshWorkflowTest, SplitCountsPartsNotTheBlocksOneMayBeWrittenIn) {
+  createProject();
+  addStl("repeatedblocks");
+  QStringList solids;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlSplit, [&](const QString &, const QStringList &list) { solids = list; });
+  m_workflow.splitStl("part", 30);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(solids, (QStringList{"a0", "a1"}));
+  EXPECT_TRUE(readFile(m_project.geometryFiles().first()).contains("solid a1"));
+}
+
+TEST_F(MeshWorkflowTest, SplitThatLosesThePartsItReportedLeavesTheStlAlone) {
+  createProject();
+  addStl("lostparts");
+  m_workflow.splitStl("part", 30);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(m_errors[0].contains("reported 2 parts but wrote 1")) << m_errors[0].toStdString();
+  EXPECT_EQ(readFile(m_project.geometryFiles().first()), QByteArray("lostparts"));
+}
+
+TEST_F(MeshWorkflowTest, FailedOrInvalidSplitLeavesTheStlAlone) {
+  createProject();
+  addStl("failsplit");
+  for (const double angle : {0.0, -5.0, 180.0, std::nan("")})
+    m_workflow.splitStl("part", angle);
+  EXPECT_EQ(m_errors.size(), 4);
+  EXPECT_TRUE(ran().isEmpty());
+  m_errors.clear();
+
+  m_workflow.splitStl("part", 30);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(m_errors[0].contains("Cannot split.")) << m_errors[0].toStdString();
+  EXPECT_EQ(readFile(m_project.geometryFiles().first()), QByteArray("failsplit"));
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/system/stlEditingSurfacePatchDict"));
+
+  m_errors.clear();
+  m_workflow.splitStl("no such", 30);
+  EXPECT_EQ(m_errors.size(), 1);
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/system/stlEditingSurfacePatchDict"));
+}
+
+TEST_F(MeshWorkflowTest, CheckingAnStlReportsAndAlsoShowsInTheSurfaces) {
+  createProject();
+  addStl("open");
+  QVariantMap report;
+  QString checked;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlChecked, [&](const QString &id, const QVariantMap &map) { checked = id; report = map; });
+  m_workflow.checkStl("part");
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(checked, QStringLiteral("part"));
+  EXPECT_FALSE(report["closed"].toBool());
+  EXPECT_EQ(report["openEdges"].toInt(), 7);
+  EXPECT_FALSE(m_workflow.snappySurfaces()[0].toMap()["report"].toMap()["closed"].toBool());
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/stlEditing.in.stl"));
+
+  // An edit makes that out of date
+  m_workflow.translateStl("part", 1, 0, 0);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_FALSE(m_workflow.snappySurfaces()[0].toMap().contains("report"));
+}
+
+TEST_F(MeshWorkflowTest, RenamingAnStlMovesItsFileBoundsAndSelection) {
+  createProject();
+  addStl();
+  const QVariant bounds = m_workflow.domain()["min"];
+  ASSERT_TRUE(m_workflow.renameStl("part", "new name"));
+  EXPECT_TRUE(QFile::exists(m_dir.filePath("box/geometry/new name.stl")));
+  EXPECT_FALSE(QFile::exists(m_dir.filePath("box/geometry/part.stl")));
+  EXPECT_EQ(m_workflow.selectedStl(), QStringLiteral("new name"));
+  EXPECT_EQ(m_workflow.stlNames(), QStringList{"new name"});
+  EXPECT_EQ(m_project.geometryFiles().first(), m_dir.filePath("box/geometry/new name.stl"));
+  EXPECT_FALSE(m_project.isModified());
+  EXPECT_EQ(m_workflow.snappySurfaces()[0].toMap()["patch"].toString(), QStringLiteral("new_name"));
+
+  // As the viewport reports next: the domain is not autosized again
+  m_workflow.setDomainValue("max", 0, 7);
+  m_workflow.setStlBounds({{"new name", boundsList(0, 1, 0, 1, 0, 1)}});
+  EXPECT_EQ(m_project.caseModel().blockMesh.max[0], 7);
+
+  const QString file = m_project.filePath();
+  ASSERT_TRUE(m_project.openProject(file));
+  EXPECT_EQ(m_project.geometryFiles().size(), 1);
+
+  EXPECT_FALSE(m_workflow.renameStl("new name", "a/b"));
+  EXPECT_FALSE(m_workflow.renameStl("new name", ""));
+  EXPECT_FALSE(m_workflow.renameStl("new name", ".hidden"));
+  EXPECT_EQ(m_project.geometryFiles().size(), 1);
+}
+
+TEST_F(MeshWorkflowTest, RenamingCannotTakeAnotherStlsName) {
+  createProject();
+  addStl("one", "a.stl");
+  addStl("two", "b.stl");
+  EXPECT_FALSE(m_workflow.renameStl("a", "b"));
+  EXPECT_EQ(readFile(m_dir.filePath("box/geometry/b.stl")), QByteArray("two"));
+  EXPECT_EQ(readFile(m_dir.filePath("box/geometry/a.stl")), QByteArray("one"));
+  EXPECT_FALSE(m_errors.isEmpty() && m_project.geometryFiles().size() != 2);
+}
+
 TEST_F(MeshWorkflowTest, SnappyStopsAtTheFirstFailureAndSaysWhy) {
   createProject();
   addStl("fatal");
@@ -1632,10 +1872,127 @@ TEST(MeshWorkflowInstallTest, SnappyMeshesAroundARealStlAndReportsWhatGoesWrong)
   EXPECT_TRUE(readFile(boundaryFile).contains("my_part"));
   workflow.setSnappyValue("processors", 1);
 
+  // Real edits: the check reads back where each one put the surface
+  QVariantMap checked;
+  QObject::connect(&workflow, &MeshWorkflow::stlChecked, [&](const QString &, const QVariantMap &report) { checked = report; });
+  const auto boxAfter = [&] {
+    workflow.checkStl("my part");
+    EXPECT_TRUE(finish());
+    EXPECT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+    EXPECT_TRUE(checked["closed"].toBool());
+    EXPECT_EQ(checked["triangles"].toInt(), 8);
+    return checked["boundingBox"].toString();
+  };
+  EXPECT_EQ(boxAfter(), QStringLiteral("(-0.5 -0.5 -0.5) (0.5 0.5 0.5)"));
+  workflow.scaleStl("my part", 2, 1, 1);
+  ASSERT_TRUE(finish());
+  EXPECT_EQ(boxAfter(), QStringLiteral("(-1 -0.5 -0.5) (1 0.5 0.5)"));
+  workflow.translateStl("my part", 3, 0, 0);
+  ASSERT_TRUE(finish());
+  EXPECT_EQ(boxAfter(), QStringLiteral("(2 -0.5 -0.5) (4 0.5 0.5)"));
+  // About its own centre it stays put; only its long side turns
+  workflow.rotateStl("my part", 2, 90, false);
+  ASSERT_TRUE(finish());
+  EXPECT_EQ(boxAfter(), QStringLiteral("(2.5 -1 -0.5) (3.5 1 0.5)"));
+  // About the origin it goes round to the other axis
+  workflow.rotateStl("my part", 2, 90, true);
+  ASSERT_TRUE(finish());
+  EXPECT_EQ(boxAfter(), QStringLiteral("(-1 2.5 -0.5) (1 3.5 0.5)"));
+
+  // A real split of the stretched octahedron. At 120 degrees no edge is sharp
+  // enough. At 30 surfacePatch reports its 8 lone triangles as parts, exits 0, and
+  // writes one solid. At 60 it gives 4 parts of 2 triangles. Editing keeps the parts,
+  // and each becomes a patch of its own.
+  QStringList solids{"none yet"};
+  QObject::connect(&workflow, &MeshWorkflow::stlSplit, [&](const QString &, const QStringList &list) { solids = list; });
+  workflow.splitStl("my part", 120);
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_TRUE(solids.isEmpty()) << solids.join(',').toStdString();
+  workflow.splitStl("my part", 30);
+  ASSERT_TRUE(finish());
+  ASSERT_EQ(errors.size(), 1);
+  EXPECT_TRUE(errors[0].contains("reported 8 parts but wrote 1")) << errors[0].toStdString();
+  errors.clear();
+  workflow.splitStl("my part", 60);
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  ASSERT_EQ(solids.size(), 4) << solids.join(',').toStdString();
+  const auto solidsInFile = [&] {
+    return QString::fromLatin1(readFile(project.geometryFiles().first())).count(QRegularExpression("^solid ", QRegularExpression::MultilineOption));
+  };
+  EXPECT_EQ(solidsInFile(), 4);
+  workflow.translateStl("my part", 1, 0, 0);
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_EQ(solidsInFile(), 4);
+  EXPECT_TRUE(boxAfter().startsWith("(0 "));
+  workflow.translateStl("my part", -1, -3, 0);
+  ASSERT_TRUE(finish());
+  workflow.setDomainValue("min", 0, -3);
+  workflow.setDomainValue("max", 0, 3);
+  workflow.setDomainValue("min", 1, -3);
+  workflow.setDomainValue("max", 1, 3);
+  workflow.setDomainValue("min", 2, -3);
+  workflow.setDomainValue("max", 2, 3);
+  workflow.setDomainValue("cells", 0, 12);
+  workflow.setDomainValue("cells", 1, 12);
+  workflow.setDomainValue("cells", 2, 12);
+  workflow.setSnappyOption("hasRegion", false);
+  workflow.generateSnappyMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_TRUE(workflow.meshWarnings().isEmpty()) << workflow.meshWarnings().join('\n').toStdString();
+  EXPECT_TRUE(workflow.checkReport()["ok"].toBool());
+  const QByteArray splitBoundary = readFile(boundaryFile);
+  for (const QString &solid : solids)
+    EXPECT_TRUE(splitBoundary.contains(("my_part_" + solid).toLatin1())) << solid.toStdString() << splitBoundary.left(1500).toStdString();
+
   // A plain block after snappyHexMesh leaves none of its files
   workflow.generateMesh();
   ASSERT_TRUE(finish());
   ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
   EXPECT_FALSE(QFile::exists(project.caseDirectory() + "/constant/polyMesh/cellLevel"));
   EXPECT_FALSE(readFile(boundaryFile).contains("my_part"));
+}
+
+// A box whose triangles are shuffled, so its faces' triangles are not next to each
+// other, as in a real STL: a face is then written as several solid blocks of one name
+TEST(MeshWorkflowInstallTest, SplitOfAShuffledStlCountsPartsNotBlocks) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  MeshWorkflow workflow(&project, &runner);
+  QStringList errors, solids;
+  QObject::connect(&workflow, &MeshWorkflow::errorOccurred, [&](const QString &message) { errors << message; });
+  QObject::connect(&workflow, &MeshWorkflow::stlSplit, [&](const QString &, const QStringList &list) { solids = list; });
+  ASSERT_TRUE(project.newProject(dir.path(), "shuffled", "simpleFoam"));
+
+  const int corners[12][3] = {{0, 2, 1}, {4, 5, 6}, {0, 1, 5}, {2, 3, 7}, {0, 4, 7}, {1, 2, 6},
+                              {0, 3, 2}, {4, 6, 7}, {0, 5, 4}, {2, 7, 6}, {0, 7, 3}, {1, 6, 5}};
+  const char *const points[8] = {"0 0 0", "1 0 0", "1 1 0", "0 1 0", "0 0 1", "1 0 1", "1 1 1", "0 1 1"};
+  QByteArray text = "solid box\n";
+  for (const auto &triangle : corners) {
+    text += " facet normal 0 0 0\n  outer loop\n";
+    for (const int corner : triangle)
+      text += QByteArray("   vertex ") + points[corner] + "\n";
+    text += "  endloop\n endfacet\n";
+  }
+  text += "endsolid box\n";
+  const QString stl = dir.filePath("box.stl");
+  writeFile(stl, text);
+  ASSERT_TRUE(project.addGeometry(stl));
+  workflow.setStlBounds({{"box", boundsList(0, 1, 0, 1, 0, 1)}});
+
+  workflow.splitStl("box", 30);
+  ASSERT_TRUE(pumpUntil([&] { return !workflow.isBusy(); }, 60000));
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_EQ(solids.size(), 6) << solids.join(',').toStdString();
+  const int blocks = QString::fromLatin1(readFile(project.geometryFiles().first())).count(QRegularExpression("^solid ", QRegularExpression::MultilineOption));
+  EXPECT_GT(blocks, 6) << "the shuffle should make some part take several blocks";
 }

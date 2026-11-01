@@ -160,6 +160,23 @@ public:
   /** kind is "min" or "max". */
   Q_INVOKABLE void setRefinementBox(const QString &kind, int axis, double value);
 
+  /** These edit the project's copy of an STL with surfaceTransformPoints, replacing
+   *  it only if the tool succeeded and wrote something; the imported original is
+   *  not involved. id is the file's base name. Factors must be above zero, as a
+   *  negative one would turn the surface inside out. */
+  Q_INVOKABLE void scaleStl(const QString &id, double x, double y, double z);
+  Q_INVOKABLE void translateStl(const QString &id, double x, double y, double z);
+  /** Around axis 0, 1, or 2, through the STL's centre or through the origin. */
+  Q_INVOKABLE void rotateStl(const QString &id, int axis, double degrees, bool aboutOrigin);
+  /** Splits an STL into solids with surfacePatch, where its faces meet at more than
+   *  this many degrees, and reports them through stlSplit. */
+  Q_INVOKABLE void splitStl(const QString &id, double featureAngle);
+  /** Runs surfaceCheck on one STL and reports through stlChecked. */
+  Q_INVOKABLE void checkStl(const QString &id);
+  /** Renames the project's copy of an STL; its bounds and selection go with it.
+   *  The caller renames the viewport's actor. */
+  Q_INVOKABLE bool renameStl(const QString &id, const QString &newId);
+
   /** Converts an ASCII Fluent mesh into the case with fluentMeshToFoam, replacing
    *  any mesh there. A conversion that fails or gives no cells leaves the old mesh
    *  in place. An imported mesh blocks generation until it is removed. */
@@ -180,11 +197,16 @@ signals:
   void meshCleared();
   /** A snappyHexMesh mesh now stands where the geometry was. */
   void snappyFinished();
+  /** The file at this path has new contents. */
+  void stlEdited(const QString &path);
+  void stlChecked(const QString &id, const QVariantMap &report);
+  /** The solids it now has; empty if no edge was sharp enough to split it. */
+  void stlSplit(const QString &id, const QStringList &solids);
   void snappyChanged();
   void snappySurfacesChanged();
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct };
+  enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, StlTransform, StlCheck, StlSplit };
   struct Job {
     Step step = Step::None;
     QString program;
@@ -205,6 +227,10 @@ private:
   void finishImport();
   bool writeSnappyFiles(bool overwrite, SnappyStage stage);
   bool canStartSnappy();
+  QString stlFile(const QString &id) const;
+  bool startStlJob(Step step, const QString &id, const QString &program, const QStringList &arguments);
+  void replaceStl(const QString &output, QString *error);
+  void finishStlJob(Step step);
   void appendSnappyJobs(bool reconstruct, const QString &copyTo, const QString &view);
   void appendSurfaceJobs();
   bool keepMeshCopy(const QString &step);
@@ -235,6 +261,7 @@ private:
   bool m_pendingSnappy = false;
   QString m_pendingStep;
   Job m_currentJob;
+  QString m_stlJobId;
   QString m_shownMeshView = QStringLiteral("current");
 };
 

@@ -272,6 +272,36 @@ void ProjectManager::removeGeometry(const QString &id) {
     emit geometryChanged();
 }
 
+bool ProjectManager::renameGeometry(const QString &id, const QString &newId) {
+    const QString name = newId.trimmed();
+    if (name.isEmpty() || name.startsWith(QLatin1Char('.')) || name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\'))) {
+        emit errorOccurred(QStringLiteral("\"%1\" cannot name a file.").arg(name));
+        return false;
+    }
+    for (QString &file : m_case.geometry) {
+        const QFileInfo info(geometryPath(file));
+        if (info.completeBaseName() != id)
+            continue;
+        const QString target = name + QLatin1Char('.') + info.suffix();
+        for (const QString &other : m_case.geometry) {
+            if (QFileInfo(other).completeBaseName() == name) {
+                emit errorOccurred(QStringLiteral("The project already has an STL named %1.").arg(name));
+                return false;
+            }
+        }
+        if (!info.dir().rename(info.fileName(), target)) {
+            emit errorOccurred(QStringLiteral("Cannot rename %1 to %2. A file of that name may be there already.").arg(info.fileName(), target));
+            return false;
+        }
+        file = QFileInfo(file).dir().filePath(target);
+        const bool saved = saveProject();
+        emit geometryChanged();
+        return saved;
+    }
+    emit errorOccurred(QStringLiteral("The project has no STL named %1.").arg(id));
+    return false;
+}
+
 QStringList ProjectManager::geometryFiles() const {
     QStringList files;
     if (m_filePath.isEmpty())

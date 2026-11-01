@@ -2,6 +2,7 @@
 #include "VtkViewport.h"
 #include "Logger.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -23,6 +24,9 @@
 #include <vtkDataSet.h>
 #include <vtkInformation.h>
 #include <vtkInteractorStyleTrackballCamera.h>
+#include <vtkDataArray.h>
+#include <vtkIdList.h>
+#include <vtkPointData.h>
 #include <vtkMath.h>
 #include <vtkMinimalStandardRandomSequence.h>
 #include <vtkMultiBlockDataSet.h>
@@ -55,12 +59,14 @@
 #include <QMap>
 #include <QSet>
 #include <QStringList>
+#include <QVector>
 
 namespace {
 
 struct ActorEntry {
   vtkSmartPointer<vtkActor> actor;
   bool visible = true;
+  double opacity = 1;
 };
 
 struct MyVtkData : vtkObject {
@@ -309,10 +315,59 @@ QVariantMap actorBounds(const MyVtkData *vtk) {
   return all;
 }
 
+// A colour per solid in an STL that has several; one solid stays the actor's colour.
+// By vertex, with each triangle having its own, as colours by cell do not show on a
+// lit surface here.
+void colorBySolid(vtkPolyDataMapper *mapper, vtkPolyData *polyData, const QString &filePath) {
+  vtkDataArray *labels = polyData->GetCellData()->GetScalars();
+  if (!labels || labels->GetRange()[1] < 1) {
+    mapper->ScalarVisibilityOff();
+    return;
+  }
+  // The reader labels each solid block, and one part can have several, under one name
+  QStringList names;
+  QVector<int> partOfBlock;
+  QFile file(filePath);
+  if (file.open(QIODevice::ReadOnly)) {
+    while (!file.atEnd()) {
+      const QByteArray line = file.readLine().trimmed();
+      if (!line.startsWith("solid "))
+        continue;
+      const QString name = QString::fromUtf8(line.mid(6));
+      if (!names.contains(name))
+        names << name;
+      partOfBlock << names.indexOf(name);
+    }
+  }
+  const auto part = [&partOfBlock](int block) { return block < partOfBlock.size() ? partOfBlock[block] : block; };
+  static const unsigned char kColors[][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}, {229, 192, 123},
+                                             {198, 120, 221}, {86, 182, 194},  {209, 154, 102}, {171, 178, 191}};
+  vtkNew<vtkPoints> points;
+  vtkNew<vtkCellArray> triangles;
+  vtkNew<vtkUnsignedCharArray> colors;
+  colors->SetNumberOfComponents(3);
+  for (vtkIdType cell = 0; cell < polyData->GetNumberOfCells(); ++cell) {
+    vtkNew<vtkIdList> corners;
+    polyData->GetCellPoints(cell, corners);
+    triangles->InsertNextCell(corners->GetNumberOfIds());
+    for (vtkIdType corner = 0; corner < corners->GetNumberOfIds(); ++corner) {
+      triangles->InsertCellPoint(points->InsertNextPoint(polyData->GetPoint(corners->GetId(corner))));
+      colors->InsertNextTypedTuple(kColors[part(static_cast<int>(labels->GetTuple1(cell))) % 8]);
+    }
+  }
+  vtkNew<vtkPolyData> colored;
+  colored->SetPoints(points);
+  colored->SetPolys(triangles);
+  colored->GetPointData()->SetScalars(colors);
+  mapper->SetInputData(colored);
+  mapper->SetColorModeToDirectScalars();
+  mapper->SetScalarModeToUsePointData();
+}
+
 void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
   entry.actor->SetVisibility(entry.visible && vtk->geometryVisible);
   entry.actor->GetProperty()->SetRepresentation(vtk->geometryWireframe ? VTK_WIREFRAME : VTK_SURFACE);
-  entry.actor->GetProperty()->SetOpacity(vtk->geometryFaded ? 0.25 : 1.0);
+  entry.actor->GetProperty()->SetOpacity(vtk->geometryFaded ? std::min(entry.opacity, 0.25) : entry.opacity);
   entry.actor->SetPickable(!vtk->geometryFaded);
 }
 
@@ -600,8 +655,11 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
     if (!vtk || !vtk->renderer)
       return;
 
+    // Editing a file keeps how it was being shown
+    ActorEntry shown;
     if (vtk->actors.contains(id)) {
-      vtkActor *old = vtk->actors[id].actor;
+      shown = vtk->actors[id];
+      vtkActor *old = shown.actor;
       vtk->renderer->RemoveActor(old);
       vtk->actorToId.remove(old);
       vtk->actors.remove(id);
@@ -609,6 +667,8 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
 
     vtkNew<vtkSTLReader> reader;
     reader->SetFileName(filePath.toStdString().c_str());
+    // Labels each cell with the solid it is in
+    reader->SetScalarTags(true);
     reader->Update();
 
     vtkPolyData *polyData = reader->GetOutput();
@@ -623,10 +683,12 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
 
     vtkNew<vtkPolyDataMapper> mapper;
     mapper->SetInputConnection(reader->GetOutputPort());
+    colorBySolid(mapper, polyData, filePath);
 
     vtkNew<vtkActor> actor;
     actor->SetMapper(mapper);
-    vtk->actors[id] = ActorEntry{vtkSmartPointer<vtkActor>(actor)};
+    shown.actor = actor.GetPointer();
+    vtk->actors[id] = shown;
     applyGeometryDisplay(vtk, vtk->actors[id]);
     vtk->renderer->AddActor(actor);
     vtk->renderer->ResetCamera();
@@ -672,6 +734,29 @@ void VtkViewport::setActorVisible(const QString &id, bool visible) {
     vtk->actors[id].visible = visible;
     applyGeometryDisplay(vtk, vtk->actors[id]);
     renderWindow->Render();
+  });
+}
+
+void VtkViewport::setActorOpacity(const QString &id, double opacity) {
+  dispatch_async([id, opacity](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->actors.contains(id))
+      return;
+    vtk->actors[id].opacity = opacity;
+    applyGeometryDisplay(vtk, vtk->actors[id]);
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::renameActor(const QString &id, const QString &newId) {
+  dispatch_async([this, id, newId](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->actors.contains(id))
+      return;
+    vtk->actors[newId] = vtk->actors.take(id);
+    vtk->actorToId[vtk->actors[newId].actor.Get()] = newId;
+    emit actorListChanged(vtk->actors.keys());
+    emit actorBoundsChanged(actorBounds(vtk));
   });
 }
 

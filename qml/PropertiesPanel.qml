@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import AppConfig
+import MeshWorkflow
 import "."
 
 Rectangle {
@@ -28,16 +29,26 @@ Rectangle {
 
     ListModel { id: actorModel }
 
+    StlMenu {
+        id: stlMenu
+        actorModel: actorModel
+        viewport: root.vtkViewport
+    }
+
     function updateActorList(ids) {
         console.log("[DBG] PropertiesPanel.updateActorList called, ids=", JSON.stringify(ids))
         var vis = {}
-        for (var i = 0; i < actorModel.count; i++)
+        var opacities = {}
+        for (var i = 0; i < actorModel.count; i++) {
             vis[actorModel.get(i).actorId] = actorModel.get(i).visible
+            opacities[actorModel.get(i).actorId] = actorModel.get(i).actorOpacity
+        }
         actorModel.clear()
         for (var j = 0; j < ids.length; j++)
             actorModel.append({
                 actorId: ids[j],
-                visible: vis.hasOwnProperty(ids[j]) ? vis[ids[j]] : true
+                visible: vis.hasOwnProperty(ids[j]) ? vis[ids[j]] : true,
+                actorOpacity: opacities.hasOwnProperty(ids[j]) ? opacities[ids[j]] : 1
             })
         console.log("[DBG] PropertiesPanel.updateActorList done, actorModel.count=", actorModel.count)
     }
@@ -166,6 +177,28 @@ Rectangle {
                                     font.pixelSize: 11
                                     color: model.visible ? Style.white : Style.textColor
                                     elide: Text.ElideRight
+                                }
+
+                                ToolButton {
+                                    id: moreButton
+                                    implicitWidth: 28
+                                    implicitHeight: 28
+                                    enabled: !MeshWorkflow.busy
+                                    ToolTip.text: qsTr("More")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 400
+                                    onClicked: stlMenu.openFor(index, moreButton)
+                                    contentItem: Text {
+                                        text: "⋮"
+                                        font.pixelSize: 16
+                                        color: Style.textColor
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    background: Rectangle {
+                                        radius: 4
+                                        color: parent.hovered ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
+                                    }
                                 }
 
                                 ToolButton {

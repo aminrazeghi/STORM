@@ -17,6 +17,8 @@ set(APP_QML_SOURCES
     qml/ShortcutMenuItem.qml
     qml/SnappyPanel.qml
     qml/ViewportMenu.qml
+    qml/StlMenu.qml
+    qml/StlEditDialog.qml
     qml/LocationKeys.qml
     qml/PropertiesPanel.qml
     qml/Style.qml

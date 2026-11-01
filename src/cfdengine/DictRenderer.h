@@ -17,6 +17,9 @@ QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMe
                                    const QStringList &surfaces, SnappyStage stage = SnappyStage::All);
 QByteArray renderSurfaceFeatureExtractDict(const QStringList &surfaces);
 // Splits the domain into this many pieces, cutting its longest sides first
+// For surfacePatch: splits a surface in constant/triSurface where its faces meet at
+// more than this many degrees
+QByteArray renderSurfacePatchDict(const QString &surfaceFile, double featureAngle);
 QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domain);
 
 // The minimum blockMesh and checkMesh need in order to start. Phase 3 replaces

@@ -220,6 +220,9 @@ ApplicationWindow {
         function onMeshReady(caseDirectory) {
             workspaceArea.vtkViewport.loadMesh(caseDirectory)
         }
+        function onStlEdited(path) {
+            workspaceArea.vtkViewport.showProjectStl(path)
+        }
         function onSnappyFinished() {
             mainWindow.hideGeometryWithMesh = true
         }

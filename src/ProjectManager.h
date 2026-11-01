@@ -47,6 +47,9 @@ public:
     Q_INVOKABLE bool addGeometry(const QString &sourcePath);
     // Unlists it, so it is not loaded again. The copy stays on disk.
     Q_INVOKABLE void removeGeometry(const QString &id);
+    // Renames the file in geometry/, keeping its extension, and saves. Refused, with
+    // errorOccurred, for a name that cannot name a file or is taken.
+    bool renameGeometry(const QString &id, const QString &newId);
     // Absolute paths of the project's STL files that exist
     Q_INVOKABLE QStringList geometryFiles() const;
 

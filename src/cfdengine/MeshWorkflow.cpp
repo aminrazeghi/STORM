@@ -27,6 +27,14 @@ const QString kPolyMesh = QStringLiteral("constant/polyMesh");
 const QString kPolyMeshBackup = QStringLiteral("constant/polyMesh.beforeImport");
 // A source file whose path OpenFOAM cannot read is converted from this copy
 const QString kImportCopy = QStringLiteral("importing.msh");
+// An STL's path may hold what OpenFOAM cannot read, so tools get these in the case
+const QString kStlEditInput = QStringLiteral("stlEditing.in.stl");
+const QString kStlEditOutput = QStringLiteral("stlEditing.out.stl");
+// surfacePatch only reads constant/triSurface, and writes <name>_patched.stl beside it
+const QString kStlSplitInput = QStringLiteral("constant/triSurface/stlEditing.stl");
+const QString kStlSplitOutput = QStringLiteral("constant/triSurface/stlEditing_patched.stl");
+// Its own name, so a surfacePatchDict the user keeps in the case is left alone
+const QString kStlSplitDict = QStringLiteral("system/stlEditingSurfacePatchDict");
 const QString kDecomposeParDict = QStringLiteral("system/decomposeParDict");
 // Copies of the mesh each step left, each a small case the viewport can read
 const QString kMeshSteps = QStringLiteral("meshSteps");
@@ -1134,6 +1142,203 @@ void MeshWorkflow::finishImport() {
   announceMesh(kViewCurrent);
 }
 
+QString MeshWorkflow::stlFile(const QString &id) const {
+  for (const QString &file : m_project->geometryFiles()) {
+    if (QFileInfo(file).completeBaseName() == id)
+      return file;
+  }
+  return {};
+}
+
+bool MeshWorkflow::startStlJob(Step step, const QString &id, const QString &program, const QStringList &arguments) {
+  if (isBusy())
+    return false;
+  if (!m_project->hasCase()) {
+    emit errorOccurred(tr("Create or open a project with an OpenFOAM case."));
+    return false;
+  }
+  if (m_runner->isRunning()) {
+    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before changing an STL."));
+    return false;
+  }
+  const QString file = stlFile(id);
+  if (file.isEmpty()) {
+    emit errorOccurred(tr("The project has no STL file named %1.").arg(id));
+    return false;
+  }
+  if (!writeSupportingFiles())
+    return false;
+  QDir caseDirectory(m_project->caseDirectory());
+  const QString input = step == Step::StlSplit ? kStlSplitInput : kStlEditInput;
+  caseDirectory.mkpath(QFileInfo(input).path());
+  for (const QString &leftover : {kStlEditInput, kStlEditOutput, kStlSplitInput, kStlSplitOutput})
+    caseDirectory.remove(leftover);
+  if (!QFile::copy(file, caseDirectory.filePath(input))) {
+    emit errorOccurred(tr("Cannot copy %1 into the case.").arg(file));
+    return false;
+  }
+  m_stlJobId = id;
+  m_currentJob = {};
+  m_jobCase = caseDirectory.path();
+  m_step = step;
+  emit availabilityChanged();
+  m_runner->run(program, arguments, m_jobCase);
+  return true;
+}
+
+void MeshWorkflow::scaleStl(const QString &id, double x, double y, double z) {
+  if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || x <= 0 || y <= 0 || z <= 0) {
+    emit errorOccurred(tr("Scale factors must be numbers above zero."));
+    return;
+  }
+  if (x == 1 && y == 1 && z == 1)
+    return;
+  startStlJob(Step::StlTransform, id, QStringLiteral("surfaceTransformPoints"),
+              {QStringLiteral("-write-scale"),
+               QStringLiteral("(%1 %2 %3)").arg(x, 0, 'g', 17).arg(y, 0, 'g', 17).arg(z, 0, 'g', 17), kStlEditInput, kStlEditOutput});
+}
+
+void MeshWorkflow::translateStl(const QString &id, double x, double y, double z) {
+  if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+    emit errorOccurred(tr("A translation needs three numbers."));
+    return;
+  }
+  if (x == 0 && y == 0 && z == 0)
+    return;
+  startStlJob(Step::StlTransform, id, QStringLiteral("surfaceTransformPoints"),
+              {QStringLiteral("-translate"),
+               QStringLiteral("(%1 %2 %3)").arg(x, 0, 'g', 17).arg(y, 0, 'g', 17).arg(z, 0, 'g', 17), kStlEditInput, kStlEditOutput});
+}
+
+void MeshWorkflow::rotateStl(const QString &id, int axis, double degrees, bool aboutOrigin) {
+  if (axis < 0 || axis > 2 || !std::isfinite(degrees)) {
+    emit errorOccurred(tr("A rotation needs an axis and an angle."));
+    return;
+  }
+  if (degrees == 0)
+    return;
+  const char *const options[] = {"-rotate-x", "-rotate-y", "-rotate-z"};
+  QStringList arguments{QLatin1String(options[axis]), QString::number(degrees, 'g', 17)};
+  if (!aboutOrigin)
+    arguments << QStringLiteral("-auto-centre");
+  startStlJob(Step::StlTransform, id, QStringLiteral("surfaceTransformPoints"), arguments + QStringList{kStlEditInput, kStlEditOutput});
+}
+
+void MeshWorkflow::splitStl(const QString &id, double featureAngle) {
+  if (!std::isfinite(featureAngle) || featureAngle <= 0 || featureAngle >= 180) {
+    emit errorOccurred(tr("The angle must be between 0 and 180 degrees."));
+    return;
+  }
+  if (isBusy() || !m_project->hasCase())
+    return;
+  QString error;
+  const QByteArray dict = renderSurfacePatchDict(QFileInfo(kStlSplitInput).fileName(), featureAngle);
+  if (!writeCaseFile(m_project->caseDirectory(), kStlSplitDict, dict, &error)) {
+    emit errorOccurred(error);
+    return;
+  }
+  if (!startStlJob(Step::StlSplit, id, QStringLiteral("surfacePatch"), {QStringLiteral("-dict"), kStlSplitDict}))
+    QDir(m_project->caseDirectory()).remove(kStlSplitDict);
+}
+
+void MeshWorkflow::replaceStl(const QString &output, QString *error) {
+  const QString file = stlFile(m_stlJobId);
+  const QString previous = file + QStringLiteral(".previous");
+  QFile::remove(previous);
+  if (QFileInfo(output).size() == 0) {
+    *error = tr("%1 wrote nothing, so %2 is unchanged.").arg(QStringLiteral("The tool"), m_stlJobId);
+  } else if (file.isEmpty() || !QFile::rename(file, previous)) {
+    *error = tr("Cannot replace %1.").arg(file);
+  } else if (!QFile::rename(output, file)) {
+    QFile::rename(previous, file);
+    *error = tr("Cannot replace %1.").arg(file);
+  } else {
+    QFile::remove(previous);
+    // What surfaceCheck said was about the old file
+    const QStringList files = m_project->geometryFiles();
+    if (const int index = files.indexOf(file); index >= 0)
+      m_surfaceReports.remove(surfaceNames(files, m_project->caseModel().blockMesh)[index]);
+    emit snappySurfacesChanged();
+    emit stlEdited(file);
+  }
+}
+
+void MeshWorkflow::checkStl(const QString &id) {
+  startStlJob(Step::StlCheck, id, QStringLiteral("surfaceCheck"), {kStlEditInput});
+}
+
+void MeshWorkflow::finishStlJob(Step step) {
+  const QDir caseDirectory(m_jobCase);
+  const QString output = caseDirectory.filePath(kStlEditOutput);
+  const bool completed = m_runner->state() == FoamJobRunner::State::Completed;
+  const bool sameCase = m_jobCase == m_project->caseDirectory();
+  QString error;
+  if (step == Step::StlCheck && completed && sameCase) {
+    QFile log(m_runner->logFilePath());
+    if (log.open(QIODevice::ReadOnly)) {
+      const QVariantMap report = SurfaceCheckReport::parse(QString::fromLocal8Bit(log.readAll())).toVariantMap();
+      const QStringList files = m_project->geometryFiles();
+      const int index = files.indexOf(stlFile(m_stlJobId));
+      if (index >= 0)
+        m_surfaceReports[surfaceNames(files, m_project->caseModel().blockMesh)[index]] = report;
+      emit snappySurfacesChanged();
+      emit stlChecked(m_stlJobId, report);
+    }
+  } else if (step == Step::StlTransform && completed && sameCase) {
+    replaceStl(output, &error);
+  } else if (step == Step::StlSplit && completed && sameCase) {
+    // It exits 0 and writes nothing when no edge is sharp enough
+    QStringList solids;
+    QFile split(caseDirectory.filePath(kStlSplitOutput));
+    if (split.open(QIODevice::ReadOnly)) {
+      while (!split.atEnd()) {
+        const QByteArray line = split.readLine().trimmed();
+        // A part whose triangles are not together in the file has a block per run of
+        // them, under the same name
+        if (const QString name = QString::fromUtf8(line.mid(6)); line.startsWith("solid ") && !solids.contains(name))
+          solids << name;
+      }
+      split.close();
+      // Seen on v2606: it logs a region for each of 8 lone triangles, exits 0, and
+      // writes them as one solid
+      QFile log(m_runner->logFilePath());
+      const int created = log.open(QIODevice::ReadOnly) ? QString::fromLocal8Bit(log.readAll()).count(QStringLiteral(" creating region ")) : 0;
+      if (created > 0 && created != solids.size())
+        error = tr("surfacePatch reported %1 parts but wrote %2, so %3 is unchanged. Try another angle.")
+                    .arg(created).arg(solids.size()).arg(m_stlJobId);
+      else
+        replaceStl(split.fileName(), &error);
+    }
+    if (error.isEmpty())
+      emit stlSplit(m_stlJobId, solids);
+  }
+  for (const QString &leftover : {kStlEditInput, kStlEditOutput, kStlSplitInput, kStlSplitOutput, kStlSplitDict})
+    QDir(caseDirectory).remove(leftover);
+  emit availabilityChanged();
+  if (!error.isEmpty())
+    emit errorOccurred(error);
+  else if (m_runner->state() == FoamJobRunner::State::Failed)
+    emit errorOccurred(tr("%1 %2\nSee the Console or the log: %3")
+                           .arg(m_runner->errorString(), failureReason(m_runner->logFilePath()), m_runner->logFilePath()));
+}
+
+bool MeshWorkflow::renameStl(const QString &id, const QString &newId) {
+  if (isBusy())
+    return false;
+  const QString name = newId.trimmed();
+  if (name == id)
+    return false;
+  if (!m_project->renameGeometry(id, name))
+    return false;
+  if (m_stlBounds.contains(id)) {
+    m_stlBounds[name] = m_stlBounds.take(id);
+    if (m_selectedStl == id)
+      m_selectedStl = name;
+    emit stlChanged();
+  }
+  return true;
+}
+
 void MeshWorkflow::cleanMesh() {
   if (isBusy() || !m_project->hasCase())
     return;
@@ -1217,6 +1422,10 @@ void MeshWorkflow::onJobStateChanged() {
   m_step = Step::None;
   if (step == Step::ImportMesh) {
     finishImport();
+    return;
+  }
+  if (step == Step::StlTransform || step == Step::StlCheck || step == Step::StlSplit) {
+    finishStlJob(step);
     return;
   }
 

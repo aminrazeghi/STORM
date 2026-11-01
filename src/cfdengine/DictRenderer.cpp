@@ -185,6 +185,21 @@ coeffs
 }
 )";
 
+const char *const kSurfacePatchDict = R"(geometry
+{
+    {{ file }} { type triSurfaceMesh; }
+}
+
+surfaces
+{
+    {{ file }}
+    {
+        type            autoPatch;
+        featureAngle    {{ angle }};
+    }
+}
+)";
+
 const char *const kControlDict = R"(application     {{ solver }};
 startFrom       startTime;
 startTime       0;
@@ -282,6 +297,13 @@ QByteArray renderSurfaceFeatureExtractDict(const QStringList &surfaces) {
   inja::json data;
   data["surfaces"] = surfaceList(surfaces);
   return render("surfaceFeatureExtractDict", kSurfaceFeatureExtractDict, data);
+}
+
+QByteArray renderSurfacePatchDict(const QString &surfaceFile, double featureAngle) {
+  inja::json data;
+  data["file"] = surfaceFile.toStdString();
+  data["angle"] = number(featureAngle);
+  return render("surfacePatchDict", kSurfacePatchDict, data);
 }
 
 QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domain) {
