@@ -3,7 +3,8 @@ set(APP_QML_SOURCES
     qml/ConfirmDialog.qml
     qml/DomainTable.qml
     qml/MeshPanel.qml
-    qml/NewProjectDialog.qml
+    qml/WelcomeScreen.qml
+    qml/ProjectsFolderField.qml
     qml/NumberField.qml
     qml/OverwriteDialog.qml
     qml/PatchNames.qml

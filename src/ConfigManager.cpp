@@ -3,6 +3,9 @@
 #include "cfdengine/FoamVariant.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QJsonArray>
+#include <algorithm>
 #include <QDebug>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -95,6 +98,7 @@ void ConfigManager::init()
     }
 
     m_paraviewPath = QStandardPaths::findExecutable(QStringLiteral("paraview"));
+    m_projectsDirectory = homeDir + QStringLiteral("/Ryujin-Projects");
 }
 
 QString ConfigManager::theme() const
@@ -212,6 +216,61 @@ void ConfigManager::setParaviewPath(const QString &paraviewPath)
     }
 }
 
+void ConfigManager::setProjectsDirectory(const QString &directory)
+{
+    const QString chosen = directory.trimmed().isEmpty() ? QDir::homePath() + QStringLiteral("/Ryujin-Projects")
+                                                         : QDir::cleanPath(directory.trimmed());
+    if (m_projectsDirectory == chosen)
+        return;
+    m_projectsDirectory = chosen;
+    emit projectsDirectoryChanged();
+    save();
+}
+
+bool ConfigManager::ensureProjectsDirectory() const
+{
+    return QDir().mkpath(m_projectsDirectory);
+}
+
+void ConfigManager::addRecentProject(const QString &filePath)
+{
+    const QString file = QFileInfo(filePath).absoluteFilePath();
+    if (filePath.isEmpty() || (!m_recentProjects.isEmpty() && m_recentProjects.first() == file))
+        return;
+    m_recentProjects.removeAll(file);
+    m_recentProjects.prepend(file);
+    save();
+}
+
+QVariantList ConfigManager::previousProjects() const
+{
+    QStringList files = m_recentProjects;
+    const QDir root(m_projectsDirectory);
+    for (const QString &name : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString file = root.filePath(name + QLatin1Char('/') + name + QStringLiteral(".foam"));
+        if (!files.contains(file))
+            files << file;
+    }
+    QList<QFileInfo> found;
+    for (const QString &file : files) {
+        if (QFileInfo info(file); info.isFile())
+            found << info;
+    }
+    std::stable_sort(found.begin(), found.end(), [](const QFileInfo &a, const QFileInfo &b) {
+        return a.lastModified() > b.lastModified();
+    });
+    QVariantList projects;
+    for (const QFileInfo &info : found) {
+        const QString preview = info.dir().filePath(QLatin1String(kProjectPreviewFile));
+        projects.append(QVariantMap{
+            {QStringLiteral("name"), info.completeBaseName()},
+            {QStringLiteral("file"), info.absoluteFilePath()},
+            {QStringLiteral("preview"), QFile::exists(preview) ? QUrl::fromLocalFile(preview).toString() : QString()},
+            {QStringLiteral("modified"), info.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm"))}});
+    }
+    return projects;
+}
+
 void ConfigManager::save()
 {
     QJsonObject jsonObj;
@@ -219,6 +278,8 @@ void ConfigManager::save()
     jsonObj["openFoamPath"] = m_openFoamPath;
     jsonObj["useShippedOpenFoam"] = m_useShippedOpenFoam;
     jsonObj["paraviewPath"] = m_paraviewPath;
+    jsonObj["projectsDirectory"] = m_projectsDirectory;
+    jsonObj["recentProjects"] = QJsonArray::fromStringList(m_recentProjects);
 
     QJsonDocument jsonDoc(jsonObj);
     QFile file(m_configFilePath);
@@ -258,6 +319,13 @@ void ConfigManager::load()
             m_paraviewPath = jsonObj["paraviewPath"].toString();
             emit paraviewPathChanged();
         }
+        if (jsonObj.contains("projectsDirectory")) {
+            m_projectsDirectory = jsonObj["projectsDirectory"].toString();
+            emit projectsDirectoryChanged();
+        }
+        m_recentProjects.clear();
+        for (const QJsonValue &project : jsonObj["recentProjects"].toArray())
+            m_recentProjects << project.toString();
         file.close();
     }
 }

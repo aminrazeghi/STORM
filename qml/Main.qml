@@ -38,7 +38,8 @@ ApplicationWindow {
         onImportStlRequested: function(path) {
             ReadSTL.read(workspaceArea.vtkViewport, path)
         }
-        onNewProjectRequested: newProjectDialog.open()
+        onNewProjectRequested: welcomeScreen.show()
+        onWelcomeRequested: welcomeScreen.show()
     }
 
     SplitView {
@@ -106,8 +107,23 @@ ApplicationWindow {
         }
     }
 
-    NewProjectDialog {
-        id: newProjectDialog
+    WelcomeScreen {
+        id: welcomeScreen
+        anchors.fill: parent
+    }
+
+    // After a moment, for the view to show what just changed
+    Timer {
+        id: previewTimer
+        interval: 400
+        onTriggered: {
+            const viewport = workspaceArea.vtkViewport
+            const path = ProjectManager.previewImagePath()
+            if (path === "" || viewport.width <= 0 || viewport.height <= 0)
+                return
+            viewport.grabToImage(function(result) { result.saveToFile(path) },
+                                 Qt.size(480, Math.round(480 * viewport.height / viewport.width)))
+        }
     }
 
     ErrorDialog {
@@ -126,7 +142,12 @@ ApplicationWindow {
             errorDialog.open();
         }
         // Includes a new project, which has any STLs imported before it existed
+        function onProjectSaved() {
+            previewTimer.restart()
+        }
         function onProjectOpened() {
+            previewTimer.stop()
+            welcomeScreen.visible = false
             workspaceArea.vtkViewport.clearActors()
             for (const path of ProjectManager.geometryFiles())
                 workspaceArea.vtkViewport.showProjectStl(path)
@@ -166,6 +187,9 @@ ApplicationWindow {
             if (mainWindow.hideGeometryWithMesh)
                 workspaceArea.vtkViewport.setGeometryVisible(false)
             mainWindow.hideGeometryWithMesh = false
+            // The save that came with generating it happened before it appeared
+            if (ProjectManager.hasProject)
+                previewTimer.restart()
         }
         function onMeshUnloaded() {
             propertiesPanel.meshInfo = null

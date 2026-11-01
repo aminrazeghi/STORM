@@ -9,6 +9,7 @@ import ReadSTL
 MenuBar {
     signal importStlRequested(string path)
     signal newProjectRequested()
+    signal welcomeRequested()
 
     background: Rectangle {
         color: Style.panelColor
@@ -118,16 +119,20 @@ MenuBar {
         }
         ShortcutMenuItem {
             hint: "Ctrl+S"
-            text: qsTr("&Save Project")
+            text: qsTr("&Save")
             icon.name: "document-save"
             enabled: ProjectManager.hasProject
             onTriggered: ProjectManager.saveProject()
         }
         MenuItem {
-            text: qsTr("Save Project &As…")
+            text: qsTr("Save &As…")
             icon.name: "document-save-as"
             enabled: ProjectManager.hasProject
             onTriggered: saveProjectAsDialog.open()
+        }
+        MenuItem {
+            text: qsTr("&Welcome Screen")
+            onTriggered: welcomeRequested()
         }
         MenuSeparator {
             contentItem: Rectangle {

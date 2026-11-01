@@ -1,4 +1,5 @@
 #include "ProjectManager.h"
+#include "ConfigManager.h"
 #include "Logger.h"
 #include "cfdengine/FoamVariant.h"
 
@@ -29,6 +30,10 @@ QString ProjectManager::caseDirectory() const {
     if (m_filePath.isEmpty() || m_case.caseDirectory.isEmpty())
         return {};
     return QDir::cleanPath(QFileInfo(m_filePath).absoluteDir().filePath(m_case.caseDirectory));
+}
+
+QString ProjectManager::previewImagePath() const {
+    return m_filePath.isEmpty() ? QString() : QFileInfo(m_filePath).absoluteDir().filePath(QLatin1String(kProjectPreviewFile));
 }
 
 bool ProjectManager::hasCase() const {

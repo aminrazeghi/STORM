@@ -1,6 +1,7 @@
 #include "ConfigManager.h"
 #include "FakeFoamInstall.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -51,6 +52,55 @@ protected:
   QTemporaryDir m_home;
   QByteArray m_previousHome;
 };
+
+TEST_F(ConfigManagerTest, ProjectsDirectoryDefaultsUnderHomeAndIsSaved) {
+  useHomeWithInstalls({});
+  ConfigManager config;
+  EXPECT_EQ(config.projectsDirectory(), m_home.filePath("Ryujin-Projects"));
+  EXPECT_FALSE(QDir(config.projectsDirectory()).exists());
+  EXPECT_TRUE(config.ensureProjectsDirectory());
+  EXPECT_TRUE(QDir(config.projectsDirectory()).exists());
+
+  config.setProjectsDirectory(m_home.filePath("elsewhere/"));
+  ConfigManager reopened;
+  EXPECT_EQ(reopened.projectsDirectory(), m_home.filePath("elsewhere"));
+  reopened.setProjectsDirectory("  ");
+  EXPECT_EQ(reopened.projectsDirectory(), m_home.filePath("Ryujin-Projects"));
+}
+
+TEST_F(ConfigManagerTest, PreviousProjectsAreFoundOrRememberedNewestFirstWithTheirScreenshots) {
+  useHomeWithInstalls({});
+  ConfigManager config;
+  const auto touch = [](const QString &path, qint64 secondsAgo) {
+    QDir().mkpath(QFileInfo(path).path());
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("{}");
+    file.setFileTime(QDateTime::currentDateTime().addSecs(-secondsAgo), QFileDevice::FileModificationTime);
+  };
+  EXPECT_TRUE(config.previousProjects().isEmpty());
+
+  // Found in the folder, by the layout newProject makes; nothing else counts
+  const QString found = config.projectsDirectory() + "/found/found.foam";
+  touch(found, 100);
+  touch(config.projectsDirectory() + "/other/different.foam", 50);
+  // Remembered, from elsewhere, and newer
+  const QString remembered = m_home.filePath("away/thing/thing.foam");
+  touch(remembered, 10);
+  touch(m_home.filePath("away/thing/preview.png"), 10);
+  config.addRecentProject(remembered);
+  const QString gone = m_home.filePath("away/gone.foam");
+  config.addRecentProject(gone);
+
+  const QVariantList projects = ConfigManager().previousProjects();
+  ASSERT_EQ(projects.size(), 2);
+  EXPECT_EQ(projects[0].toMap()["file"].toString(), remembered);
+  EXPECT_EQ(projects[0].toMap()["name"].toString(), QStringLiteral("thing"));
+  EXPECT_TRUE(projects[0].toMap()["preview"].toString().endsWith("away/thing/preview.png"));
+  EXPECT_TRUE(projects[0].toMap()["preview"].toString().startsWith("file:"));
+  EXPECT_EQ(projects[1].toMap()["file"].toString(), found);
+  EXPECT_TRUE(projects[1].toMap()["preview"].toString().isEmpty());
+}
 
 TEST_F(ConfigManagerTest, MigratesLegacyStormConfig) {
   writeConfig(m_configRoot.path() + "/STORM", "nord");

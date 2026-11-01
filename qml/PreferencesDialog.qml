@@ -85,6 +85,17 @@ Window {
                     opacity: parent.checked ? 0.3 : 1.0
                 }
             }
+            TabButton {
+                text: qsTr("Projects")
+                contentItem: Text {
+                    text: parent.text; font: parent.font; color: Style.textColor
+                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    color: parent.checked ? Style.highlightColor : Style.panelColor
+                    opacity: parent.checked ? 0.3 : 1.0
+                }
+            }
         }
 
         StackLayout {
@@ -599,6 +610,14 @@ Window {
                         }
                     }
                 }
+            }
+
+            // ── Projects tab ──────────────────────────────────────────────
+            ColumnLayout {
+                spacing: 8
+                Label { text: qsTr("New projects are created in:"); color: Style.textColor; font.pixelSize: 11 }
+                ProjectsFolderField { Layout.fillWidth: true }
+                Item { Layout.fillHeight: true }
             }
         }
 

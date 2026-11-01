@@ -105,12 +105,12 @@ ApplicationWindow  (title: "Ryujin — <projectName> [•]")
 │       ├── WorkspaceArea: VTK viewport + overlay toolbar
 │       └── Console: collapsible log, bound to ShellRunner.output
 ├── ViewportMenu (in WorkspaceArea): right click in the viewport
-├── NewProjectDialog: name and location for File → New Project
+├── WelcomeScreen: covers the rest at start, and for File → New Project and File → Welcome Screen
 ├── OverwriteDialog: confirms replacing a generated file edited outside Ryujin
 └── ErrorDialog: shows ProjectManager and ConfigManager errors
 ```
 
-The app opens directly into this layout with no project loaded; there is no welcome screen. Solver selection is not in the UI yet: `NewProjectDialog` passes a fixed `simpleFoam`. Other components are `PreferencesDialog` (theme, OpenFOAM, and ParaView settings) and `AboutDialog`. `TreeItem.qml` is unused.
+The app opens on `WelcomeScreen`, which is laid over this layout rather than hiding it, so the viewport keeps rendering and can be captured. It names a new project, created in `ConfigManager.projectsDirectory`, lists previous projects with their screenshots, and goes away when a project opens. Solver selection is not in the UI yet: `WelcomeScreen` passes a fixed `simpleFoam`. Other components are `PreferencesDialog` (theme, OpenFOAM, and ParaView settings) and `AboutDialog`. `TreeItem.qml` is unused.
 
 The viewport toolbar (wireframe toggle and camera presets) is a transparent overlay at the bottom of the viewport, and `ViewGizmo` is one at the top right. The overlay `Item` passes pointer events through to VTK; only its `ToolButton` children take clicks.
 
@@ -121,6 +121,7 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
 ```
 <location>/<name>/
 ├── <name>.foam     Metadata (JSON)
+├── preview.png     Screenshot of the viewport, taken after each save and when a mesh appears
 ├── geometry/       Copies of imported STL files
 └── case/           OpenFOAM case: 0/, constant/, system/, logs/, empty case.foam marker
 ```
@@ -159,7 +160,8 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
 
 ### ConfigManager (`src/ConfigManager.h/cpp`)
 
-- **Persisted** to `~/.config/Ryujin/config.json`: `theme`, `openFoamPath`, `paraviewPath`. If that file is missing, `~/.config/STORM/config.json` is copied over once and the old file is left in place. The constructor loads the file, and the setters save automatically, so QML does not need to call `save()` or `load()`.
+- **Persisted** to `~/.config/Ryujin/config.json`: `theme`, `openFoamPath`, `paraviewPath`, `projectsDirectory` (default `~/Ryujin-Projects`, created when first needed), and `recentProjects`. If that file is missing, `~/.config/STORM/config.json` is copied over once and the old file is left in place. The constructor loads the file, and the setters save automatically, so QML does not need to call `save()` or `load()`.
+- **Previous projects**: `previousProjects()` merges projects opened or saved anywhere (`Application.cpp` connects `ProjectManager` to `addRecentProject`) with `<projectsDirectory>/<name>/<name>.foam`, leaving out what no longer exists, newest first.
 - **Detection** (constructor): lists `/usr/lib/openfoam/openfoam*`, `~/OpenFOAM/OpenFOAM-v*`, and `~/OpenFOAM/OpenFOAM-[0-9]*` installs that have `etc/bashrc`, newest first with ESI before Foundation, in `openFoamPaths` (not persisted). The first is the default. It also looks for `paraview` on `PATH`. There is no install or download logic.
 - **Shipped or installed**: `shippedOpenFoamPath` is found at run time (`<app>/../openfoam`, `<app>/OpenFOAM-v*` on Windows, or `RYUJIN_SHIPPED_OPENFOAM`) and never saved, as an AppImage moves on each run. `useShippedOpenFoam` is saved and defaults to true. `activeOpenFoamPath` is what `FoamJobRunner` runs: the shipped one if chosen and present, else `openFoamPath`. Developer builds have no shipped OpenFOAM, so they use the installed one. Windows only uses the shipped one (`installedOpenFoamAllowed`), and skips detection.
 - **`openFoamPath`** is the installed choice, and always holds an `etc/bashrc` path; the setter converts an install directory.
@@ -269,7 +271,8 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 
 ### Working
 
-- Creating projects with an OpenFOAM case skeleton (`File → New Project`), and opening, saving, and "Save As" for `.foam` files.
+- A welcome screen at start and from `File → Welcome Screen`: a new project by name in a configurable folder (default `~/Ryujin-Projects`), and previous projects shown with a screenshot of their view.
+- Creating projects with an OpenFOAM case skeleton (`File → New Project` goes to the welcome screen), and opening, saving, and "Save As" for `.foam` files.
 - Running an OpenFOAM program in a case with job states, cancellation, a log file, and Console output. `Tools → Check OpenFOAM` runs `blockMesh -help` this way.
 - STL import into the project's `geometry/` folder, reloaded on open, with Console logging, and the Geometry tab's actor list (show, hide, remove).
 - `snappyHexMesh` around the project's STLs, with surface checks, refinement levels, feature edges, a refinement box, layers, location in mesh, and warnings for meshes that passed but are wrong. It runs in one go or step by step with each step's mesh displayable, on one or several MPI processes, with the mesh reconstructed or left decomposed.
@@ -285,7 +288,7 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 
 ### Stubbed or incomplete
 
-- **Solver selection**: `NewProjectDialog` always passes `simpleFoam`.
+- **Solver selection**: `WelcomeScreen` always passes `simpleFoam`.
 - **Meshing**: the `checkMesh` report is not saved. `Check` does not say when the mesh on disk is older than the settings shown.
 - **Older projects**: `.foam` files without `caseDirectory` have no way to get a case.
 - **Panels**: only the Geometry, HexMesh, and Mesh tabs have real content. General, Models, Materials, and Boundaries show placeholder text or a prompt to select a section.

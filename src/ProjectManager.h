@@ -30,6 +30,8 @@ public:
     QString solver()      const { return m_case.solver; }
     // Absolute path of the project's OpenFOAM case; empty if it has none
     QString caseDirectory() const;
+    // Where a screenshot of the project belongs; empty with no project open
+    Q_INVOKABLE QString previewImagePath() const;
     bool    hasCase()     const;
     const CaseModel &caseModel() const { return m_case; }
 

@@ -110,7 +110,11 @@ void Application::registerQmlTypes() {
       [](QQmlEngine *engine, QJSEngine *scriptEngine) -> QObject * {
         Q_UNUSED(engine)
         Q_UNUSED(scriptEngine)
-        return new ConfigManager();
+        auto *config = new ConfigManager();
+        const auto remember = [config] { config->addRecentProject(ProjectManager::instance().filePath()); };
+        QObject::connect(&ProjectManager::instance(), &ProjectManager::projectOpened, config, remember);
+        QObject::connect(&ProjectManager::instance(), &ProjectManager::projectSaved, config, remember);
+        return config;
       });
   qmlRegisterSingletonType<ReadSTL>(
       "ReadSTL", 1, 0, "ReadSTL",

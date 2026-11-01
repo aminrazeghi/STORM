@@ -10,6 +10,10 @@
 #include <QJsonObject>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantList>
+
+// Beside a project's .foam file: what its 3D view looked like when last saved
+inline constexpr char kProjectPreviewFile[] = "preview.png";
 
 class ConfigManager : public QObject
 {
@@ -26,6 +30,8 @@ class ConfigManager : public QObject
     // The one in use: the shipped one if chosen and present, else openFoamPath
     Q_PROPERTY(QString activeOpenFoamPath READ activeOpenFoamPath NOTIFY activeOpenFoamPathChanged)
     Q_PROPERTY(QString paraviewPath READ paraviewPath WRITE setParaviewPath NOTIFY paraviewPathChanged)
+    // Where new projects go. An empty value goes back to the default, ~/Ryujin-Projects
+    Q_PROPERTY(QString projectsDirectory READ projectsDirectory WRITE setProjectsDirectory NOTIFY projectsDirectoryChanged)
 
 public:
     explicit ConfigManager(QObject *parent = nullptr);
@@ -49,6 +55,17 @@ public:
     QString paraviewPath() const;
     void setParaviewPath(const QString &paraviewPath);
 
+    QString projectsDirectory() const { return m_projectsDirectory; }
+    void setProjectsDirectory(const QString &directory);
+    // Creates it if it is missing. False if it cannot be
+    Q_INVOKABLE bool ensureProjectsDirectory() const;
+    // Remembers a project opened or saved, wherever it is
+    Q_INVOKABLE void addRecentProject(const QString &filePath);
+    // Newest first, as {name, file, preview (a URL, empty if there is no screenshot),
+    // modified}: remembered projects that still exist, and any
+    // <projectsDirectory>/<name>/<name>.foam
+    Q_INVOKABLE QVariantList previousProjects() const;
+
     Q_INVOKABLE void save();
     Q_INVOKABLE void load();
     // Why this installation cannot be used, or an empty string if it can
@@ -64,6 +81,7 @@ signals:
     void activeOpenFoamPathChanged();
     void openFoamPathsChanged();
     void paraviewPathChanged();
+    void projectsDirectoryChanged();
     void openFoamPathValidationFailed(const QString &error);
 
 private:
@@ -73,6 +91,8 @@ private:
     bool m_useShippedOpenFoam = true;
     QStringList m_openFoamPaths;
     QString m_paraviewPath;
+    QString m_projectsDirectory;
+    QStringList m_recentProjects;
     QString m_configFilePath;
 
     void init();
