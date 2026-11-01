@@ -5,6 +5,7 @@
 #include "FoamJobRunner.h"
 #include "FoamVariant.h"
 #include "ProjectManager.h"
+#include "StlFile.h"
 
 #include <QDir>
 #include <QFile>
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -161,6 +163,7 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   // A viewport reports an STL's bounds before the project has stored the file
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::snappyChanged);
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::snappySurfacesChanged);
+  connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::stlPatchesChanged);
 }
 
 QVariantMap MeshWorkflow::domain() const {
@@ -388,6 +391,210 @@ QStringList MeshWorkflow::surfaceNames(const QStringList &stlFiles, const BlockM
   return names;
 }
 
+QVariantList MeshWorkflow::stlPatches() const {
+  QVariantList list;
+  const auto &byStl = m_project->caseModel().stlPatches;
+  for (auto it = byStl.cbegin(); it != byStl.cend(); ++it) {
+    for (const StlPatch &patch : it.value())
+      list.append(QVariantMap{{QStringLiteral("stl"), it.key()},
+                              {QStringLiteral("name"), patch.name},
+                              {QStringLiteral("type"), patch.type},
+                              {QStringLiteral("parts"), patch.parts},
+                              {QStringLiteral("rest"), patch.rest}});
+  }
+  return list;
+}
+
+QString MeshWorkflow::stlPatchType(const QString &name) const {
+  return StlPatch::typeFromName(name);
+}
+
+bool MeshWorkflow::writeTriSurface(const QString &file, const QString &surface, const QVector<StlPatch> &patches, QString *error) {
+  QDir caseDirectory(m_project->caseDirectory());
+  if (!caseDirectory.mkpath(kTriSurface)) {
+    *error = tr("Cannot create %1").arg(caseDirectory.filePath(kTriSurface));
+    return false;
+  }
+  const QString copy = caseDirectory.filePath(kTriSurface + QLatin1Char('/') + surface + QStringLiteral(".stl"));
+  if (!patches.isEmpty())
+    return writeStlWithPatches(file, copy, patches, error);
+  QFile::remove(copy);
+  if (!QFile::copy(file, copy)) {
+    *error = tr("Cannot copy %1 into the case.").arg(file);
+    return false;
+  }
+  return true;
+}
+
+QString MeshWorkflow::stlPatchNameProblem(const QString &id, const QString &name, const QVector<StlPatch> &others) const {
+  static const QRegularExpression valid(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+  if (!valid.match(name).hasMatch())
+    return tr("\"%1\" cannot name a patch: use letters, digits, and _, starting with a letter or _.").arg(name);
+  const CaseModel &model = m_project->caseModel();
+  // Each of these would end up as one patch with what is already of that name
+  if (std::find(model.blockMesh.patches.cbegin(), model.blockMesh.patches.cend(), name) != model.blockMesh.patches.cend())
+    return tr("The block already has a patch named %1.").arg(name);
+  for (const StlPatch &patch : others) {
+    if (patch.name == name)
+      return tr("%1 already has a patch named %2.").arg(id, name);
+  }
+  for (auto it = model.stlPatches.cbegin(); it != model.stlPatches.cend(); ++it) {
+    if (it.key() == id)
+      continue;
+    for (const StlPatch &patch : it.value()) {
+      if (patch.name == name)
+        return tr("%1 already has a patch named %2.").arg(it.key(), name);
+    }
+  }
+  const QStringList files = m_project->geometryFiles();
+  const QStringList names = surfaceNames(files, model.blockMesh);
+  const QString file = stlFile(id);
+  for (int i = 0; i < files.size(); ++i) {
+    if (names[i] == name && files[i] != file)
+      return tr("%1 is the name of another STL's surface.").arg(name);
+  }
+  return {};
+}
+
+QVector<StlPatch> MeshWorkflow::withRest(const QString &id, const QVector<StlPatch> &patches) const {
+  QVector<StlPatch> result;
+  StlPatch rest;
+  rest.rest = true;
+  rest.type = QStringLiteral("wall");
+  QStringList taken;
+  for (const StlPatch &patch : patches) {
+    if (patch.rest) {
+      rest.name = patch.name;
+      rest.type = patch.type;
+    } else if (!patch.parts.isEmpty()) {
+      result.append(patch);
+      taken += patch.parts;
+    }
+  }
+  // With no patches of its own, the STL goes back to being its parts
+  if (result.isEmpty())
+    return {};
+  const QString file = stlFile(id);
+  for (const QString &part : stlPartNames(file)) {
+    if (!taken.contains(part))
+      rest.parts << part;
+  }
+  if (rest.parts.isEmpty())
+    return result;
+  if (rest.name.isEmpty()) {
+    const QStringList files = m_project->geometryFiles();
+    const int index = files.indexOf(file);
+    const QString base = (index >= 0 ? surfaceNames(files, m_project->caseModel().blockMesh)[index] : id) + QStringLiteral("_rest");
+    rest.name = base;
+    for (int number = 2; !stlPatchNameProblem(id, rest.name, result).isEmpty(); ++number)
+      rest.name = base + QLatin1Char('_') + QString::number(number);
+  }
+  result.append(rest);
+  return result;
+}
+
+bool MeshWorkflow::replaceStlPatches(const QString &id, const QVector<StlPatch> &patches) {
+  const QStringList files = m_project->geometryFiles();
+  const int index = files.indexOf(stlFile(id));
+  if (index < 0)
+    return false;
+  const QVector<StlPatch> complete = withRest(id, patches);
+  QString error;
+  if (!writeTriSurface(files[index], surfaceNames(files, m_project->caseModel().blockMesh)[index], complete, &error)) {
+    emit errorOccurred(error);
+    return false;
+  }
+  m_project->setStlPatches(id, complete);
+  m_project->saveProject();
+  emit stlPatchesChanged();
+  return true;
+}
+
+bool MeshWorkflow::createStlPatch(const QString &id, const QString &name, const QStringList &parts) {
+  if (isBusy() || !m_project->hasCase())
+    return false;
+  const auto refuse = [this](const QString &message) {
+    emit errorOccurred(message);
+    return false;
+  };
+  const QString file = stlFile(id);
+  if (file.isEmpty())
+    return refuse(tr("The project has no STL named %1.").arg(id));
+  if (parts.isEmpty())
+    return refuse(tr("Select the surfaces for the patch first."));
+  if (const QString problem = stlPatchNameProblem(id, name, {}); !problem.isEmpty())
+    return refuse(problem);
+  const QStringList inFile = stlPartNames(file);
+  for (const QString &part : parts) {
+    if (!inFile.contains(part))
+      return refuse(tr("%1 has no part named %2.").arg(id, part));
+  }
+
+  QVector<StlPatch> patches = m_project->caseModel().stlPatches.value(id);
+  for (StlPatch &patch : patches) {
+    for (const QString &part : parts)
+      patch.parts.removeAll(part);
+  }
+  const auto existing = std::find_if(patches.begin(), patches.end(), [&name](const StlPatch &patch) { return patch.name == name; });
+  if (existing != patches.end()) {
+    existing->parts += parts;
+  } else {
+    StlPatch patch;
+    patch.name = name;
+    patch.type = StlPatch::typeFromName(name);
+    patch.parts = parts;
+    patches.append(patch);
+  }
+  return replaceStlPatches(id, patches);
+}
+
+bool MeshWorkflow::renameStlPatch(const QString &id, const QString &name, const QString &newName) {
+  if (isBusy() || !m_project->hasCase())
+    return false;
+  if (name == newName)
+    return true;
+  QVector<StlPatch> patches = m_project->caseModel().stlPatches.value(id);
+  QVector<StlPatch> others = patches;
+  others.removeIf([&name](const StlPatch &patch) { return patch.name == name; });
+  if (others.size() == patches.size())
+    return false;
+  if (const QString problem = stlPatchNameProblem(id, newName, others); !problem.isEmpty()) {
+    emit errorOccurred(problem);
+    return false;
+  }
+  for (StlPatch &patch : patches) {
+    if (patch.name != name)
+      continue;
+    patch.name = newName;
+    if (const QString type = StlPatch::typeFromName(newName); type != QLatin1String("patch"))
+      patch.type = type;
+  }
+  return replaceStlPatches(id, patches);
+}
+
+void MeshWorkflow::setStlPatchType(const QString &id, const QString &name, const QString &type) {
+  if (isBusy() || !m_project->hasCase())
+    return;
+  if (!StlPatch::types().contains(type)) {
+    emit errorOccurred(tr("%1 is not a patch type.").arg(type));
+    return;
+  }
+  QVector<StlPatch> patches = m_project->caseModel().stlPatches.value(id);
+  for (StlPatch &patch : patches) {
+    if (patch.name == name)
+      patch.type = type;
+  }
+  replaceStlPatches(id, patches);
+}
+
+void MeshWorkflow::removeStlPatch(const QString &id, const QString &name) {
+  if (isBusy() || !m_project->hasCase())
+    return;
+  QVector<StlPatch> patches = m_project->caseModel().stlPatches.value(id);
+  if (patches.removeIf([&name](const StlPatch &patch) { return patch.name == name && !patch.rest; }) > 0)
+    replaceStlPatches(id, patches);
+}
+
 QVariantList MeshWorkflow::snappySurfaces() const {
   const QStringList files = m_project->geometryFiles();
   const QStringList names = surfaceNames(files, m_project->caseModel().blockMesh);
@@ -408,6 +615,12 @@ QString MeshWorkflow::snappyBlockedReason() const {
   const CaseModel &model = m_project->caseModel();
   if (m_project->geometryFiles().isEmpty())
     return tr("snappyHexMesh needs an STL stored in the project.");
+  for (auto it = model.stlPatches.cbegin(); it != model.stlPatches.cend(); ++it) {
+    for (const StlPatch &patch : it.value()) {
+      if (std::find(model.blockMesh.patches.cbegin(), model.blockMesh.patches.cend(), patch.name) != model.blockMesh.patches.cend())
+        return tr("The block and %1 both have a patch named %2. Rename one.").arg(it.key(), patch.name);
+    }
+  }
   return model.snappy.validationError(model.blockMesh);
 }
 
@@ -719,10 +932,13 @@ bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
   const QStringList files = m_project->geometryFiles();
   const QStringList names = surfaceNames(files, model.blockMesh);
   const auto variant = IFoamVariant::create(FoamEnvironment::Variant::Esi);
+  QMap<QString, QVector<StlPatch>> patches;
+  for (int i = 0; i < files.size(); ++i)
+    patches[names[i]] = model.stlPatches.value(QFileInfo(files[i]).completeBaseName());
 
   QVector<std::pair<QString, QByteArray>> dictionaries = {
       {kBlockMeshDict, renderBlockMeshDict(model.blockMesh)},
-      {kSnappyHexMeshDict, renderSnappyHexMeshDict(model.snappy, model.blockMesh, names, stage)},
+      {kSnappyHexMeshDict, renderSnappyHexMeshDict(model.snappy, model.blockMesh, names, stage, patches)},
       {variant->featureExtractDict(), renderSurfaceFeatureExtractDict(names)}};
   if (model.snappy.processors > 1)
     dictionaries.append({kDecomposeParDict, renderDecomposeParDict(model.snappy.processors, model.blockMesh)});
@@ -753,15 +969,9 @@ bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
     return false;
 
   // geometry/ holds the originals, so these are always replaced
-  if (!caseDirectory.mkpath(kTriSurface)) {
-    emit errorOccurred(tr("Cannot create %1").arg(caseDirectory.filePath(kTriSurface)));
-    return false;
-  }
   for (int i = 0; i < files.size(); ++i) {
-    const QString copy = caseDirectory.filePath(kTriSurface + QLatin1Char('/') + names[i] + QStringLiteral(".stl"));
-    QFile::remove(copy);
-    if (!QFile::copy(files[i], copy)) {
-      emit errorOccurred(tr("Cannot copy %1 into the case.").arg(files[i]));
+    if (!writeTriSurface(files[i], names[i], patches[names[i]], &error)) {
+      emit errorOccurred(error);
       return false;
     }
   }
@@ -969,24 +1179,40 @@ void MeshWorkflow::finishSnappy() {
   m_meshWarnings.clear();
 
   // These all exit 0 with a mesh that passes checkMesh
-  QStringList untouched;
-  for (const QString &name : surfaceNames(m_project->geometryFiles(), domain)) {
+  QStringList untouched, emptyPatches;
+  const QStringList files = m_project->geometryFiles();
+  const QStringList names = surfaceNames(files, domain);
+  for (int i = 0; i < files.size(); ++i) {
+    const QString &name = names[i];
     bool hasFaces = false;
     // An STL with several solids gives a patch per solid, name_solid
     for (auto it = patches.cbegin(); it != patches.cend(); ++it)
       hasFaces = hasFaces || ((it.key() == name || it.key().startsWith(name + QLatin1Char('_'))) && it.value() > 0);
-    if (!hasFaces)
+    // Except for the ones named as patches
+    QStringList missing;
+    for (const StlPatch &patch : m_project->caseModel().stlPatches.value(QFileInfo(files[i]).completeBaseName())) {
+      if (patches.value(patch.name) > 0)
+        hasFaces = true;
+      else
+        missing << patch.name;
+    }
+    if (hasFaces)
+      emptyPatches += missing;
+    else
       untouched << name;
   }
   if (!untouched.isEmpty())
     m_meshWarnings << tr("The mesh has no faces on %1: the STL may be outside the domain, or smaller than the cells.")
                           .arg(untouched.join(QStringLiteral(", ")));
+  if (!emptyPatches.isEmpty())
+    m_meshWarnings << tr("The mesh has no faces on patch %1: it may be smaller than the cells. Refine it, or it cannot take a boundary condition.")
+                          .arg(emptyPatches.join(QStringLiteral(", ")));
   bool hasOuterFaces = false;
   for (const QString &patch : domain.patches)
     hasOuterFaces = hasOuterFaces || patches.value(patch) > 0;
-  if (!hasOuterFaces)
-    m_meshWarnings << tr("The mesh has no faces on the domain's boundary: it fills the inside of the STL. "
-                         "For a flow around it, move the location in mesh outside the STL.");
+  // if (!hasOuterFaces)
+  //   m_meshWarnings << tr("The mesh has no faces on the domain's boundary: it fills the inside of the STL. "
+  //                        "For a flow around it, move the location in mesh outside the STL.");
   for (auto it = m_surfaceReports.cbegin(); it != m_surfaceReports.cend(); ++it) {
     if (it.value().value(QStringLiteral("complete")).toBool() && !it.value().value(QStringLiteral("closed")).toBool())
       m_meshWarnings << tr("%1 is not closed, so the mesh can leak through it. Check that both sides are as expected.").arg(it.key());
@@ -1290,15 +1516,8 @@ void MeshWorkflow::finishStlJob(Step step) {
     // It exits 0 and writes nothing when no edge is sharp enough
     QStringList solids;
     QFile split(caseDirectory.filePath(kStlSplitOutput));
-    if (split.open(QIODevice::ReadOnly)) {
-      while (!split.atEnd()) {
-        const QByteArray line = split.readLine().trimmed();
-        // A part whose triangles are not together in the file has a block per run of
-        // them, under the same name
-        if (const QString name = QString::fromUtf8(line.mid(6)); line.startsWith("solid ") && !solids.contains(name))
-          solids << name;
-      }
-      split.close();
+    if (split.exists()) {
+      solids = stlPartNames(split.fileName());
       // Seen on v2606: it logs a region for each of 8 lone triangles, exits 0, and
       // writes them as one solid
       QFile log(m_runner->logFilePath());
@@ -1308,6 +1527,12 @@ void MeshWorkflow::finishStlJob(Step step) {
                     .arg(created).arg(solids.size()).arg(m_stlJobId);
       else
         replaceStl(split.fileName(), &error);
+      // New parts: the patches were made of the old ones
+      if (error.isEmpty() && m_project->caseModel().stlPatches.contains(m_stlJobId)) {
+        m_project->setStlPatches(m_stlJobId, {});
+        m_project->saveProject();
+        emit stlPatchesChanged();
+      }
     }
     if (error.isEmpty())
       emit stlSplit(m_stlJobId, solids);
@@ -1378,6 +1603,13 @@ void MeshWorkflow::onProjectOpened() {
   emit autosizePercentChanged();
   emit availabilityChanged();
   emit snappySurfacesChanged();
+  // A project from before the rest was kept
+  const auto &patchesByStl = m_project->caseModel().stlPatches;
+  for (const QString &id : patchesByStl.keys()) {
+    if (const QVector<StlPatch> complete = withRest(id, patchesByStl.value(id)); !stlFile(id).isEmpty() && complete != patchesByStl.value(id))
+      m_project->setStlPatches(id, complete);
+  }
+  emit stlPatchesChanged();
   m_shownMeshView = kViewCurrent;
   if (hasMesh())
     emit meshReady(m_project->caseDirectory());

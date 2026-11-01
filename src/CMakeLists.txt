@@ -32,6 +32,8 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SurfaceCheckReport.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CheckMeshReport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SurfaceCheckReport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/StlFile.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/StlFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.cpp
 )

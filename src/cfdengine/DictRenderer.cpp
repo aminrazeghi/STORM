@@ -83,7 +83,7 @@ addLayers       {{ addLayers }};
 
 geometry
 {
-{% for surface in surfaces %}    {{ surface }}.stl { type triSurfaceMesh; name {{ surface }}; }
+{% for surface in surfaces %}    {{ surface.name }}.stl { type triSurfaceMesh; name {{ surface.name }};{% if length(surface.patches) > 0 %} regions { {% for patch in surface.patches %}{{ patch.name }} { name {{ patch.name }}; } {% endfor %}}{% endif %} }
 {% endfor %}{% if hasRegion %}    refinementBox { type box; min ({{ regionMin }}); max ({{ regionMax }}); }
 {% endif %}}
 
@@ -97,12 +97,12 @@ castellatedMeshControls
 
     features
     (
-{% for surface in surfaces %}        { file "{{ surface }}.eMesh"; level {{ featureLevel }}; }
+{% for surface in surfaces %}        { file "{{ surface.name }}.eMesh"; level {{ featureLevel }}; }
 {% endfor %}    );
 
     refinementSurfaces
     {
-{% for surface in surfaces %}        {{ surface }} { level ({{ levelMin }} {{ levelMax }}); patchInfo { type wall; } }
+{% for surface in surfaces %}        {{ surface.name }} { level ({{ levelMin }} {{ levelMax }}); patchInfo { type wall; }{% if length(surface.patches) > 0 %} regions { {% for patch in surface.patches %}{{ patch.name }} { level ({{ levelMin }} {{ levelMax }}); patchInfo { type {{ patch.type }}; } } {% endfor %}}{% endif %} }
 {% endfor %}    }
 
     resolveFeatureAngle 30;
@@ -133,8 +133,9 @@ addLayersControls
     relativeSizes       true;
     layers
     {
-{% for surface in surfaces %}        "{{ surface }}.*" { nSurfaceLayers {{ layers }}; }
-{% endfor %}    }
+{% for surface in surfaces %}        "{{ surface.name }}.*" { nSurfaceLayers {{ layers }}; }
+{% for patch in surface.patches %}        {{ patch.name }} { nSurfaceLayers {{ patch.layers }}; }
+{% endfor %}{% endfor %}    }
     expansionRatio      {{ expansionRatio }};
     finalLayerThickness {{ finalLayerThickness }};
     minThickness        {{ minThickness }};
@@ -270,10 +271,20 @@ QByteArray renderBlockMeshDict(const BlockMeshSettings &settings) {
 }
 
 QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMeshSettings &domain,
-                                   const QStringList &surfaces, SnappyStage stage) {
+                                   const QStringList &surfaces, SnappyStage stage,
+                                   const QMap<QString, QVector<StlPatch>> &patches) {
   inja::json data;
   const bool all = stage == SnappyStage::All;
-  data["surfaces"] = surfaceList(surfaces);
+  data["surfaces"] = inja::json::array();
+  for (const QString &surface : surfaces) {
+    inja::json named = inja::json::array();
+    for (const StlPatch &patch : patches.value(surface))
+      // Only walls get layers
+      named.push_back({{"name", patch.name.toStdString()},
+                       {"type", patch.foamType().toStdString()},
+                       {"layers", patch.foamType() == QLatin1String("wall") ? settings.layers : 0}});
+    data["surfaces"].push_back({{"name", surface.toStdString()}, {"patches", named}});
+  }
   data["castellate"] = all || stage == SnappyStage::Castellate ? "true" : "false";
   data["snap"] = all || stage == SnappyStage::Snap ? "true" : "false";
   data["addLayers"] = (all && settings.addLayers) || stage == SnappyStage::Layers ? "true" : "false";

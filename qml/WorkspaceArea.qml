@@ -33,6 +33,7 @@ Rectangle {
         ViewportMenu {
             id: viewportMenu
             viewport: vtkView
+            onCreatePatchRequested: patchDialog.start()
         }
 
         LocationKeys {
@@ -40,6 +41,20 @@ Rectangle {
             enabled: root.locationKeysEnabled && !viewportMenu.visible
         }
     }
+
+    StlPatchDialog {
+        id: patchDialog
+        viewport: vtkView
+    }
+
+    Shortcut {
+        sequence: "Ctrl+P"
+        enabled: vtkView.selectedParts.length > 0 && !patchDialog.visible
+        onActivated: patchDialog.start()
+    }
+
+    function createPatch() { patchDialog.start() }
+    function renamePatch(patch) { patchDialog.startRename(patch) }
 
     // Beside the viewport, not in it: it takes every key that reaches it, shortcuts
     // included

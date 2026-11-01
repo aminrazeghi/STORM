@@ -1,6 +1,7 @@
 
 #include "VtkViewport.h"
 #include "Logger.h"
+#include "cfdengine/StlFile.h"
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 #include <vtkCallbackCommand.h>
 #include <vtkCamera.h>
 #include <vtkCellArray.h>
+#include <vtkCellPicker.h>
 #include <vtkCellData.h>
 #include <vtkCameraOrientationRepresentation.h>
 #include <vtkCameraOrientationWidget.h>
@@ -57,6 +59,7 @@
 #include <QFileInfo>
 #include <QDir>
 #include <QMap>
+#include <QHash>
 #include <QSet>
 #include <QStringList>
 #include <QVector>
@@ -67,6 +70,12 @@ struct ActorEntry {
   vtkSmartPointer<vtkActor> actor;
   bool visible = true;
   double opacity = 1;
+  // What an STL is made of, and which part each triangle is in. Each triangle has its
+  // own three points in surface, in the same order as its colours.
+  QStringList partNames;
+  std::vector<int> cellPart;
+  vtkSmartPointer<vtkPolyData> surface;
+  vtkSmartPointer<vtkUnsignedCharArray> colors;
 };
 
 struct MyVtkData : vtkObject {
@@ -81,6 +90,11 @@ struct MyVtkData : vtkObject {
   bool meshVisible = true;
   QString meshStyle = QStringLiteral("transparent");
   QSet<QString> hiddenPatches;
+
+  bool partSelection = false;
+  QString selectedStl;
+  QSet<QString> selectedParts;
+  QVariantMap partGroups;
 
   QMap<QString, ActorEntry> actors;
   QMap<vtkActor *, QString> actorToId;
@@ -120,6 +134,37 @@ void setLocationHandleActive(MyVtkData *vtk, int axis, bool active) {
   }
 }
 
+// A colour per patch and per part in no patch, with the selected parts picked out. One
+// part alone stays the actor's colour until it is selected.
+void paintParts(MyVtkData *vtk, const QString &id, const ActorEntry &entry) {
+  if (!entry.colors)
+    return;
+  static const unsigned char kColors[][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}, {229, 192, 123},
+                                             {198, 120, 221}, {86, 182, 194},  {209, 154, 102}, {171, 178, 191}};
+  static const unsigned char kSelected[3] = {255, 255, 0};
+  QHash<QString, int> colorOfPart;
+  int nextColor = 0;
+  for (const QVariant &group : vtk->partGroups.value(id).toList()) {
+    for (const QVariant &part : group.toList())
+      colorOfPart[part.toString()] = nextColor;
+    ++nextColor;
+  }
+  std::vector<const unsigned char *> colorOf(entry.partNames.size());
+  const bool anySelected = vtk->selectedStl == id && !vtk->selectedParts.isEmpty();
+  for (int part = 0; part < entry.partNames.size(); ++part) {
+    const QString &name = entry.partNames[part];
+    const int color = colorOfPart.contains(name) ? colorOfPart[name] : nextColor++;
+    colorOf[part] = anySelected && vtk->selectedParts.contains(name) ? kSelected : kColors[color % 8];
+  }
+  for (size_t cell = 0; cell < entry.cellPart.size(); ++cell) {
+    for (int corner = 0; corner < 3; ++corner)
+      entry.colors->SetTypedTuple(cell * 3 + corner, colorOf[entry.cellPart[cell]]);
+  }
+  entry.colors->Modified();
+  entry.surface->Modified();
+  entry.actor->GetMapper()->SetScalarVisibility(entry.partNames.size() > 1 || anySelected);
+}
+
 // Highlights the actor under a left click, and drags the preview's arrows. Runs on
 // the render thread.
 class MouseInteractorHighLightActor : public vtkInteractorStyleTrackballCamera {
@@ -152,6 +197,14 @@ public:
 
     if (startFaceDrag(picker->GetActor(), clickPos) || startLocationDrag(picker->GetActor(), clickPos))
       return;
+
+    if (Data && Data->partSelection) {
+      SelectionPress[0] = clickPos[0];
+      SelectionPress[1] = clickPos[1];
+      SelectionPressed = true;
+      vtkInteractorStyleTrackballCamera::OnLeftButtonDown();
+      return;
+    }
 
     this->LastPickedActor = picker->GetActor();
     if (this->LastPickedActor) {
@@ -186,6 +239,12 @@ public:
   virtual void OnLeftButtonUp() override {
     if (!Data || (Data->draggedSide < 0 && Data->draggedLocationAxis < 0)) {
       vtkInteractorStyleTrackballCamera::OnLeftButtonUp();
+      // A drag turns the camera; only a click selects
+      const int *position = this->GetInteractor()->GetEventPosition();
+      if (Data && Data->partSelection && SelectionPressed && std::abs(position[0] - SelectionPress[0]) <= 3 &&
+          std::abs(position[1] - SelectionPress[1]) <= 3)
+        selectAt(position);
+      SelectionPressed = false;
       return;
     }
     if (Data->draggedSide >= 0)
@@ -200,8 +259,57 @@ public:
   vtkWeakPointer<MyVtkData> Data;
   std::function<void(int side, double position)> FaceDragged;
   std::function<void(int axis, double position)> LocationDragged;
+  std::function<void(const QString &id, const QStringList &parts)> PartsSelected;
 
 private:
+  void selectAt(const int *position) {
+    const QString previous = Data->selectedStl;
+    const bool adding = this->GetInteractor()->GetControlKey();
+
+    vtkNew<vtkCellPicker> picker;
+    picker->SetTolerance(0.0005);
+    picker->Pick(position[0], position[1], 0, this->GetDefaultRenderer());
+    const QString id = Data->actorToId.value(picker->GetActor());
+    QString name;
+    if (Data->actors.contains(id)) {
+      const ActorEntry &entry = Data->actors[id];
+      const vtkIdType cell = picker->GetCellId();
+      if (cell >= 0 && cell < vtkIdType(entry.cellPart.size()))
+        name = entry.partNames[entry.cellPart[cell]];
+    }
+    if (name.isEmpty()) {
+      // Ctrl is for adding, so a slip past the surface keeps what took a while to pick
+      if (adding)
+        return;
+      Data->selectedStl.clear();
+      Data->selectedParts.clear();
+    } else if (adding && Data->selectedStl == id) {
+      if (!Data->selectedParts.remove(name))
+        Data->selectedParts.insert(name);
+    } else {
+      // A patch belongs to one STL, so another STL starts again
+      Data->selectedStl = id;
+      Data->selectedParts = {name};
+    }
+    if (Data->selectedParts.isEmpty())
+      Data->selectedStl.clear();
+    for (const QString &changed : {previous, id}) {
+      if (Data->actors.contains(changed))
+        paintParts(Data, changed, Data->actors[changed]);
+    }
+    this->GetInteractor()->Render();
+    if (PartsSelected) {
+      QStringList parts;
+      if (Data->actors.contains(Data->selectedStl)) {
+        for (const QString &part : Data->actors[Data->selectedStl].partNames) {
+          if (Data->selectedParts.contains(part))
+            parts << part;
+        }
+      }
+      PartsSelected(Data->selectedStl, parts);
+    }
+  }
+
   bool startFaceDrag(vtkActor *picked, const int *clickPos) {
     if (!Data || !picked)
       return false;
@@ -259,6 +367,8 @@ private:
   double DragValue = 0;
   double DragPixels[2] = {0, 0};
   double DragPixelsSquared = 0;
+  bool SelectionPressed = false;
+  int SelectionPress[2] = {0, 0};
 };
 
 vtkStandardNewMacro(MouseInteractorHighLightActor);
@@ -315,53 +425,48 @@ QVariantMap actorBounds(const MyVtkData *vtk) {
   return all;
 }
 
-// A colour per solid in an STL that has several; one solid stays the actor's colour.
-// By vertex, with each triangle having its own, as colours by cell do not show on a
-// lit surface here.
-void colorBySolid(vtkPolyDataMapper *mapper, vtkPolyData *polyData, const QString &filePath) {
-  vtkDataArray *labels = polyData->GetCellData()->GetScalars();
-  if (!labels || labels->GetRange()[1] < 1) {
-    mapper->ScalarVisibilityOff();
-    return;
-  }
-  // The reader labels each solid block, and one part can have several, under one name
-  QStringList names;
+// Gives an STL's actor its parts, read from the file as the reader labels each solid
+// block and one part can have several, under one name. By vertex, with each triangle
+// having its own, as colours by cell do not show on a lit surface here.
+void setUpParts(MyVtkData *vtk, const QString &id, ActorEntry &entry, vtkPolyData *polyData, const QString &filePath) {
+  entry.partNames.clear();
   QVector<int> partOfBlock;
-  QFile file(filePath);
-  if (file.open(QIODevice::ReadOnly)) {
-    while (!file.atEnd()) {
-      const QByteArray line = file.readLine().trimmed();
-      if (!line.startsWith("solid "))
-        continue;
-      const QString name = QString::fromUtf8(line.mid(6));
-      if (!names.contains(name))
-        names << name;
-      partOfBlock << names.indexOf(name);
-    }
+  for (const QString &name : stlBlockNames(filePath)) {
+    if (!entry.partNames.contains(name))
+      entry.partNames << name;
+    partOfBlock << entry.partNames.indexOf(name);
   }
-  const auto part = [&partOfBlock](int block) { return block < partOfBlock.size() ? partOfBlock[block] : block; };
-  static const unsigned char kColors[][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}, {229, 192, 123},
-                                             {198, 120, 221}, {86, 182, 194},  {209, 154, 102}, {171, 178, 191}};
+  if (entry.partNames.isEmpty())
+    entry.partNames << kUnnamedStlPart;
+  vtkDataArray *labels = polyData->GetCellData()->GetScalars();
+
   vtkNew<vtkPoints> points;
   vtkNew<vtkCellArray> triangles;
-  vtkNew<vtkUnsignedCharArray> colors;
-  colors->SetNumberOfComponents(3);
-  for (vtkIdType cell = 0; cell < polyData->GetNumberOfCells(); ++cell) {
+  const vtkIdType cells = polyData->GetNumberOfCells();
+  entry.cellPart.resize(cells);
+  points->Allocate(cells * 3);
+  for (vtkIdType cell = 0; cell < cells; ++cell) {
+    const int block = labels ? static_cast<int>(labels->GetTuple1(cell)) : 0;
+    entry.cellPart[cell] = block < partOfBlock.size() ? partOfBlock[block] : 0;
     vtkNew<vtkIdList> corners;
     polyData->GetCellPoints(cell, corners);
     triangles->InsertNextCell(corners->GetNumberOfIds());
-    for (vtkIdType corner = 0; corner < corners->GetNumberOfIds(); ++corner) {
+    for (vtkIdType corner = 0; corner < corners->GetNumberOfIds(); ++corner)
       triangles->InsertCellPoint(points->InsertNextPoint(polyData->GetPoint(corners->GetId(corner))));
-      colors->InsertNextTypedTuple(kColors[part(static_cast<int>(labels->GetTuple1(cell))) % 8]);
-    }
   }
-  vtkNew<vtkPolyData> colored;
-  colored->SetPoints(points);
-  colored->SetPolys(triangles);
-  colored->GetPointData()->SetScalars(colors);
-  mapper->SetInputData(colored);
+  entry.colors = vtkSmartPointer<vtkUnsignedCharArray>::New();
+  entry.colors->SetNumberOfComponents(3);
+  entry.colors->SetNumberOfTuples(points->GetNumberOfPoints());
+  entry.surface = vtkSmartPointer<vtkPolyData>::New();
+  entry.surface->SetPoints(points);
+  entry.surface->SetPolys(triangles);
+  entry.surface->GetPointData()->SetScalars(entry.colors);
+
+  auto *mapper = vtkPolyDataMapper::SafeDownCast(entry.actor->GetMapper());
+  mapper->SetInputData(entry.surface);
   mapper->SetColorModeToDirectScalars();
   mapper->SetScalarModeToUsePointData();
+  paintParts(vtk, id, entry);
 }
 
 void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
@@ -565,6 +670,7 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   style->Data = vtk.GetPointer();
   style->FaceDragged = [this](int side, double position) { emit blockFaceDragged(side, position); };
   style->LocationDragged = [this](int axis, double position) { emit locationDragged(axis, position); };
+  style->PartsSelected = [this](const QString &id, const QStringList &parts) { reportPartSelection(id, parts); };
   renderWindow->GetInteractor()->SetInteractorStyle(style);
 
   renderer->SetBackground(colors->GetColor3d("SteelBlue").GetData());
@@ -577,6 +683,57 @@ VtkViewport::VtkViewport(QQuickItem *parent) : QQuickVTKItem(parent) {
   m_cameraTimer->setInterval(16);
   connect(m_cameraTimer, &QTimer::timeout, this,
           &VtkViewport::onCameraTimerTick);
+}
+
+void VtkViewport::reportPartSelection(const QString &id, const QStringList &parts) {
+  // Through the timer: queued calls to a QQuickVTKItem are not delivered
+  QMetaObject::invokeMethod(m_cameraTimer, [this, id, parts] {
+    m_selectedStl = id;
+    m_selectedParts = parts;
+    emit partSelectionChanged();
+  }, Qt::QueuedConnection);
+}
+
+void VtkViewport::setPartSelectionEnabled(bool enabled) {
+  dispatch_async([enabled](vtkRenderWindow *, vtkUserData userData) {
+    if (auto *vtk = MyVtkData::SafeDownCast(userData))
+      vtk->partSelection = enabled;
+  });
+  if (!enabled)
+    clearPartSelection();
+}
+
+void VtkViewport::selectParts(const QString &id, const QStringList &parts) {
+  dispatch_async([this, id, parts](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk)
+      return;
+    const QString previous = vtk->selectedStl;
+    vtk->selectedStl = parts.isEmpty() ? QString() : id;
+    vtk->selectedParts = QSet<QString>(parts.cbegin(), parts.cend());
+    for (const QString &changed : {previous, id}) {
+      if (vtk->actors.contains(changed))
+        paintParts(vtk, changed, vtk->actors[changed]);
+    }
+    renderWindow->Render();
+    reportPartSelection(vtk->selectedStl, parts);
+  });
+}
+
+void VtkViewport::clearPartSelection() {
+  selectParts({}, {});
+}
+
+void VtkViewport::setPartGroups(const QVariantMap &groups) {
+  dispatch_async([groups](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk)
+      return;
+    vtk->partGroups = groups;
+    for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it)
+      paintParts(vtk, it.key(), it.value());
+    renderWindow->Render();
+  });
 }
 
 void VtkViewport::setCameraOrientation(const QVector3D &direction, const QVector3D &up) {
@@ -643,6 +800,9 @@ void VtkViewport::clearActors() {
       vtk->renderer->RemoveActor(entry.actor);
     vtk->actors.clear();
     vtk->actorToId.clear();
+    vtk->selectedStl.clear();
+    vtk->selectedParts.clear();
+    reportPartSelection({}, {});
     renderWindow->Render();
     emit actorListChanged(vtk->actors.keys());
     emit actorBoundsChanged(actorBounds(vtk));
@@ -664,6 +824,12 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
       vtk->actorToId.remove(old);
       vtk->actors.remove(id);
     }
+    // Its parts may not be the same now
+    if (vtk->selectedStl == id) {
+      vtk->selectedStl.clear();
+      vtk->selectedParts.clear();
+      reportPartSelection({}, {});
+    }
 
     vtkNew<vtkSTLReader> reader;
     reader->SetFileName(filePath.toStdString().c_str());
@@ -682,12 +848,11 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
     }
 
     vtkNew<vtkPolyDataMapper> mapper;
-    mapper->SetInputConnection(reader->GetOutputPort());
-    colorBySolid(mapper, polyData, filePath);
 
     vtkNew<vtkActor> actor;
     actor->SetMapper(mapper);
     shown.actor = actor.GetPointer();
+    setUpParts(vtk, id, shown, polyData, filePath);
     vtk->actors[id] = shown;
     applyGeometryDisplay(vtk, vtk->actors[id]);
     vtk->renderer->AddActor(actor);
@@ -720,6 +885,11 @@ void VtkViewport::removeActor(const QString &id) {
     vtk->renderer->RemoveActor(actor);
     vtk->actorToId.remove(actor);
     vtk->actors.remove(id);
+    if (vtk->selectedStl == id) {
+      vtk->selectedStl.clear();
+      vtk->selectedParts.clear();
+      reportPartSelection({}, {});
+    }
     renderWindow->Render();
     emit actorListChanged(vtk->actors.keys());
     emit actorBoundsChanged(actorBounds(vtk));
@@ -755,6 +925,10 @@ void VtkViewport::renameActor(const QString &id, const QString &newId) {
       return;
     vtk->actors[newId] = vtk->actors.take(id);
     vtk->actorToId[vtk->actors[newId].actor.Get()] = newId;
+    if (vtk->selectedStl == id) {
+      vtk->selectedStl = newId;
+      reportPartSelection(newId, vtk->selectedParts.values());
+    }
     emit actorListChanged(vtk->actors.keys());
     emit actorBoundsChanged(actorBounds(vtk));
   });

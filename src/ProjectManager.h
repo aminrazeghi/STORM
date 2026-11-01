@@ -39,6 +39,8 @@ public:
     void setImportedMesh(const ImportedMesh &mesh);
     void setSnappy(const SnappySettings &settings);
     void setMeshMethod(const QString &method);
+    // The patches of an STL, by its base name. An empty list removes them.
+    void setStlPatches(const QString &id, const QVector<StlPatch> &patches);
     void recordGeneratedFile(const QString &relativePath, const QString &hash);
 
     // Copies an imported STL into <project>/geometry and lists it in the project

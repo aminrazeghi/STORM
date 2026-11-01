@@ -11,6 +11,8 @@ Rectangle {
 
     property string currentTab: ""
     property var vtkViewport: null
+    signal createPatchRequested()
+    signal renamePatchRequested(var patch)
     property alias meshInfo: meshPanel.meshInfo
     readonly property alias snappyShowing: meshPanel.snappyShowing
 
@@ -33,6 +35,12 @@ Rectangle {
         id: stlMenu
         actorModel: actorModel
         viewport: root.vtkViewport
+    }
+
+    StlPatchMenu {
+        id: patchMenu
+        viewport: root.vtkViewport
+        onRenameRequested: function(patch) { root.renamePatchRequested(patch) }
     }
 
     function updateActorList(ids) {
@@ -58,6 +66,18 @@ Rectangle {
         if (root.vtkViewport)
             root.vtkViewport.setBlockPreviewVisible(showsMesh)
     }
+
+    readonly property bool showsGeometry: currentTab === "geometry"
+    function updatePartSelection() {
+        if (!root.vtkViewport)
+            return
+        root.vtkViewport.setPartSelectionEnabled(showsGeometry)
+        // Its surfaces are what this tab selects, and a snappy mesh hides them
+        if (showsGeometry)
+            root.vtkViewport.setGeometryVisible(true)
+    }
+    onShowsGeometryChanged: updatePartSelection()
+    onVtkViewportChanged: updatePartSelection()
 
     onCurrentTabChanged: {
         console.log("[DBG] PropertiesPanel.onCurrentTabChanged:", currentTab, "vtkViewport=", root.vtkViewport)
@@ -145,8 +165,11 @@ Rectangle {
                         model: actorModel
                         visible: actorModel.count > 0
 
-                        delegate: Rectangle {
+                        delegate: Column {
                             width: actorListView.width
+
+                        Rectangle {
+                            width: parent.width
                             height: 34
                             color: index % 2 === 0 ? Style.backgroundColor
                                                    : Qt.rgba(0, 0, 0, 0.08)
@@ -228,6 +251,14 @@ Rectangle {
                                 }
                             }
                         }
+
+                        StlPatchRows {
+                            width: parent.width
+                            stlId: model.actorId
+                            viewport: root.vtkViewport
+                            onMenuRequested: function(patch, button) { patchMenu.openFor(patch, button) }
+                        }
+                        }
                     }
 
                     Text {
@@ -238,6 +269,12 @@ Rectangle {
                         color: Style.textColor
                         font.pixelSize: 11
                     }
+                }
+
+                StlPatchList {
+                    Layout.fillWidth: true
+                    viewport: root.vtkViewport
+                    onCreateRequested: root.createPatchRequested()
                 }
             }
 

@@ -96,6 +96,30 @@ struct ImportedMesh {
 };
 
 /**
+ * StlPatch — parts of an STL named as one boundary. geometry/ keeps the parts, and
+ * the STL in constant/triSurface has them as one solid of this name.
+ */
+struct StlPatch {
+	QString name;
+	// What the name says it is: "wall", "inlet", "outlet", "symmetry", or "patch"
+	QString type;
+	QStringList parts;
+	// What is left of the STL once the others have taken their parts. Kept up to date
+	// by MeshWorkflow, as the STL must stay closed.
+	bool rest = false;
+
+	bool operator==(const StlPatch &other) const {
+		return name == other.name && type == other.type && parts == other.parts && rest == other.rest;
+	}
+
+	// Each type a patch can be set to
+	static QStringList types();
+	static QString typeFromName(const QString &name);
+	// The type in the mesh's boundary file, where inlets and outlets are plain patches
+	QString foamType() const;
+};
+
+/**
  * CaseModel — typed simulation settings saved in the .foam project file.
  * Later phases add the mesh, physics, and boundary settings here.
  */
@@ -113,6 +137,8 @@ struct CaseModel {
 	QMap<QString, QString> generatedFiles;
 	// Imported STL files, relative to the .foam file
 	QStringList geometry;
+	// By STL, under the file's base name
+	QMap<QString, QVector<StlPatch>> stlPatches;
 
 	// Only writes this model's keys, so obj keeps anything else it holds
 	void writeTo(QJsonObject &obj) const;

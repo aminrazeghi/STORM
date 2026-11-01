@@ -21,6 +21,8 @@ class VtkViewport : public QQuickVTKItem {
   Q_PROPERTY(bool meshVisible READ meshVisible NOTIFY displayChanged)
   Q_PROPERTY(QString geometryStyle READ geometryStyle NOTIFY displayChanged)
   Q_PROPERTY(QString meshStyle READ meshStyle NOTIFY displayChanged)
+  Q_PROPERTY(QString selectedStl READ selectedStl NOTIFY partSelectionChanged)
+  Q_PROPERTY(QStringList selectedParts READ selectedParts NOTIFY partSelectionChanged)
 
 public:
   explicit VtkViewport(QQuickItem *parent = nullptr);
@@ -51,6 +53,16 @@ public:
   // "solid", "wireframe", or "transparent"
   Q_INVOKABLE void setMeshStyle(const QString &style);
 
+  QString selectedStl() const { return m_selectedStl; }
+  QStringList selectedParts() const { return m_selectedParts; }
+  // While on, a click selects the solid under it, and Ctrl+click adds or removes one.
+  // Turning it off empties the selection.
+  Q_INVOKABLE void setPartSelectionEnabled(bool enabled);
+  Q_INVOKABLE void selectParts(const QString &id, const QStringList &parts);
+  Q_INVOKABLE void clearPartSelection();
+  // Parts that are one patch share a colour: {id: [[part, ...], ...]}
+  Q_INVOKABLE void setPartGroups(const QVariantMap &groups);
+
   void addActor(const QString &id, vtkSmartPointer<vtkActor> actor);
   Q_INVOKABLE void removeActor(const QString &id);
   Q_INVOKABLE void setActorVisible(const QString &id, bool visible);
@@ -79,6 +91,7 @@ public:
 signals:
   void cameraChanged();
   void displayChanged();
+  void partSelectionChanged();
   void actorListChanged(QStringList ids);
   void stlImported(QString path);
   // Every actor as {id: [xMin, xMax, yMin, yMax, zMin, zMax]}
@@ -101,6 +114,11 @@ private:
 
   void setCameraOrientation(const QVector3D &direction, const QVector3D &up);
 
+  // From the render thread
+  void reportPartSelection(const QString &id, const QStringList &parts);
+
+  QString m_selectedStl;
+  QStringList m_selectedParts;
   bool m_geometryVisible = true;
   bool m_meshVisible = true;
   QString m_geometryStyle = QStringLiteral("solid");

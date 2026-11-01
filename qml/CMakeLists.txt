@@ -15,6 +15,10 @@ set(APP_QML_SOURCES
     qml/ProjectPanel.qml
     qml/SettingRow.qml
     qml/ShortcutMenuItem.qml
+    qml/StlPatchDialog.qml
+    qml/StlPatchList.qml
+    qml/StlPatchMenu.qml
+    qml/StlPatchRows.qml
     qml/SnappyPanel.qml
     qml/ViewportMenu.qml
     qml/StlMenu.qml

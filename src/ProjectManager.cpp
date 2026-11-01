@@ -252,6 +252,14 @@ void ProjectManager::recordGeneratedFile(const QString &relativePath, const QStr
     markModified();
 }
 
+void ProjectManager::setStlPatches(const QString &id, const QVector<StlPatch> &patches) {
+    if (patches.isEmpty())
+        m_case.stlPatches.remove(id);
+    else
+        m_case.stlPatches[id] = patches;
+    markModified();
+}
+
 bool ProjectManager::addGeometry(const QString &sourcePath) {
     if (m_filePath.isEmpty()) {
         const QString id = QFileInfo(sourcePath).completeBaseName();
@@ -267,6 +275,7 @@ bool ProjectManager::addGeometry(const QString &sourcePath) {
 void ProjectManager::removeGeometry(const QString &id) {
     const auto matches = [&](const QString &file) { return QFileInfo(file).completeBaseName() == id; };
     m_pendingGeometry.removeIf(matches);
+    m_case.stlPatches.remove(id);
     if (m_case.geometry.removeIf(matches) > 0 && !m_filePath.isEmpty())
         saveProject();
     emit geometryChanged();
@@ -294,6 +303,8 @@ bool ProjectManager::renameGeometry(const QString &id, const QString &newId) {
             return false;
         }
         file = QFileInfo(file).dir().filePath(target);
+        if (m_case.stlPatches.contains(id))
+            m_case.stlPatches[name] = m_case.stlPatches.take(id);
         const bool saved = saveProject();
         emit geometryChanged();
         return saved;
@@ -345,11 +356,14 @@ bool ProjectManager::storeGeometry(const QString &sourcePath) {
             return false;
         }
         Logger::info(QStringLiteral("Stored STL in project: ") + destination);
+        // They were made of the replaced file's parts
+        m_case.stlPatches.remove(source.completeBaseName());
     }
 
     if (m_case.geometry.contains(relative)) {
+        const bool saved = saveProject();
         emit geometryChanged();
-        return true;
+        return saved;
     }
     // Another extension may have the same name, and so the same viewport id
     const QString id = source.completeBaseName();

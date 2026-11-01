@@ -1,0 +1,29 @@
+#ifndef STLFILE_H
+#define STLFILE_H
+
+#include "CaseModel.h"
+
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+/**
+ * What an STL file holds, as OpenFOAM's tools and the viewport see it. A part is a
+ * named solid. A part whose triangles are not together in the file is written as
+ * several blocks of one name.
+ */
+
+// The name of each solid block, in the file's order. A file with no names, which
+// includes every binary STL, has one part of this name.
+extern const QString kUnnamedStlPart;
+QStringList stlBlockNames(const QString &path);
+// Each part once, in the order they first appear
+QStringList stlPartNames(const QString &path);
+
+// Writes source to target with each patch's parts as one solid of the patch's name,
+// followed by every other part under its own name, so no triangle is lost. Target is
+// always ASCII. Returns false and sets error on failure, or if a patch has no
+// triangles in the file.
+bool writeStlWithPatches(const QString &source, const QString &target, const QVector<StlPatch> &patches, QString *error);
+
+#endif // !STLFILE_H

@@ -57,7 +57,7 @@ ctest --preset localvtk
 ```
 qml/            QML UI (QML module "Ryujin"); sources listed in qml/CMakeLists.txt
 src/            C++ backend; sources listed in src/CMakeLists.txt (Application and main in the root CMakeLists.txt)
-src/cfdengine/  FoamEnvironment, FoamVariant, FoamJobRunner, CaseModel, DictRenderer, CaseWriter, CheckMeshReport, SurfaceCheckReport, MeshWorkflow
+src/cfdengine/  FoamEnvironment, FoamVariant, FoamJobRunner, CaseModel, DictRenderer, CaseWriter, CheckMeshReport, SurfaceCheckReport, StlFile, MeshWorkflow
 tests/          One *Test.cpp per class, plus FakeFoamInstall.h, compiled against the src/ classes directly
 third-party/    inja submodule
 icons/          Assets bundled through qt_add_qml_module
@@ -104,7 +104,7 @@ ApplicationWindow  (title: "Ryujin — <projectName> [•]")
 │   └── SplitView (vertical)
 │       ├── WorkspaceArea: VTK viewport + overlay toolbar
 │       └── Console: collapsible log, bound to ShellRunner.output
-├── ViewportMenu (in WorkspaceArea): right click in the viewport
+├── ViewportMenu (in WorkspaceArea): right click in the viewport, including Create Patch
 ├── WelcomeScreen: covers the rest at start, and for File → New Project and File → Welcome Screen
 ├── OverwriteDialog: confirms replacing a generated file edited outside Ryujin
 └── ErrorDialog: shows ProjectManager and ConfigManager errors
@@ -138,6 +138,7 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
   "meshMethod": "snappyHexMesh",
   "generatedFiles": { "system/blockMeshDict": "<sha256>" },
   "geometry": [ "geometry/part.stl" ],
+  "stlPatches": { "part": [ { "name": "mainInlet", "type": "inlet", "parts": ["part4", "part17"] } ] },
   "created": "2026-06-27T10:00:00Z",
   "modified": "2026-06-27T10:05:00Z"
 }
@@ -220,7 +221,21 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 
 Each row of the Geometry tab has a ⋮ menu. Scale, translate, and rotate run `surfaceTransformPoints` (`-write-scale`, `-translate`, `-rotate-x|y|z`, with `-auto-centre` unless about the origin), and `Check` runs `surfaceCheck`, on a copy named `stlEditing.in.stl` in the case, as a `geometry/` path can hold what OpenFOAM cannot read. The project's copy in `geometry/` is replaced only if the tool succeeded and wrote something; the file originally imported is not involved, and nothing undoes an edit. The output is ASCII. `stlEdited` reloads the actor, which reports new bounds, so the domain autosizes around the selected STL as on a re-import. A mesh in the case is not changed by an edit. `renameStl` moves the file, its bounds, and the selection; a mesh keeps the old patch name until it is generated again. Transparency and hiding are display only.
 
-`Split by Angle` runs `surfacePatch` (`autoPatch`, `featureAngle`) on a copy in `constant/triSurface`, the only place it reads, with a temporary dictionary passed by `-dict`, so a `system/surfacePatchDict` of the user's stays. It writes `<name>_patched.stl`, or nothing and exits 0 when no edge is sharp enough, which `stlSplit` reports as an empty list. Exit 0 cannot be trusted here either: on 8 single-triangle regions it logs 8 and writes one solid, so the log's count is compared with the distinct solid names written, and a mismatch leaves the STL unchanged. Count names, not `solid` lines: a part whose triangles are not together in the file is written as several blocks of one name, and `surfaceCheck` and `VtkViewport` treat those as one part. `VtkViewport` colours an STL's solids apart, by vertex with each triangle's own points, because colours by cell, with or without a lookup table, left the lit surface invisible until it was clicked, and `snappyHexMesh` makes one patch of each, `<surface>_<solid>`. Levels still apply to the whole STL.
+`Split by Angle` runs `surfacePatch` (`autoPatch`, `featureAngle`) on a copy in `constant/triSurface`, the only place it reads, with a temporary dictionary passed by `-dict`, so a `system/surfacePatchDict` of the user's stays. It writes `<name>_patched.stl`, or nothing and exits 0 when no edge is sharp enough, which `stlSplit` reports as an empty list. Exit 0 cannot be trusted here either: on 8 single-triangle regions it logs 8 and writes one solid, so the log's count is compared with the distinct solid names written, and a mismatch leaves the STL unchanged. Count names, not `solid` lines: a part whose triangles are not together in the file is written as several blocks of one name, and `surfaceCheck` and `VtkViewport` treat those as one part. `VtkViewport` colours an STL's solids apart, by vertex with each triangle's own points, because colours by cell, with or without a lookup table, left the lit surface invisible until it was clicked, and `snappyHexMesh` makes one patch of each, `<surface>_<solid>`. Levels still apply to the whole STL. Splitting an STL that has patches removes them, and its dialog says so, as the parts are new.
+
+### Patches of an STL (`StlPatch` in `CaseModel`, `src/cfdengine/StlFile.h/cpp`, `qml/StlPatchList.qml`, `qml/StlPatchDialog.qml`)
+
+While the Geometry tab shows, a click in the viewport selects the solid under it (`vtkCellPicker`, on release, so a drag still turns the camera), Ctrl+click adds or removes one, and a click on nothing clears. Opening the tab brings back geometry a snappy mesh hid. A selection belongs to one STL. Ctrl+P, the right-click menu, or the tab's button names it.
+
+- **The rest**: everything no patch has is one more `StlPatch`, with `rest` true, so the surface stays closed. `withRest` works it out on every change: named `<surface>_rest` and a `wall` until changed, gone when empty, and it cannot be removed while other patches exist. Removing the last other patch puts the STL back to its parts.
+- **Under each STL's row**: `qml/StlPatchRows.qml` lists its patches; clicking one selects its surfaces, and its ⋮ menu (`qml/StlPatchMenu.qml`) renames it, sets its type, or deletes it. Its surfaces stay individually selectable, as `geometry/` still has them apart, and deleting a patch gives them to the rest.
+- **Files**: `geometry/` keeps the parts, and `createStlPatch` writes `constant/triSurface/<surface>.stl` straight away with `writeStlWithPatches`: each patch as one solid of its name. Facet lines are copied as they are. So patches can be removed or changed without losing the parts, and a binary STL, which is one part named `whole`, comes out ASCII. Generating writes the same file again.
+- **`.foam`**: `stlPatches`, by the STL's base name, holds each patch's name, type, and parts for Phase 3. Renaming the STL carries them; removing it, or importing over it, drops them.
+- **Type**: from the name when created, ignoring case: contains `wall`, then `inlet`, `outlet`, `symmetry`, otherwise `patch`. Wall comes first, so `inletWall` is a wall. The menu can set any of them. A rename to a name with one of those words sets that type; any other name keeps the patch's. `foamType` is what the mesh gets, as OpenFOAM has no inlet type: `inlet` and `outlet` are `patch`.
+- **`snappyHexMeshDict`**: `regions { x { name x; } }` in `geometry` makes the patch `x` rather than `<surface>_x`, and `refinementSurfaces` sets its type. An STL with no patches keeps `<surface>_<part>`, as walls. Only walls get layers: an entry per patch comes after the `"<surface>.*"` pattern, because later entries win (seen on v2606).
+- **Names**: must be valid for OpenFOAM, and differ from block patches and other STLs' patches and surfaces, which would otherwise merge. A block patch renamed to a patch's name later blocks generation. Parts taken from another patch move, and an existing name of the same STL gains them.
+- **Warnings**: `finishSnappy` reports a patch with no faces. A mesh does not follow a change to patches until it is generated again.
+- **Colours**: one per patch, or per part of an STL with no patches, from 8, so they repeat; selected is yellow. `Main.qml` passes `setPartGroups` whenever `stlPatchesChanged` fires. `paintParts` keeps a lone part in the actor's own colour until selected.
 
 ### snappyHexMesh (`MeshWorkflow`, `SnappySettings` in `CaseModel`, `qml/SnappyPanel.qml`)
 
@@ -287,6 +302,7 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 - A right-click menu in the viewport: geometry and mesh visibility and style, which mesh to show, and camera views.
 - Rectangular meshing: domain autosized around an STL, editable bounds, divisions, grading, and patch names, a live preview of boundaries and divisions, `blockMesh`, `checkMesh` diagnostics, mesh display with per-patch visibility, and a prompt before replacing an edited `blockMeshDict`.
 - Scaling, translating, rotating, splitting by angle, renaming, and checking an STL with OpenFOAM's tools, and hiding it or making it transparent, from a menu on its row in the Geometry tab.
+- Selecting an STL's surfaces in the viewport and naming them as a patch, with a type from the name, written to `constant/triSurface`, saved in the project, and used by `snappyHexMesh`.
 - Importing an ASCII Fluent mesh in the Mesh tab, which disables the other mesh methods until it is removed.
 - Shortcuts: Ctrl+N, Ctrl+O, Ctrl+S, and Ctrl+I (import STL), shown in the File menu.
 - VTK viewport: orbit, picking highlight, wireframe, animated camera presets, and an orientation gizmo.
@@ -302,7 +318,8 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 - **Panels**: only the Geometry, HexMesh, and Mesh tabs have real content. General, Models, Materials, and Boundaries show placeholder text or a prompt to select a section.
 - **Importing meshes**: a 2-D Fluent mesh imports as one cell thick, the converter's default, with an `empty` front and back patch; there is no thickness option (`-2D`). Binary files and polyhedral meshes (`fluent3DMeshToFoam`) are not handled. Cell zones are not kept. Patch names and types come from the file as `fluentMeshToFoam` sets them.
 - **Menu items with no action**: `Import → step`, all of `File → Import Mesh` (the Mesh tab imports instead), and `E&xit`. Edit and View menus are empty. `Tools → Run 'cat ~/.zshrc'` and `Tools → Check OpenFOAM` are test items.
-- **`.foam` contents**: `version`, `name`, `solver`, `caseDirectory`, `blockMesh`, `importedMesh`, `generatedFiles`, `geometry`, and timestamps.
+- **`.foam` contents**: `version`, `name`, `solver`, `caseDirectory`, `blockMesh`, `importedMesh`, `generatedFiles`, `geometry`, `stlPatches`, and timestamps.
+- **STL patches**: nothing reads the types beyond the mesh until Phase 3's boundary conditions. There is no way to select by box.
 - **Debug logging**: several `[DBG]` `console.log` calls remain in `Main.qml` and `PropertiesPanel.qml`.
 
 ### Legacy or unused

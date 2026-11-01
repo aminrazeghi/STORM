@@ -207,6 +207,24 @@ SnappySettings SnappySettings::fromJson(const QJsonObject &obj) {
 	return settings;
 }
 
+QStringList StlPatch::types() {
+	return {QStringLiteral("wall"), QStringLiteral("inlet"), QStringLiteral("outlet"), QStringLiteral("symmetry"), QStringLiteral("patch")};
+}
+
+QString StlPatch::typeFromName(const QString &name) {
+	const QString lower = name.toLower();
+	// Wall first, as an inletWall is the wall of an inlet
+	for (const char *type : {"wall", "inlet", "outlet", "symmetry"}) {
+		if (lower.contains(QLatin1String(type)))
+			return QLatin1String(type);
+	}
+	return QStringLiteral("patch");
+}
+
+QString StlPatch::foamType() const {
+	return type == QLatin1String("wall") || type == QLatin1String("symmetry") ? type : QStringLiteral("patch");
+}
+
 void CaseModel::writeTo(QJsonObject &obj) const {
 	obj[QStringLiteral("solver")] = solver;
 	if (caseDirectory.isEmpty())
@@ -234,6 +252,23 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 		obj.remove(QStringLiteral("geometry"));
 	else
 		obj[QStringLiteral("geometry")] = QJsonArray::fromStringList(geometry);
+	QJsonObject patchesByStl;
+	for (auto it = stlPatches.cbegin(); it != stlPatches.cend(); ++it) {
+		QJsonArray patches;
+		for (const StlPatch &patch : it.value()) {
+			QJsonObject entry{{QStringLiteral("name"), patch.name},
+			                  {QStringLiteral("type"), patch.type},
+			                  {QStringLiteral("parts"), QJsonArray::fromStringList(patch.parts)}};
+			if (patch.rest)
+				entry[QStringLiteral("rest")] = true;
+			patches.append(entry);
+		}
+		patchesByStl[it.key()] = patches;
+	}
+	if (patchesByStl.isEmpty())
+		obj.remove(QStringLiteral("stlPatches"));
+	else
+		obj[QStringLiteral("stlPatches")] = patchesByStl;
 }
 
 CaseModel CaseModel::fromJson(const QJsonObject &obj) {
@@ -252,6 +287,19 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 		model.generatedFiles[it.key()] = it.value().toString();
 	for (const QJsonValue &file : obj[QStringLiteral("geometry")].toArray())
 		model.geometry.append(file.toString());
+	const QJsonObject patchesByStl = obj[QStringLiteral("stlPatches")].toObject();
+	for (auto it = patchesByStl.constBegin(); it != patchesByStl.constEnd(); ++it) {
+		for (const QJsonValue &value : it.value().toArray()) {
+			const QJsonObject entry = value.toObject();
+			StlPatch patch;
+			patch.name = entry[QStringLiteral("name")].toString();
+			patch.type = entry[QStringLiteral("type")].toString(StlPatch::typeFromName(patch.name));
+			patch.rest = entry[QStringLiteral("rest")].toBool();
+			for (const QJsonValue &part : entry[QStringLiteral("parts")].toArray())
+				patch.parts.append(part.toString());
+			model.stlPatches[it.key()].append(patch);
+		}
+	}
 	return model;
 }
 

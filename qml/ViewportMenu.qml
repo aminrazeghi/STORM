@@ -8,6 +8,7 @@ Menu {
     id: root
 
     required property var viewport
+    signal createPatchRequested()
 
     palette.window: Style.panelColor
     palette.base: Style.panelColor
@@ -18,6 +19,19 @@ Menu {
     palette.highlight: Style.highlightColor
     palette.highlightedText: "#ffffff"
     palette.mid: Style.headerColor
+
+    ShortcutMenuItem {
+        text: qsTr("Create Patch…")
+        hint: "Ctrl+P"
+        enabled: root.viewport.selectedParts.length > 0
+        onTriggered: root.createPatchRequested()
+    }
+    MenuItem {
+        text: qsTr("Clear Selection")
+        enabled: root.viewport.selectedParts.length > 0
+        onTriggered: root.viewport.clearPartSelection()
+    }
+    MenuSeparator {}
 
     Menu {
         title: qsTr("Geometry")

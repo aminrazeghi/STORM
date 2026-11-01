@@ -1,5 +1,6 @@
 #include "FakeFoamInstall.h"
 #include "ProjectManager.h"
+#include "cfdengine/StlFile.h"
 #include "cfdengine/CaseWriter.h"
 #include "cfdengine/CheckMeshReport.h"
 #include "cfdengine/DictRenderer.h"
@@ -1223,6 +1224,285 @@ TEST_F(MeshWorkflowTest, FailedOrInvalidSplitLeavesTheStlAlone) {
   EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/system/stlEditingSurfacePatchDict"));
 }
 
+namespace {
+QByteArray solid(const QByteArray &name, const QByteArray &vertex) {
+  return "solid " + name + "\n facet normal 0 0 1\n  outer loop\n   vertex " + vertex + "\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid " + name + "\n";
+}
+const QByteArray kPartedStl = solid("a", "0 0 1") + solid("b", "0 0 2") + solid("c", "0 0 3") + solid("a", "0 0 4");
+}
+
+TEST(StlFileTest, PartsAreNamesNotBlocks) {
+  QTemporaryDir dir;
+  const QString path = dir.filePath("s.stl");
+  writeFile(path, kPartedStl);
+  EXPECT_EQ(stlBlockNames(path), (QStringList{"a", "b", "c", "a"}));
+  EXPECT_EQ(stlPartNames(path), (QStringList{"a", "b", "c"}));
+  writeFile(path, "solid\nendsolid\n");
+  EXPECT_EQ(stlPartNames(path), QStringList{kUnnamedStlPart});
+}
+
+TEST(StlFileTest, CombiningKeepsEveryTriangleAndLeavesTheRestAsParts) {
+  QTemporaryDir dir;
+  const QString path = dir.filePath("s.stl"), target = dir.filePath("t.stl");
+  writeFile(path, kPartedStl);
+  StlPatch patch;
+  patch.name = "inlet";
+  patch.parts = QStringList{"a", "c"};
+  QString error;
+  ASSERT_TRUE(writeStlWithPatches(path, target, {patch}, &error)) << error.toStdString();
+  EXPECT_EQ(stlBlockNames(target), (QStringList{"inlet", "b"}));
+  const QByteArray written = readFile(target);
+  for (const QByteArray vertex : {"vertex 0 0 1", "vertex 0 0 2", "vertex 0 0 3", "vertex 0 0 4"})
+    EXPECT_EQ(written.count(vertex), 1) << vertex.constData();
+  EXPECT_LT(written.indexOf("vertex 0 0 4"), written.indexOf("solid b"));
+}
+
+TEST(StlFileTest, ABinaryStlIsOnePartAndCombinesToAscii) {
+  QTemporaryDir dir;
+  const QString path = dir.filePath("s.stl"), target = dir.filePath("t.stl");
+  QByteArray binary(84, '\0');
+  binary[80] = 1;
+  binary.append(QByteArray(50, '\0'));
+  // A header may start like an ASCII file
+  binary.replace(0, 5, "solid");
+  writeFile(path, binary);
+  EXPECT_EQ(stlPartNames(path), QStringList{kUnnamedStlPart});
+  StlPatch patch;
+  patch.name = "all";
+  patch.parts = QStringList{kUnnamedStlPart};
+  QString error;
+  ASSERT_TRUE(writeStlWithPatches(path, target, {patch}, &error)) << error.toStdString();
+  EXPECT_EQ(stlPartNames(target), QStringList{"all"});
+  EXPECT_EQ(readFile(target).count("vertex "), 3);
+}
+
+TEST(StlFileTest, APatchWithNoTrianglesIsAnError) {
+  QTemporaryDir dir;
+  const QString path = dir.filePath("s.stl"), target = dir.filePath("t.stl");
+  writeFile(path, kPartedStl);
+  StlPatch patch;
+  patch.name = "inlet";
+  patch.parts = QStringList{"gone"};
+  QString error;
+  EXPECT_FALSE(writeStlWithPatches(path, target, {patch}, &error));
+  EXPECT_TRUE(error.contains("inlet"));
+  EXPECT_FALSE(QFile::exists(target));
+}
+
+TEST(StlPatchTest, TheNameGivesTheType) {
+  EXPECT_EQ(StlPatch::typeFromName("bottomWall"), "wall");
+  EXPECT_EQ(StlPatch::typeFromName("INLET_1"), "inlet");
+  EXPECT_EQ(StlPatch::typeFromName("mainOutlet"), "outlet");
+  EXPECT_EQ(StlPatch::typeFromName("symmetryPlane"), "symmetry");
+  EXPECT_EQ(StlPatch::typeFromName("inletWall"), "wall");
+  EXPECT_EQ(StlPatch::typeFromName("body"), "patch");
+  StlPatch patch;
+  for (const auto &[type, foamType] : {std::pair{"wall", "wall"}, {"symmetry", "symmetry"}, {"inlet", "patch"}, {"outlet", "patch"}, {"patch", "patch"}}) {
+    patch.type = type;
+    EXPECT_EQ(patch.foamType(), foamType);
+  }
+}
+
+TEST_F(MeshWorkflowTest, CreatingAPatchWritesTheCasesStlKeepsTheOriginalAndIsSaved) {
+  createProject();
+  addStl(kPartedStl);
+  const QString original = m_project.geometryFiles().first();
+  const QString triSurface = m_project.caseDirectory() + "/constant/triSurface/part.stl";
+
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a", "c"}));
+  EXPECT_EQ(stlBlockNames(triSurface), (QStringList{"inlet", "part_rest"}));
+  EXPECT_EQ(readFile(original), kPartedStl);
+  ASSERT_EQ(m_workflow.stlPatches().size(), 2);
+  EXPECT_EQ(m_workflow.stlPatches()[0].toMap()["type"], "inlet");
+  EXPECT_EQ(m_workflow.stlPatches()[1].toMap()["type"], "wall");
+  EXPECT_TRUE(m_workflow.stlPatches()[1].toMap()["rest"].toBool());
+
+  const QString foam = m_project.filePath();
+  EXPECT_FALSE(m_project.isModified());
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(foam));
+  ASSERT_EQ(reopened.caseModel().stlPatches["part"].size(), 2);
+  EXPECT_TRUE(reopened.caseModel().stlPatches["part"][1].rest);
+  EXPECT_EQ(reopened.caseModel().stlPatches["part"][1].parts, QStringList{"b"});
+  EXPECT_EQ(reopened.caseModel().stlPatches["part"][0].name, "inlet");
+  EXPECT_EQ(reopened.caseModel().stlPatches["part"][0].parts, (QStringList{"a", "c"}));
+}
+
+TEST_F(MeshWorkflowTest, ThePartsOfAPatchCanMoveGrowAndGoBack) {
+  createProject();
+  addStl(kPartedStl);
+  const QString triSurface = m_project.caseDirectory() + "/constant/triSurface/part.stl";
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a", "b"}));
+  // Taking one moves it
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "outlet", {"b"}));
+  EXPECT_EQ(stlBlockNames(triSurface), (QStringList{"inlet", "outlet", "part_rest"}));
+  // The name it has already gains it
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "outlet", {"c"}));
+  EXPECT_EQ(stlBlockNames(triSurface), (QStringList{"inlet", "outlet"}));
+  // Taking all of one leaves no empty patch
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "topWall", {"a"}));
+  EXPECT_EQ(stlBlockNames(triSurface), (QStringList{"outlet", "topWall"}));
+  m_workflow.removeStlPatch("part", "outlet");
+  EXPECT_EQ(stlBlockNames(triSurface), (QStringList{"topWall", "part_rest"}));
+  m_workflow.removeStlPatch("part", "topWall");
+  EXPECT_EQ(readFile(triSurface), kPartedStl);
+  EXPECT_TRUE(m_workflow.stlPatches().isEmpty());
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+}
+
+TEST_F(MeshWorkflowTest, APatchThatCouldNotStayItsOwnIsRefused) {
+  createProject();
+  addStl(kPartedStl);
+  addStl(solid("x", "0 0 5"), "other.stl");
+  ASSERT_TRUE(m_workflow.createStlPatch("other", "taken", {"x"}));
+  m_workflow.setPatchName(0, "farfield");
+  m_errors.clear();
+  const struct { const char *name; QStringList parts; } refused[] = {
+      {"has space", {"a"}}, {"", {"a"}}, {"1st", {"a"}}, {"ok", {}}, {"ok", {"missing"}},
+      {"farfield", {"a"}}, {"taken", {"a"}}, {"other", {"a"}}};
+  for (const auto &attempt : refused)
+    EXPECT_FALSE(m_workflow.createStlPatch("part", attempt.name, attempt.parts)) << attempt.name;
+  EXPECT_FALSE(m_workflow.createStlPatch("nothing", "ok", {"a"}));
+  EXPECT_EQ(m_errors.size(), 9);
+  EXPECT_EQ(m_workflow.stlPatches().size(), 1);
+  // A part's name is free once parts are grouped
+  EXPECT_TRUE(m_workflow.createStlPatch("part", "c", {"a"}));
+}
+
+TEST_F(MeshWorkflowTest, WhatIsLeftIsOnePatchThatCanBeRenamedAndRetypedButNotRemoved) {
+  createProject();
+  addStl(kPartedStl);
+  const QString triSurface = m_project.caseDirectory() + "/constant/triSurface/part.stl";
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a"}));
+  ASSERT_TRUE(m_workflow.renameStlPatch("part", "part_rest", "body"));
+  EXPECT_EQ(m_workflow.stlPatches()[1].toMap()["type"], "wall");
+  m_workflow.setStlPatchType("part", "body", "symmetry");
+  EXPECT_EQ(m_workflow.stlPatches()[1].toMap()["type"], "symmetry");
+  m_workflow.removeStlPatch("part", "body");
+  EXPECT_EQ(stlBlockNames(triSurface), (QStringList{"inlet", "body"}));
+
+  // It keeps its name and type as it shrinks, and is gone once it holds nothing
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "outlet", {"b"}));
+  EXPECT_EQ(stlBlockNames(triSurface), (QStringList{"inlet", "outlet", "body"}));
+  EXPECT_EQ(m_workflow.stlPatches()[2].toMap()["type"], "symmetry");
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "other", {"c"}));
+  EXPECT_EQ(stlBlockNames(triSurface), (QStringList{"inlet", "outlet", "other"}));
+
+  // Removing one gives its parts back to a new rest
+  m_workflow.removeStlPatch("part", "other");
+  EXPECT_EQ(stlBlockNames(triSurface), (QStringList{"inlet", "outlet", "part_rest"}));
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+}
+
+TEST_F(MeshWorkflowTest, RenamingAPatchChecksTheNameAndFollowsAKeyword) {
+  createProject();
+  addStl(kPartedStl);
+  const QString triSurface = m_project.caseDirectory() + "/constant/triSurface/part.stl";
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a"}));
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "second", {"b"}));
+  m_errors.clear();
+  EXPECT_FALSE(m_workflow.renameStlPatch("part", "inlet", "second"));
+  EXPECT_FALSE(m_workflow.renameStlPatch("part", "inlet", "not valid"));
+  EXPECT_EQ(m_errors.size(), 2);
+  EXPECT_FALSE(m_workflow.renameStlPatch("part", "missing", "x"));
+
+  // No type in the name keeps what it was set to
+  ASSERT_TRUE(m_workflow.renameStlPatch("part", "inlet", "entry"));
+  EXPECT_EQ(m_workflow.stlPatches()[0].toMap()["type"], "inlet");
+  ASSERT_TRUE(m_workflow.renameStlPatch("part", "entry", "sideWall"));
+  EXPECT_EQ(m_workflow.stlPatches()[0].toMap()["type"], "wall");
+  EXPECT_EQ(stlBlockNames(triSurface).first(), "sideWall");
+
+  m_errors.clear();
+  m_workflow.setStlPatchType("part", "sideWall", "nonsense");
+  EXPECT_EQ(m_errors.size(), 1);
+  EXPECT_EQ(m_workflow.stlPatches()[0].toMap()["type"], "wall");
+}
+
+TEST_F(MeshWorkflowTest, TheRestAvoidsNamesInUseAndAppearsInAnOlderProject) {
+  createProject();
+  addStl(kPartedStl);
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "part_rest", {"a"}));
+  EXPECT_EQ(m_workflow.stlPatches()[1].toMap()["name"], "part_rest_2");
+
+  // As a project saved before the rest was kept
+  const QString foam = m_project.filePath();
+  QJsonObject saved = QJsonDocument::fromJson(readFile(foam)).object();
+  QJsonObject byStl = saved["stlPatches"].toObject();
+  QJsonArray list = byStl["part"].toArray();
+  list.removeAt(1);
+  byStl["part"] = list;
+  saved["stlPatches"] = byStl;
+  writeFile(foam, QJsonDocument(saved).toJson());
+  ASSERT_TRUE(m_project.openProject(foam));
+  ASSERT_EQ(m_workflow.stlPatches().size(), 2);
+  EXPECT_TRUE(m_workflow.stlPatches()[1].toMap()["rest"].toBool());
+}
+
+TEST_F(MeshWorkflowTest, APatchFollowsItsStlAndGoesWithItsParts) {
+  createProject();
+  addStl(kPartedStl);
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a"}));
+  ASSERT_TRUE(m_workflow.renameStl("part", "renamed"));
+  EXPECT_EQ(m_workflow.stlPatches()[0].toMap()["stl"], "renamed");
+
+  // Importing a file of that name replaces the parts
+  addStl(kPartedStl, "renamed.stl");
+  EXPECT_TRUE(m_workflow.stlPatches().isEmpty());
+
+  ASSERT_TRUE(m_workflow.createStlPatch("renamed", "inlet", {"a"}));
+  m_project.removeGeometry("renamed");
+  EXPECT_TRUE(m_workflow.stlPatches().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, SplittingAgainRemovesThePatchesOnlyIfTheStlChanged) {
+  createProject();
+  addStl("smooth\n" + kPartedStl);
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a"}));
+  m_workflow.splitStl("part", 30);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(m_workflow.stlPatches().size(), 2);
+
+  m_project.removeGeometry("part");
+  addStl(kPartedStl);
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a"}));
+  m_workflow.splitStl("part", 30);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_TRUE(m_workflow.stlPatches().isEmpty());
+  EXPECT_FALSE(m_project.isModified());
+}
+
+TEST_F(MeshWorkflowTest, ADictionaryNamesPatchesAndGivesLayersOnlyToWalls) {
+  createProject();
+  addStl(kPartedStl);
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a"}));
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "topWall", {"b"}));
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "symmetryTop", {"c"}));
+  m_workflow.setSnappyValue("layers", 4);
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  const QByteArray dict = readFile(m_project.caseDirectory() + "/system/snappyHexMeshDict");
+  EXPECT_TRUE(dict.contains("regions { inlet { name inlet; } topWall { name topWall; } symmetryTop { name symmetryTop; } }")) << dict.constData();
+  EXPECT_TRUE(dict.contains("inlet { level (2 2); patchInfo { type patch; } }"));
+  EXPECT_TRUE(dict.contains("topWall { level (2 2); patchInfo { type wall; } }"));
+  EXPECT_TRUE(dict.contains("symmetryTop { level (2 2); patchInfo { type symmetry; } }"));
+  EXPECT_TRUE(dict.contains("inlet { nSurfaceLayers 0; }"));
+  EXPECT_TRUE(dict.contains("topWall { nSurfaceLayers 4; }"));
+  EXPECT_TRUE(dict.contains("symmetryTop { nSurfaceLayers 0; }"));
+  // Explicit entries must follow the pattern, which they would otherwise lose to
+  EXPECT_LT(dict.indexOf("\"part.*\" { nSurfaceLayers"), dict.indexOf("inlet { nSurfaceLayers"));
+}
+
+TEST_F(MeshWorkflowTest, ABlockPatchTakingAPatchsNameBlocksMeshing) {
+  createProject();
+  addStl(kPartedStl);
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a"}));
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().isEmpty());
+  m_workflow.setPatchName(0, "inlet");
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().contains("inlet"));
+}
+
 TEST_F(MeshWorkflowTest, CheckingAnStlReportsAndAlsoShowsInTheSurfaces) {
   createProject();
   addStl("open");
@@ -1995,4 +2275,92 @@ TEST(MeshWorkflowInstallTest, SplitOfAShuffledStlCountsPartsNotBlocks) {
   EXPECT_EQ(solids.size(), 6) << solids.join(',').toStdString();
   const int blocks = QString::fromLatin1(readFile(project.geometryFiles().first())).count(QRegularExpression("^solid ", QRegularExpression::MultilineOption));
   EXPECT_GT(blocks, 6) << "the shuffle should make some part take several blocks";
+}
+
+TEST(MeshWorkflowInstallTest, PatchesOfAnStlAreRealPatchesInTheMeshAndTheSurfaceStaysClosed) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  MeshWorkflow workflow(&project, &runner);
+  QStringList errors, solids;
+  QObject::connect(&workflow, &MeshWorkflow::errorOccurred, [&](const QString &message) { errors << message; });
+  QObject::connect(&workflow, &MeshWorkflow::stlSplit, [&](const QString &, const QStringList &list) { solids = list; });
+  const auto finish = [&] { return pumpUntil([&] { return !workflow.isBusy(); }, 300000); };
+  ASSERT_TRUE(project.newProject(dir.path(), "patched", "simpleFoam"));
+
+  const int corners[12][3] = {{0, 2, 1}, {0, 3, 2}, {4, 5, 6}, {4, 6, 7}, {0, 1, 5}, {0, 5, 4},
+                              {2, 3, 7}, {2, 7, 6}, {0, 4, 7}, {0, 7, 3}, {1, 2, 6}, {1, 6, 5}};
+  const char *const points[8] = {"0 0 0", "1 0 0", "1 1 0", "0 1 0", "0 0 1", "1 0 1", "1 1 1", "0 1 1"};
+  QByteArray text = "solid box\n";
+  for (const auto &triangle : corners) {
+    text += " facet normal 0 0 0\n  outer loop\n";
+    for (const int corner : triangle)
+      text += QByteArray("   vertex ") + points[corner] + "\n";
+    text += "  endloop\n endfacet\n";
+  }
+  text += "endsolid box\n";
+  const QString stl = dir.filePath("box.stl");
+  writeFile(stl, text);
+  ASSERT_TRUE(project.addGeometry(stl));
+  workflow.setStlBounds({{"box", boundsList(0, 1, 0, 1, 0, 1)}});
+  workflow.setDomainValue("min", 0, -1);
+  workflow.setDomainValue("max", 0, 2);
+  workflow.setDomainValue("min", 1, -1);
+  workflow.setDomainValue("max", 1, 2);
+  workflow.setDomainValue("min", 2, -1);
+  workflow.setDomainValue("max", 2, 2);
+  for (int axis = 0; axis < 3; ++axis)
+    workflow.setDomainValue("cells", axis, 12);
+  for (int side = 0; side < 6; ++side)
+    workflow.setPatchName(side, "farfield");
+
+  workflow.splitStl("box", 30);
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  ASSERT_EQ(solids.size(), 6) << solids.join(',').toStdString();
+
+  ASSERT_TRUE(workflow.createStlPatch("box", "inlet", {solids[0]}));
+  ASSERT_TRUE(workflow.createStlPatch("box", "outlet", {solids[1]}));
+  ASSERT_TRUE(workflow.createStlPatch("box", "symmetryTop", {solids[2]}));
+  ASSERT_TRUE(workflow.createStlPatch("box", "sideWall", {solids[3], solids[4]}));
+  workflow.setSnappyOption("addLayers", true);
+
+  workflow.generateSnappyMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_TRUE(workflow.meshWarnings().isEmpty()) << workflow.meshWarnings().join('\n').toStdString();
+  EXPECT_TRUE(workflow.checkReport()["ok"].toBool());
+  EXPECT_TRUE(workflow.snappySurfaces()[0].toMap()["report"].toMap()["closed"].toBool());
+  EXPECT_EQ(workflow.snappySurfaces()[0].toMap()["report"].toMap()["triangles"].toInt(), 12);
+
+  const QString boundary = QString::fromUtf8(readFile(project.caseDirectory() + "/constant/polyMesh/boundary"));
+  const auto typeOf = [&boundary](const QString &patch) {
+    const QRegularExpression entry(QRegularExpression::escape(patch) + "\\s*\\{\\s*type\\s+(\\w+);");
+    return entry.match(boundary).captured(1);
+  };
+  EXPECT_EQ(typeOf("inlet"), "patch") << boundary.toStdString();
+  EXPECT_EQ(typeOf("outlet"), "patch");
+  EXPECT_EQ(typeOf("symmetryTop"), "symmetry");
+  EXPECT_EQ(typeOf("sideWall"), "wall");
+  EXPECT_EQ(typeOf("box_rest"), "wall");
+  EXPECT_EQ(boundary.count("box_"), 1) << boundary.toStdString();
+
+  // In parallel, the decomposed case must end up with the same patches
+  workflow.setSnappyValue("processors", 2);
+  workflow.generateSnappyMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_TRUE(workflow.checkReport()["ok"].toBool());
+  const QString parallelBoundary = QString::fromUtf8(readFile(project.caseDirectory() + "/constant/polyMesh/boundary"));
+  EXPECT_TRUE(QRegularExpression("symmetryTop\\s*\\{\\s*type\\s+symmetry;").match(parallelBoundary).hasMatch()) << parallelBoundary.toStdString();
+
+  // The solver's patches can be found by what the project recorded
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(project.filePath()));
+  EXPECT_EQ(reopened.caseModel().stlPatches["box"].size(), 5);
 }

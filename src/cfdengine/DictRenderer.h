@@ -12,9 +12,12 @@
  */
 QByteArray renderBlockMeshDict(const BlockMeshSettings &settings);
 
-// surfaces are names in constant/triSurface, without ".stl": each becomes a patch
+// surfaces are names in constant/triSurface, without ".stl". Each solid becomes a
+// patch: surface_solid and a wall, unless it is in patches, by surface, which gives
+// it that name and type.
 QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMeshSettings &domain,
-                                   const QStringList &surfaces, SnappyStage stage = SnappyStage::All);
+                                   const QStringList &surfaces, SnappyStage stage = SnappyStage::All,
+                                   const QMap<QString, QVector<StlPatch>> &patches = {});
 QByteArray renderSurfaceFeatureExtractDict(const QStringList &surfaces);
 // Splits the domain into this many pieces, cutting its longest sides first
 // For surfacePatch: splits a surface in constant/triSurface where its faces meet at

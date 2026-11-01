@@ -22,6 +22,15 @@ ApplicationWindow {
     // and that brings the geometry back
     property bool hideGeometryWithMesh: false
 
+    function showPatchGroups() {
+        var groups = {}
+        for (const patch of MeshWorkflow.stlPatches) {
+            groups[patch.stl] = groups[patch.stl] || []
+            groups[patch.stl].push(patch.parts)
+        }
+        workspaceArea.vtkViewport.setPartGroups(groups)
+    }
+
     readonly property bool meshImported: MeshWorkflow.importedMesh.file !== undefined
     onMeshImportedChanged: {
         if (meshImported && projectDock.currentTab === "hexmesh") {
@@ -80,6 +89,8 @@ ApplicationWindow {
                     width: parent.width - projectDock.width - 1
                     height: parent.height
                     vtkViewport: workspaceArea.vtkViewport
+                    onCreatePatchRequested: workspaceArea.createPatch()
+                    onRenamePatchRequested: function(patch) { workspaceArea.renamePatch(patch) }
                 }
             }
         }
@@ -149,6 +160,7 @@ ApplicationWindow {
             previewTimer.stop()
             welcomeScreen.visible = false
             workspaceArea.vtkViewport.clearActors()
+            mainWindow.showPatchGroups()
             for (const path of ProjectManager.geometryFiles())
                 workspaceArea.vtkViewport.showProjectStl(path)
             workspaceArea.vtkViewport.setGeometryVisible(true)
@@ -219,6 +231,9 @@ ApplicationWindow {
         }
         function onMeshReady(caseDirectory) {
             workspaceArea.vtkViewport.loadMesh(caseDirectory)
+        }
+        function onStlPatchesChanged() {
+            mainWindow.showPatchGroups()
         }
         function onStlEdited(path) {
             workspaceArea.vtkViewport.showProjectStl(path)

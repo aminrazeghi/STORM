@@ -116,6 +116,14 @@ Dialog {
             text: root.kind === "split" ? qsTr("This changes the project's copy and cannot be undone here.")
                 : qsTr("This changes the project's copy and cannot be undone here. The domain is autosized again if this STL sets it.")
         }
+        Label {
+            Layout.fillWidth: true
+            visible: root.kind === "split" && MeshWorkflow.stlPatches.some(function(patch) { return patch.stl === root.stlId })
+            wrapMode: Text.Wrap
+            color: "#e5c07b"
+            font.pixelSize: 11
+            text: qsTr("Splitting makes new parts, so this STL's patches will be removed.")
+        }
         RowLayout {
             Layout.alignment: Qt.AlignRight
             spacing: 6

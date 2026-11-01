@@ -25,6 +25,7 @@ class MeshWorkflow : public QObject {
 
   Q_PROPERTY(QStringList stlNames READ stlNames NOTIFY stlChanged)
   Q_PROPERTY(QString selectedStl READ selectedStl WRITE selectStl NOTIFY stlChanged)
+  Q_PROPERTY(QVariantList stlPatches READ stlPatches NOTIFY stlPatchesChanged)
   Q_PROPERTY(QVariantMap domain READ domain NOTIFY domainChanged)
   Q_PROPERTY(int autosizePercent READ autosizePercent WRITE setAutosizePercent NOTIFY autosizePercentChanged)
   Q_PROPERTY(QString domainError READ domainError NOTIFY domainChanged)
@@ -53,6 +54,8 @@ public:
 
   QStringList stlNames() const { return m_stlBounds.keys(); }
   QString selectedStl() const { return m_selectedStl; }
+  /** Every patch made from an STL as {stl, name, type, parts, rest}. */
+  QVariantList stlPatches() const;
   QVariantMap domain() const;
   int autosizePercent() const;
   /** Used by the next autosize; the current domain does not change. */
@@ -177,6 +180,23 @@ public:
    *  The caller renames the viewport's actor. */
   Q_INVOKABLE bool renameStl(const QString &id, const QString &newId);
 
+  /** What a patch of this name would be: "wall", "inlet", "outlet", "symmetry", or
+   *  "patch". */
+  Q_INVOKABLE QString stlPatchType(const QString &name) const;
+  /** Names parts of an STL as one patch, saves that in the project, and rewrites the
+   *  STL in constant/triSurface. Everything no patch has becomes one more patch, the
+   *  rest, so the surface stays closed. Parts in another patch move to this one, and
+   *  a name the STL already has as a patch gains them. False, with errorOccurred, if
+   *  the name or parts cannot be used. */
+  Q_INVOKABLE bool createStlPatch(const QString &id, const QString &name, const QStringList &parts);
+  /** A name with a type in it sets that type too; any other keeps the patch's. */
+  Q_INVOKABLE bool renameStlPatch(const QString &id, const QString &name, const QString &newName);
+  /** type is one of "wall", "inlet", "outlet", "symmetry", or "patch". */
+  Q_INVOKABLE void setStlPatchType(const QString &id, const QString &name, const QString &type);
+  /** Its parts join the rest. The rest itself cannot be removed while other patches
+   *  exist, as the surface would no longer be closed. */
+  Q_INVOKABLE void removeStlPatch(const QString &id, const QString &name);
+
   /** Converts an ASCII Fluent mesh into the case with fluentMeshToFoam, replacing
    *  any mesh there. A conversion that fails or gives no cells leaves the old mesh
    *  in place. An imported mesh blocks generation until it is removed. */
@@ -187,6 +207,7 @@ public:
 
 signals:
   void stlChanged();
+  void stlPatchesChanged();
   void domainChanged();
   void autosizePercentChanged();
   void availabilityChanged();
@@ -231,6 +252,14 @@ private:
   bool startStlJob(Step step, const QString &id, const QString &program, const QStringList &arguments);
   void replaceStl(const QString &output, QString *error);
   void finishStlJob(Step step);
+  /** Writes an STL into constant/triSurface under its surface name, with its patches. */
+  bool writeTriSurface(const QString &file, const QString &surface, const QVector<StlPatch> &patches, QString *error);
+  bool replaceStlPatches(const QString &id, const QVector<StlPatch> &patches);
+  /** Why this STL's patch could not have this name, given its other patches; empty
+   *  if it can. */
+  QString stlPatchNameProblem(const QString &id, const QString &name, const QVector<StlPatch> &others) const;
+  /** These patches without empty ones, and with the rest as what they leave. */
+  QVector<StlPatch> withRest(const QString &id, const QVector<StlPatch> &patches) const;
   void appendSnappyJobs(bool reconstruct, const QString &copyTo, const QString &view);
   void appendSurfaceJobs();
   bool keepMeshCopy(const QString &step);

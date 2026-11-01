@@ -50,6 +50,8 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/SurfaceCheckReport.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/CheckMeshReport.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/SurfaceCheckReport.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/StlFile.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/StlFile.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/MeshWorkflow.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/MeshWorkflow.cpp
     ${CMAKE_SOURCE_DIR}/src/ProjectManager.h
