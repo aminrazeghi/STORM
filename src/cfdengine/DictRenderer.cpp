@@ -64,11 +64,16 @@ mergePatchPairs
 const char *const kSurfaceFeatureExtractDict = R"({% for surface in surfaces %}{{ surface }}.stl
 {
     extractionMethod    extractFromSurface;
-    includedAngle       150;
+    includedAngle       {{ angle }};
+    trimFeatures
+    {
+        minElem             {{ minEdges }};
+        minLen              {{ minLength }};
+    }
     subsetFeatures
     {
-        nonManifoldEdges    no;
-        openEdges           yes;
+        nonManifoldEdges    {{ nonManifoldEdges }};
+        openEdges           {{ openEdges }};
     }
     writeObj            no;
 }
@@ -97,8 +102,8 @@ castellatedMeshControls
 
     features
     (
-{% for surface in surfaces %}        { file "{{ surface.name }}.eMesh"; level {{ featureLevel }}; }
-{% endfor %}    );
+{% if extractFeatures %}{% for surface in surfaces %}        { file "{{ surface.name }}.eMesh"; level {{ featureLevel }}; }
+{% endfor %}{% endif %}    );
 
     refinementSurfaces
     {
@@ -123,8 +128,8 @@ snapControls
     nSolveIter          30;
     nRelaxIter          5;
     nFeatureSnapIter    10;
-    implicitFeatureSnap false;
-    explicitFeatureSnap true;
+    implicitFeatureSnap {{ implicitSnap }};
+    explicitFeatureSnap {{ explicitSnap }};
     multiRegionFeatureSnap false;
 }
 
@@ -293,6 +298,9 @@ QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMe
   data["regionMax"] = vector(settings.regionMax);
   data["regionLevel"] = settings.regionLevel;
   data["cellsBetweenLevels"] = settings.cellsBetweenLevels;
+  data["extractFeatures"] = settings.extractFeatures;
+  data["implicitSnap"] = settings.extractFeatures ? "false" : "true";
+  data["explicitSnap"] = settings.extractFeatures ? "true" : "false";
   data["featureLevel"] = settings.featureLevel;
   data["levelMin"] = settings.surfaceLevelMin;
   data["levelMax"] = settings.surfaceLevelMax;
@@ -304,9 +312,14 @@ QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMe
   return render("snappyHexMeshDict", kSnappyHexMeshDict, data);
 }
 
-QByteArray renderSurfaceFeatureExtractDict(const QStringList &surfaces) {
+QByteArray renderSurfaceFeatureExtractDict(const SnappySettings &settings, const QStringList &surfaces) {
   inja::json data;
   data["surfaces"] = surfaceList(surfaces);
+  data["angle"] = number(settings.featureAngle);
+  data["minEdges"] = settings.featureMinEdges;
+  data["minLength"] = number(settings.featureMinLength);
+  data["nonManifoldEdges"] = settings.featureNonManifoldEdges ? "yes" : "no";
+  data["openEdges"] = settings.featureOpenEdges ? "yes" : "no";
   return render("surfaceFeatureExtractDict", kSurfaceFeatureExtractDict, data);
 }
 

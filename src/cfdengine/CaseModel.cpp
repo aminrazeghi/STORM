@@ -127,8 +127,14 @@ std::array<double, 3> SnappySettings::effectiveLocation(const BlockMeshSettings 
 QString SnappySettings::validationError(const BlockMeshSettings &domain) const {
 	if (surfaceLevelMin < 0 || surfaceLevelMax < surfaceLevelMin || surfaceLevelMax > 10)
 		return QStringLiteral("Surface levels must run from a minimum to a maximum at least as large, between 0 and 10.");
-	if (featureLevel < 0 || featureLevel > 10)
-		return QStringLiteral("The feature level must be between 0 and 10.");
+	if (extractFeatures) {
+		if (featureLevel < 0 || featureLevel > 10)
+			return QStringLiteral("The feature level must be between 0 and 10.");
+		if (!(featureAngle > 0) || featureAngle > 180)
+			return QStringLiteral("The features' included angle must be above 0 and at most 180 degrees.");
+		if (!(featureMinLength >= 0) || featureMinEdges < 0)
+			return QStringLiteral("The features' minimum length and edges cannot be negative.");
+	}
 	if (processors < 1)
 		return QStringLiteral("snappyHexMesh needs at least one process.");
 	if (cellsBetweenLevels < 1)
@@ -157,7 +163,13 @@ QString SnappySettings::validationError(const BlockMeshSettings &domain) const {
 QJsonObject SnappySettings::toJson() const {
 	QJsonObject obj{{QStringLiteral("surfaceLevelMin"), surfaceLevelMin},
 	                {QStringLiteral("surfaceLevelMax"), surfaceLevelMax},
+	                {QStringLiteral("extractFeatures"), extractFeatures},
+	                {QStringLiteral("featureAngle"), featureAngle},
 	                {QStringLiteral("featureLevel"), featureLevel},
+	                {QStringLiteral("featureOpenEdges"), featureOpenEdges},
+	                {QStringLiteral("featureNonManifoldEdges"), featureNonManifoldEdges},
+	                {QStringLiteral("featureMinLength"), featureMinLength},
+	                {QStringLiteral("featureMinEdges"), featureMinEdges},
 	                {QStringLiteral("cellsBetweenLevels"), cellsBetweenLevels},
 	                {QStringLiteral("regionEnabled"), hasRegion},
 	                {QStringLiteral("regionMin"), toArray(regionMin)},
@@ -187,6 +199,13 @@ SnappySettings SnappySettings::fromJson(const QJsonObject &obj) {
 	readInt("surfaceLevelMin", settings.surfaceLevelMin);
 	readInt("surfaceLevelMax", settings.surfaceLevelMax);
 	readInt("featureLevel", settings.featureLevel);
+	readInt("featureMinEdges", settings.featureMinEdges);
+	readDouble("featureAngle", settings.featureAngle);
+	readDouble("featureMinLength", settings.featureMinLength);
+	// Projects from before this option always ran it
+	settings.extractFeatures = obj[QStringLiteral("extractFeatures")].toBool(settings.extractFeatures);
+	settings.featureOpenEdges = obj[QStringLiteral("featureOpenEdges")].toBool(settings.featureOpenEdges);
+	settings.featureNonManifoldEdges = obj[QStringLiteral("featureNonManifoldEdges")].toBool(settings.featureNonManifoldEdges);
 	readInt("cellsBetweenLevels", settings.cellsBetweenLevels);
 	readInt("regionLevel", settings.regionLevel);
 	readInt("layers", settings.layers);

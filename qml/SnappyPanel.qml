@@ -84,14 +84,6 @@ ColumnLayout {
         }
         SettingRow {
             Layout.fillWidth: true
-            label: qsTr("Feature edges")
-            hint: qsTr("Split this many times along sharp edges")
-            integer: true; minimum: 0
-            value: root.settings.featureLevel
-            onEdited: function(number) { MeshWorkflow.setSnappyValue("featureLevel", number) }
-        }
-        SettingRow {
-            Layout.fillWidth: true
             label: qsTr("Cells between levels")
             integer: true
             value: root.settings.cellsBetweenLevels
@@ -106,6 +98,65 @@ ColumnLayout {
             text: qsTr("Cell size: %1 in the block, %2 at the surface")
                   .arg(root.sizeAtLevel(0)).arg(root.sizeAtLevel(root.settings.surfaceLevelMin))
         }
+    }
+
+    SnappyOption {
+        Layout.topMargin: 6
+        text: qsTr("Extract feature edges")
+        hint: qsTr("Runs surfaceFeatureExtract before snappyHexMesh, which refines and snaps to the edges it finds. Otherwise snappyHexMesh looks for edges only while snapping.")
+        checked: root.settings.extractFeatures
+        onToggled: MeshWorkflow.setSnappyOption("extractFeatures", checked)
+    }
+    ColumnLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: 8
+        Layout.rightMargin: 8
+        visible: root.settings.extractFeatures
+        spacing: 4
+        SettingRow {
+            Layout.fillWidth: true
+            label: qsTr("Included angle")
+            hint: qsTr("Degrees. An edge is a feature where its faces meet at less than this: 180 selects every edge. Edges between an STL's solids always count")
+            value: root.settings.featureAngle
+            onEdited: function(number) { MeshWorkflow.setSnappyValue("featureAngle", number) }
+        }
+        SettingRow {
+            Layout.fillWidth: true
+            label: qsTr("Level")
+            hint: qsTr("Split this many times along the feature edges")
+            integer: true; minimum: 0
+            value: root.settings.featureLevel
+            onEdited: function(number) { MeshWorkflow.setSnappyValue("featureLevel", number) }
+        }
+        SettingRow {
+            Layout.fillWidth: true
+            label: qsTr("Min length")
+            hint: qsTr("A connected feature shorter than this is dropped. 0 keeps all")
+            value: root.settings.featureMinLength
+            onEdited: function(number) { MeshWorkflow.setSnappyValue("featureMinLength", number) }
+        }
+        SettingRow {
+            Layout.fillWidth: true
+            label: qsTr("Min edges")
+            hint: qsTr("A connected feature with fewer edges than this is dropped. 0 keeps all")
+            integer: true; minimum: 0
+            value: root.settings.featureMinEdges
+            onEdited: function(number) { MeshWorkflow.setSnappyValue("featureMinEdges", number) }
+        }
+    }
+    SnappyOption {
+        visible: root.settings.extractFeatures
+        text: qsTr("Keep open edges")
+        hint: qsTr("Edges with one face, along a hole or the rim of an open surface")
+        checked: root.settings.featureOpenEdges
+        onToggled: MeshWorkflow.setSnappyOption("featureOpenEdges", checked)
+    }
+    SnappyOption {
+        visible: root.settings.extractFeatures
+        text: qsTr("Keep non-manifold edges")
+        hint: qsTr("Edges with more than two faces, where surfaces join")
+        checked: root.settings.featureNonManifoldEdges
+        onToggled: MeshWorkflow.setSnappyOption("featureNonManifoldEdges", checked)
     }
 
     Label { text: qsTr("Location in mesh"); font.pixelSize: 12; font.bold: true; color: Style.textColor; Layout.leftMargin: 8; Layout.topMargin: 6 }

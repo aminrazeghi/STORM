@@ -18,7 +18,7 @@ QByteArray renderBlockMeshDict(const BlockMeshSettings &settings);
 QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMeshSettings &domain,
                                    const QStringList &surfaces, SnappyStage stage = SnappyStage::All,
                                    const QMap<QString, QVector<StlPatch>> &patches = {});
-QByteArray renderSurfaceFeatureExtractDict(const QStringList &surfaces);
+QByteArray renderSurfaceFeatureExtractDict(const SnappySettings &settings, const QStringList &surfaces);
 // Splits the domain into this many pieces, cutting its longest sides first
 // For surfacePatch: splits a surface in constant/triSurface where its faces meet at
 // more than this many degrees

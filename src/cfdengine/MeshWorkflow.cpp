@@ -356,7 +356,13 @@ QVariantMap MeshWorkflow::snappy() const {
           {QStringLiteral("location"), toList(settings.effectiveLocation(model.blockMesh))},
           {QStringLiteral("surfaceLevelMin"), settings.surfaceLevelMin},
           {QStringLiteral("surfaceLevelMax"), settings.surfaceLevelMax},
+          {QStringLiteral("extractFeatures"), settings.extractFeatures},
+          {QStringLiteral("featureAngle"), settings.featureAngle},
           {QStringLiteral("featureLevel"), settings.featureLevel},
+          {QStringLiteral("featureOpenEdges"), settings.featureOpenEdges},
+          {QStringLiteral("featureNonManifoldEdges"), settings.featureNonManifoldEdges},
+          {QStringLiteral("featureMinLength"), settings.featureMinLength},
+          {QStringLiteral("featureMinEdges"), settings.featureMinEdges},
           {QStringLiteral("cellsBetweenLevels"), settings.cellsBetweenLevels},
           {QStringLiteral("hasRegion"), settings.hasRegion},
           {QStringLiteral("regionMin"), toList(settings.regionMin)},
@@ -672,6 +678,7 @@ void MeshWorkflow::setSnappyValue(const QString &kind, double value) {
   const std::pair<const char *, int *> whole[] = {{"surfaceLevelMin", &settings.surfaceLevelMin},
                                                   {"surfaceLevelMax", &settings.surfaceLevelMax},
                                                   {"featureLevel", &settings.featureLevel},
+                                                  {"featureMinEdges", &settings.featureMinEdges},
                                                   {"cellsBetweenLevels", &settings.cellsBetweenLevels},
                                                   {"regionLevel", &settings.regionLevel},
                                                   {"layers", &settings.layers},
@@ -687,7 +694,9 @@ void MeshWorkflow::setSnappyValue(const QString &kind, double value) {
   }
   const std::pair<const char *, double *> decimal[] = {{"expansionRatio", &settings.expansionRatio},
                                                        {"finalLayerThickness", &settings.finalLayerThickness},
-                                                       {"minThickness", &settings.minThickness}};
+                                                       {"minThickness", &settings.minThickness},
+                                                       {"featureAngle", &settings.featureAngle},
+                                                       {"featureMinLength", &settings.featureMinLength}};
   for (const auto &[key, target] : decimal) {
     if (kind == QLatin1String(key)) {
       *target = value;
@@ -706,6 +715,12 @@ void MeshWorkflow::setSnappyOption(const QString &kind, bool enabled) {
     settings.addLayers = enabled;
     // Also which steps are on offer
     emit availabilityChanged();
+  } else if (kind == QLatin1String("extractFeatures")) {
+    settings.extractFeatures = enabled;
+  } else if (kind == QLatin1String("featureOpenEdges")) {
+    settings.featureOpenEdges = enabled;
+  } else if (kind == QLatin1String("featureNonManifoldEdges")) {
+    settings.featureNonManifoldEdges = enabled;
   } else if (kind == QLatin1String("reconstruct")) {
     settings.reconstruct = enabled;
   } else if (kind == QLatin1String("separateSteps")) {
@@ -938,8 +953,9 @@ bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
 
   QVector<std::pair<QString, QByteArray>> dictionaries = {
       {kBlockMeshDict, renderBlockMeshDict(model.blockMesh)},
-      {kSnappyHexMeshDict, renderSnappyHexMeshDict(model.snappy, model.blockMesh, names, stage, patches)},
-      {variant->featureExtractDict(), renderSurfaceFeatureExtractDict(names)}};
+      {kSnappyHexMeshDict, renderSnappyHexMeshDict(model.snappy, model.blockMesh, names, stage, patches)}};
+  if (model.snappy.extractFeatures)
+    dictionaries.append({variant->featureExtractDict(), renderSurfaceFeatureExtractDict(model.snappy, names)});
   if (model.snappy.processors > 1)
     dictionaries.append({kDecomposeParDict, renderDecomposeParDict(model.snappy.processors, model.blockMesh)});
 
@@ -995,9 +1011,8 @@ bool MeshWorkflow::canStartSnappy() {
   return true;
 }
 
-// The checks, the background mesh, and the feature edges every run needs first
+// The checks and the background mesh every run needs first
 void MeshWorkflow::appendSurfaceJobs() {
-  const auto variant = IFoamVariant::create(FoamEnvironment::Variant::Esi);
   for (const QString &name : surfaceNames(m_project->geometryFiles(), m_project->caseModel().blockMesh)) {
     Job check;
     check.step = Step::SurfaceCheck;
@@ -1011,15 +1026,19 @@ void MeshWorkflow::appendSurfaceJobs() {
   block.program = QStringLiteral("blockMesh");
   block.copyTo = kStepBlock;
   m_jobs.append(block);
-  Job features;
-  features.step = Step::FeatureExtract;
-  features.program = variant->featureExtractProgram();
-  m_jobs.append(features);
 }
 
 void MeshWorkflow::appendSnappyJobs(bool reconstruct, const QString &copyTo, const QString &view) {
   const int processors = m_project->caseModel().snappy.processors;
   const bool parallel = processors > 1;
+  // Before every snappyHexMesh, even a later step: the dictionary it reads may
+  // have turned this on, or changed its options, since the last one
+  if (m_project->caseModel().snappy.extractFeatures) {
+    Job features;
+    features.step = Step::FeatureExtract;
+    features.program = IFoamVariant::create(FoamEnvironment::Variant::Esi)->featureExtractProgram();
+    m_jobs.append(features);
+  }
   if (parallel) {
     Job decompose;
     decompose.step = Step::Decompose;
@@ -1100,7 +1119,7 @@ void MeshWorkflow::runSnappyStep(const QString &step, bool overwrite) {
   if (index == 0) {
     clearSnappyResults();
     appendSurfaceJobs();
-    m_jobs[m_jobs.size() - 2].showView = kStepBlock;
+    m_jobs.last().showView = kStepBlock;
   } else {
     if (!restoreMeshCopy(kSteps[index - 1]))
       return;
@@ -1207,12 +1226,6 @@ void MeshWorkflow::finishSnappy() {
   if (!emptyPatches.isEmpty())
     m_meshWarnings << tr("The mesh has no faces on patch %1: it may be smaller than the cells. Refine it, or it cannot take a boundary condition.")
                           .arg(emptyPatches.join(QStringLiteral(", ")));
-  bool hasOuterFaces = false;
-  for (const QString &patch : domain.patches)
-    hasOuterFaces = hasOuterFaces || patches.value(patch) > 0;
-  // if (!hasOuterFaces)
-  //   m_meshWarnings << tr("The mesh has no faces on the domain's boundary: it fills the inside of the STL. "
-  //                        "For a flow around it, move the location in mesh outside the STL.");
   for (auto it = m_surfaceReports.cbegin(); it != m_surfaceReports.cend(); ++it) {
     if (it.value().value(QStringLiteral("complete")).toBool() && !it.value().value(QStringLiteral("closed")).toBool())
       m_meshWarnings << tr("%1 is not closed, so the mesh can leak through it. Check that both sides are as expected.").arg(it.key());

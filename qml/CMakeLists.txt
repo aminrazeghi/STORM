@@ -20,6 +20,7 @@ set(APP_QML_SOURCES
     qml/StlPatchMenu.qml
     qml/StlPatchRows.qml
     qml/SnappyPanel.qml
+    qml/SnappyOption.qml
     qml/ViewportMenu.qml
     qml/StlMenu.qml
     qml/StlEditDialog.qml

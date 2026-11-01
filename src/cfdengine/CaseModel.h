@@ -54,8 +54,17 @@ struct SnappySettings {
 	std::array<double, 3> location{};
 	int surfaceLevelMin = 2;
 	int surfaceLevelMax = 2;
-	int featureLevel = 2;
 	int cellsBetweenLevels = 3;
+	// surfaceFeatureExtract before snappyHexMesh, whose edges it then refines and snaps
+	// to. Without it, snappyHexMesh finds edges by itself while snapping.
+	bool extractFeatures = true;
+	double featureAngle = 150;
+	int featureLevel = 2;
+	bool featureOpenEdges = true;
+	bool featureNonManifoldEdges = false;
+	// A connected feature shorter than this, or with fewer edges, is dropped
+	double featureMinLength = 0;
+	int featureMinEdges = 0;
 	// One optional box refined throughout
 	bool hasRegion = false;
 	std::array<double, 3> regionMin{};

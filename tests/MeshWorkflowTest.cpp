@@ -985,7 +985,7 @@ TEST_F(MeshWorkflowTest, SeparateStepsRunInOrderEachFromTheLastOnesMesh) {
 
   m_workflow.runSnappyStep("block");
   ASSERT_TRUE(waitForJob());
-  EXPECT_EQ(ran(), (QStringList{"surfaceCheck", "surfaceFeatureExtract"}));
+  EXPECT_EQ(ran(), (QStringList{"surfaceCheck"}));
   EXPECT_EQ(m_workflow.shownMeshView(), QStringLiteral("block"));
   EXPECT_FALSE(m_workflow.hasSnappyMesh());
   EXPECT_TRUE(step("block")["done"].toBool());
@@ -998,7 +998,8 @@ TEST_F(MeshWorkflowTest, SeparateStepsRunInOrderEachFromTheLastOnesMesh) {
     EXPECT_EQ(m_workflow.shownMeshView(), QString::fromLatin1(id));
     EXPECT_TRUE(QFile::exists(m_project.caseDirectory() + "/meshSteps/" + id + "/constant/polyMesh/boundary"));
   }
-  EXPECT_EQ(ran().mid(2), (QStringList{"snappyHexMesh castellatedMesh", "snappyHexMesh snap", "snappyHexMesh addLayers"}));
+  EXPECT_EQ(ran().mid(1), (QStringList{"surfaceFeatureExtract", "snappyHexMesh castellatedMesh", "surfaceFeatureExtract", "snappyHexMesh snap",
+                                       "surfaceFeatureExtract", "snappyHexMesh addLayers"}));
   EXPECT_TRUE(m_workflow.hasSnappyMesh());
 
   // Each started from the one before, and the copies show how far each had got
@@ -1589,6 +1590,79 @@ TEST_F(MeshWorkflowTest, AnStlInMetresIsLeftAloneAndAnUnknownUnitIsRefused) {
   EXPECT_EQ(m_errors.size(), 1);
 }
 
+TEST_F(MeshWorkflowTest, FeatureOptionsReachTheDictionaries) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyValue("featureAngle", 120.5);
+  m_workflow.setSnappyValue("featureLevel", 3);
+  m_workflow.setSnappyValue("featureMinLength", 0.25);
+  m_workflow.setSnappyValue("featureMinEdges", 4);
+  m_workflow.setSnappyOption("featureOpenEdges", false);
+  m_workflow.setSnappyOption("featureNonManifoldEdges", true);
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+
+  const QByteArray extract = readFile(m_project.caseDirectory() + "/system/surfaceFeatureExtractDict");
+  EXPECT_TRUE(extract.contains("includedAngle       120.5;")) << extract.toStdString();
+  EXPECT_TRUE(extract.contains("minElem             4;"));
+  EXPECT_TRUE(extract.contains("minLen              0.25;"));
+  EXPECT_TRUE(extract.contains("nonManifoldEdges    yes;"));
+  EXPECT_TRUE(extract.contains("openEdges           no;"));
+  const QByteArray snappy = readFile(m_project.caseDirectory() + "/system/snappyHexMeshDict");
+  EXPECT_TRUE(snappy.contains(R"({ file "part.eMesh"; level 3; })")) << snappy.toStdString();
+  EXPECT_TRUE(snappy.contains("implicitFeatureSnap false;"));
+  EXPECT_TRUE(snappy.contains("explicitFeatureSnap true;"));
+}
+
+TEST_F(MeshWorkflowTest, WithoutFeatureExtractionItDoesNotRunAndSnappyFindsEdgesItself) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyOption("extractFeatures", false);
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+
+  EXPECT_FALSE(ran().contains("surfaceFeatureExtract"));
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/system/surfaceFeatureExtractDict"));
+  const QByteArray snappy = readFile(m_project.caseDirectory() + "/system/snappyHexMeshDict");
+  EXPECT_FALSE(snappy.contains(".eMesh")) << snappy.toStdString();
+  EXPECT_TRUE(snappy.contains("implicitFeatureSnap true;"));
+  EXPECT_TRUE(snappy.contains("explicitFeatureSnap false;"));
+}
+
+TEST_F(MeshWorkflowTest, FeatureExtractionTurnedOnBetweenStepsRunsBeforeTheNextOne) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyOption("extractFeatures", false);
+  m_workflow.runSnappyStep("block");
+  ASSERT_TRUE(waitForJob());
+  m_workflow.setSnappyOption("extractFeatures", true);
+  m_workflow.runSnappyStep("castellated");
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran(), (QStringList{"surfaceCheck", "surfaceFeatureExtract", "snappyHexMesh castellatedMesh"}));
+}
+
+TEST_F(MeshWorkflowTest, FeatureOptionsAreValidatedOnlyWhileExtractingAndSaved) {
+  createProject();
+  addStl();
+  EXPECT_TRUE(m_project.caseModel().snappy.extractFeatures);
+  m_workflow.setSnappyValue("featureAngle", 200);
+  EXPECT_FALSE(m_workflow.snappyBlockedReason().isEmpty());
+  m_workflow.setSnappyOption("extractFeatures", false);
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().isEmpty());
+  m_workflow.setSnappyValue("featureAngle", 90);
+  ASSERT_TRUE(m_project.saveProject());
+
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(m_project.filePath()));
+  EXPECT_FALSE(reopened.caseModel().snappy.extractFeatures);
+  EXPECT_EQ(reopened.caseModel().snappy.featureAngle, 90);
+  // Before the option existed, it always ran
+  EXPECT_TRUE(SnappySettings::fromJson({}).extractFeatures);
+}
+
 TEST_F(MeshWorkflowTest, SnappyStopsAtTheFirstFailureAndSaysWhy) {
   createProject();
   addStl("fatal");
@@ -1601,13 +1675,12 @@ TEST_F(MeshWorkflowTest, SnappyStopsAtTheFirstFailureAndSaysWhy) {
   EXPECT_FALSE(m_workflow.checkReport()["complete"].toBool());
 }
 
-TEST_F(MeshWorkflowTest, SnappyMeshOfOnlyTheInsideIsReportedThoughItExitedZero) {
+TEST_F(MeshWorkflowTest, SnappyMeshOfOnlyTheInsideIsAValidChoiceWithNoWarning) {
   createProject();
   addStl("inside");
   m_workflow.generateSnappyMesh();
   ASSERT_TRUE(waitForJob());
-  ASSERT_EQ(m_workflow.meshWarnings().size(), 1);
-  EXPECT_TRUE(m_workflow.meshWarnings()[0].contains("inside of the STL"));
+  EXPECT_TRUE(m_workflow.meshWarnings().isEmpty()) << m_workflow.meshWarnings().join('\n').toStdString();
 }
 
 TEST_F(MeshWorkflowTest, SnappyMeshMissingTheSurfaceIsReportedThoughItExitedZero) {
@@ -2076,6 +2149,73 @@ QByteArray octahedron(double r) {
 
 } // namespace
 
+TEST(MeshWorkflowInstallTest, FeatureOptionsAreAcceptedByTheRealToolsAndChangeWhatIsExtracted) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  MeshWorkflow workflow(&project, &runner);
+  QStringList errors;
+  QObject::connect(&workflow, &MeshWorkflow::errorOccurred,
+                   [&](const QString &message) { errors << message; });
+  const auto generate = [&] {
+    workflow.generateSnappyMesh(true);
+    return pumpUntil([&] { return !workflow.isBusy(); }, 300000);
+  };
+
+  ASSERT_TRUE(project.newProject(dir.path(), "features", "simpleFoam"));
+  const QString stl = dir.filePath("part.stl");
+  writeFile(stl, octahedron(0.5));
+  ASSERT_TRUE(project.addGeometry(stl));
+  workflow.setStlBounds({{"part", boundsList(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5)}});
+  workflow.setDomainValue("min", 0, -1);
+  workflow.setDomainValue("max", 0, 1);
+  workflow.setDomainValue("min", 1, -1);
+  workflow.setDomainValue("max", 1, 1);
+  workflow.setDomainValue("min", 2, -1);
+  workflow.setDomainValue("max", 2, 1);
+  for (int axis = 0; axis < 3; ++axis)
+    workflow.setDomainValue("cells", axis, 10);
+  const QString eMesh = project.caseDirectory() + "/constant/triSurface/part.eMesh";
+  // Its 12 edges, whose faces meet at about 109.5 degrees
+  const auto edgeCount = [&]() -> int {
+    const QByteArray contents = readFile(eMesh);
+    const int edges = contents.indexOf("// edges:");
+    return edges < 0 ? -1 : QRegularExpression(QStringLiteral("\\d+")).match(QString::fromLatin1(contents.mid(edges))).captured().toInt();
+  };
+
+  ASSERT_TRUE(generate());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_TRUE(workflow.hasMesh());
+  EXPECT_EQ(edgeCount(), 12);
+
+  // Below that angle, none is a feature
+  workflow.setSnappyValue("featureAngle", 100);
+  ASSERT_TRUE(generate());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_EQ(edgeCount(), 0);
+
+  // A length above the whole octahedron's edges drops them
+  workflow.setSnappyValue("featureAngle", 150);
+  workflow.setSnappyValue("featureMinLength", 100);
+  ASSERT_TRUE(generate());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_EQ(edgeCount(), 0);
+
+  // Off: snappyHexMesh must not ask for a file that is not there
+  QFile::remove(eMesh);
+  workflow.setSnappyOption("extractFeatures", false);
+  ASSERT_TRUE(generate());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_FALSE(QFile::exists(eMesh));
+  EXPECT_TRUE(workflow.hasMesh());
+  EXPECT_TRUE(workflow.checkReport()["complete"].toBool());
+}
+
 // Set RYUJIN_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
 TEST(MeshWorkflowInstallTest, SnappyMeshesAroundARealStlAndReportsWhatGoesWrong) {
   const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
@@ -2131,7 +2271,7 @@ TEST(MeshWorkflowInstallTest, SnappyMeshesAroundARealStlAndReportsWhatGoesWrong)
   EXPECT_FALSE(QDir(project.caseDirectory() + "/1").exists());
   EXPECT_FALSE(QDir(project.caseDirectory() + "/2").exists());
 
-  // A point in the STL: exits 0, and the outer patches are gone
+  // A point in the STL meshes its inside, for an internal flow: the outer patches are gone
   workflow.setLocationInMesh(0, 0.031);
   workflow.setLocationInMesh(1, 0.023);
   workflow.setLocationInMesh(2, 0.017);
@@ -2139,8 +2279,8 @@ TEST(MeshWorkflowInstallTest, SnappyMeshesAroundARealStlAndReportsWhatGoesWrong)
   workflow.generateSnappyMesh();
   ASSERT_TRUE(finish());
   ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
-  ASSERT_EQ(workflow.meshWarnings().size(), 1);
-  EXPECT_TRUE(workflow.meshWarnings()[0].contains("inside of the STL"));
+  EXPECT_TRUE(workflow.meshWarnings().isEmpty()) << workflow.meshWarnings().join('\n').toStdString();
+  EXPECT_TRUE(workflow.hasMesh());
   workflow.resetLocationInMesh();
 
   // One step at a time on two processes reaches the same mesh as one serial run
