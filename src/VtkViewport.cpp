@@ -71,6 +71,7 @@ struct MyVtkData : vtkObject {
 
   bool geometryVisible = true;
   bool geometryWireframe = false;
+  bool geometryFaded = false;
   bool meshVisible = true;
   QString meshStyle = QStringLiteral("transparent");
   QSet<QString> hiddenPatches;
@@ -83,6 +84,9 @@ struct MyVtkData : vtkObject {
   std::array<vtkSmartPointer<vtkActor>, 6> previewHandles;
   int draggedSide = -1;
   std::vector<vtkSmartPointer<vtkActor>> snappyMarkers;
+  // The arrows that move the location in mesh along x, y, and z
+  std::array<vtkSmartPointer<vtkActor>, 3> locationHandles;
+  int draggedLocationAxis = -1;
   bool previewVisible = false;
 };
 
@@ -93,6 +97,16 @@ const unsigned char kAxisTints[3][3] = {{224, 108, 117}, {152, 195, 121}, {97, 1
 void setHandleActive(MyVtkData *vtk, int side, bool active) {
   if (auto &handle = vtk->previewHandles[side]) {
     const unsigned char *tint = kAxisTints[side / 2];
+    if (active)
+      handle->GetProperty()->SetColor(1, 1, 1);
+    else
+      handle->GetProperty()->SetColor(tint[0] / 255.0, tint[1] / 255.0, tint[2] / 255.0);
+  }
+}
+
+void setLocationHandleActive(MyVtkData *vtk, int axis, bool active) {
+  if (auto &handle = vtk->locationHandles[axis]) {
+    const unsigned char *tint = kAxisTints[axis];
     if (active)
       handle->GetProperty()->SetColor(1, 1, 1);
     else
@@ -123,12 +137,14 @@ public:
     if (this->LastPickedActor) {
       // The display style may have changed since it was picked
       const int representation = this->LastPickedActor->GetProperty()->GetRepresentation();
+      const double opacity = this->LastPickedActor->GetProperty()->GetOpacity();
       this->LastPickedActor->GetProperty()->DeepCopy(this->LastPickedProperty);
       this->LastPickedActor->GetProperty()->SetRepresentation(representation);
+      this->LastPickedActor->GetProperty()->SetOpacity(opacity);
     }
     this->LastPickedActor = nullptr;
 
-    if (startFaceDrag(picker->GetActor(), clickPos))
+    if (startFaceDrag(picker->GetActor(), clickPos) || startLocationDrag(picker->GetActor(), clickPos))
       return;
 
     this->LastPickedActor = picker->GetActor();
@@ -145,30 +161,39 @@ public:
   }
 
   virtual void OnMouseMove() override {
-    if (!Data || Data->draggedSide < 0) {
+    if (!Data || (Data->draggedSide < 0 && Data->draggedLocationAxis < 0)) {
       vtkInteractorStyleTrackballCamera::OnMouseMove();
       return;
     }
     const int *position = this->GetInteractor()->GetEventPosition();
     const double dx = position[0] - DragStart[0];
     const double dy = position[1] - DragStart[1];
-    if (FaceDragged && DragPixelsSquared > 0) {
-      FaceDragged(Data->draggedSide, DragValue + (dx * DragPixels[0] + dy * DragPixels[1]) / DragPixelsSquared);
+    if (DragPixelsSquared > 0) {
+      const double value = DragValue + (dx * DragPixels[0] + dy * DragPixels[1]) / DragPixelsSquared;
+      if (Data->draggedSide >= 0 && FaceDragged)
+        FaceDragged(Data->draggedSide, value);
+      else if (Data->draggedLocationAxis >= 0 && LocationDragged)
+        LocationDragged(Data->draggedLocationAxis, value);
     }
   }
 
   virtual void OnLeftButtonUp() override {
-    if (!Data || Data->draggedSide < 0) {
+    if (!Data || (Data->draggedSide < 0 && Data->draggedLocationAxis < 0)) {
       vtkInteractorStyleTrackballCamera::OnLeftButtonUp();
       return;
     }
-    setHandleActive(Data, Data->draggedSide, false);
+    if (Data->draggedSide >= 0)
+      setHandleActive(Data, Data->draggedSide, false);
+    else
+      setLocationHandleActive(Data, Data->draggedLocationAxis, false);
     Data->draggedSide = -1;
+    Data->draggedLocationAxis = -1;
     this->GetInteractor()->Render();
   }
 
   vtkWeakPointer<MyVtkData> Data;
   std::function<void(int side, double position)> FaceDragged;
+  std::function<void(int axis, double position)> LocationDragged;
 
 private:
   bool startFaceDrag(vtkActor *picked, const int *clickPos) {
@@ -179,29 +204,46 @@ private:
         continue;
       Data->draggedSide = side;
       setHandleActive(Data, side, true);
-      DragStart[0] = clickPos[0];
-      DragStart[1] = clickPos[1];
-
-      // How far on screen one unit along the axis is, where the arrow is now
-      const int axis = side / 2;
-      const double *from = picked->GetPosition();
-      DragValue = from[axis];
-      double to[3] = {from[0], from[1], from[2]};
-      const double length = picked->GetScale()[0];
-      to[axis] += length;
-      double a[3], b[3];
-      vtkRenderer *renderer = this->GetDefaultRenderer();
-      ComputeWorldToDisplay(renderer, from[0], from[1], from[2], a);
-      ComputeWorldToDisplay(renderer, to[0], to[1], to[2], b);
-      DragPixels[0] = (b[0] - a[0]) / length;
-      DragPixels[1] = (b[1] - a[1]) / length;
-      const double onScreen = std::hypot(b[0] - a[0], b[1] - a[1]);
-      // An arrow pointing at the viewer has no direction to drag in
-      DragPixelsSquared = onScreen < 4 ? 0 : DragPixels[0] * DragPixels[0] + DragPixels[1] * DragPixels[1];
-      this->GetInteractor()->Render();
+      measureDrag(picked, side / 2, clickPos);
       return true;
     }
     return false;
+  }
+
+  bool startLocationDrag(vtkActor *picked, const int *clickPos) {
+    if (!Data || !picked)
+      return false;
+    for (int axis = 0; axis < 3; ++axis) {
+      if (Data->locationHandles[axis] != picked)
+        continue;
+      Data->draggedLocationAxis = axis;
+      setLocationHandleActive(Data, axis, true);
+      measureDrag(picked, axis, clickPos);
+      return true;
+    }
+    return false;
+  }
+
+  void measureDrag(vtkActor *picked, int axis, const int *clickPos) {
+    DragStart[0] = clickPos[0];
+    DragStart[1] = clickPos[1];
+
+    // How far on screen one unit along the axis is, where the arrow is now
+    const double *from = picked->GetPosition();
+    DragValue = from[axis];
+    double to[3] = {from[0], from[1], from[2]};
+    const double length = picked->GetScale()[0];
+    to[axis] += length;
+    double a[3], b[3];
+    vtkRenderer *renderer = this->GetDefaultRenderer();
+    ComputeWorldToDisplay(renderer, from[0], from[1], from[2], a);
+    ComputeWorldToDisplay(renderer, to[0], to[1], to[2], b);
+    DragPixels[0] = (b[0] - a[0]) / length;
+    DragPixels[1] = (b[1] - a[1]) / length;
+    const double onScreen = std::hypot(b[0] - a[0], b[1] - a[1]);
+    // An arrow pointing at the viewer has no direction to drag in
+    DragPixelsSquared = onScreen < 4 ? 0 : DragPixels[0] * DragPixels[0] + DragPixels[1] * DragPixels[1];
+    this->GetInteractor()->Render();
   }
 
   // Keeps the actor alive: it may be removed from the scene while highlighted
@@ -270,6 +312,8 @@ QVariantMap actorBounds(const MyVtkData *vtk) {
 void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
   entry.actor->SetVisibility(entry.visible && vtk->geometryVisible);
   entry.actor->GetProperty()->SetRepresentation(vtk->geometryWireframe ? VTK_WIREFRAME : VTK_SURFACE);
+  entry.actor->GetProperty()->SetOpacity(vtk->geometryFaded ? 0.25 : 1.0);
+  entry.actor->SetPickable(!vtk->geometryFaded);
 }
 
 void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
@@ -465,6 +509,7 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   style->SetDefaultRenderer(renderer);
   style->Data = vtk.GetPointer();
   style->FaceDragged = [this](int side, double position) { emit blockFaceDragged(side, position); };
+  style->LocationDragged = [this](int axis, double position) { emit locationDragged(axis, position); };
   renderWindow->GetInteractor()->SetInteractorStyle(style);
 
   renderer->SetBackground(colors->GetColor3d("SteelBlue").GetData());
@@ -795,6 +840,7 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
     for (const auto &marker : vtk->snappyMarkers)
       vtk->renderer->RemoveActor(marker);
     vtk->snappyMarkers.clear();
+    vtk->locationHandles = {};
 
     const auto addMarker = [vtk](vtkAlgorithmOutput *port, double red, double green, double blue) {
       vtkNew<vtkPolyDataMapper> mapper;
@@ -817,6 +863,24 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
       sphere->SetPhiResolution(16);
       sphere->Update();
       addMarker(sphere->GetOutputPort(), 0.9, 0.75, 0.2);
+
+      // The source points along +x. Rebuilt while dragged, so the style tracks the
+      // arrow by its axis.
+      const double orientations[3][3] = {{0, 0, 0}, {0, 0, 90}, {0, -90, 0}};
+      for (int axis = 0; axis < 3; ++axis) {
+        vtkNew<vtkArrowSource> arrow;
+        arrow->SetShaftRadius(0.05);
+        arrow->SetTipRadius(0.14);
+        arrow->SetTipLength(0.3);
+        arrow->Update();
+        vtkActor *handle = addMarker(arrow->GetOutputPort(), 1, 1, 1);
+        handle->SetPosition(location[0], location[1], location[2]);
+        handle->SetScale(6 * markers.value(QStringLiteral("radius")).toDouble());
+        handle->SetOrientation(orientations[axis][0], orientations[axis][1], orientations[axis][2]);
+        handle->SetPickable(true);
+        vtk->locationHandles[axis] = handle;
+        setLocationHandleActive(vtk, axis, axis == vtk->draggedLocationAxis);
+      }
     }
     const std::vector<double> low = doubles(markers.value(QStringLiteral("regionMin")));
     const std::vector<double> high = doubles(markers.value(QStringLiteral("regionMax")));
@@ -827,6 +891,18 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
       addMarker(box->GetOutputPort(), 0.9, 0.75, 0.2)->GetProperty()->SetLineWidth(2);
     }
     vtk->renderer->ResetCameraClippingRange();
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::setGeometryFaded(bool faded) {
+  dispatch_async([faded](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtk->geometryFaded = faded;
+    for (const auto &entry : vtk->actors)
+      applyGeometryDisplay(vtk, entry);
     renderWindow->Render();
   });
 }

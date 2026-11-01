@@ -4,7 +4,9 @@ import Ryujin 1.0
 import "."
 
 Rectangle {
+    id: root
     property alias vtkViewport: vtkView
+    property bool locationKeysEnabled: false
     SplitView.fillWidth: true
     color: Style.backgroundColor
 
@@ -21,11 +23,27 @@ Rectangle {
             }
         }
 
+        // Takes focus from a number field, whose arrow keys move its cursor
+        TapHandler {
+            acceptedButtons: Qt.LeftButton
+            gesturePolicy: TapHandler.DragThreshold
+            onPressedChanged: if (pressed) focusHolder.forceActiveFocus()
+        }
+
         ViewportMenu {
             id: viewportMenu
             viewport: vtkView
         }
+
+        LocationKeys {
+            viewport: vtkView
+            enabled: root.locationKeysEnabled && !viewportMenu.visible
+        }
     }
+
+    // Beside the viewport, not in it: it takes every key that reaches it, shortcuts
+    // included
+    Item { id: focusHolder }
 
     ViewGizmo {
         anchors.top: parent.top

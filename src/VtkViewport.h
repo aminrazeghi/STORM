@@ -70,6 +70,8 @@ public:
   // snappyHexMesh's settings in the scene, from {location: [x, y, z], radius}, and
   // regionMin and regionMax for a refinement box. An empty map draws nothing.
   Q_INVOKABLE void setSnappyMarkers(const QVariantMap &markers);
+  // See-through and not pickable, for reaching what is behind the geometry
+  Q_INVOKABLE void setGeometryFaded(bool faded);
 
 signals:
   void cameraChanged();
@@ -85,6 +87,8 @@ signals:
   // An arrow of the block preview is being dragged, in the order xMin, xMax, yMin,
   // yMax, zMin, zMax; position is where the pointer would put that side
   void blockFaceDragged(int side, double position);
+  // An arrow on the location in mesh is being dragged, along axis 0, 1, or 2
+  void locationDragged(int axis, double position);
 
 private slots:
   void onCameraTimerTick();

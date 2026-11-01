@@ -148,6 +148,13 @@ public:
    *  a box around the STLs. */
   Q_INVOKABLE void setSnappyOption(const QString &kind, bool enabled);
   Q_INVOKABLE void setLocationInMesh(int axis, double value);
+  /** For dragging: moves the location along an axis, to the nearest of a set of
+   *  positions inside the domain that stay off a uniform block's cell faces at
+   *  every refinement level, as a point on a face is not usable. */
+  Q_INVOKABLE void moveLocation(int axis, double position);
+  /** Moves the location one block cell along an axis, or an eighth of one if fine.
+   *  direction is 1 or -1. */
+  Q_INVOKABLE void nudgeLocation(int axis, int direction, bool fine);
   /** Goes back to the automatic location. */
   Q_INVOKABLE void resetLocationInMesh();
   /** kind is "min" or "max". */

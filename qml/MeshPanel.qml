@@ -32,11 +32,14 @@ ScrollView {
     function showMeshTab() {
         tabs.currentIndex = isImported ? importTab : (MeshWorkflow.meshMethod === "snappyHexMesh" || MeshWorkflow.canMergeSteps || MeshWorkflow.snappy.separateSteps ? snappyTab : hexTab)
     }
+    readonly property bool snappyShowing: active && tabs.currentIndex === snappyTab
     function updateMarkers() {
-        if (vtkViewport)
-            vtkViewport.setSnappyMarkers(active && tabs.currentIndex === snappyTab ? MeshWorkflow.snappyMarkers : ({}))
+        if (vtkViewport) {
+            vtkViewport.setSnappyMarkers(snappyShowing ? MeshWorkflow.snappyMarkers : ({}))
+            vtkViewport.setGeometryFaded(snappyShowing)
+        }
     }
-    onActiveChanged: updateMarkers()
+    onSnappyShowingChanged: updateMarkers()
     onVtkViewportChanged: updateMarkers()
     onIsImportedChanged: showMeshTab()
     Connections {

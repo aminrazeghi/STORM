@@ -1177,6 +1177,39 @@ TEST_F(MeshWorkflowTest, LocationStartsOutsideTheStlFollowsTheDomainAndCanBeSet)
   EXPECT_TRUE(m_workflow.snappyBlockedReason().isEmpty());
 }
 
+TEST_F(MeshWorkflowTest, MovedLocationStaysInTheDomainAndOffCellFaces) {
+  createProject();
+  addStl("solid", "part.stl", boundsList(0, 1, 0, 1, 0, 1));
+  for (int side = 0; side < 6; ++side)
+    m_workflow.moveFace(side, side % 2 ? 1.0 : 0.0);
+  ASSERT_FALSE(m_project.caseModel().blockMesh.validationError().size());
+  const BlockMeshSettings domain = m_project.caseModel().blockMesh;
+  const auto location = [&] { return m_project.caseModel().snappy.effectiveLocation(m_project.caseModel().blockMesh); };
+  const double cell = (domain.max[0] - domain.min[0]) / domain.cells[0];
+
+  // Wherever a drag ends, up to four levels of refinement have no face there
+  for (const double target : {0.0, 0.25, 0.5, 0.123, 0.75, 1.0}) {
+    m_workflow.moveLocation(0, target);
+    const double inCells = (location()[0] - domain.min[0]) / cell * 16;
+    EXPECT_GT(std::abs(inCells - std::round(inCells)), 0.01) << target;
+    EXPECT_GT(location()[0], domain.min[0]);
+    EXPECT_LT(location()[0], domain.max[0]);
+  }
+  EXPECT_TRUE(m_project.caseModel().snappy.hasLocation);
+
+  // Far outside: stops at the last position within
+  m_workflow.moveLocation(1, 1e6);
+  EXPECT_LT(location()[1], domain.max[1]);
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().isEmpty());
+
+  m_workflow.moveLocation(2, 0.5);
+  const double before = location()[2];
+  m_workflow.nudgeLocation(2, 1, false);
+  EXPECT_NEAR(location()[2] - before, cell, cell * 0.02);
+  m_workflow.nudgeLocation(2, -1, true);
+  EXPECT_NEAR(location()[2] - before, cell * 7 / 8, cell * 0.02);
+}
+
 TEST_F(MeshWorkflowTest, AutomaticLocationIsOutsideABoxStlWithTheSmallerMargin) {
   createProject();
   m_workflow.setAutosizePercent(5);

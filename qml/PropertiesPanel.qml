@@ -11,6 +11,7 @@ Rectangle {
     property string currentTab: ""
     property var vtkViewport: null
     property alias meshInfo: meshPanel.meshInfo
+    readonly property alias snappyShowing: meshPanel.snappyShowing
 
     readonly property var tabTitles: ({
         "general":    "General",

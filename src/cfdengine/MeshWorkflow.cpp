@@ -525,6 +525,34 @@ void MeshWorkflow::setLocationInMesh(int axis, double value) {
   setSnappySettings(settings);
 }
 
+void MeshWorkflow::moveLocation(int axis, double position) {
+  const CaseModel &model = m_project->caseModel();
+  const BlockMeshSettings &domain = model.blockMesh;
+  if (axis < 0 || axis > 2 || !domain.hasDomain || domain.cells[axis] < 1 || !std::isfinite(position))
+    return;
+  const double size = domain.max[axis] - domain.min[axis];
+  if (!(size > 0))
+    return;
+  // Eighths of a block cell, offset by a fraction that no halving makes whole
+  constexpr double kOffset = 0.37;
+  const int positions = domain.cells[axis] * 8;
+  const double step = size / positions;
+  const double index = std::clamp(std::round((position - domain.min[axis]) / step - kOffset), 0.0, positions - 1.0);
+  const double scale = std::pow(10.0, 5 - std::floor(std::log10(size)));
+  const double moved = std::round((domain.min[axis] + (index + kOffset) * step) * scale) / scale;
+  if (moved != model.snappy.effectiveLocation(domain)[axis])
+    setLocationInMesh(axis, moved);
+}
+
+void MeshWorkflow::nudgeLocation(int axis, int direction, bool fine) {
+  const CaseModel &model = m_project->caseModel();
+  const BlockMeshSettings &domain = model.blockMesh;
+  if (axis < 0 || axis > 2 || !domain.hasDomain || domain.cells[axis] < 1)
+    return;
+  const double cell = (domain.max[axis] - domain.min[axis]) / domain.cells[axis];
+  moveLocation(axis, model.snappy.effectiveLocation(domain)[axis] + direction * (fine ? cell / 8 : cell));
+}
+
 void MeshWorkflow::resetLocationInMesh() {
   SnappySettings settings = m_project->caseModel().snappy;
   settings.hasLocation = false;

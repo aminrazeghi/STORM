@@ -86,6 +86,7 @@ ApplicationWindow {
             WorkspaceArea {
                 id: workspaceArea
                 SplitView.fillHeight: true
+                locationKeysEnabled: propertiesPanel.snappyShowing
             }
 
             Console {
@@ -144,6 +145,9 @@ ApplicationWindow {
         }
         function onBlockFaceDragged(side, position) {
             MeshWorkflow.moveFace(side, position)
+        }
+        function onLocationDragged(axis, position) {
+            MeshWorkflow.moveLocation(axis, position)
         }
         function onStlImported(path) {
             ProjectManager.addGeometry(path)

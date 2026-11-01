@@ -105,7 +105,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 11
         color: Style.textColor
-        text: qsTr("The mesh is kept on this point's side of the surfaces: outside the STL for a flow around it. The sphere shows it.")
+        text: qsTr("The mesh is kept on this point's side of the surfaces: outside the STL for a flow around it. The sphere shows it: drag its arrows, or click the view and use the arrow keys, Page Up and Page Down, with Shift for small steps.")
     }
     RowLayout {
         Layout.fillWidth: true
