@@ -99,7 +99,7 @@ ApplicationWindow  (title: "Ryujin — <projectName> [•]")
 ├── SplitView (horizontal)
 │   ├── Rectangle (width 250–650)
 │   │   └── Row
-│   │       ├── ProjectPanel (64 px): General / Geometry / Mesh / Models / Materials / Boundaries
+│   │       ├── ProjectPanel (64 px): General / Geometry / HexMesh / Mesh / Models / Materials / Boundaries
 │   │       └── PropertiesPanel: content for the selected dock tab
 │   └── SplitView (vertical)
 │       ├── WorkspaceArea: VTK viewport + overlay toolbar
@@ -196,13 +196,13 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 
 ### Meshing (`src/cfdengine/MeshWorkflow.h/cpp`, `qml/MeshPanel.qml`)
 
-`MeshWorkflow` holds no VTK or Qt Quick code. The panel has a tab per method: Hex (`blockMesh`), Snappy, and Import. An imported mesh disables the first two. Opening a project shows the tab its mesh came from (`meshMethod`). `VtkViewport` reports every actor's bounds through `actorBoundsChanged`, `Main.qml` passes them to `setStlBounds`, and `loadMesh` runs when `meshReady` fires.
+`MeshWorkflow` holds no VTK or Qt Quick code. The dock has two tabs for it, which share one panel, so `Check`, `Delete Mesh`, the report, and the patch list are the same in both: HexMesh (`blockMesh` alone) and Mesh, with inner tabs for Snappy and Import. An imported mesh grays out HexMesh and Snappy, and moves away from HexMesh if it is showing. Opening a project picks the Import or Snappy inner tab, and leaves the dock tab alone. `VtkViewport` reports every actor's bounds through `actorBoundsChanged`, `Main.qml` passes them to `setStlBounds`, and `loadMesh` runs when `meshReady` fires.
 
 - **Generating needs an STL.** `blockedReason` stays non-empty, and generation is refused, until an STL is imported and the project has a case.
 - **The panel has two sections.** Geometry holds the STL, `Autosize`, and the domain's min and max. Mesh holds divisions (`cells` in code and in the `.foam` file), grading, patch names, and `Generate`; `Check` is below them, as it also applies to an imported mesh.
 - **The domain is autosized around the selected STL**: its bounds plus a margin on each side, 5% or 10% (default) of the STL's size along that axis. The margin is saved with the project, and choosing one takes effect on `Autosize`. A flat STL has no margin along its flat axis, so that axis needs editing by hand. The fields can then be edited, or the preview's arrows dragged, and `Autosize` replaces them. Autosizing also happens on import of the first STL into a project with no domain, on selecting another STL, and on re-importing a name with a different shape. Cell counts already chosen are kept; otherwise they give roughly cubic cells, 20 along the longest side.
 - **Reopening** keeps the saved domain over the bounds of the project's STLs, which the viewport reloads and reports again.
-- **Preview**: `preview` holds each axis's cell divisions, from `BlockMeshSettings::segmentPositions`. Every domain change sends it to `VtkViewport::setBlockPreview`, and `PropertiesPanel` shows it only while the dock's Mesh tab is selected. Editing a value replaces a displayed mesh with the preview, and the mesh on disk stays until `Generate`; `Check` still runs on that older mesh.
+- **Preview**: `preview` holds each axis's cell divisions, from `BlockMeshSettings::segmentPositions`. Every domain change sends it to `VtkViewport::setBlockPreview`, and `PropertiesPanel` shows it only while the dock's HexMesh or Mesh tab is selected. Editing a value replaces a displayed mesh with the preview, and the mesh on disk stays until `Generate`; `Check` still runs on that older mesh.
 - `generateMesh(overwrite)` renders `system/blockMeshDict` (`DictRenderer`, inja templates embedded in the source), checks it with `CaseWriter`, and writes it. It saves the project, so the hash and settings match what is on disk, then runs `blockMesh`.
 - **Manual edits**: a `blockMeshDict` whose hash no longer matches, or that Ryujin did not write, is left alone until the user confirms `OverwriteDialog`, which lists the changed lines.
 - **Supporting files**: `controlDict`, `fvSchemes`, and `fvSolution` are created only if missing, because `blockMesh` and `checkMesh` need them. They are placeholders for Phase 3, and meshing never replaces them.
@@ -216,7 +216,7 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 
 ### snappyHexMesh (`MeshWorkflow`, `SnappySettings` in `CaseModel`, `qml/SnappyPanel.qml`)
 
-The Hex tab's block is the background mesh, and every STL listed in the project is a surface with the same settings.
+The HexMesh tab's block is the background mesh, and every STL listed in the project is a surface with the same settings.
 
 - **Steps** (`generateSnappyMesh`, a queue of `Job`s): `surfaceCheck` on each STL, `blockMesh`, the variant's feature utility, `snappyHexMesh -overwrite` (so no time directory is left), and `checkMesh`. The first failure or a cancel stops the rest.
 - **Names**: `surfaceNames` gives each STL a name in `constant/triSurface` that OpenFOAM can read, unique, and different from every block patch; it becomes the patch name. `geometry/` keeps the originals, and the copies are always replaced.
@@ -288,7 +288,7 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 - **Solver selection**: `NewProjectDialog` always passes `simpleFoam`.
 - **Meshing**: the `checkMesh` report is not saved. `Check` does not say when the mesh on disk is older than the settings shown.
 - **Older projects**: `.foam` files without `caseDirectory` have no way to get a case.
-- **Panels**: only the Geometry and Mesh tabs have real content. General, Models, Materials, and Boundaries show placeholder text or a prompt to select a section.
+- **Panels**: only the Geometry, HexMesh, and Mesh tabs have real content. General, Models, Materials, and Boundaries show placeholder text or a prompt to select a section.
 - **Importing meshes**: a 2-D Fluent mesh imports as one cell thick, the converter's default, with an `empty` front and back patch; there is no thickness option (`-2D`). Binary files and polyhedral meshes (`fluent3DMeshToFoam`) are not handled. Cell zones are not kept. Patch names and types come from the file as `fluentMeshToFoam` sets them.
 - **Menu items with no action**: `Import → step`, all of `File → Import Mesh` (the Mesh tab imports instead), and `E&xit`. Edit and View menus are empty. `Tools → Run 'cat ~/.zshrc'` and `Tools → Check OpenFOAM` are test items.
 - **`.foam` contents**: `version`, `name`, `solver`, `caseDirectory`, `blockMesh`, `importedMesh`, `generatedFiles`, `geometry`, and timestamps.

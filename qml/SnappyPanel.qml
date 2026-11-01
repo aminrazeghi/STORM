@@ -5,7 +5,7 @@ import AppConfig
 import MeshWorkflow
 import "."
 
-// snappyHexMesh around the project's STLs. The Hex tab's block is its background mesh.
+// snappyHexMesh around the project's STLs. The HexMesh tab's block is its background mesh.
 ColumnLayout {
     id: root
 
@@ -25,6 +25,15 @@ ColumnLayout {
 
     spacing: 6
 
+    Label {
+        Layout.fillWidth: true
+        Layout.leftMargin: 8
+        Layout.rightMargin: 8
+        wrapMode: Text.Wrap
+        font.pixelSize: 11
+        color: Style.textColor
+        text: qsTr("Background mesh: the block in the HexMesh tab.")
+    }
     Label { text: qsTr("Surfaces"); font.pixelSize: 12; font.bold: true; color: Style.textColor; Layout.leftMargin: 8 }
     Repeater {
         model: MeshWorkflow.snappySurfaces

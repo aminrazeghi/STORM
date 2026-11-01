@@ -13,9 +13,13 @@ Rectangle {
     property alias meshInfo: meshPanel.meshInfo
     readonly property alias snappyShowing: meshPanel.snappyShowing
 
+    // Both share one panel, as the mesh they make is the same one
+    readonly property bool showsMesh: currentTab === "mesh" || currentTab === "hexmesh"
+
     readonly property var tabTitles: ({
         "general":    "General",
         "geometry":    "Geometry",
+        "hexmesh":    "HexMesh",
         "mesh":       "Mesh",
         "models":     "Models",
         "materials":  "Materials",
@@ -38,10 +42,14 @@ Rectangle {
         console.log("[DBG] PropertiesPanel.updateActorList done, actorModel.count=", actorModel.count)
     }
 
+    // Not in onCurrentTabChanged, which runs before this has followed the tab
+    onShowsMeshChanged: {
+        if (root.vtkViewport)
+            root.vtkViewport.setBlockPreviewVisible(showsMesh)
+    }
+
     onCurrentTabChanged: {
         console.log("[DBG] PropertiesPanel.onCurrentTabChanged:", currentTab, "vtkViewport=", root.vtkViewport)
-        if (root.vtkViewport)
-            root.vtkViewport.setBlockPreviewVisible(currentTab === "mesh")
         if (currentTab === "geometry" && root.vtkViewport)
             root.vtkViewport.requestActorList()
     }
@@ -69,7 +77,7 @@ Rectangle {
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: currentTab === "geometry" ? 0 : (currentTab === "mesh" ? 1 : 2)
+            currentIndex: currentTab === "geometry" ? 0 : (root.showsMesh ? 1 : 2)
 
             // ── General tab: geometry actor list ──────────────────────────
             ColumnLayout {
@@ -203,7 +211,8 @@ Rectangle {
             MeshPanel {
                 id: meshPanel
                 vtkViewport: root.vtkViewport
-                active: root.currentTab === "mesh"
+                active: root.showsMesh
+                section: root.currentTab === "hexmesh" ? "hexmesh" : "mesh"
             }
 
             // ── Placeholder for all other tabs ────────────────────────────

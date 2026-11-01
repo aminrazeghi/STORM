@@ -6,7 +6,8 @@ import AppConfig
 import MeshWorkflow
 import "."
 
-// The three ways to get a mesh, one tab each, then checking and showing it
+// The ways to get a mesh, then checking and showing it. The dock's HexMesh tab shows
+// blockMesh alone, and its Mesh tab shows snappyHexMesh and importing.
 ScrollView {
     id: root
     clip: true
@@ -16,6 +17,8 @@ ScrollView {
     property var meshInfo: null
     // Whether this panel is the one on display
     property bool active: false
+    // "hexmesh" or "mesh"
+    property string section: "mesh"
 
     readonly property var domain: MeshWorkflow.domain
     readonly property bool hasDomain: domain.min !== undefined
@@ -25,14 +28,13 @@ ScrollView {
     property double importScale: 1
     property string pendingImport: ""
 
-    readonly property int hexTab: 0
-    readonly property int snappyTab: 1
-    readonly property int importTab: 2
-    // The tab the project's mesh came from, until another is chosen
+    readonly property int snappyTab: 0
+    readonly property int importTab: 1
+    readonly property bool showsHex: section === "hexmesh"
     function showMeshTab() {
-        tabs.currentIndex = isImported ? importTab : (MeshWorkflow.meshMethod === "snappyHexMesh" || MeshWorkflow.canMergeSteps || MeshWorkflow.snappy.separateSteps ? snappyTab : hexTab)
+        tabs.currentIndex = isImported ? importTab : snappyTab
     }
-    readonly property bool snappyShowing: active && tabs.currentIndex === snappyTab
+    readonly property bool snappyShowing: active && !showsHex && tabs.currentIndex === snappyTab
     function updateMarkers() {
         if (vtkViewport) {
             vtkViewport.setSnappyMarkers(snappyShowing ? MeshWorkflow.snappyMarkers : ({}))
@@ -67,8 +69,8 @@ ScrollView {
         Label {
             Layout.fillWidth: true
             Layout.margins: 8
-            visible: text !== "" && tabs.currentIndex !== root.importTab
-            text: tabs.currentIndex === root.snappyTab ? MeshWorkflow.snappyBlockedReason : MeshWorkflow.blockedReason
+            visible: text !== "" && (root.showsHex || tabs.currentIndex !== root.importTab)
+            text: root.showsHex ? MeshWorkflow.blockedReason : MeshWorkflow.snappyBlockedReason
             wrapMode: Text.Wrap
             font.pixelSize: 11
             color: "#e06c75"
@@ -77,17 +79,17 @@ ScrollView {
         TabBar {
             id: tabs
             Layout.fillWidth: true
+            visible: !root.showsHex
             font.pixelSize: 11
             onCurrentIndexChanged: root.updateMarkers()
             // An imported mesh rules out generating one
-            TabButton { text: qsTr("Hex"); enabled: !root.isImported }
             TabButton { text: qsTr("Snappy"); enabled: !root.isImported }
             TabButton { text: qsTr("Import") }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            visible: tabs.currentIndex === root.importTab
+            visible: !root.showsHex && tabs.currentIndex === root.importTab
             spacing: 6
 
             Button {
@@ -130,7 +132,7 @@ ScrollView {
         // blockMesh's settings, which do not apply to an imported mesh
         ColumnLayout {
             Layout.fillWidth: true
-            visible: tabs.currentIndex === root.hexTab
+            visible: root.showsHex
             spacing: 6
 
             Label { text: qsTr("Geometry"); font.pixelSize: 12; font.bold: true; color: Style.textColor; Layout.leftMargin: 8 }
@@ -224,7 +226,7 @@ ScrollView {
 
         SnappyPanel {
             Layout.fillWidth: true
-            visible: tabs.currentIndex === root.snappyTab
+            visible: !root.showsHex && tabs.currentIndex === root.snappyTab
             domain: root.domain
         }
 

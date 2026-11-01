@@ -22,6 +22,14 @@ ApplicationWindow {
     // and that brings the geometry back
     property bool hideGeometryWithMesh: false
 
+    readonly property bool meshImported: MeshWorkflow.importedMesh.file !== undefined
+    onMeshImportedChanged: {
+        if (meshImported && projectDock.currentTab === "hexmesh") {
+            projectDock.currentTab = "mesh"
+            propertiesPanel.currentTab = "mesh"
+        }
+    }
+
     Material.theme: Style.isDark ? Material.Dark : Material.Light
     // Material.accent: "Orange"
 
@@ -52,6 +60,7 @@ ApplicationWindow {
 
                 ProjectPanel {
                     id: projectDock
+                    hexMeshEnabled: !mainWindow.meshImported
                     width: 64
                     height: parent.height
                     onTabSelected: function(tab) {
