@@ -3,16 +3,20 @@
 
 #include "CaseModel.h"
 #include "CheckMeshReport.h"
+#include "SurfaceCheckReport.h"
 
 #include <QObject>
+#include <QMap>
 #include <QStringList>
+#include <QVector>
 #include <QVariantMap>
 
 class FoamJobRunner;
 class ProjectManager;
 
 /**
- * MeshWorkflow — the steps from an imported STL to a checked blockMesh mesh.
+ * MeshWorkflow — the steps from an imported STL to a checked mesh, by blockMesh
+ * alone or with snappyHexMesh around the STLs, or from an imported mesh.
  * The domain is autosized around the selected STL, and can then be edited; a
  * domain saved with a project is kept when it is reopened.
  */
@@ -30,6 +34,19 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(bool hasMesh READ hasMesh NOTIFY availabilityChanged)
   Q_PROPERTY(QVariantMap importedMesh READ importedMesh NOTIFY availabilityChanged)
   Q_PROPERTY(QVariantMap checkReport READ checkReport NOTIFY checkReportChanged)
+  Q_PROPERTY(QString meshMethod READ meshMethod NOTIFY availabilityChanged)
+  Q_PROPERTY(QVariantMap snappy READ snappy NOTIFY snappyChanged)
+  Q_PROPERTY(QVariantList snappySurfaces READ snappySurfaces NOTIFY snappySurfacesChanged)
+  Q_PROPERTY(QString snappyBlockedReason READ snappyBlockedReason NOTIFY snappyChanged)
+  Q_PROPERTY(QString locationWarning READ locationWarning NOTIFY snappyChanged)
+  Q_PROPERTY(QVariantMap snappyMarkers READ snappyMarkers NOTIFY snappyChanged)
+  Q_PROPERTY(QStringList meshWarnings READ meshWarnings NOTIFY snappySurfacesChanged)
+  Q_PROPERTY(QVariantList snappySteps READ snappySteps NOTIFY availabilityChanged)
+  Q_PROPERTY(QVariantList meshViews READ meshViews NOTIFY availabilityChanged)
+  Q_PROPERTY(QString shownMeshView READ shownMeshView NOTIFY availabilityChanged)
+  Q_PROPERTY(bool hasSnappyMesh READ hasSnappyMesh NOTIFY availabilityChanged)
+  Q_PROPERTY(bool meshDecomposed READ meshDecomposed NOTIFY availabilityChanged)
+  Q_PROPERTY(bool canMergeSteps READ canMergeSteps NOTIFY availabilityChanged)
 
 public:
   MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObject *parent = nullptr);
@@ -51,6 +68,36 @@ public:
   /** The mesh's source as {file, scale}; empty unless the mesh was imported. */
   QVariantMap importedMesh() const;
   QVariantMap checkReport() const { return m_report; }
+  /** "blockMesh" or "snappyHexMesh": how the case's mesh was last generated. */
+  QString meshMethod() const;
+  QVariantMap snappy() const;
+  /** Each project STL as {file, patch}, with {report} once it has been checked. */
+  QVariantList snappySurfaces() const;
+  QString snappyBlockedReason() const;
+  /** Set when the location is within an STL's bounding box, where it may be inside
+   *  the STL. snappyHexMesh would then mesh the inside, and report success. */
+  QString locationWarning() const;
+  /** What to draw for the settings: {location, radius, regionMin, regionMax}. */
+  QVariantMap snappyMarkers() const;
+  /** What the last snappyHexMesh run's mesh shows went wrong, though it exited 0. */
+  QStringList meshWarnings() const { return m_meshWarnings; }
+
+  /** Each separate step in order as {id, label, done, available}. */
+  QVariantList snappySteps() const;
+  /** The meshes that can be displayed as {id, label}: "current" is the case's mesh,
+   *  and the others are copies kept in meshSteps/. */
+  QVariantList meshViews() const;
+  QString shownMeshView() const { return m_shownMeshView; }
+  /** Whether the case's mesh came from snappyHexMesh. */
+  bool hasSnappyMesh() const;
+  /** Whether the mesh exists only in processor*, not yet reconstructed. */
+  bool meshDecomposed() const;
+  bool canMergeSteps() const;
+
+  /** The name in constant/triSurface of each STL file, in order: valid for
+   *  OpenFOAM, unique, and different from every block patch, as each becomes a
+   *  patch. */
+  static QStringList surfaceNames(const QStringList &stlFiles, const BlockMeshSettings &domain);
 
   /** All imported STLs as {name: [xMin, xMax, yMin, yMax, zMin, zMax]}. */
   Q_INVOKABLE void setStlBounds(const QVariantMap &bounds);
@@ -74,13 +121,45 @@ public:
    *  is true. */
   Q_INVOKABLE void generateMesh(bool overwrite = false);
   Q_INVOKABLE void checkMesh();
+  /** Runs surfaceCheck on each STL, blockMesh, the feature utility, snappyHexMesh,
+   *  and checkMesh, stopping at the first failure. Files changed outside Ryujin
+   *  are handled as in generateMesh. */
+  Q_INVOKABLE void generateSnappyMesh(bool overwrite = false);
+  /** Runs one step on its own: "block" (with the surface checks and feature
+   *  utility), then "castellated", "snapped", and "layers", each starting from a copy
+   *  of the mesh before it, so a step can be repeated. Later steps' meshes are
+   *  deleted. Files changed outside Ryujin are handled as in generateMesh. */
+  Q_INVOKABLE void runSnappyStep(const QString &step, bool overwrite = false);
+  /** Makes the last step's mesh the case's only snappyHexMesh mesh, deleting the
+   *  copies of the steps, and checks it. */
+  Q_INVOKABLE void mergeSnappySteps();
+  /** Puts a mesh left in processor* into constant/polyMesh. */
+  Q_INVOKABLE void reconstructMesh();
+  /** Displays one of meshViews. */
+  Q_INVOKABLE void showMeshView(const QString &id);
+  /** Repeats the generation that emitted overwriteConfirmationRequired, replacing
+   *  the files. */
+  Q_INVOKABLE void confirmOverwrite();
+
+  /** kind is a whole-number or decimal key of the snappy property; a whole-number
+   *  key given anything else is ignored. */
+  Q_INVOKABLE void setSnappyValue(const QString &kind, double value);
+  /** "addLayers", "reconstruct", "separateSteps", or "hasRegion", which starts with
+   *  a box around the STLs. */
+  Q_INVOKABLE void setSnappyOption(const QString &kind, bool enabled);
+  Q_INVOKABLE void setLocationInMesh(int axis, double value);
+  /** Goes back to the automatic location. */
+  Q_INVOKABLE void resetLocationInMesh();
+  /** kind is "min" or "max". */
+  Q_INVOKABLE void setRefinementBox(const QString &kind, int axis, double value);
 
   /** Converts an ASCII Fluent mesh into the case with fluentMeshToFoam, replacing
    *  any mesh there. A conversion that fails or gives no cells leaves the old mesh
    *  in place. An imported mesh blocks generation until it is removed. */
   Q_INVOKABLE void importFluentMesh(const QString &file, double scale);
-  /** Deletes the imported mesh from the case, so a mesh can be generated. */
-  Q_INVOKABLE void removeImportedMesh();
+  /** Deletes the case's mesh however it was made, with any step copies and
+   *  processor directories. Settings and geometry stay. */
+  Q_INVOKABLE void cleanMesh();
 
 signals:
   void stlChanged();
@@ -92,9 +171,24 @@ signals:
   void errorOccurred(const QString &message);
   void meshReady(const QString &caseDirectory);
   void meshCleared();
+  /** A snappyHexMesh mesh now stands where the geometry was. */
+  void snappyFinished();
+  void snappyChanged();
+  void snappySurfacesChanged();
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, ImportMesh };
+  enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct };
+  struct Job {
+    Step step = Step::None;
+    QString program;
+    QStringList arguments;
+    QString surface; // the patch a surfaceCheck is for
+    int processors = 1;
+    QString copyTo;    // the step whose copy of the mesh to keep afterwards
+    QString showView;  // the view to display afterwards
+    bool snappyResult = false; // the mesh is complete afterwards, wherever it is
+    bool dropSerial = false;   // the mesh stays decomposed, so the block goes
+  };
 
   void applySelectedBounds();
   void onProjectOpened();
@@ -102,6 +196,21 @@ private:
   bool writeDictionaries(bool overwrite);
   bool writeSupportingFiles();
   void finishImport();
+  bool writeSnappyFiles(bool overwrite, SnappyStage stage);
+  bool canStartSnappy();
+  void appendSnappyJobs(bool reconstruct, const QString &copyTo, const QString &view);
+  void appendSurfaceJobs();
+  bool keepMeshCopy(const QString &step);
+  bool restoreMeshCopy(const QString &step);
+  void removeMeshCopies(const QStringList &steps);
+  void removeProcessorDirectories();
+  QString meshCopy(const QString &step) const;
+  void announceMesh(const QString &view);
+  bool finishJob(const Job &job);
+  void startNextJob();
+  void finishSnappy();
+  void setSnappySettings(const SnappySettings &settings);
+  void clearSnappyResults();
   void setReport(const QVariantMap &report);
 
   ProjectManager *m_project;
@@ -112,6 +221,14 @@ private:
   Step m_step = Step::None;
   QString m_jobCase;
   ImportedMesh m_importing;
+  QVector<Job> m_jobs;
+  QString m_currentSurface;
+  QMap<QString, QVariantMap> m_surfaceReports;
+  QStringList m_meshWarnings;
+  bool m_pendingSnappy = false;
+  QString m_pendingStep;
+  Job m_currentJob;
+  QString m_shownMeshView = QStringLiteral("current");
 };
 
 #endif // !MESHWORKFLOW_H

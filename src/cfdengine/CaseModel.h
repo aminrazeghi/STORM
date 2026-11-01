@@ -40,6 +40,49 @@ struct BlockMeshSettings {
 	static BlockMeshSettings fromJson(const QJsonObject &obj);
 };
 
+// What one run of snappyHexMesh does
+enum class SnappyStage { All, Castellate, Snap, Layers };
+
+/**
+ * SnappySettings — a constrained set of snappyHexMesh's options. The block in
+ * BlockMeshSettings is its background mesh.
+ */
+struct SnappySettings {
+	// The point in the region to keep. Until set, a point near the domain's minimum
+	// corner: outside the geometry, for an external flow.
+	bool hasLocation = false;
+	std::array<double, 3> location{};
+	int surfaceLevelMin = 2;
+	int surfaceLevelMax = 2;
+	int featureLevel = 2;
+	int cellsBetweenLevels = 3;
+	// One optional box refined throughout
+	bool hasRegion = false;
+	std::array<double, 3> regionMin{};
+	std::array<double, 3> regionMax{};
+	int regionLevel = 1;
+	bool addLayers = false;
+	int layers = 3;
+	double expansionRatio = 1.2;
+	// Relative to the cell size next to the layers
+	double finalLayerThickness = 0.5;
+	double minThickness = 0.1;
+	// Above 1, snappyHexMesh runs on this many MPI processes
+	int processors = 1;
+	// Whether a parallel run's mesh is put back together in constant/polyMesh, or
+	// stays in processor*/
+	bool reconstruct = true;
+	// Whether the panel offers each step on its own instead of one run
+	bool separateSteps = false;
+
+	std::array<double, 3> effectiveLocation(const BlockMeshSettings &domain) const;
+	// Empty if a valid snappyHexMeshDict can be generated
+	QString validationError(const BlockMeshSettings &domain) const;
+
+	QJsonObject toJson() const;
+	static SnappySettings fromJson(const QJsonObject &obj);
+};
+
 /**
  * ImportedMesh — a mesh converted into the case instead of generated there. The
  * case holds the mesh, so this only records where it came from.
@@ -63,6 +106,9 @@ struct CaseModel {
 	QString caseDirectory;
 	BlockMeshSettings blockMesh;
 	ImportedMesh importedMesh;
+	SnappySettings snappy;
+	// How the mesh in the case was last generated: "blockMesh" or "snappyHexMesh"
+	QString meshMethod;
 	// Hash of each file Ryujin generated, by path relative to the case
 	QMap<QString, QString> generatedFiles;
 	// Imported STL files, relative to the .foam file

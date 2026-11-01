@@ -113,6 +113,100 @@ BlockMeshSettings BlockMeshSettings::fromJson(const QJsonObject &obj) {
 	return settings;
 }
 
+std::array<double, 3> SnappySettings::effectiveLocation(const BlockMeshSettings &domain) const {
+	if (hasLocation)
+		return location;
+	// Inside even a 5% autosize margin, and not a round fraction, as a point on a
+	// cell face is not usable
+	std::array<double, 3> point;
+	for (int axis = 0; axis < 3; ++axis)
+		point[axis] = domain.min[axis] + 0.0231 * (domain.max[axis] - domain.min[axis]);
+	return point;
+}
+
+QString SnappySettings::validationError(const BlockMeshSettings &domain) const {
+	if (surfaceLevelMin < 0 || surfaceLevelMax < surfaceLevelMin || surfaceLevelMax > 10)
+		return QStringLiteral("Surface levels must run from a minimum to a maximum at least as large, between 0 and 10.");
+	if (featureLevel < 0 || featureLevel > 10)
+		return QStringLiteral("The feature level must be between 0 and 10.");
+	if (processors < 1)
+		return QStringLiteral("snappyHexMesh needs at least one process.");
+	if (cellsBetweenLevels < 1)
+		return QStringLiteral("There must be at least one cell between levels.");
+	const std::array<double, 3> point = effectiveLocation(domain);
+	const char axes[] = {'x', 'y', 'z'};
+	for (int axis = 0; axis < 3; ++axis) {
+		if (!std::isfinite(point[axis]) || point[axis] <= domain.min[axis] || point[axis] >= domain.max[axis])
+			return QStringLiteral("The location in mesh must be inside the domain: %1 is outside it.").arg(QLatin1Char(axes[axis]));
+		if (hasRegion && !(regionMax[axis] > regionMin[axis]))
+			return QStringLiteral("The refinement box must have a size in %1.").arg(QLatin1Char(axes[axis]));
+	}
+	if (hasRegion && (regionLevel < 1 || regionLevel > 10))
+		return QStringLiteral("The refinement box's level must be between 1 and 10.");
+	if (addLayers) {
+		if (layers < 1)
+			return QStringLiteral("There must be at least one layer.");
+		if (!(expansionRatio >= 1))
+			return QStringLiteral("The layers' expansion ratio must be at least 1.");
+		if (!(finalLayerThickness > 0) || !(minThickness > 0) || minThickness > finalLayerThickness)
+			return QStringLiteral("Layer thicknesses must be above zero, and the minimum no more than the final layer's.");
+	}
+	return {};
+}
+
+QJsonObject SnappySettings::toJson() const {
+	QJsonObject obj{{QStringLiteral("surfaceLevelMin"), surfaceLevelMin},
+	                {QStringLiteral("surfaceLevelMax"), surfaceLevelMax},
+	                {QStringLiteral("featureLevel"), featureLevel},
+	                {QStringLiteral("cellsBetweenLevels"), cellsBetweenLevels},
+	                {QStringLiteral("regionEnabled"), hasRegion},
+	                {QStringLiteral("regionMin"), toArray(regionMin)},
+	                {QStringLiteral("regionMax"), toArray(regionMax)},
+	                {QStringLiteral("regionLevel"), regionLevel},
+	                {QStringLiteral("addLayers"), addLayers},
+	                {QStringLiteral("layers"), layers},
+	                {QStringLiteral("expansionRatio"), expansionRatio},
+	                {QStringLiteral("finalLayerThickness"), finalLayerThickness},
+	                {QStringLiteral("minThickness"), minThickness},
+	                {QStringLiteral("processors"), processors},
+	                {QStringLiteral("reconstruct"), reconstruct},
+	                {QStringLiteral("separateSteps"), separateSteps}};
+	if (hasLocation)
+		obj[QStringLiteral("location")] = toArray(location);
+	return obj;
+}
+
+SnappySettings SnappySettings::fromJson(const QJsonObject &obj) {
+	SnappySettings settings;
+	const auto readInt = [&obj](const char *key, int &value) {
+		value = obj[QLatin1String(key)].toInt(value);
+	};
+	const auto readDouble = [&obj](const char *key, double &value) {
+		value = obj[QLatin1String(key)].toDouble(value);
+	};
+	readInt("surfaceLevelMin", settings.surfaceLevelMin);
+	readInt("surfaceLevelMax", settings.surfaceLevelMax);
+	readInt("featureLevel", settings.featureLevel);
+	readInt("cellsBetweenLevels", settings.cellsBetweenLevels);
+	readInt("regionLevel", settings.regionLevel);
+	readInt("layers", settings.layers);
+	readInt("processors", settings.processors);
+	readDouble("expansionRatio", settings.expansionRatio);
+	readDouble("finalLayerThickness", settings.finalLayerThickness);
+	readDouble("minThickness", settings.minThickness);
+	settings.hasRegion = obj[QStringLiteral("regionEnabled")].toBool();
+	settings.addLayers = obj[QStringLiteral("addLayers")].toBool();
+	settings.reconstruct = obj[QStringLiteral("reconstruct")].toBool(settings.reconstruct);
+	settings.separateSteps = obj[QStringLiteral("separateSteps")].toBool();
+	readArray(obj[QStringLiteral("regionMin")], settings.regionMin);
+	readArray(obj[QStringLiteral("regionMax")], settings.regionMax);
+	if (obj.contains(QStringLiteral("location"))) {
+		settings.hasLocation = true;
+		readArray(obj[QStringLiteral("location")], settings.location);
+	}
+	return settings;
+}
+
 void CaseModel::writeTo(QJsonObject &obj) const {
 	obj[QStringLiteral("solver")] = solver;
 	if (caseDirectory.isEmpty())
@@ -121,6 +215,11 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 		obj[QStringLiteral("caseDirectory")] = caseDirectory;
 	if (blockMesh.hasDomain)
 		obj[QStringLiteral("blockMesh")] = blockMesh.toJson();
+	obj[QStringLiteral("snappyHexMesh")] = snappy.toJson();
+	if (!meshMethod.isEmpty())
+		obj[QStringLiteral("meshMethod")] = meshMethod;
+	else
+		obj.remove(QStringLiteral("meshMethod"));
 	if (importedMesh.exists())
 		obj[QStringLiteral("importedMesh")] = QJsonObject{{QStringLiteral("file"), importedMesh.file},
 		                                                  {QStringLiteral("scale"), importedMesh.scale}};
@@ -143,6 +242,8 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 	model.caseDirectory = obj[QStringLiteral("caseDirectory")].toString();
 	if (obj.contains(QStringLiteral("blockMesh")))
 		model.blockMesh = BlockMeshSettings::fromJson(obj[QStringLiteral("blockMesh")].toObject());
+	model.snappy = SnappySettings::fromJson(obj[QStringLiteral("snappyHexMesh")].toObject());
+	model.meshMethod = obj[QStringLiteral("meshMethod")].toString();
 	const QJsonObject imported = obj[QStringLiteral("importedMesh")].toObject();
 	model.importedMesh.file = imported[QStringLiteral("file")].toString();
 	model.importedMesh.scale = imported[QStringLiteral("scale")].toDouble(1);

@@ -82,7 +82,7 @@ TEST_F(FoamEnvironmentTest, StartRunsParallelCommandUnderMpirun) {
 
 TEST(FoamInstallationProblemTest, AcceptsCompleteEsiInstallation) {
   FakeFoamInstall install;
-  install.addPrograms({"blockMesh", "snappyHexMesh", "checkMesh", "simpleFoam"});
+  install.addPrograms({"blockMesh", "snappyHexMesh", "surfaceFeatureExtract", "surfaceCheck", "decomposePar", "reconstructParMesh", "checkMesh", "simpleFoam"});
 
   EXPECT_EQ(foamInstallationProblem(FoamEnvironment(install.bashrc())), QString());
 }
@@ -94,12 +94,12 @@ TEST(FoamInstallationProblemTest, ReportsMissingProgramsAsIncomplete) {
   const QString problem = foamInstallationProblem(FoamEnvironment(install.bashrc()));
 
   EXPECT_TRUE(problem.startsWith("Incomplete OpenFOAM")) << problem.toStdString();
-  EXPECT_TRUE(problem.contains("snappyHexMesh, simpleFoam"));
+  EXPECT_TRUE(problem.contains("snappyHexMesh, surfaceFeatureExtract, surfaceCheck, decomposePar, reconstructParMesh, simpleFoam"));
 }
 
 TEST(FoamInstallationProblemTest, ReportsFoundationReleaseAsUnsupported) {
   FakeFoamInstall install("12");
-  install.addPrograms({"blockMesh", "snappyHexMesh", "checkMesh"});
+  install.addPrograms({"blockMesh", "snappyHexMesh", "surfaceFeatureExtract", "surfaceCheck", "decomposePar", "reconstructParMesh", "checkMesh"});
 
   const QString problem = foamInstallationProblem(FoamEnvironment(install.bashrc()));
 

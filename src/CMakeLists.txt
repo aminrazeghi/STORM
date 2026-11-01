@@ -29,7 +29,9 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseWriter.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseWriter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CheckMeshReport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SurfaceCheckReport.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CheckMeshReport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SurfaceCheckReport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.cpp
 )

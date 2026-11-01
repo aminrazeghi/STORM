@@ -13,7 +13,7 @@ This file separates three things, so keep them separate when you update it:
 - **[Development plan](#development-plan)**: the phases, acceptance criteria, [testing strategy](#testing-strategy), [constraints](#engineering-constraints), and what is [out of scope](#out-of-scope-until-the-simplefoam-workflow-works). **Everything in it is planned.**
 - **[Development rules](#development-rules)**: how to work in this repository.
 
-**Today Ryujin is an application shell, not a working CFD workflow.** It can create a project with an OpenFOAM case, open and save project files, import STL geometry into the project and view it, preview and generate a rectangular `blockMesh` mesh sized around an STL with named patches, import a Fluent mesh, run `checkMesh`, and display the mesh. Releases ship their own OpenFOAM. It cannot use the STL's shape in the mesh (`snappyHexMesh`), configure or run a simulation, or display results.
+**Today Ryujin is an application shell, not a working CFD workflow.** It can create a project with an OpenFOAM case, open and save project files, import STL geometry into the project and view it, preview and generate a rectangular `blockMesh` mesh sized around an STL with named patches, import a Fluent mesh, run `checkMesh`, and display the mesh. Releases ship their own OpenFOAM. It can mesh around an STL with `snappyHexMesh`, in one run or step by step, on several MPI processes. It cannot configure or run a simulation, or display results.
 
 ## Tech stack
 
@@ -57,7 +57,7 @@ ctest --preset localvtk
 ```
 qml/            QML UI (QML module "Ryujin"); sources listed in qml/CMakeLists.txt
 src/            C++ backend; sources listed in src/CMakeLists.txt (Application and main in the root CMakeLists.txt)
-src/cfdengine/  FoamEnvironment, FoamVariant, FoamJobRunner, CaseModel, DictRenderer, CaseWriter, CheckMeshReport, MeshWorkflow
+src/cfdengine/  FoamEnvironment, FoamVariant, FoamJobRunner, CaseModel, DictRenderer, CaseWriter, CheckMeshReport, SurfaceCheckReport, MeshWorkflow
 tests/          One *Test.cpp per class, plus FakeFoamInstall.h, compiled against the src/ classes directly
 third-party/    inja submodule
 icons/          Assets bundled through qt_add_qml_module
@@ -104,6 +104,7 @@ ApplicationWindow  (title: "Ryujin — <projectName> [•]")
 │   └── SplitView (vertical)
 │       ├── WorkspaceArea: VTK viewport + overlay toolbar
 │       └── Console: collapsible log, bound to ShellRunner.output
+├── ViewportMenu (in WorkspaceArea): right click in the viewport
 ├── NewProjectDialog: name and location for File → New Project
 ├── OverwriteDialog: confirms replacing a generated file edited outside Ryujin
 └── ErrorDialog: shows ProjectManager and ConfigManager errors
@@ -132,6 +133,8 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
   "caseDirectory": "case",
   "blockMesh": { "min": [0, 0, 0], "max": [2, 1, 1], "cells": [20, 10, 10], "grading": [1, 1, 1], "autosizePercent": 10, "patches": ["inlet", "outlet", "farfield", "farfield", "farfield", "farfield"] },
   "importedMesh": { "file": "part.msh", "scale": 1 },
+  "snappyHexMesh": { "surfaceLevelMin": 2, "surfaceLevelMax": 2, "featureLevel": 2, "cellsBetweenLevels": 3, "regionEnabled": false, "addLayers": false, "layers": 3, "processors": 1, "reconstruct": true, "separateSteps": false, "...": "..." },
+  "meshMethod": "snappyHexMesh",
   "generatedFiles": { "system/blockMeshDict": "<sha256>" },
   "geometry": [ "geometry/part.stl" ],
   "created": "2026-06-27T10:00:00Z",
@@ -177,7 +180,7 @@ The constructor sets up the environment once. Linux: it takes an `etc/bashrc` pa
 
 ### FoamVariant (`src/cfdengine/FoamVariant.h/cpp`)
 
-`IFoamVariant::create(variant)` is the adapter for distribution differences. So far it answers only `unsupportedReason()` and `requiredPrograms()`: ESI needs `blockMesh`, `snappyHexMesh`, `checkMesh`, and `simpleFoam`; Foundation and unknown releases are unsupported. Add dictionary and utility names here in later phases. `foamInstallationProblem(environment)` separates broken, unsupported, and incomplete installs in its message, and refuses an install in a path `foamPathProblem` rejects: OpenFOAM cannot read paths with spaces or non-ASCII characters. `newProject` and `FoamJobRunner::run` check the case path the same way.
+`IFoamVariant::create(variant)` is the adapter for distribution differences. So far it answers only `unsupportedReason()` and `requiredPrograms()`: ESI needs `blockMesh`, `snappyHexMesh`, `surfaceFeatureExtract`, `surfaceCheck`, `decomposePar`, `reconstructParMesh`, `checkMesh`, and `simpleFoam`, and it names the feature utility and its dictionary; Foundation and unknown releases are unsupported. Add dictionary and utility names here in later phases. `foamInstallationProblem(environment)` separates broken, unsupported, and incomplete installs in its message, and refuses an install in a path `foamPathProblem` rejects: OpenFOAM cannot read paths with spaces or non-ASCII characters. `newProject` and `FoamJobRunner::run` check the case path the same way.
 
 ### FoamJobRunner (`src/cfdengine/FoamJobRunner.h/cpp`)
 
@@ -193,7 +196,7 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 
 ### Meshing (`src/cfdengine/MeshWorkflow.h/cpp`, `qml/MeshPanel.qml`)
 
-`MeshWorkflow` holds no VTK or Qt Quick code. The panel starts with the method: Hex mesh (`blockMesh`), snappyHexMesh (always disabled until Phase 2), or an imported mesh. `VtkViewport` reports every actor's bounds through `actorBoundsChanged`, `Main.qml` passes them to `setStlBounds`, and `loadMesh` runs when `meshReady` fires.
+`MeshWorkflow` holds no VTK or Qt Quick code. The panel has a tab per method: Hex (`blockMesh`), Snappy, and Import. An imported mesh disables the first two. Opening a project shows the tab its mesh came from (`meshMethod`). `VtkViewport` reports every actor's bounds through `actorBoundsChanged`, `Main.qml` passes them to `setStlBounds`, and `loadMesh` runs when `meshReady` fires.
 
 - **Generating needs an STL.** `blockedReason` stays non-empty, and generation is refused, until an STL is imported and the project has a case.
 - **The panel has two sections.** Geometry holds the STL, `Autosize`, and the domain's min and max. Mesh holds divisions (`cells` in code and in the `.foam` file), grading, patch names, and `Generate`; `Check` is below them, as it also applies to an imported mesh.
@@ -206,8 +209,26 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 - **Patches**: each side of the block has a patch name, by default its own (`xMin` to `zMax`). Sides with the same name form one patch, such as `farfield` around an external flow. All are of type `patch`; Phase 3 assigns real boundary types. The preview labels show the names.
 - **Importing** (`importFluentMesh`) converts an ASCII Fluent `.msh` with `fluentMeshToFoam`; no STL is needed. Scale goes to `-scale`. The `.foam` file records the source's name and scale, and the case holds the mesh; the source is not kept. A source path OpenFOAM cannot read is converted from a temporary copy in the case.
 - **The converter's exit code cannot be trusted**: `fluentMeshToFoam` exits 0 and writes an empty mesh for a file it cannot understand (seen on v2306 and v2606). So the current `polyMesh` moves to `constant/polyMesh.beforeImport`, and comes back unless the job completed and the `owner` file's header reports cells.
-- **While a mesh is imported**, generating, autosizing, and editing the `blockMesh` values do nothing and the preview is empty, so a later STL import cannot replace the mesh. `removeImportedMesh` deletes `constant/polyMesh` after `ConfirmDialog`, and importing again replaces it, also after `ConfirmDialog`.
+- **While a mesh is imported**, generating, autosizing, and editing the `blockMesh` values do nothing and the preview is empty, so a later STL import cannot replace the mesh. Importing again replaces it, after `ConfirmDialog`.
+- **Deleting**: `cleanMesh`, from the panel's `Delete Mesh` after `ConfirmDialog`, removes the mesh however it was made: `constant/polyMesh`, `processor*`, and `meshSteps/`. It also clears an imported mesh's record. Settings, dictionaries, and `constant/triSurface` stay.
 - `checkMesh()` runs `checkMesh` and parses its log into `CheckMeshReport`, which is about mesh quality only.
+- **Failures** include what the program said: the text after `FOAM FATAL`, or the log's last line for a program that could not start.
+
+### snappyHexMesh (`MeshWorkflow`, `SnappySettings` in `CaseModel`, `qml/SnappyPanel.qml`)
+
+The Hex tab's block is the background mesh, and every STL listed in the project is a surface with the same settings.
+
+- **Steps** (`generateSnappyMesh`, a queue of `Job`s): `surfaceCheck` on each STL, `blockMesh`, the variant's feature utility, `snappyHexMesh -overwrite` (so no time directory is left), and `checkMesh`. The first failure or a cancel stops the rest.
+- **Names**: `surfaceNames` gives each STL a name in `constant/triSurface` that OpenFOAM can read, unique, and different from every block patch; it becomes the patch name. `geometry/` keeps the originals, and the copies are always replaced.
+- **Dictionaries**: `blockMeshDict`, `snappyHexMeshDict`, and `surfaceFeatureExtractDict` are checked together, and the prompt lists every edited one. `confirmOverwrite` repeats whichever generation asked.
+- **Location in mesh**: automatic until set, at 2.31% into the domain from its minimum corner, so it stays outside a box STL with a 5% margin and follows the domain. A point outside the domain blocks generation. A point in an STL's bounding box only warns (`locationWarning`), as it may be intended for an internal flow. `setSnappyMarkers` draws it and any refinement box while the Snappy tab is showing.
+- **Exit 0 cannot be trusted**, as seen on v2606: a location inside the STL gives a mesh of the inside with no outer patches, and an STL outside the domain gives a mesh with no faces on it. Both pass `checkMesh`. `finishSnappy` reads the `boundary` file and reports these in `meshWarnings`. `surfaceCheck` also exits 0 for an open surface, so `SurfaceCheckReport` reads its output; an open surface warns and meshing continues.
+- **Parallel**: above 1 process, `decomposePar -force` (with a generated `decomposeParDict`, `hierarchical`, as a source build without ThirdParty has only a stub of `scotch`) and `mpirun snappyHexMesh -parallel -overwrite`. With `reconstruct`, `reconstructParMesh -constant` follows and `processor*` is deleted. Without it, `constant/polyMesh` is deleted so the block cannot pass for the mesh, and `meshDecomposed` is true: `hasMesh`, the warnings, and `checkMesh -parallel` read `processor*`, and the panel offers `reconstructMesh`. `VtkViewport::loadMesh` then uses `vtkPOpenFOAMReader`, leaving out `procBoundary` patches. A reconstructed mesh has no `cellLevel`, so nothing may rely on that file; `decomposePar` accepts such a mesh, and later steps still work (seen on v2412, v2506, and v2606).
+- **Separate steps** (`runSnappyStep`): Block Mesh, Castellate, Snap, Add Layers, one `snappyHexMesh -overwrite` each with only that switch on in the dictionary. Each ends by copying the mesh to `meshSteps/<step>/` with a `case.foam` and `controlDict`, so the viewport can read it as a case. Each starts by restoring the previous step's copy, so a step can be repeated, and that deletes later steps' copies. In parallel each step decomposes and reconstructs: the next step and the display both need the whole mesh, so `reconstruct` does not apply. No time directories are ever left. The copies are made on the GUI thread, which a large mesh will stall.
+- **Merging** (`mergeSnappySteps`): the case's mesh already is the last step's, so this deletes the steps' copies, shows the mesh, and runs `checkMesh`. The `block` copy stays. A single run also keeps a `block` copy.
+- **`meshMethod`** becomes `snappyHexMesh` only when a mesh exists: `blockMesh` once the block is done, so a failed run leaves a block mesh correctly labelled. `hasSnappyMesh` follows from it.
+- **Display**: the geometry is hidden when a snappy mesh arrives (`snappyFinished`, and on reopening one), and comes back when a mesh leaves the scene or an STL is imported. `meshViews` lists what can be shown (Block, Castellated, Snapped, Layers, Snappy, or Imported), and `showMeshView` loads it.
+- **Not reported**: whether layers were actually added, which is in the log's table only. Levels are per project, not per STL. STL units are not checked: the panel shows the bounds from `surfaceCheck`.
 
 ### Logger (`src/Logger.h/cpp`)
 
@@ -220,6 +241,8 @@ The Console's progress bar and Abort apply to both `ShellRunner` and `FoamJobRun
 - **Project geometry**: `importStl` is a new import and emits `stlImported` only once the file has been read, so only valid STLs reach the project. `showProjectStl` loads a stored file and `clearActors` empties the scene; `Main.qml` uses both whenever a project opens or is created.
 - **Block preview**: `setBlockPreview` draws non-pickable tinted boundary faces, labels, block edges, and division lines, and `setBlockPreviewVisible` shows or hides them. `loadMesh` removes them. It also draws a pickable arrow on each side: dragging one emits `blockFaceDragged`, and `Main.qml` passes it to `MeshWorkflow::moveFace`, which rounds the position and stops it short of the opposite side. The move comes back as a new preview, so the arrow is rebuilt while it is dragged. The style tracks the side by index, not by actor.
 - **Mesh**: `loadMesh(caseDirectory)` reads `case.foam` with `vtkOpenFOAMReader` on the render thread and adds one see-through, non-pickable actor per boundary patch. These live in `meshPatches`, apart from `actors`, so they are not listed as geometry or used for bounds. `setMeshPatchVisible` shows or hides a patch; `meshLoaded` reports cells and patches. Opening a project loads its mesh if it has one.
+- **Display options**: `setGeometryVisible` and `setMeshVisible` act on top of each actor's and patch's own visibility. `setGeometryStyle` is `solid` or `wireframe`; `setMeshStyle` also has `transparent`, the default. `setWireframe` sets both. Each is a property on the GUI thread and a value in `MyVtkData` on the render thread, and new actors follow them.
+- **Context menu** (`qml/ViewportMenu.qml`): opened by a passive `TapHandler` on the viewport, so VTK still receives right drags, which zoom. It has show and style for geometry and mesh, the `meshViews`, and the camera presets.
 - **Actors**: `importStl`, `addActor`, `removeActor`, `setActorVisible`, and `requestActorList` manage actors by string id and emit `actorListChanged(ids)`. `ReadSTL` uses the file's base name as the id. Actor state lives in `MyVtkData`.
 - **Camera**: `setCameraView` accepts the toolbar's presets (`front`, `back`, `left`, `right`, `top`, `bottom`), and `viewFrom(axis)` looks from any side. A 16 ms GUI-thread `QTimer` turns the camera around the focal point by the shortest rotation, interpolates distance, focal point, and parallel scale over 30 steps with smoothstep easing, and pushes each frame through `dispatch_async`. `viewDirection` and `viewUp` report the camera after each render, for `qml/ViewGizmo.qml`, whose axis ends call `viewFrom` and whose reset button goes to the front view. Queued calls sent to the `QQuickVTKItem` itself are not delivered, so they go through `m_cameraTimer`.
 - **Picking**: `MouseInteractorHighLightActor` highlights the actor under a left click, except a preview arrow, which it drags instead of turning the camera. Selection is not exposed to QML.
@@ -248,6 +271,9 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 - Creating projects with an OpenFOAM case skeleton (`File → New Project`), and opening, saving, and "Save As" for `.foam` files.
 - Running an OpenFOAM program in a case with job states, cancellation, a log file, and Console output. `Tools → Check OpenFOAM` runs `blockMesh -help` this way.
 - STL import into the project's `geometry/` folder, reloaded on open, with Console logging, and the Geometry tab's actor list (show, hide, remove).
+- `snappyHexMesh` around the project's STLs, with surface checks, refinement levels, feature edges, a refinement box, layers, location in mesh, and warnings for meshes that passed but are wrong. It runs in one go or step by step with each step's mesh displayable, on one or several MPI processes, with the mesh reconstructed or left decomposed.
+- Deleting any mesh from the Mesh tab.
+- A right-click menu in the viewport: geometry and mesh visibility and style, which mesh to show, and camera views.
 - Rectangular meshing: domain autosized around an STL, editable bounds, divisions, grading, and patch names, a live preview of boundaries and divisions, `blockMesh`, `checkMesh` diagnostics, mesh display with per-patch visibility, and a prompt before replacing an edited `blockMeshDict`.
 - Importing an ASCII Fluent mesh in the Mesh tab, which disables the other mesh methods until it is removed.
 - Shortcuts: Ctrl+N, Ctrl+O, Ctrl+S, and Ctrl+I (import STL), shown in the File menu.
@@ -274,13 +300,13 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 
 ### Not implemented
 
-Solver dictionary generation, `snappyHexMesh`, case import, the full simulation domain model, physics, boundary-condition, and numerics configuration, validation beyond the OpenFOAM path check, running a solver on a case from the UI, residual or other solver monitoring, and results visualization.
+Solver dictionary generation, case import, the full simulation domain model, physics, boundary-condition, and numerics configuration, validation beyond the OpenFOAM path check, running a solver on a case from the UI, residual or other solver monitoring, and results visualization.
 
 ### Known issues
 
 - **Blocking work**: validation sources `bashrc` when a path is set, and `FoamJobRunner` captures the environment on its first run, all on the GUI thread. `loadMesh` reads the mesh on the render thread, so a large mesh will stall rendering.
 - **No unsaved-changes prompt** when opening or creating a project over a modified one.
-- **Parallel in the package**: shipped Open MPI is tested by the Linux packaging script only; the UI has no parallel runs yet.
+- **Parallel in the package**: shipped Open MPI is tested by the Linux packaging script's `checkMesh` only. Parallel `snappyHexMesh` was run with installed OpenFOAM, and has not been run from a package. `mpiexec` on Windows has never been run.
 
 ## Product direction
 
@@ -352,12 +378,12 @@ Ryujin's JSON `.foam` file must stay outside the case directory. Store the case 
 | `FoamEnvironment` | Installation, environment, program paths | Exists |
 | `IFoamVariant` | Distribution and version differences: file names, utility names, keywords | Exists, minimal; extend per phase |
 | `CaseModel` | Typed state: domain, geometry, mesh settings, fluid, turbulence, patches, numerics | Exists, minimal; extend per phase |
-| `FoamJobRunner` | Run steps in a case: state, working directory, cancellation, log file | Exists; runs one step, so step sequences come with Phase 2 |
+| `FoamJobRunner` | Run steps in a case: state, working directory, cancellation, log file | Exists; runs one step, and `MeshWorkflow` queues them |
 | `ProjectManager` | Load and save metadata, including `CaseModel` | Exists; extend |
 | `VtkViewport` | Mesh, patch, and field display | Exists; extend |
 | `CaseValidator` | Errors, warnings, and information for a `CaseModel` | Planned |
 | `DictRenderer` / `CaseWriter` | Render dictionaries from inja templates and write them safely | Exist for `blockMeshDict`; extend per phase |
-| `MeshWorkflow` | The steps from an STL to a checked mesh | Exists for `blockMesh`; extend in Phase 2 |
+| `MeshWorkflow` | The steps from an STL to a checked mesh | Exists for `blockMesh` and `snappyHexMesh`; extend through Phase 2 |
 | `SolverLogParser` | Turn solver output into iterations, residuals, and errors | Planned |
 
 `ShellRunner` keeps plain shell commands and the Console's text; it no longer starts OpenFOAM programs.
@@ -373,7 +399,7 @@ The sibling project at `/home/amin/coding/cpp/tunneltest1` is a local reference,
 
 ## Development plan
 
-*Phases 0 and 1 are done; all later phases are planned. Update this section as work lands, and do not mark a phase done until its acceptance criteria have been demonstrated.*
+*Phases 0 and 1 are done, and Phase 2 has started; all later phases are planned. Update this section as work lands, and do not mark a phase done until its acceptance criteria have been demonstrated.*
 
 **Goal:** a user can create a project, import and view an STL, define a domain, generate a mesh with `blockMesh` and `snappyHexMesh`, inspect it and run `checkMesh`, configure a steady, incompressible, single-phase `simpleFoam` case, generate its dictionaries, run and monitor it, and view the results in Ryujin. The result must be a real, reproducible OpenFOAM case that also runs outside Ryujin with standard command-line tools.
 
@@ -381,7 +407,7 @@ The sibling project at `/home/amin/coding/cpp/tunneltest1` is a local reference,
 |---|---|---|
 | 0 (done) | OpenFOAM environment, case directory, job execution | Nothing |
 | 1 (done) | Case structure, `blockMesh`, `checkMesh`, mesh display | 0 |
-| 2 | STL-based `snappyHexMesh` | 1 |
+| 2 (started) | STL-based `snappyHexMesh` | 1 |
 | 3 | `simpleFoam` configuration and dictionaries | 1 (2 for STL patches) |
 | 4 | Solver execution and monitoring | 0, 3 |
 | 5 | Results visualization | 1 (mesh display), 4 |
@@ -404,6 +430,8 @@ Delivered the Mesh panel, `MeshWorkflow`, `DictRenderer`, `CaseWriter`, `CheckMe
 ### Phase 2 — STL-based snappyHexMesh
 
 Start with a constrained workflow and safe defaults. Do not expose every `snappyHexMesh` parameter in the first UI.
+
+**State:** the steps, dictionaries, surface check, location in mesh, one refinement box, layers, display, and the failure reports exist, as described under [snappyHexMesh](#snappyhexmesh-meshworkflow-snappysettings-in-casemodel-qmlsnappypanelqml), and a sphere STL meshes on v2412, v2506, and v2606. Still open: STL units, whether the autosize margin suits the flow, per-surface settings, STLs with several solids, reporting layer coverage, and more demanding geometry. Do not mark this phase done until those are settled.
 
 **Scope:**
 - Copy or link the STLs in `geometry/` into `constant/triSurface`, under names OpenFOAM can read: `geometry/` keeps names with spaces.
@@ -505,7 +533,7 @@ Add tests with each phase. A static check that a dictionary looks right is not e
 - Guided setup recommendations and the capability registry beyond what `simpleFoam` needs.
 - Other solvers and physics: transient, compressible, multiphase, heat transfer.
 - Turbulence models other than `kOmegaSST`; LES.
-- Parallel runs from the UI, including `decomposePar` and `reconstructPar` handling. `FoamEnvironment` can already start a program under `mpirun`.
+- Parallel solver runs from the UI. Meshing with `snappyHexMesh` is the only parallel run.
 - Foundation OpenFOAM support, unless the adapter is explicitly prioritized.
 - Importing arbitrary existing cases, and inv or STEP import. Fluent import exists only as described under [Meshing](#meshing-srccfdenginemeshworkflowhcpp-qmlmeshpanelqml).
 - Installed OpenFOAM on Windows.

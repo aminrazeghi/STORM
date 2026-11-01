@@ -7,9 +7,12 @@ class EsiVariant : public IFoamVariant {
 public:
 	QString unsupportedReason() const override { return {}; }
 	QStringList requiredPrograms() const override {
-		return {QStringLiteral("blockMesh"), QStringLiteral("snappyHexMesh"),
+		return {QStringLiteral("blockMesh"), QStringLiteral("snappyHexMesh"), QStringLiteral("surfaceFeatureExtract"),
+		        QStringLiteral("surfaceCheck"), QStringLiteral("decomposePar"), QStringLiteral("reconstructParMesh"),
 		        QStringLiteral("checkMesh"), QStringLiteral("simpleFoam")};
 	}
+	QString featureExtractProgram() const override { return QStringLiteral("surfaceFeatureExtract"); }
+	QString featureExtractDict() const override { return QStringLiteral("system/surfaceFeatureExtractDict"); }
 };
 
 // Foundation releases: not interchangeable (OpenFOAM 11 onward has no simpleFoam,
@@ -21,6 +24,8 @@ public:
 		                      "Choose an OpenCFD/ESI release (vNNNN).");
 	}
 	QStringList requiredPrograms() const override { return {}; }
+	QString featureExtractProgram() const override { return {}; }
+	QString featureExtractDict() const override { return {}; }
 };
 
 class UnknownVariant : public IFoamVariant {
@@ -30,6 +35,8 @@ public:
 		                      "Choose an OpenCFD/ESI release (vNNNN).");
 	}
 	QStringList requiredPrograms() const override { return {}; }
+	QString featureExtractProgram() const override { return {}; }
+	QString featureExtractDict() const override { return {}; }
 };
 
 } // namespace

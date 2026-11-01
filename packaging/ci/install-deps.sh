@@ -71,7 +71,7 @@ if [ ! -d "$VTK_PREFIX/lib/cmake/vtk-$VTK_SERIES" ]; then
     curl -fsSL "https://vtk.org/files/release/$VTK_SERIES/VTK-$VTK_VERSION.tar.gz" | tar -xz -C "$src"
     # Only the modules CMakeLists.txt asks for (their dependencies follow), plus OpenGL rendering.
     modules=(CommonCore CommonColor CommonDataModel FiltersSources InteractionStyle InteractionWidgets
-             IOGeometry RenderingContextOpenGL2 RenderingCore RenderingFreeType RenderingGL2PSOpenGL2
+             IOGeometry IOParallel RenderingContextOpenGL2 RenderingCore RenderingFreeType RenderingGL2PSOpenGL2
              RenderingOpenGL2 GUISupportQtQuick)
     module_args=()
     for module in "${modules[@]}"; do module_args+=("-DVTK_MODULE_ENABLE_VTK_$module=YES"); done

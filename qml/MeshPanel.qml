@@ -6,7 +6,7 @@ import AppConfig
 import MeshWorkflow
 import "."
 
-// The mesh's source, and the steps from an imported STL to a checked blockMesh mesh
+// The three ways to get a mesh, one tab each, then checking and showing it
 ScrollView {
     id: root
     clip: true
@@ -14,6 +14,8 @@ ScrollView {
 
     property var vtkViewport: null
     property var meshInfo: null
+    // Whether this panel is the one on display
+    property bool active: false
 
     readonly property var domain: MeshWorkflow.domain
     readonly property bool hasDomain: domain.min !== undefined
@@ -22,6 +24,29 @@ ScrollView {
     readonly property bool isImported: imported.file !== undefined
     property double importScale: 1
     property string pendingImport: ""
+
+    readonly property int hexTab: 0
+    readonly property int snappyTab: 1
+    readonly property int importTab: 2
+    // The tab the project's mesh came from, until another is chosen
+    function showMeshTab() {
+        tabs.currentIndex = isImported ? importTab : (MeshWorkflow.meshMethod === "snappyHexMesh" || MeshWorkflow.canMergeSteps || MeshWorkflow.snappy.separateSteps ? snappyTab : hexTab)
+    }
+    function updateMarkers() {
+        if (vtkViewport)
+            vtkViewport.setSnappyMarkers(active && tabs.currentIndex === snappyTab ? MeshWorkflow.snappyMarkers : ({}))
+    }
+    onActiveChanged: updateMarkers()
+    onVtkViewportChanged: updateMarkers()
+    onIsImportedChanged: showMeshTab()
+    Connections {
+        target: ProjectManager
+        function onProjectOpened() { root.showMeshTab() }
+    }
+    Connections {
+        target: MeshWorkflow
+        function onSnappyChanged() { root.updateMarkers() }
+    }
 
     function importMesh(path) {
         if (MeshWorkflow.hasMesh) {
@@ -39,95 +64,71 @@ ScrollView {
         Label {
             Layout.fillWidth: true
             Layout.margins: 8
-            visible: text !== "" && !root.isImported
-            text: MeshWorkflow.blockedReason
+            visible: text !== "" && tabs.currentIndex !== root.importTab
+            text: tabs.currentIndex === root.snappyTab ? MeshWorkflow.snappyBlockedReason : MeshWorkflow.blockedReason
             wrapMode: Text.Wrap
             font.pixelSize: 11
             color: "#e06c75"
         }
 
-        Label { text: qsTr("Method"); font.pixelSize: 12; font.bold: true; color: Style.textColor; Layout.leftMargin: 8 }
-        Repeater {
-            model: [
-                { title: qsTr("Hex mesh (blockMesh)"), available: !root.isImported, selected: !root.isImported },
-                { title: qsTr("snappyHexMesh (later)"), available: false, selected: false },
-                { title: qsTr("Imported mesh"), available: root.isImported, selected: root.isImported }
-            ]
-            RadioButton {
-                id: methodOption
-                required property var modelData
+        TabBar {
+            id: tabs
+            Layout.fillWidth: true
+            font.pixelSize: 11
+            onCurrentIndexChanged: root.updateMarkers()
+            // An imported mesh rules out generating one
+            TabButton { text: qsTr("Hex"); enabled: !root.isImported }
+            TabButton { text: qsTr("Snappy"); enabled: !root.isImported }
+            TabButton { text: qsTr("Import") }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: tabs.currentIndex === root.importTab
+            spacing: 6
+
+            Button {
                 Layout.fillWidth: true
-                Layout.leftMargin: 4
-                implicitHeight: 26
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                implicitHeight: 30
                 font.pixelSize: 11
-                enabled: modelData.available
-                checked: modelData.selected
-                text: modelData.title
-                contentItem: Text {
-                    text: methodOption.text
-                    font: methodOption.font
-                    color: Style.textColor
-                    opacity: methodOption.enabled ? 1 : 0.4
-                    elide: Text.ElideRight
-                    leftPadding: methodOption.indicator.width + 4
-                    verticalAlignment: Text.AlignVCenter
+                text: qsTr("Import Fluent Mesh…")
+                enabled: ProjectManager.hasCase && !MeshWorkflow.busy
+                onClicked: meshFileDialog.open()
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                spacing: 4
+                Label { text: qsTr("Scale"); font.pixelSize: 11; color: Style.textColor }
+                NumberField {
+                    Layout.fillWidth: true
+                    value: root.importScale
+                    ToolTip.text: qsTr("Multiplies the file's coordinates: 0.001 for a mesh in millimetres")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    onEdited: function(number) { root.importScale = number }
                 }
             }
-        }
-        Button {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            implicitHeight: 30
-            font.pixelSize: 11
-            text: qsTr("Import Fluent Mesh…")
-            enabled: ProjectManager.hasCase && !MeshWorkflow.busy
-            onClicked: meshFileDialog.open()
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            spacing: 4
-            Label { text: qsTr("Scale"); font.pixelSize: 11; color: Style.textColor }
-            NumberField {
+            Label {
                 Layout.fillWidth: true
-                value: root.importScale
-                ToolTip.text: qsTr("Multiplies the file's coordinates: 0.001 for a mesh in millimetres")
-                ToolTip.visible: hovered
-                ToolTip.delay: 500
-                onEdited: function(number) { root.importScale = number }
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                visible: root.isImported
+                wrapMode: Text.Wrap
+                font.pixelSize: 11
+                color: Style.textColor
+                text: visible ? qsTr("Imported from %1, scale %2").arg(root.imported.file).arg(root.imported.scale) : ""
             }
-        }
-        Label {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            visible: root.isImported
-            wrapMode: Text.Wrap
-            font.pixelSize: 11
-            color: Style.textColor
-            text: visible ? qsTr("Imported from %1, scale %2").arg(root.imported.file).arg(root.imported.scale) : ""
-        }
-        Button {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            implicitHeight: 30
-            font.pixelSize: 11
-            visible: root.isImported
-            enabled: !MeshWorkflow.busy
-            text: qsTr("Remove Imported Mesh")
-            onClicked: removeMeshDialog.open()
         }
 
         // blockMesh's settings, which do not apply to an imported mesh
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 6
+            visible: tabs.currentIndex === root.hexTab
             spacing: 6
-            enabled: !root.isImported
-            opacity: enabled ? 1 : 0.65
 
             Label { text: qsTr("Geometry"); font.pixelSize: 12; font.bold: true; color: Style.textColor; Layout.leftMargin: 8 }
             ComboBox {
@@ -218,10 +219,32 @@ ScrollView {
             }
         }
 
+        SnappyPanel {
+            Layout.fillWidth: true
+            visible: tabs.currentIndex === root.snappyTab
+            domain: root.domain
+        }
+
+        // What the last snappyHexMesh run's mesh shows, though it exited 0
+        Repeater {
+            model: MeshWorkflow.meshWarnings
+            Label {
+                required property string modelData
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                wrapMode: Text.Wrap
+                font.pixelSize: 11
+                color: "#e06c75"
+                text: modelData
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 8
             Layout.rightMargin: 8
+            Layout.topMargin: 6
             spacing: 4
             Button {
                 Layout.fillWidth: true
@@ -230,6 +253,14 @@ ScrollView {
                 text: qsTr("Check")
                 enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy
                 onClicked: MeshWorkflow.checkMesh()
+            }
+            Button {
+                Layout.fillWidth: true
+                implicitHeight: 30
+                font.pixelSize: 11
+                text: qsTr("Delete Mesh")
+                enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy
+                onClicked: deleteMeshDialog.open()
             }
         }
 
@@ -308,10 +339,10 @@ ScrollView {
     }
 
     ConfirmDialog {
-        id: removeMeshDialog
-        title: qsTr("Remove the imported mesh?")
-        message: qsTr("This deletes constant/polyMesh from the case. The original Fluent file is not touched.")
-        confirmText: qsTr("Remove")
-        onAccepted: MeshWorkflow.removeImportedMesh()
+        id: deleteMeshDialog
+        title: qsTr("Delete the mesh?")
+        message: qsTr("This deletes the mesh from the case: constant/polyMesh, processor directories, and the copies of each step. Settings, geometry, and any original Fluent file stay.")
+        confirmText: qsTr("Delete")
+        onAccepted: MeshWorkflow.cleanMesh()
     }
 }

@@ -9,6 +9,7 @@ TextField {
 
     property double value: 0
     property bool integer: false
+    property int minimum: 1
     signal edited(double value)
 
     function format(number) {
@@ -39,6 +40,6 @@ TextField {
             text = Qt.binding(function() { return format(value) })
     }
 
-    IntValidator { id: intValidator; bottom: 1 }
+    IntValidator { id: intValidator; bottom: root.minimum }
     DoubleValidator { id: doubleValidator; locale: "C" }
 }

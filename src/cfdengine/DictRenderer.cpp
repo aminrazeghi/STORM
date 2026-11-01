@@ -3,8 +3,12 @@
 #include <QLocale>
 #include <QMap>
 #include <QStringList>
+#include <QVector>
 
 #include <inja/inja.hpp>
+
+#include <algorithm>
+#include <functional>
 
 namespace {
 
@@ -57,6 +61,130 @@ mergePatchPairs
 );
 )";
 
+const char *const kSurfaceFeatureExtractDict = R"({% for surface in surfaces %}{{ surface }}.stl
+{
+    extractionMethod    extractFromSurface;
+    includedAngle       150;
+    subsetFeatures
+    {
+        nonManifoldEdges    no;
+        openEdges           yes;
+    }
+    writeObj            no;
+}
+
+{% endfor %})";
+
+// Written out in full rather than including etc/caseDicts, so the case does not
+// depend on what an installation keeps there.
+const char *const kSnappyHexMeshDict = R"(castellatedMesh {{ castellate }};
+snap            {{ snap }};
+addLayers       {{ addLayers }};
+
+geometry
+{
+{% for surface in surfaces %}    {{ surface }}.stl { type triSurfaceMesh; name {{ surface }}; }
+{% endfor %}{% if hasRegion %}    refinementBox { type box; min ({{ regionMin }}); max ({{ regionMax }}); }
+{% endif %}}
+
+castellatedMeshControls
+{
+    maxLocalCells       5000000;
+    maxGlobalCells      20000000;
+    minRefinementCells  0;
+    maxLoadUnbalance    0.1;
+    nCellsBetweenLevels {{ cellsBetweenLevels }};
+
+    features
+    (
+{% for surface in surfaces %}        { file "{{ surface }}.eMesh"; level {{ featureLevel }}; }
+{% endfor %}    );
+
+    refinementSurfaces
+    {
+{% for surface in surfaces %}        {{ surface }} { level ({{ levelMin }} {{ levelMax }}); patchInfo { type wall; } }
+{% endfor %}    }
+
+    resolveFeatureAngle 30;
+
+    refinementRegions
+    {
+{% if hasRegion %}        refinementBox { mode inside; levels ((1e15 {{ regionLevel }})); }
+{% endif %}    }
+
+    locationInMesh ({{ location }});
+    allowFreeStandingZoneFaces true;
+}
+
+snapControls
+{
+    nSmoothPatch        3;
+    tolerance           2;
+    nSolveIter          30;
+    nRelaxIter          5;
+    nFeatureSnapIter    10;
+    implicitFeatureSnap false;
+    explicitFeatureSnap true;
+    multiRegionFeatureSnap false;
+}
+
+addLayersControls
+{
+    relativeSizes       true;
+    layers
+    {
+{% for surface in surfaces %}        "{{ surface }}.*" { nSurfaceLayers {{ layers }}; }
+{% endfor %}    }
+    expansionRatio      {{ expansionRatio }};
+    finalLayerThickness {{ finalLayerThickness }};
+    minThickness        {{ minThickness }};
+    nGrow               0;
+    featureAngle        60;
+    slipFeatureAngle    30;
+    nRelaxIter          3;
+    nSmoothSurfaceNormals 1;
+    nSmoothNormals      3;
+    nSmoothThickness    10;
+    maxFaceThicknessRatio 0.5;
+    maxThicknessToMedialRatio 0.3;
+    minMedialAxisAngle  90;
+    nBufferCellsNoExtrude 0;
+    nLayerIter          50;
+}
+
+meshQualityControls
+{
+    maxNonOrtho         65;
+    maxBoundarySkewness 20;
+    maxInternalSkewness 4;
+    maxConcave          80;
+    minVol              1e-13;
+    minTetQuality       1e-15;
+    minArea             -1;
+    minTwist            0.02;
+    minDeterminant      0.001;
+    minFaceWeight       0.05;
+    minVolRatio         0.01;
+    minTriangleTwist    -1;
+    nSmoothScale        4;
+    errorReduction      0.75;
+    relaxed { maxNonOrtho 75; }
+}
+
+mergeTolerance 1e-6;
+)";
+
+// hierarchical needs no third-party library: an install can have only a stub of
+// scotch, as a source build without ThirdParty does
+const char *const kDecomposeParDict = R"(numberOfSubdomains {{ processors }};
+method              hierarchical;
+coeffs
+{
+    n       ({{ nx }} {{ ny }} {{ nz }});
+    order   xyz;
+}
+)";
+
 const char *const kControlDict = R"(application     {{ solver }};
 startFrom       startTime;
 startTime       0;
@@ -82,6 +210,17 @@ const char *const kSideVertices[6] = {"(0 4 7 3)", "(2 6 5 1)", "(1 5 4 0)",
 // Shortest text that reads back as exactly this value
 std::string number(double value) {
   return QString::number(value, 'g', QLocale::FloatingPointShortest).toStdString();
+}
+
+std::string vector(const std::array<double, 3> &values) {
+  return number(values[0]) + " " + number(values[1]) + " " + number(values[2]);
+}
+
+inja::json surfaceList(const QStringList &surfaces) {
+  inja::json list = inja::json::array();
+  for (const QString &surface : surfaces)
+    list.push_back(surface.toStdString());
+  return list;
 }
 
 QByteArray render(const std::string &object, const std::string &body, inja::json data = {}) {
@@ -113,6 +252,64 @@ QByteArray renderBlockMeshDict(const BlockMeshSettings &settings) {
   for (const QString &name : names)
     data["patches"].push_back({{"name", name.toStdString()}, {"faces", faces[name].join(' ').toStdString()}});
   return render("blockMeshDict", kBlockMeshDict, data);
+}
+
+QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMeshSettings &domain,
+                                   const QStringList &surfaces, SnappyStage stage) {
+  inja::json data;
+  const bool all = stage == SnappyStage::All;
+  data["surfaces"] = surfaceList(surfaces);
+  data["castellate"] = all || stage == SnappyStage::Castellate ? "true" : "false";
+  data["snap"] = all || stage == SnappyStage::Snap ? "true" : "false";
+  data["addLayers"] = (all && settings.addLayers) || stage == SnappyStage::Layers ? "true" : "false";
+  data["hasRegion"] = settings.hasRegion;
+  data["regionMin"] = vector(settings.regionMin);
+  data["regionMax"] = vector(settings.regionMax);
+  data["regionLevel"] = settings.regionLevel;
+  data["cellsBetweenLevels"] = settings.cellsBetweenLevels;
+  data["featureLevel"] = settings.featureLevel;
+  data["levelMin"] = settings.surfaceLevelMin;
+  data["levelMax"] = settings.surfaceLevelMax;
+  data["location"] = vector(settings.effectiveLocation(domain));
+  data["layers"] = settings.layers;
+  data["expansionRatio"] = number(settings.expansionRatio);
+  data["finalLayerThickness"] = number(settings.finalLayerThickness);
+  data["minThickness"] = number(settings.minThickness);
+  return render("snappyHexMeshDict", kSnappyHexMeshDict, data);
+}
+
+QByteArray renderSurfaceFeatureExtractDict(const QStringList &surfaces) {
+  inja::json data;
+  data["surfaces"] = surfaceList(surfaces);
+  return render("surfaceFeatureExtractDict", kSurfaceFeatureExtractDict, data);
+}
+
+QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domain) {
+  // Each factor of the count goes to the axis whose pieces are longest
+  std::array<int, 3> pieces{1, 1, 1};
+  QVector<int> factors;
+  int rest = processors;
+  for (int factor = 2; factor * factor <= rest; ++factor) {
+    for (; rest % factor == 0; rest /= factor)
+      factors.prepend(factor);
+  }
+  if (rest > 1)
+    factors.prepend(rest);
+  std::sort(factors.begin(), factors.end(), std::greater<int>());
+  for (const int factor : factors) {
+    int longest = 0;
+    for (int axis = 1; axis < 3; ++axis) {
+      if ((domain.max[axis] - domain.min[axis]) / pieces[axis] > (domain.max[longest] - domain.min[longest]) / pieces[longest])
+        longest = axis;
+    }
+    pieces[longest] *= factor;
+  }
+  inja::json data;
+  data["processors"] = processors;
+  data["nx"] = pieces[0];
+  data["ny"] = pieces[1];
+  data["nz"] = pieces[2];
+  return render("decomposeParDict", kDecomposeParDict, data);
 }
 
 QByteArray renderDefaultControlDict(const QString &solver) {

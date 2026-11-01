@@ -9,7 +9,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMetaObject>
 #include <QRegularExpression>
+#include <QSet>
 
 #include <algorithm>
 #include <cmath>
@@ -17,10 +19,20 @@
 namespace {
 
 const QString kBlockMeshDict = QStringLiteral("system/blockMeshDict");
+const QString kSnappyHexMeshDict = QStringLiteral("system/snappyHexMeshDict");
+const QString kTriSurface = QStringLiteral("constant/triSurface");
+const QString kMethodBlockMesh = QStringLiteral("blockMesh");
+const QString kMethodSnappy = QStringLiteral("snappyHexMesh");
 const QString kPolyMesh = QStringLiteral("constant/polyMesh");
 const QString kPolyMeshBackup = QStringLiteral("constant/polyMesh.beforeImport");
 // A source file whose path OpenFOAM cannot read is converted from this copy
 const QString kImportCopy = QStringLiteral("importing.msh");
+const QString kDecomposeParDict = QStringLiteral("system/decomposeParDict");
+// Copies of the mesh each step left, each a small case the viewport can read
+const QString kMeshSteps = QStringLiteral("meshSteps");
+const QString kStepBlock = QStringLiteral("block");
+const QString kViewCurrent = QStringLiteral("current");
+const QStringList kSteps = {kStepBlock, QStringLiteral("castellated"), QStringLiteral("snapped"), QStringLiteral("layers")};
 
 template <typename T> QVariantList toList(const std::array<T, 3> &values) {
   return {values[0], values[1], values[2]};
@@ -36,12 +48,111 @@ qint64 meshCells(const QString &caseDirectory) {
   return note.match(QString::fromLatin1(owner.read(4096))).captured(1).toLongLong();
 }
 
+QStringList processorDirectories(const QString &caseDirectory) {
+  return QDir(caseDirectory).entryList({QStringLiteral("processor*")}, QDir::Dirs | QDir::NoDotAndDotDot);
+}
+
+bool hasSerialMesh(const QString &caseDirectory) {
+  return QFile::exists(QDir(caseDirectory).filePath(kPolyMesh + QStringLiteral("/boundary")));
+}
+
+// Where the case's mesh is, relative to the case: in constant, or only in processor*
+QStringList meshDirectories(const QString &caseDirectory) {
+  if (hasSerialMesh(caseDirectory))
+    return {kPolyMesh};
+  QStringList directories;
+  for (const QString &processor : processorDirectories(caseDirectory)) {
+    const QString directory = processor + QLatin1Char('/') + kPolyMesh;
+    if (QFile::exists(QDir(caseDirectory).filePath(directory + QStringLiteral("/boundary"))))
+      directories << directory;
+  }
+  return directories;
+}
+
+qint64 totalMeshCells(const QString &caseDirectory) {
+  qint64 cells = 0;
+  static const QRegularExpression note(QStringLiteral(R"(nCells:\s*(\d+))"));
+  for (const QString &directory : meshDirectories(caseDirectory)) {
+    QFile owner(QDir(caseDirectory).filePath(directory + QStringLiteral("/owner")));
+    if (owner.open(QIODevice::ReadOnly))
+      cells += note.match(QString::fromLatin1(owner.read(4096))).captured(1).toLongLong();
+  }
+  return cells;
+}
+
+// The faces of each patch in the mesh's boundary files, or nothing if there are none
+QMap<QString, qint64> meshPatches(const QString &caseDirectory) {
+  QMap<QString, qint64> patches;
+  static const QRegularExpression patch(QStringLiteral(R"(^\s*(\S+)\s*\{[^{}]*?\bnFaces\s+(\d+)\s*;)"),
+                                        QRegularExpression::MultilineOption);
+  for (const QString &directory : meshDirectories(caseDirectory)) {
+    QFile file(QDir(caseDirectory).filePath(directory + QStringLiteral("/boundary")));
+    if (!file.open(QIODevice::ReadOnly))
+      continue;
+    const QString text = QString::fromLatin1(file.readAll());
+    for (auto it = patch.globalMatch(text); it.hasNext();) {
+      const QRegularExpressionMatch match = it.next();
+      patches[match.captured(1)] += match.captured(2).toLongLong();
+    }
+  }
+  return patches;
+}
+
+bool copyDirectory(const QString &from, const QString &to) {
+  if (!QDir().mkpath(to))
+    return false;
+  const QDir source(from);
+  for (const QFileInfo &entry : source.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot)) {
+    const QString target = QDir(to).filePath(entry.fileName());
+    if (entry.isDir() ? !copyDirectory(entry.filePath(), target) : !QFile::copy(entry.filePath(), target))
+      return false;
+  }
+  return true;
+}
+
+// What a failed program said, so the message is more than an exit code
+QString failureReason(const QString &logFile) {
+  QFile file(logFile);
+  if (!file.open(QIODevice::ReadOnly))
+    return {};
+  const QStringList lines = QString::fromLocal8Bit(file.readAll()).split(QLatin1Char('\n'));
+  QStringList reason;
+  for (int i = 0; i < lines.size(); ++i) {
+    if (!lines[i].contains(QLatin1String("FOAM FATAL")))
+      continue;
+    for (int j = i + 1; j < lines.size() && reason.size() < 4; ++j) {
+      const QString line = lines[j].trimmed();
+      if (line.startsWith(QLatin1String("From ")) || (line.isEmpty() && !reason.isEmpty()))
+        break;
+      if (!line.isEmpty())
+        reason << line;
+    }
+    return reason.join(QLatin1Char(' '));
+  }
+  // A program that could not start at all, such as a missing library. The log also
+  // holds the runner's own status lines, which only repeat the exit code.
+  for (int i = lines.size() - 1; i >= 0; --i) {
+    const QString line = lines[i].trimmed();
+    if (!line.isEmpty() && !line.startsWith(QLatin1String("[error]")) && !line.startsWith(QStringLiteral("───")))
+      return line;
+  }
+  return {};
+}
+
 } // namespace
 
 MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObject *parent)
     : QObject(parent), m_project(project), m_runner(runner) {
   connect(m_project, &ProjectManager::projectOpened, this, &MeshWorkflow::onProjectOpened);
   connect(m_runner, &FoamJobRunner::stateChanged, this, &MeshWorkflow::onJobStateChanged);
+  // The automatic location and the checks of the location follow the domain
+  connect(this, &MeshWorkflow::domainChanged, this, &MeshWorkflow::snappyChanged);
+  connect(this, &MeshWorkflow::availabilityChanged, this, &MeshWorkflow::snappyChanged);
+  connect(this, &MeshWorkflow::stlChanged, this, &MeshWorkflow::snappyChanged);
+  connect(this, &MeshWorkflow::stlChanged, this, &MeshWorkflow::snappySurfacesChanged);
+  // A viewport reports an STL's bounds before the project has stored the file
+  connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::snappyChanged);
+  connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::snappySurfacesChanged);
 }
 
 QVariantMap MeshWorkflow::domain() const {
@@ -101,8 +212,118 @@ QString MeshWorkflow::blockedReason() const {
 }
 
 bool MeshWorkflow::hasMesh() const {
-  return m_project->hasCase() &&
-         QFile::exists(QDir(m_project->caseDirectory()).filePath(QStringLiteral("constant/polyMesh/boundary")));
+  return m_project->hasCase() && !meshDirectories(m_project->caseDirectory()).isEmpty();
+}
+
+bool MeshWorkflow::hasSnappyMesh() const {
+  return hasMesh() && !m_project->caseModel().importedMesh.exists() && meshMethod() == kMethodSnappy;
+}
+
+bool MeshWorkflow::meshDecomposed() const {
+  return m_project->hasCase() && !hasSerialMesh(m_project->caseDirectory()) && hasMesh();
+}
+
+QString MeshWorkflow::meshCopy(const QString &step) const {
+  return QDir(m_project->caseDirectory()).filePath(kMeshSteps + QLatin1Char('/') + step);
+}
+
+QVariantList MeshWorkflow::snappySteps() const {
+  const QStringList labels = {tr("Block Mesh"), tr("Castellate"), tr("Snap"), tr("Add Layers")};
+  QVariantList steps;
+  if (!m_project->hasCase())
+    return steps;
+  for (int i = 0; i < kSteps.size(); ++i) {
+    const bool done = QDir(meshCopy(kSteps[i])).exists();
+    if (kSteps[i] == kSteps.last() && !m_project->caseModel().snappy.addLayers && !done)
+      continue;
+    steps.append(QVariantMap{{QStringLiteral("id"), kSteps[i]},
+                             {QStringLiteral("label"), labels[i]},
+                             {QStringLiteral("done"), done},
+                             {QStringLiteral("available"), i == 0 || QDir(meshCopy(kSteps[i - 1])).exists()}});
+  }
+  return steps;
+}
+
+QVariantList MeshWorkflow::meshViews() const {
+  QVariantList views;
+  if (!m_project->hasCase())
+    return views;
+  const auto view = [](const QString &id, const QString &label) {
+    return QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("label"), label}};
+  };
+  if (m_project->caseModel().importedMesh.exists())
+    return hasMesh() ? QVariantList{view(kViewCurrent, tr("Imported"))} : views;
+
+  const QStringList labels = {tr("Block"), tr("Castellated"), tr("Snapped"), tr("Layers")};
+  for (int i = 0; i < kSteps.size(); ++i) {
+    if (QDir(meshCopy(kSteps[i])).exists())
+      views.append(view(kSteps[i], labels[i]));
+  }
+  // The last step's copy already is the case's mesh, until the steps are merged
+  if (hasSnappyMesh() && !canMergeSteps())
+    views.append(view(kViewCurrent, tr("Snappy")));
+  else if (views.isEmpty() && hasMesh())
+    views.append(view(kViewCurrent, tr("Block")));
+  return views;
+}
+
+bool MeshWorkflow::canMergeSteps() const {
+  if (!m_project->hasCase())
+    return false;
+  for (const QString &step : kSteps.mid(1)) {
+    if (QDir(meshCopy(step)).exists())
+      return true;
+  }
+  return false;
+}
+
+void MeshWorkflow::announceMesh(const QString &view) {
+  m_shownMeshView = view;
+  emit meshReady(view == kViewCurrent ? m_project->caseDirectory() : meshCopy(view));
+  emit availabilityChanged();
+}
+
+void MeshWorkflow::showMeshView(const QString &id) {
+  for (const QVariant &view : meshViews()) {
+    if (view.toMap().value(QStringLiteral("id")).toString() == id) {
+      announceMesh(id);
+      return;
+    }
+  }
+}
+
+bool MeshWorkflow::keepMeshCopy(const QString &step) {
+  const QDir caseDirectory(m_project->caseDirectory());
+  const QDir copy(meshCopy(step));
+  QDir(copy).removeRecursively();
+  const bool kept = copyDirectory(caseDirectory.filePath(kPolyMesh), copy.filePath(kPolyMesh)) && copy.mkpath(QStringLiteral("system")) &&
+                    QFile::copy(caseDirectory.filePath(QStringLiteral("system/controlDict")), copy.filePath(QStringLiteral("system/controlDict"))) &&
+                    QFile::copy(caseDirectory.filePath(QStringLiteral("case.foam")), copy.filePath(QStringLiteral("case.foam")));
+  if (!kept)
+    emit errorOccurred(tr("Cannot keep a copy of the mesh in %1").arg(copy.path()));
+  return kept;
+}
+
+bool MeshWorkflow::restoreMeshCopy(const QString &step) {
+  const QDir caseDirectory(m_project->caseDirectory());
+  const QString target = caseDirectory.filePath(kPolyMesh);
+  QDir(target).removeRecursively();
+  if (copyDirectory(QDir(meshCopy(step)).filePath(kPolyMesh), target))
+    return true;
+  emit errorOccurred(tr("Cannot restore the mesh from %1").arg(meshCopy(step)));
+  return false;
+}
+
+void MeshWorkflow::removeMeshCopies(const QStringList &steps) {
+  for (const QString &step : steps)
+    QDir(meshCopy(step)).removeRecursively();
+  QDir(m_project->caseDirectory()).rmdir(kMeshSteps);
+}
+
+void MeshWorkflow::removeProcessorDirectories() {
+  const QDir caseDirectory(m_project->caseDirectory());
+  for (const QString &processor : processorDirectories(caseDirectory.path()))
+    QDir(caseDirectory.filePath(processor)).removeRecursively();
 }
 
 QVariantMap MeshWorkflow::importedMesh() const {
@@ -110,6 +331,217 @@ QVariantMap MeshWorkflow::importedMesh() const {
   if (!mesh.exists())
     return {};
   return {{QStringLiteral("file"), mesh.file}, {QStringLiteral("scale"), mesh.scale}};
+}
+
+QString MeshWorkflow::meshMethod() const {
+  const QString &method = m_project->caseModel().meshMethod;
+  return method.isEmpty() ? kMethodBlockMesh : method;
+}
+
+QVariantMap MeshWorkflow::snappy() const {
+  const CaseModel &model = m_project->caseModel();
+  const SnappySettings &settings = model.snappy;
+  return {{QStringLiteral("hasLocation"), settings.hasLocation},
+          {QStringLiteral("location"), toList(settings.effectiveLocation(model.blockMesh))},
+          {QStringLiteral("surfaceLevelMin"), settings.surfaceLevelMin},
+          {QStringLiteral("surfaceLevelMax"), settings.surfaceLevelMax},
+          {QStringLiteral("featureLevel"), settings.featureLevel},
+          {QStringLiteral("cellsBetweenLevels"), settings.cellsBetweenLevels},
+          {QStringLiteral("hasRegion"), settings.hasRegion},
+          {QStringLiteral("regionMin"), toList(settings.regionMin)},
+          {QStringLiteral("regionMax"), toList(settings.regionMax)},
+          {QStringLiteral("regionLevel"), settings.regionLevel},
+          {QStringLiteral("addLayers"), settings.addLayers},
+          {QStringLiteral("layers"), settings.layers},
+          {QStringLiteral("expansionRatio"), settings.expansionRatio},
+          {QStringLiteral("finalLayerThickness"), settings.finalLayerThickness},
+          {QStringLiteral("minThickness"), settings.minThickness},
+          {QStringLiteral("processors"), settings.processors},
+          {QStringLiteral("reconstruct"), settings.reconstruct},
+          {QStringLiteral("separateSteps"), settings.separateSteps}};
+}
+
+QStringList MeshWorkflow::surfaceNames(const QStringList &stlFiles, const BlockMeshSettings &domain) {
+  QSet<QString> taken;
+  for (const QString &patch : domain.patches)
+    taken.insert(patch);
+  QStringList names;
+  static const QRegularExpression unusable(QStringLiteral("[^A-Za-z0-9_]"));
+  for (const QString &file : stlFiles) {
+    QString base = QFileInfo(file).completeBaseName().replace(unusable, QStringLiteral("_"));
+    if (base.isEmpty() || base[0].isDigit())
+      base.prepend(QStringLiteral("stl_"));
+    QString name = base;
+    for (int number = 2; taken.contains(name); ++number)
+      name = base + QLatin1Char('_') + QString::number(number);
+    taken.insert(name);
+    names << name;
+  }
+  return names;
+}
+
+QVariantList MeshWorkflow::snappySurfaces() const {
+  const QStringList files = m_project->geometryFiles();
+  const QStringList names = surfaceNames(files, m_project->caseModel().blockMesh);
+  QVariantList surfaces;
+  for (int i = 0; i < files.size(); ++i) {
+    QVariantMap surface{{QStringLiteral("file"), QFileInfo(files[i]).fileName()},
+                        {QStringLiteral("patch"), names[i]}};
+    if (m_surfaceReports.contains(names[i]))
+      surface[QStringLiteral("report")] = m_surfaceReports[names[i]];
+    surfaces.append(surface);
+  }
+  return surfaces;
+}
+
+QString MeshWorkflow::snappyBlockedReason() const {
+  if (const QString reason = blockedReason(); !reason.isEmpty())
+    return reason;
+  const CaseModel &model = m_project->caseModel();
+  if (m_project->geometryFiles().isEmpty())
+    return tr("snappyHexMesh needs an STL stored in the project.");
+  return model.snappy.validationError(model.blockMesh);
+}
+
+QString MeshWorkflow::locationWarning() const {
+  const CaseModel &model = m_project->caseModel();
+  if (!model.blockMesh.hasDomain)
+    return {};
+  const std::array<double, 3> point = model.snappy.effectiveLocation(model.blockMesh);
+  for (auto it = m_stlBounds.cbegin(); it != m_stlBounds.cend(); ++it) {
+    const QVariantList bounds = it.value().toList();
+    if (bounds.size() != 6)
+      continue;
+    bool within = true;
+    for (int axis = 0; axis < 3; ++axis)
+      within = within && point[axis] >= bounds[2 * axis].toDouble() && point[axis] <= bounds[2 * axis + 1].toDouble();
+    if (within)
+      return tr("The location is within the bounding box of %1. If it is inside the STL, the inside is what gets meshed.")
+          .arg(it.key());
+  }
+  return {};
+}
+
+QVariantMap MeshWorkflow::snappyMarkers() const {
+  const CaseModel &model = m_project->caseModel();
+  const BlockMeshSettings &domain = model.blockMesh;
+  if (!domain.hasDomain || model.importedMesh.exists())
+    return {};
+  double diagonal = 0;
+  for (int axis = 0; axis < 3; ++axis)
+    diagonal += std::pow(domain.max[axis] - domain.min[axis], 2);
+  QVariantMap markers{{QStringLiteral("location"), toList(model.snappy.effectiveLocation(domain))},
+                      {QStringLiteral("radius"), 0.02 * std::sqrt(diagonal)}};
+  if (model.snappy.hasRegion) {
+    markers[QStringLiteral("regionMin")] = toList(model.snappy.regionMin);
+    markers[QStringLiteral("regionMax")] = toList(model.snappy.regionMax);
+  }
+  return markers;
+}
+
+void MeshWorkflow::setSnappySettings(const SnappySettings &settings) {
+  m_project->setSnappy(settings);
+  emit snappyChanged();
+}
+
+void MeshWorkflow::setSnappyValue(const QString &kind, double value) {
+  if (m_project->caseModel().importedMesh.exists() || !std::isfinite(value))
+    return;
+  SnappySettings settings = m_project->caseModel().snappy;
+  const std::pair<const char *, int *> whole[] = {{"surfaceLevelMin", &settings.surfaceLevelMin},
+                                                  {"surfaceLevelMax", &settings.surfaceLevelMax},
+                                                  {"featureLevel", &settings.featureLevel},
+                                                  {"cellsBetweenLevels", &settings.cellsBetweenLevels},
+                                                  {"regionLevel", &settings.regionLevel},
+                                                  {"layers", &settings.layers},
+                                                  {"processors", &settings.processors}};
+  for (const auto &[key, target] : whole) {
+    if (kind == QLatin1String(key)) {
+      if (value != std::floor(value))
+        return;
+      *target = static_cast<int>(value);
+      setSnappySettings(settings);
+      return;
+    }
+  }
+  const std::pair<const char *, double *> decimal[] = {{"expansionRatio", &settings.expansionRatio},
+                                                       {"finalLayerThickness", &settings.finalLayerThickness},
+                                                       {"minThickness", &settings.minThickness}};
+  for (const auto &[key, target] : decimal) {
+    if (kind == QLatin1String(key)) {
+      *target = value;
+      setSnappySettings(settings);
+      return;
+    }
+  }
+}
+
+void MeshWorkflow::setSnappyOption(const QString &kind, bool enabled) {
+  const CaseModel &model = m_project->caseModel();
+  if (model.importedMesh.exists())
+    return;
+  SnappySettings settings = model.snappy;
+  if (kind == QLatin1String("addLayers")) {
+    settings.addLayers = enabled;
+    // Also which steps are on offer
+    emit availabilityChanged();
+  } else if (kind == QLatin1String("reconstruct")) {
+    settings.reconstruct = enabled;
+  } else if (kind == QLatin1String("separateSteps")) {
+    settings.separateSteps = enabled;
+  } else if (kind == QLatin1String("hasRegion")) {
+    settings.hasRegion = enabled;
+    if (enabled && settings.regionMin == settings.regionMax) {
+      // A quarter of the STLs' size beyond them, within the domain
+      std::array<double, 3> low = model.blockMesh.max, high = model.blockMesh.min;
+      for (const QVariant &value : m_stlBounds) {
+        const QVariantList bounds = value.toList();
+        for (int axis = 0; axis < 3 && bounds.size() == 6; ++axis) {
+          low[axis] = std::min(low[axis], bounds[2 * axis].toDouble());
+          high[axis] = std::max(high[axis], bounds[2 * axis + 1].toDouble());
+        }
+      }
+      for (int axis = 0; axis < 3; ++axis) {
+        const double margin = (high[axis] - low[axis]) / 4;
+        settings.regionMin[axis] = std::max(low[axis] - margin, model.blockMesh.min[axis]);
+        settings.regionMax[axis] = std::min(high[axis] + margin, model.blockMesh.max[axis]);
+      }
+    }
+  } else {
+    return;
+  }
+  setSnappySettings(settings);
+}
+
+void MeshWorkflow::setLocationInMesh(int axis, double value) {
+  const CaseModel &model = m_project->caseModel();
+  if (axis < 0 || axis > 2 || model.importedMesh.exists())
+    return;
+  SnappySettings settings = model.snappy;
+  // The other two stay where they appear to be
+  settings.location = settings.effectiveLocation(model.blockMesh);
+  settings.hasLocation = true;
+  settings.location[axis] = value;
+  setSnappySettings(settings);
+}
+
+void MeshWorkflow::resetLocationInMesh() {
+  SnappySettings settings = m_project->caseModel().snappy;
+  settings.hasLocation = false;
+  setSnappySettings(settings);
+}
+
+void MeshWorkflow::setRefinementBox(const QString &kind, int axis, double value) {
+  if (axis < 0 || axis > 2 || m_project->caseModel().importedMesh.exists())
+    return;
+  SnappySettings settings = m_project->caseModel().snappy;
+  if (kind == QLatin1String("min"))
+    settings.regionMin[axis] = value;
+  else if (kind == QLatin1String("max"))
+    settings.regionMax[axis] = value;
+  else
+    return;
+  setSnappySettings(settings);
 }
 
 void MeshWorkflow::setStlBounds(const QVariantMap &bounds) {
@@ -241,7 +673,289 @@ bool MeshWorkflow::writeDictionaries(bool overwrite) {
   // The hash must reach the disk with the file, or a reopened project would
   // report its own dictionary as edited
   m_project->recordGeneratedFile(kBlockMeshDict, contentHash(dict));
+  m_project->setMeshMethod(kMethodBlockMesh);
   return m_project->saveProject();
+}
+
+bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
+  QDir caseDirectory(m_project->caseDirectory());
+  const CaseModel &model = m_project->caseModel();
+  const QStringList files = m_project->geometryFiles();
+  const QStringList names = surfaceNames(files, model.blockMesh);
+  const auto variant = IFoamVariant::create(FoamEnvironment::Variant::Esi);
+
+  QVector<std::pair<QString, QByteArray>> dictionaries = {
+      {kBlockMeshDict, renderBlockMeshDict(model.blockMesh)},
+      {kSnappyHexMeshDict, renderSnappyHexMeshDict(model.snappy, model.blockMesh, names, stage)},
+      {variant->featureExtractDict(), renderSurfaceFeatureExtractDict(names)}};
+  if (model.snappy.processors > 1)
+    dictionaries.append({kDecomposeParDict, renderDecomposeParDict(model.snappy.processors, model.blockMesh)});
+
+  if (!overwrite) {
+    QStringList conflictFiles, conflicts;
+    for (const auto &[path, contents] : dictionaries) {
+      const QString conflict = overwriteConflict(caseDirectory.path(), path, contents, model.generatedFiles.value(path));
+      if (!conflict.isEmpty()) {
+        conflictFiles << path;
+        conflicts << path + QStringLiteral(":\n") + conflict;
+      }
+    }
+    if (!conflicts.isEmpty()) {
+      emit overwriteConfirmationRequired(conflictFiles.join(QStringLiteral(", ")), conflicts.join(QStringLiteral("\n\n")));
+      return false;
+    }
+  }
+
+  QString error;
+  for (const auto &[path, contents] : dictionaries) {
+    if (!writeCaseFile(caseDirectory.path(), path, contents, &error)) {
+      emit errorOccurred(error);
+      return false;
+    }
+  }
+  if (!writeSupportingFiles())
+    return false;
+
+  // geometry/ holds the originals, so these are always replaced
+  if (!caseDirectory.mkpath(kTriSurface)) {
+    emit errorOccurred(tr("Cannot create %1").arg(caseDirectory.filePath(kTriSurface)));
+    return false;
+  }
+  for (int i = 0; i < files.size(); ++i) {
+    const QString copy = caseDirectory.filePath(kTriSurface + QLatin1Char('/') + names[i] + QStringLiteral(".stl"));
+    QFile::remove(copy);
+    if (!QFile::copy(files[i], copy)) {
+      emit errorOccurred(tr("Cannot copy %1 into the case.").arg(files[i]));
+      return false;
+    }
+  }
+
+  for (const auto &[path, contents] : dictionaries)
+    m_project->recordGeneratedFile(path, contentHash(contents));
+  return m_project->saveProject();
+}
+
+bool MeshWorkflow::canStartSnappy() {
+  if (isBusy())
+    return false;
+  if (const QString reason = snappyBlockedReason(); !reason.isEmpty()) {
+    emit errorOccurred(reason);
+    return false;
+  }
+  if (m_runner->isRunning()) {
+    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before meshing."));
+    return false;
+  }
+  return true;
+}
+
+// The checks, the background mesh, and the feature edges every run needs first
+void MeshWorkflow::appendSurfaceJobs() {
+  const auto variant = IFoamVariant::create(FoamEnvironment::Variant::Esi);
+  for (const QString &name : surfaceNames(m_project->geometryFiles(), m_project->caseModel().blockMesh)) {
+    Job check;
+    check.step = Step::SurfaceCheck;
+    check.program = QStringLiteral("surfaceCheck");
+    check.arguments = {kTriSurface + QLatin1Char('/') + name + QStringLiteral(".stl")};
+    check.surface = name;
+    m_jobs.append(check);
+  }
+  Job block;
+  block.step = Step::BlockMesh;
+  block.program = QStringLiteral("blockMesh");
+  block.copyTo = kStepBlock;
+  m_jobs.append(block);
+  Job features;
+  features.step = Step::FeatureExtract;
+  features.program = variant->featureExtractProgram();
+  m_jobs.append(features);
+}
+
+void MeshWorkflow::appendSnappyJobs(bool reconstruct, const QString &copyTo, const QString &view) {
+  const int processors = m_project->caseModel().snappy.processors;
+  const bool parallel = processors > 1;
+  if (parallel) {
+    Job decompose;
+    decompose.step = Step::Decompose;
+    decompose.program = QStringLiteral("decomposePar");
+    decompose.arguments = {QStringLiteral("-force")};
+    m_jobs.append(decompose);
+  }
+  // Into constant, with no time directory for a solver to mistake for a result
+  Job snappy;
+  snappy.step = Step::SnappyHexMesh;
+  snappy.program = QStringLiteral("snappyHexMesh");
+  snappy.arguments = {QStringLiteral("-overwrite")};
+  if (parallel) {
+    snappy.arguments << QStringLiteral("-parallel");
+    snappy.processors = processors;
+  }
+  Job reconstruction;
+  reconstruction.step = Step::Reconstruct;
+  reconstruction.program = QStringLiteral("reconstructParMesh");
+  reconstruction.arguments = {QStringLiteral("-constant"), QStringLiteral("-mergeTol"), QStringLiteral("1e-6")};
+  Job &last = parallel && reconstruct ? reconstruction : snappy;
+  last.copyTo = copyTo;
+  last.showView = view;
+  last.snappyResult = true;
+  snappy.dropSerial = parallel && !reconstruct;
+  m_jobs.append(snappy);
+  if (parallel && reconstruct)
+    m_jobs.append(reconstruction);
+}
+
+void MeshWorkflow::generateSnappyMesh(bool overwrite) {
+  if (!canStartSnappy())
+    return;
+  m_pendingSnappy = true;
+  m_pendingStep.clear();
+  if (!writeSnappyFiles(overwrite, SnappyStage::All))
+    return;
+
+  clearSnappyResults();
+  setReport({});
+  removeMeshCopies(kSteps);
+  removeProcessorDirectories();
+  m_jobCase = m_project->caseDirectory();
+  m_jobs.clear();
+  appendSurfaceJobs();
+  appendSnappyJobs(m_project->caseModel().snappy.reconstruct, {}, kViewCurrent);
+  Job check;
+  check.step = Step::CheckMesh;
+  check.program = QStringLiteral("checkMesh");
+  if (m_project->caseModel().snappy.processors > 1 && !m_project->caseModel().snappy.reconstruct) {
+    check.arguments = {QStringLiteral("-parallel")};
+    check.processors = m_project->caseModel().snappy.processors;
+  }
+  m_jobs.append(check);
+  startNextJob();
+  emit availabilityChanged();
+}
+
+void MeshWorkflow::runSnappyStep(const QString &step, bool overwrite) {
+  const int index = kSteps.indexOf(step);
+  if (index < 0 || !canStartSnappy())
+    return;
+  if (index > 0 && !QDir(meshCopy(kSteps[index - 1])).exists()) {
+    emit errorOccurred(tr("Run the step before this one first."));
+    return;
+  }
+  m_pendingSnappy = true;
+  m_pendingStep = step;
+  const SnappyStage stages[] = {SnappyStage::All, SnappyStage::Castellate, SnappyStage::Snap, SnappyStage::Layers};
+  if (!writeSnappyFiles(overwrite, stages[index]))
+    return;
+
+  setReport({});
+  removeMeshCopies(kSteps.mid(index));
+  removeProcessorDirectories();
+  m_jobCase = m_project->caseDirectory();
+  m_jobs.clear();
+  if (index == 0) {
+    clearSnappyResults();
+    appendSurfaceJobs();
+    m_jobs[m_jobs.size() - 2].showView = kStepBlock;
+  } else {
+    if (!restoreMeshCopy(kSteps[index - 1]))
+      return;
+    // The next step and the viewport both need the whole mesh
+    appendSnappyJobs(true, step, step);
+  }
+  startNextJob();
+  emit availabilityChanged();
+}
+
+void MeshWorkflow::mergeSnappySteps() {
+  if (isBusy() || !canMergeSteps())
+    return;
+  if (m_runner->isRunning()) {
+    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before merging."));
+    return;
+  }
+  // The case's mesh is already the last step's; the block's copy stays on display
+  removeMeshCopies(kSteps.mid(1));
+  announceMesh(kViewCurrent);
+  emit snappyFinished();
+  checkMesh();
+}
+
+void MeshWorkflow::reconstructMesh() {
+  if (isBusy() || !meshDecomposed())
+    return;
+  if (m_runner->isRunning()) {
+    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before reconstructing."));
+    return;
+  }
+  Job job;
+  job.step = Step::Reconstruct;
+  job.program = QStringLiteral("reconstructParMesh");
+  job.arguments = {QStringLiteral("-constant"), QStringLiteral("-mergeTol"), QStringLiteral("1e-6")};
+  job.showView = kViewCurrent;
+  m_jobCase = m_project->caseDirectory();
+  m_jobs = {job};
+  startNextJob();
+  emit availabilityChanged();
+}
+
+void MeshWorkflow::startNextJob() {
+  if (m_jobs.isEmpty())
+    return;
+  const Job job = m_jobs.takeFirst();
+  m_step = job.step;
+  m_currentJob = job;
+  m_currentSurface = job.surface;
+  if (!m_runner->run(job.program, job.arguments, m_jobCase, job.processors)) {
+    m_step = Step::None;
+    m_jobs.clear();
+    emit errorOccurred(tr("Could not start %1.").arg(job.program));
+    emit availabilityChanged();
+  }
+}
+
+void MeshWorkflow::confirmOverwrite() {
+  if (m_pendingSnappy && !m_pendingStep.isEmpty())
+    runSnappyStep(m_pendingStep, true);
+  else if (m_pendingSnappy)
+    generateSnappyMesh(true);
+  else
+    generateMesh(true);
+}
+
+void MeshWorkflow::clearSnappyResults() {
+  m_surfaceReports.clear();
+  m_meshWarnings.clear();
+  emit snappySurfacesChanged();
+}
+
+void MeshWorkflow::finishSnappy() {
+  const QMap<QString, qint64> patches = meshPatches(m_jobCase);
+  const BlockMeshSettings &domain = m_project->caseModel().blockMesh;
+  m_meshWarnings.clear();
+
+  // These all exit 0 with a mesh that passes checkMesh
+  QStringList untouched;
+  for (const QString &name : surfaceNames(m_project->geometryFiles(), domain)) {
+    bool hasFaces = false;
+    // An STL with several solids gives a patch per solid, name_solid
+    for (auto it = patches.cbegin(); it != patches.cend(); ++it)
+      hasFaces = hasFaces || ((it.key() == name || it.key().startsWith(name + QLatin1Char('_'))) && it.value() > 0);
+    if (!hasFaces)
+      untouched << name;
+  }
+  if (!untouched.isEmpty())
+    m_meshWarnings << tr("The mesh has no faces on %1: the STL may be outside the domain, or smaller than the cells.")
+                          .arg(untouched.join(QStringLiteral(", ")));
+  bool hasOuterFaces = false;
+  for (const QString &patch : domain.patches)
+    hasOuterFaces = hasOuterFaces || patches.value(patch) > 0;
+  if (!hasOuterFaces)
+    m_meshWarnings << tr("The mesh has no faces on the domain's boundary: it fills the inside of the STL. "
+                         "For a flow around it, move the location in mesh outside the STL.");
+  for (auto it = m_surfaceReports.cbegin(); it != m_surfaceReports.cend(); ++it) {
+    if (it.value().value(QStringLiteral("complete")).toBool() && !it.value().value(QStringLiteral("closed")).toBool())
+      m_meshWarnings << tr("%1 is not closed, so the mesh can leak through it. Check that both sides are as expected.").arg(it.key());
+  }
+  emit snappySurfacesChanged();
 }
 
 bool MeshWorkflow::writeSupportingFiles() {
@@ -276,10 +990,15 @@ void MeshWorkflow::generateMesh(bool overwrite) {
     emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before meshing."));
     return;
   }
+  m_pendingSnappy = false;
   if (!writeDictionaries(overwrite))
     return;
 
+  clearSnappyResults();
   setReport({});
+  removeMeshCopies(kSteps);
+  removeProcessorDirectories();
+  m_currentJob = {};
   m_jobCase = m_project->caseDirectory();
   m_step = Step::BlockMesh;
   emit availabilityChanged();
@@ -294,10 +1013,13 @@ void MeshWorkflow::checkMesh() {
     return;
   }
   setReport({});
+  m_currentJob = {};
   m_jobCase = m_project->caseDirectory();
   m_step = Step::CheckMesh;
   emit availabilityChanged();
-  m_runner->run(QStringLiteral("checkMesh"), {}, m_jobCase);
+  const int processors = meshDecomposed() ? processorDirectories(m_jobCase).size() : 1;
+  m_runner->run(QStringLiteral("checkMesh"), processors > 1 ? QStringList{QStringLiteral("-parallel")} : QStringList{},
+                m_jobCase, processors);
 }
 
 void MeshWorkflow::importFluentMesh(const QString &file, double scale) {
@@ -347,6 +1069,7 @@ void MeshWorkflow::importFluentMesh(const QString &file, double scale) {
   arguments << source;
 
   setReport({});
+  m_currentJob = {};
   m_importing = {QFileInfo(file).fileName(), scale};
   m_jobCase = caseDirectory.path();
   m_step = Step::ImportMesh;
@@ -375,15 +1098,16 @@ void MeshWorkflow::finishImport() {
   }
 
   QDir(caseDirectory.filePath(kPolyMeshBackup)).removeRecursively();
+  removeMeshCopies(kSteps);
+  removeProcessorDirectories();
   m_project->setImportedMesh(m_importing);
   m_project->saveProject();
   emit domainChanged();
-  emit availabilityChanged();
-  emit meshReady(m_jobCase);
+  announceMesh(kViewCurrent);
 }
 
-void MeshWorkflow::removeImportedMesh() {
-  if (isBusy() || !m_project->caseModel().importedMesh.exists())
+void MeshWorkflow::cleanMesh() {
+  if (isBusy() || !m_project->hasCase())
     return;
   if (m_runner->isRunning()) {
     emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before removing the mesh."));
@@ -394,8 +1118,13 @@ void MeshWorkflow::removeImportedMesh() {
     emit errorOccurred(tr("Cannot delete the mesh: %1").arg(caseDirectory.filePath(kPolyMesh)));
     return;
   }
+  removeMeshCopies(kSteps);
+  removeProcessorDirectories();
   m_project->setImportedMesh({});
+  m_project->setMeshMethod({});
+  m_shownMeshView = kViewCurrent;
   setReport({});
+  clearSnappyResults();
   emit meshCleared();
   // STLs imported alongside the mesh did not set a domain
   if (!m_project->caseModel().blockMesh.hasDomain)
@@ -407,6 +1136,7 @@ void MeshWorkflow::removeImportedMesh() {
 
 void MeshWorkflow::onProjectOpened() {
   setReport({});
+  clearSnappyResults();
   // The viewport is about to load this project's own STLs and report their bounds
   m_stlBounds.clear();
   m_selectedStl.clear();
@@ -414,26 +1144,79 @@ void MeshWorkflow::onProjectOpened() {
   emit domainChanged();
   emit autosizePercentChanged();
   emit availabilityChanged();
+  emit snappySurfacesChanged();
+  m_shownMeshView = kViewCurrent;
   if (hasMesh())
     emit meshReady(m_project->caseDirectory());
   else
     emit meshCleared();
 }
 
+// What a completed job leaves to be done. False if the rest cannot go on.
+bool MeshWorkflow::finishJob(const Job &job) {
+  if (job.step == Step::BlockMesh) {
+    m_project->setMeshMethod(kMethodBlockMesh);
+    m_project->saveProject();
+  }
+  if (job.step == Step::Reconstruct)
+    removeProcessorDirectories();
+  if (job.dropSerial)
+    QDir(QDir(m_jobCase).filePath(kPolyMesh)).removeRecursively();
+  if (job.snappyResult) {
+    if (totalMeshCells(m_jobCase) == 0) {
+      emit errorOccurred(tr("snappyHexMesh finished with no cells. See the Console or the log: %1").arg(m_runner->logFilePath()));
+      return false;
+    }
+    finishSnappy();
+    m_project->setMeshMethod(kMethodSnappy);
+    m_project->saveProject();
+  }
+  if (!job.copyTo.isEmpty() && !keepMeshCopy(job.copyTo))
+    return false;
+  if (!job.showView.isEmpty())
+    announceMesh(job.showView);
+  if (job.snappyResult)
+    emit snappyFinished();
+  return true;
+}
+
 void MeshWorkflow::onJobStateChanged() {
   if (m_step == Step::None || m_runner->isRunning())
     return;
   const Step step = m_step;
+  const Job job = m_currentJob;
+  m_currentJob = {};
   m_step = Step::None;
   if (step == Step::ImportMesh) {
     finishImport();
     return;
   }
-  emit availabilityChanged();
 
   // The user may have moved on to another project while the job ran
   const bool sameCase = m_jobCase == m_project->caseDirectory();
   const FoamJobRunner::State state = m_runner->state();
+
+  if (state != FoamJobRunner::State::Completed || !sameCase)
+    m_jobs.clear();
+  if (step == Step::SurfaceCheck && state == FoamJobRunner::State::Completed && sameCase) {
+    QFile log(m_runner->logFilePath());
+    if (log.open(QIODevice::ReadOnly)) {
+      m_surfaceReports[m_currentSurface] = SurfaceCheckReport::parse(QString::fromLocal8Bit(log.readAll())).toVariantMap();
+      emit snappySurfacesChanged();
+    }
+  }
+  if (state == FoamJobRunner::State::Completed && sameCase && !finishJob(job)) {
+    m_jobs.clear();
+    emit availabilityChanged();
+    return;
+  }
+  if (!m_jobs.isEmpty()) {
+    // Not from within the signal of the job that just ended
+    m_step = m_jobs.first().step;
+    QMetaObject::invokeMethod(this, &MeshWorkflow::startNextJob, Qt::QueuedConnection);
+    return;
+  }
+  emit availabilityChanged();
 
   if (step == Step::CheckMesh && state != FoamJobRunner::State::Cancelled && sameCase) {
     QFile log(m_runner->logFilePath());
@@ -446,10 +1229,10 @@ void MeshWorkflow::onJobStateChanged() {
     }
   }
   if (state == FoamJobRunner::State::Failed) {
-    emit errorOccurred(tr("%1 See the Console or the log: %2")
-                           .arg(m_runner->errorString(), m_runner->logFilePath()));
-  } else if (step == Step::BlockMesh && state == FoamJobRunner::State::Completed && sameCase) {
-    emit meshReady(m_jobCase);
+    emit errorOccurred(tr("%1 %2\nSee the Console or the log: %3")
+                           .arg(m_runner->errorString(), failureReason(m_runner->logFilePath()), m_runner->logFilePath()));
+  } else if (step == Step::BlockMesh && job.step == Step::None && state == FoamJobRunner::State::Completed && sameCase) {
+    announceMesh(kViewCurrent);
   }
 }
 

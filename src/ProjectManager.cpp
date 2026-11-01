@@ -232,6 +232,16 @@ void ProjectManager::setImportedMesh(const ImportedMesh &mesh) {
     markModified();
 }
 
+void ProjectManager::setSnappy(const SnappySettings &settings) {
+    m_case.snappy = settings;
+    markModified();
+}
+
+void ProjectManager::setMeshMethod(const QString &method) {
+    m_case.meshMethod = method;
+    markModified();
+}
+
 void ProjectManager::recordGeneratedFile(const QString &relativePath, const QString &hash) {
     m_case.generatedFiles[relativePath] = hash;
     markModified();
@@ -254,6 +264,7 @@ void ProjectManager::removeGeometry(const QString &id) {
     m_pendingGeometry.removeIf(matches);
     if (m_case.geometry.removeIf(matches) > 0 && !m_filePath.isEmpty())
         saveProject();
+    emit geometryChanged();
 }
 
 QStringList ProjectManager::geometryFiles() const {
@@ -301,14 +312,18 @@ bool ProjectManager::storeGeometry(const QString &sourcePath) {
         Logger::info(QStringLiteral("Stored STL in project: ") + destination);
     }
 
-    if (m_case.geometry.contains(relative))
+    if (m_case.geometry.contains(relative)) {
+        emit geometryChanged();
         return true;
+    }
     // Another extension may have the same name, and so the same viewport id
     const QString id = source.completeBaseName();
     m_case.geometry.removeIf([&](const QString &file) { return QFileInfo(file).completeBaseName() == id; });
     m_case.geometry.append(relative);
     // The copy is on disk already, so the reference must be too
-    return saveProject();
+    const bool saved = saveProject();
+    emit geometryChanged();
+    return saved;
 }
 
 QJsonObject ProjectManager::toJson() const {

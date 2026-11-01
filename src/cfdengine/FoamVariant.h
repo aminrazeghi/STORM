@@ -22,6 +22,9 @@ public:
 	virtual QString unsupportedReason() const = 0;
 	// The programs the workflow runs
 	virtual QStringList requiredPrograms() const = 0;
+	// The utility that extracts a surface's feature edges, and its dictionary
+	virtual QString featureExtractProgram() const = 0;
+	virtual QString featureExtractDict() const = 0;
 };
 
 /**

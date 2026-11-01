@@ -30,6 +30,8 @@
 #include <vtkNew.h>
 #include <vtkObjectFactory.h>
 #include <vtkOpenFOAMReader.h>
+#include <vtkOutlineSource.h>
+#include <vtkPOpenFOAMReader.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
@@ -51,6 +53,7 @@
 #include <QFileInfo>
 #include <QDir>
 #include <QMap>
+#include <QSet>
 #include <QStringList>
 
 namespace {
@@ -66,7 +69,11 @@ struct MyVtkData : vtkObject {
 
   vtkSmartPointer<vtkRenderer> renderer;
 
-  bool wireframe = false;
+  bool geometryVisible = true;
+  bool geometryWireframe = false;
+  bool meshVisible = true;
+  QString meshStyle = QStringLiteral("transparent");
+  QSet<QString> hiddenPatches;
 
   QMap<QString, ActorEntry> actors;
   QMap<vtkActor *, QString> actorToId;
@@ -75,6 +82,7 @@ struct MyVtkData : vtkObject {
   // The arrows that move each side, in the order xMin, xMax, yMin, yMax, zMin, zMax
   std::array<vtkSmartPointer<vtkActor>, 6> previewHandles;
   int draggedSide = -1;
+  std::vector<vtkSmartPointer<vtkActor>> snappyMarkers;
   bool previewVisible = false;
 };
 
@@ -113,7 +121,10 @@ public:
     picker->Pick(clickPos[0], clickPos[1], 0, this->GetDefaultRenderer());
 
     if (this->LastPickedActor) {
+      // The display style may have changed since it was picked
+      const int representation = this->LastPickedActor->GetProperty()->GetRepresentation();
       this->LastPickedActor->GetProperty()->DeepCopy(this->LastPickedProperty);
+      this->LastPickedActor->GetProperty()->SetRepresentation(representation);
     }
     this->LastPickedActor = nullptr;
 
@@ -254,6 +265,19 @@ QVariantMap actorBounds(const MyVtkData *vtk) {
     all[it.key()] = QVariantList{b[0], b[1], b[2], b[3], b[4], b[5]};
   }
   return all;
+}
+
+void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
+  entry.actor->SetVisibility(entry.visible && vtk->geometryVisible);
+  entry.actor->GetProperty()->SetRepresentation(vtk->geometryWireframe ? VTK_WIREFRAME : VTK_SURFACE);
+}
+
+void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
+  patch->SetVisibility(vtk->meshVisible && !vtk->hiddenPatches.contains(name));
+  const bool wireframe = vtk->meshStyle == QLatin1String("wireframe");
+  patch->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
+  // See-through keeps whatever is inside the outer patches in sight
+  patch->GetProperty()->SetOpacity(vtk->meshStyle == QLatin1String("transparent") ? 0.25 : 1.0);
 }
 
 void removeMeshPatches(MyVtkData *vtk) {
@@ -473,11 +497,10 @@ void VtkViewport::addActor(const QString &id, vtkSmartPointer<vtkActor> actor) {
       vtk->renderer->RemoveActor(old);
       vtk->actorToId.remove(old);
     }
-    actor->GetProperty()->SetRepresentation(vtk->wireframe ? VTK_WIREFRAME
-                                                           : VTK_SURFACE);
+    vtk->actors[id] = ActorEntry{actor};
+    applyGeometryDisplay(vtk, vtk->actors[id]);
     vtk->renderer->AddActor(actor);
     vtk->renderer->ResetCamera();
-    vtk->actors[id] = ActorEntry{actor};
     vtk->actorToId[actor.Get()] = id;
     renderWindow->Render();
     emit actorListChanged(vtk->actors.keys());
@@ -500,6 +523,8 @@ void VtkViewport::importStl(const QString &id, const QString &path) {
     return;
   }
   Logger::info(QStringLiteral("Importing STL '%1' from %2").arg(id, filePath));
+  // What was just imported should be seen, even with a mesh hiding the rest
+  setGeometryVisible(true);
   loadStl(id, filePath, true);
 }
 
@@ -556,11 +581,10 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
 
     vtkNew<vtkActor> actor;
     actor->SetMapper(mapper);
-    actor->GetProperty()->SetRepresentation(vtk->wireframe ? VTK_WIREFRAME
-                                                           : VTK_SURFACE);
+    vtk->actors[id] = ActorEntry{vtkSmartPointer<vtkActor>(actor)};
+    applyGeometryDisplay(vtk, vtk->actors[id]);
     vtk->renderer->AddActor(actor);
     vtk->renderer->ResetCamera();
-    vtk->actors[id] = ActorEntry{vtkSmartPointer<vtkActor>(actor)};
     vtk->actorToId[actor.GetPointer()] = id;
     renderWindow->Render();
 
@@ -601,7 +625,7 @@ void VtkViewport::setActorVisible(const QString &id, bool visible) {
     if (!vtk || !vtk->actors.contains(id))
       return;
     vtk->actors[id].visible = visible;
-    vtk->actors[id].actor->SetVisibility(visible ? 1 : 0);
+    applyGeometryDisplay(vtk, vtk->actors[id]);
     renderWindow->Render();
   });
 }
@@ -616,13 +640,22 @@ void VtkViewport::requestActorList() {
 }
 
 void VtkViewport::loadMesh(const QString &caseDirectory) {
-  const QString marker = QDir(caseDirectory).filePath(QStringLiteral("case.foam"));
-  dispatch_async([this, marker](vtkRenderWindow *renderWindow, vtkUserData userData) {
+  const QDir directory(caseDirectory);
+  const QString marker = directory.filePath(QStringLiteral("case.foam"));
+  const bool decomposed = !directory.exists(QStringLiteral("constant/polyMesh/boundary")) &&
+                          directory.exists(QStringLiteral("processor0/constant/polyMesh/boundary"));
+  if (!m_meshVisible) {
+    m_meshVisible = true;
+    emit displayChanged();
+  }
+  dispatch_async([this, marker, decomposed](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
     removeMeshPatches(vtk);
     removeBlockPreview(vtk);
+    vtk->meshVisible = true;
+    vtk->hiddenPatches.clear();
 
     if (!QFile::exists(marker)) {
       renderWindow->Render();
@@ -631,7 +664,15 @@ void VtkViewport::loadMesh(const QString &caseDirectory) {
     }
 
     // A new reader each time: the mesh on disk has changed
-    vtkNew<vtkOpenFOAMReader> reader;
+    vtkSmartPointer<vtkOpenFOAMReader> reader;
+    if (decomposed) {
+      // Reads every processor directory when it has no other processes to share with
+      auto parallelReader = vtkSmartPointer<vtkPOpenFOAMReader>::New();
+      parallelReader->SetCaseType(vtkPOpenFOAMReader::DECOMPOSED_CASE);
+      reader = parallelReader;
+    } else {
+      reader = vtkSmartPointer<vtkOpenFOAMReader>::New();
+    }
     reader->SetFileName(QFile::encodeName(marker).constData());
     reader->SetCreateCellToPoint(0);
     reader->UpdateInformation();
@@ -651,7 +692,9 @@ void VtkViewport::loadMesh(const QString &caseDirectory) {
         for (unsigned int j = 0; boundary && j < boundary->GetNumberOfBlocks(); ++j) {
           auto *polyData = vtkPolyData::SafeDownCast(boundary->GetBlock(j));
           const char *patchName = boundary->GetMetaData(j)->Get(vtkCompositeDataSet::NAME());
-          if (!polyData || !patchName || polyData->GetNumberOfCells() == 0)
+          // Faces between processes are not a boundary of the mesh
+          if (!polyData || !patchName || polyData->GetNumberOfCells() == 0 ||
+              QLatin1String(patchName).startsWith(QLatin1String("procBoundary")))
             continue;
 
           vtkNew<vtkPolyDataMapper> mapper;
@@ -663,10 +706,9 @@ void VtkViewport::loadMesh(const QString &caseDirectory) {
           // clicks reach that geometry
           actor->SetPickable(false);
           actor->GetProperty()->SetColor(0.85, 0.87, 0.9);
-          actor->GetProperty()->SetOpacity(0.25);
           actor->GetProperty()->SetEdgeVisibility(true);
           actor->GetProperty()->SetEdgeColor(0.1, 0.1, 0.1);
-          actor->GetProperty()->SetRepresentation(vtk->wireframe ? VTK_WIREFRAME : VTK_SURFACE);
+          applyMeshDisplay(vtk, QString::fromUtf8(patchName), actor);
           vtk->renderer->AddActor(actor);
           vtk->meshPatches[QString::fromUtf8(patchName)] = actor;
 
@@ -745,27 +787,128 @@ void VtkViewport::setBlockPreviewVisible(bool visible) {
   });
 }
 
+void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
+  dispatch_async([markers](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    for (const auto &marker : vtk->snappyMarkers)
+      vtk->renderer->RemoveActor(marker);
+    vtk->snappyMarkers.clear();
+
+    const auto addMarker = [vtk](vtkAlgorithmOutput *port, double red, double green, double blue) {
+      vtkNew<vtkPolyDataMapper> mapper;
+      mapper->SetInputConnection(port);
+      vtkNew<vtkActor> actor;
+      actor->SetMapper(mapper);
+      actor->SetPickable(false);
+      actor->GetProperty()->SetColor(red, green, blue);
+      vtk->renderer->AddActor(actor);
+      vtk->snappyMarkers.emplace_back(actor.GetPointer());
+      return actor.GetPointer();
+    };
+
+    const std::vector<double> location = doubles(markers.value(QStringLiteral("location")));
+    if (location.size() == 3) {
+      vtkNew<vtkSphereSource> sphere;
+      sphere->SetCenter(location[0], location[1], location[2]);
+      sphere->SetRadius(markers.value(QStringLiteral("radius")).toDouble());
+      sphere->SetThetaResolution(16);
+      sphere->SetPhiResolution(16);
+      sphere->Update();
+      addMarker(sphere->GetOutputPort(), 0.9, 0.75, 0.2);
+    }
+    const std::vector<double> low = doubles(markers.value(QStringLiteral("regionMin")));
+    const std::vector<double> high = doubles(markers.value(QStringLiteral("regionMax")));
+    if (low.size() == 3 && high.size() == 3) {
+      vtkNew<vtkOutlineSource> box;
+      box->SetBounds(low[0], high[0], low[1], high[1], low[2], high[2]);
+      box->Update();
+      addMarker(box->GetOutputPort(), 0.9, 0.75, 0.2)->GetProperty()->SetLineWidth(2);
+    }
+    vtk->renderer->ResetCameraClippingRange();
+    renderWindow->Render();
+  });
+}
+
 void VtkViewport::setMeshPatchVisible(const QString &patch, bool visible) {
   dispatch_async([patch, visible](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->meshPatches.contains(patch))
       return;
-    vtk->meshPatches[patch]->SetVisibility(visible ? 1 : 0);
+    if (visible)
+      vtk->hiddenPatches.remove(patch);
+    else
+      vtk->hiddenPatches.insert(patch);
+    applyMeshDisplay(vtk, patch, vtk->meshPatches[patch]);
     renderWindow->Render();
   });
 }
 
 void VtkViewport::setWireframe(bool enable) {
-  dispatch_async([enable](vtkRenderWindow *renderWindow, vtkUserData userData) {
+  setGeometryStyle(enable ? QStringLiteral("wireframe") : QStringLiteral("solid"));
+  setMeshStyle(enable ? QStringLiteral("wireframe") : QStringLiteral("transparent"));
+}
+
+void VtkViewport::setGeometryVisible(bool visible) {
+  if (m_geometryVisible == visible)
+    return;
+  m_geometryVisible = visible;
+  emit displayChanged();
+  dispatch_async([visible](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
-    vtk->wireframe = enable;
-    for (auto &entry : vtk->actors)
-      entry.actor->GetProperty()->SetRepresentation(enable ? VTK_WIREFRAME
-                                                           : VTK_SURFACE);
-    for (auto &patch : vtk->meshPatches)
-      patch->GetProperty()->SetRepresentation(enable ? VTK_WIREFRAME : VTK_SURFACE);
+    vtk->geometryVisible = visible;
+    for (const auto &entry : vtk->actors)
+      applyGeometryDisplay(vtk, entry);
+    vtk->renderer->ResetCameraClippingRange();
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::setMeshVisible(bool visible) {
+  if (m_meshVisible == visible)
+    return;
+  m_meshVisible = visible;
+  emit displayChanged();
+  dispatch_async([visible](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtk->meshVisible = visible;
+    for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+      applyMeshDisplay(vtk, it.key(), it.value());
+    vtk->renderer->ResetCameraClippingRange();
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::setGeometryStyle(const QString &style) {
+  m_geometryStyle = style;
+  emit displayChanged();
+  const bool wireframe = style == QLatin1String("wireframe");
+  dispatch_async([wireframe](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtk->geometryWireframe = wireframe;
+    for (const auto &entry : vtk->actors)
+      applyGeometryDisplay(vtk, entry);
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::setMeshStyle(const QString &style) {
+  m_meshStyle = style;
+  emit displayChanged();
+  dispatch_async([style](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtk->meshStyle = style;
+    for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+      applyMeshDisplay(vtk, it.key(), it.value());
     renderWindow->Render();
   });
 }

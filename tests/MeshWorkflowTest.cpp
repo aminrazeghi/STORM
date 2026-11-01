@@ -7,6 +7,7 @@
 #include "cfdengine/MeshWorkflow.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -73,6 +74,71 @@ if [ -s "$last" ]; then cells=8; else cells=0; fi
 echo "note \"nPoints:27  nCells:$cells  nFaces:36  nInternalFaces:12\";" > constant/polyMesh/owner
 )";
 
+const char *const kFakeSurfaceCheck = R"SH(test -f "$1" || exit 2
+echo surfaceCheck >> ran
+echo "Triangles    : 12 in 1 region(s)"
+if grep -q open "$1"; then
+  echo "Surface is not closed since not all edges (7) connected to two faces:"
+else
+  echo "Surface is closed. All edges connected to two faces."
+fi
+)SH";
+
+// Like the real one, which exits 0 for a mesh missing the patches it should have.
+// The STL's text decides what the mesh is.
+const char *const kFakeSnappyHexMesh = R"SH(test -f system/snappyHexMeshDict || exit 3
+test "$1" = "-overwrite" || exit 4
+stages=$(grep -E '^(castellatedMesh|snap|addLayers) +true;' system/snappyHexMeshDict | awk '{printf "%s ", $1}')
+echo "snappyHexMesh $2 $stages" | sed 's/  */ /g; s/ $//' >> ran
+stl=$(ls constant/triSurface/*.stl | head -1)
+grep -q fatal "$stl" && { echo '--> FOAM FATAL ERROR: (openfoam-2606)'; echo 'Point (1 2 3) is not inside the mesh.'; echo; echo '    From somewhere'; exit 1; }
+surface=$(basename "$stl" .stl)
+outer=100; part=50; cells=8
+grep -q inside "$stl" && outer=0
+grep -q missed "$stl" && part=0
+grep -q empty "$stl" && cells=0
+{
+  echo 3; echo '('
+  echo "xMin { type patch; nFaces $outer; startFace 1; }"
+  echo "$surface"; echo '{'; echo '    type wall;'; echo "    nFaces $part;"; echo '}'
+  echo ')'
+} > boundary.new
+echo "note \"nPoints:27  nCells:$cells  nFaces:36  nInternalFaces:12\";" > owner.new
+echo "$stages" > stage.new
+if [ "$2" = "-parallel" ]; then
+  for p in processor0 processor1; do
+    mkdir -p $p/constant/polyMesh
+    cp boundary.new $p/constant/polyMesh/boundary; cp owner.new $p/constant/polyMesh/owner
+    cp stage.new $p/constant/polyMesh/stage
+  done
+else
+  mkdir -p constant/polyMesh
+  cp boundary.new constant/polyMesh/boundary; cp owner.new constant/polyMesh/owner
+  cat stage.new >> constant/polyMesh/stages
+fi
+rm boundary.new owner.new stage.new
+)SH";
+
+const char *const kFakeDecomposePar = R"SH(test -f system/decomposeParDict || exit 3
+test -f constant/polyMesh/boundary || exit 4
+test "$1" = "-force" || exit 5
+echo decomposePar >> ran
+)SH";
+
+const char *const kFakeReconstructParMesh = R"SH(test "$1" = "-constant" || exit 4
+echo reconstructParMesh >> ran
+test -f processor0/constant/polyMesh/boundary || exit 5
+mkdir -p constant/polyMesh
+cp processor0/constant/polyMesh/boundary processor0/constant/polyMesh/owner constant/polyMesh/
+cat processor0/constant/polyMesh/stage >> constant/polyMesh/stages
+)SH";
+
+// Takes the place of MPI: runs the program once, and records how it was asked to
+const char *const kFakeMpirun = R"SH(echo "mpirun $3" >> ran
+shift 3
+exec "$@"
+)SH";
+
 } // namespace
 
 class MeshWorkflowTest : public ::testing::Test {
@@ -83,6 +149,12 @@ protected:
                                       "mkdir -p constant/polyMesh && touch constant/polyMesh/boundary\n");
     m_install.addProgram("checkMesh", QByteArray("cat <<'EOF'\n") + kCheckMeshOk + "EOF\n");
     m_install.addProgram("fluentMeshToFoam", kFakeFluentMeshToFoam);
+    m_install.addProgram("surfaceCheck", kFakeSurfaceCheck);
+    m_install.addProgram("surfaceFeatureExtract", "test -f system/surfaceFeatureExtractDict || exit 3\necho surfaceFeatureExtract >> ran\n");
+    m_install.addProgram("snappyHexMesh", kFakeSnappyHexMesh);
+    m_install.addProgram("decomposePar", kFakeDecomposePar);
+    m_install.addProgram("reconstructParMesh", kFakeReconstructParMesh);
+    m_install.addProgram("mpirun", kFakeMpirun);
     m_runner.setFoamBashrc(m_install.bashrc());
     QObject::connect(&m_workflow, &MeshWorkflow::meshCleared, [this] { ++m_meshCleared; });
     QObject::connect(&m_workflow, &MeshWorkflow::errorOccurred,
@@ -121,6 +193,18 @@ protected:
     const QString path = m_dir.filePath(name);
     writeFile(path, contents);
     return path;
+  }
+  // An STL stored in the project, whose text the fake programs read
+  void addStl(const QByteArray &contents = "solid", const QString &name = "part.stl",
+              const QVariantList &bounds = boundsList(0, 1, 0, 1, 0, 1)) {
+    const QString path = m_dir.filePath(name);
+    writeFile(path, contents);
+    ASSERT_TRUE(m_project.addGeometry(path));
+    QVariantMap all{{QFileInfo(name).completeBaseName(), bounds}};
+    m_workflow.setStlBounds(all);
+  }
+  QStringList ran() const {
+    return QString::fromUtf8(readFile(m_project.caseDirectory() + "/ran")).split('\n', Qt::SkipEmptyParts);
   }
   QString polyMesh() const { return m_project.caseDirectory() + "/constant/polyMesh"; }
 };
@@ -676,7 +760,7 @@ TEST_F(MeshWorkflowTest, RemovingAnImportedMeshAllowsGeneratingAgain) {
   importStl();
   m_meshCleared = 0;
 
-  m_workflow.removeImportedMesh();
+  m_workflow.cleanMesh();
 
   EXPECT_FALSE(m_workflow.hasMesh());
   EXPECT_TRUE(m_workflow.importedMesh().isEmpty());
@@ -690,6 +774,523 @@ TEST_F(MeshWorkflowTest, RemovingAnImportedMeshAllowsGeneratingAgain) {
   m_workflow.generateMesh();
   ASSERT_TRUE(waitForJob());
   EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+}
+
+TEST_F(MeshWorkflowTest, SnappyRunsEveryStepInOrderAndReportsTheMesh) {
+  createProject();
+  addStl();
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+
+  EXPECT_EQ(ran(), (QStringList{"surfaceCheck", "surfaceFeatureExtract", "snappyHexMesh castellatedMesh snap"}));
+  EXPECT_TRUE(QFile::exists(m_project.caseDirectory() + "/constant/triSurface/part.stl"));
+  EXPECT_TRUE(m_workflow.meshWarnings().isEmpty());
+  EXPECT_EQ(m_meshReady, QStringList{m_project.caseDirectory()});
+  EXPECT_EQ(m_workflow.meshMethod(), QStringLiteral("snappyHexMesh"));
+  EXPECT_FALSE(m_project.isModified());
+  // The check is one of the steps
+  EXPECT_TRUE(m_workflow.checkReport()["ok"].toBool());
+  const QVariantMap surface = m_workflow.snappySurfaces()[0].toMap();
+  EXPECT_EQ(surface["patch"].toString(), QStringLiteral("part"));
+  EXPECT_TRUE(surface["report"].toMap()["closed"].toBool());
+}
+
+TEST_F(MeshWorkflowTest, SnappyTellsTheViewToHideGeometryAndKeepsTheBlockToShow) {
+  createProject();
+  addStl();
+  int finished = 0;
+  QObject::connect(&m_workflow, &MeshWorkflow::snappyFinished, [&] { ++finished; });
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+
+  EXPECT_EQ(finished, 1);
+  EXPECT_TRUE(m_workflow.hasSnappyMesh());
+  const QVariantList views = m_workflow.meshViews();
+  ASSERT_EQ(views.size(), 2);
+  EXPECT_EQ(views[0].toMap()["id"].toString(), QStringLiteral("block"));
+  EXPECT_EQ(views[1].toMap()["label"].toString(), QStringLiteral("Snappy"));
+  EXPECT_EQ(m_workflow.shownMeshView(), QStringLiteral("current"));
+
+  const QString copy = m_project.caseDirectory() + "/meshSteps/block";
+  EXPECT_TRUE(QFile::exists(copy + "/constant/polyMesh/boundary"));
+  EXPECT_TRUE(QFile::exists(copy + "/case.foam"));
+  EXPECT_TRUE(QFile::exists(copy + "/system/controlDict"));
+
+  m_meshReady.clear();
+  m_workflow.showMeshView("block");
+  EXPECT_EQ(m_meshReady, QStringList{copy});
+  EXPECT_EQ(m_workflow.shownMeshView(), QStringLiteral("block"));
+  m_workflow.showMeshView("castellated");
+  EXPECT_EQ(m_meshReady.size(), 1);
+}
+
+TEST_F(MeshWorkflowTest, FailedSnappyLeavesABlockMeshNotCalledSnappy) {
+  createProject();
+  addStl("fatal");
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_FALSE(m_workflow.hasSnappyMesh());
+  EXPECT_EQ(m_workflow.meshMethod(), QStringLiteral("blockMesh"));
+  EXPECT_FALSE(m_project.isModified());
+}
+
+TEST_F(MeshWorkflowTest, DeletingAMeshRemovesEveryTraceOfItButNotTheSettings) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyValue("processors", 2);
+  m_workflow.setSnappyOption("reconstruct", false);
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  m_meshCleared = 0;
+
+  m_workflow.cleanMesh();
+
+  EXPECT_FALSE(m_workflow.hasMesh());
+  EXPECT_FALSE(m_workflow.hasSnappyMesh());
+  EXPECT_FALSE(QDir(polyMesh()).exists());
+  EXPECT_FALSE(QDir(m_project.caseDirectory() + "/processor0").exists());
+  EXPECT_FALSE(QDir(m_project.caseDirectory() + "/meshSteps").exists());
+  EXPECT_TRUE(m_workflow.meshViews().isEmpty());
+  EXPECT_EQ(m_meshCleared, 1);
+  EXPECT_EQ(m_workflow.snappy()["processors"].toInt(), 2);
+  EXPECT_TRUE(QFile::exists(m_project.caseDirectory() + "/system/blockMeshDict"));
+  EXPECT_EQ(m_project.geometryFiles().size(), 1);
+  EXPECT_FALSE(m_project.isModified());
+  EXPECT_FALSE(readFile(m_project.filePath()).contains("meshMethod"));
+}
+
+TEST_F(MeshWorkflowTest, DeletingABlockMeshAllowsGeneratingAgain) {
+  createProject();
+  importStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  m_workflow.cleanMesh();
+  EXPECT_FALSE(m_workflow.hasMesh());
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(m_workflow.hasMesh());
+}
+
+TEST_F(MeshWorkflowTest, ParallelSnappyDecomposesRunsReconstructsAndTidiesUp) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyValue("processors", 2);
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+
+  EXPECT_EQ(ran(), (QStringList{"surfaceCheck", "surfaceFeatureExtract", "decomposePar", "mpirun 2",
+                                "snappyHexMesh -parallel castellatedMesh snap", "reconstructParMesh"}));
+  EXPECT_TRUE(readFile(m_project.caseDirectory() + "/system/decomposeParDict").contains("numberOfSubdomains 2;"));
+  EXPECT_FALSE(m_workflow.meshDecomposed());
+  EXPECT_FALSE(QDir(m_project.caseDirectory() + "/processor0").exists());
+  EXPECT_TRUE(m_workflow.hasSnappyMesh());
+  EXPECT_EQ(m_meshReady, QStringList{m_project.caseDirectory()});
+  EXPECT_TRUE(m_workflow.checkReport()["ok"].toBool());
+}
+
+TEST_F(MeshWorkflowTest, ParallelMeshCanStayDecomposedAndBeReconstructedLater) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyValue("processors", 2);
+  m_workflow.setSnappyOption("reconstruct", false);
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+
+  // The block must not pass for the mesh
+  EXPECT_FALSE(QDir(polyMesh()).exists());
+  EXPECT_TRUE(m_workflow.meshDecomposed());
+  EXPECT_TRUE(m_workflow.hasMesh());
+  EXPECT_TRUE(m_workflow.hasSnappyMesh());
+  EXPECT_TRUE(m_workflow.meshWarnings().isEmpty());
+  // Checked on the processor directories too: the fake mpirun records each run
+  EXPECT_EQ(ran().count("mpirun 2"), 2);
+  EXPECT_FALSE(ran().contains("reconstructParMesh"));
+  m_workflow.checkMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(ran().count("mpirun 2"), 3);
+
+  m_meshReady.clear();
+  m_workflow.reconstructMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_FALSE(m_workflow.meshDecomposed());
+  EXPECT_TRUE(QFile::exists(polyMesh() + "/boundary"));
+  EXPECT_FALSE(QDir(m_project.caseDirectory() + "/processor0").exists());
+  EXPECT_EQ(m_meshReady, QStringList{m_project.caseDirectory()});
+}
+
+TEST_F(MeshWorkflowTest, DecomposedMeshMissingTheSurfaceIsStillReported) {
+  createProject();
+  addStl("missed");
+  m_workflow.setSnappyValue("processors", 2);
+  m_workflow.setSnappyOption("reconstruct", false);
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_workflow.meshWarnings().size(), 1);
+  EXPECT_TRUE(m_workflow.meshWarnings()[0].contains("no faces"));
+}
+
+TEST_F(MeshWorkflowTest, SeparateStepsRunInOrderEachFromTheLastOnesMesh) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyOption("addLayers", true);
+  const auto step = [&](const QString &id) {
+    for (const QVariant &value : m_workflow.snappySteps())
+      if (value.toMap()["id"].toString() == id)
+        return value.toMap();
+    return QVariantMap{};
+  };
+  EXPECT_TRUE(step("block")["available"].toBool());
+  EXPECT_FALSE(step("castellated")["available"].toBool());
+
+  // Nothing to start from yet
+  m_workflow.runSnappyStep("snapped");
+  ASSERT_EQ(m_errors.size(), 1);
+  m_errors.clear();
+
+  m_workflow.runSnappyStep("block");
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(ran(), (QStringList{"surfaceCheck", "surfaceFeatureExtract"}));
+  EXPECT_EQ(m_workflow.shownMeshView(), QStringLiteral("block"));
+  EXPECT_FALSE(m_workflow.hasSnappyMesh());
+  EXPECT_TRUE(step("block")["done"].toBool());
+  EXPECT_TRUE(step("castellated")["available"].toBool());
+
+  for (const char *id : {"castellated", "snapped", "layers"}) {
+    m_workflow.runSnappyStep(id);
+    ASSERT_TRUE(waitForJob());
+    ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+    EXPECT_EQ(m_workflow.shownMeshView(), QString::fromLatin1(id));
+    EXPECT_TRUE(QFile::exists(m_project.caseDirectory() + "/meshSteps/" + id + "/constant/polyMesh/boundary"));
+  }
+  EXPECT_EQ(ran().mid(2), (QStringList{"snappyHexMesh castellatedMesh", "snappyHexMesh snap", "snappyHexMesh addLayers"}));
+  EXPECT_TRUE(m_workflow.hasSnappyMesh());
+
+  // Each started from the one before, and the copies show how far each had got
+  EXPECT_EQ(QString::fromLatin1(readFile(m_project.caseDirectory() + "/meshSteps/snapped/constant/polyMesh/stages")).split('\n', Qt::SkipEmptyParts).size(), 2);
+  EXPECT_EQ(QString::fromLatin1(readFile(polyMesh() + "/stages")).split('\n', Qt::SkipEmptyParts).size(), 3);
+
+  // The case's mesh is the last step's, so it is not offered twice
+  QStringList views;
+  for (const QVariant &view : m_workflow.meshViews())
+    views << view.toMap()["id"].toString();
+  EXPECT_EQ(views, (QStringList{"block", "castellated", "snapped", "layers"}));
+
+  // Repeating a step starts from the step before and drops what came after
+  m_workflow.runSnappyStep("snapped");
+  ASSERT_TRUE(waitForJob());
+  EXPECT_FALSE(QDir(m_project.caseDirectory() + "/meshSteps/layers").exists());
+  EXPECT_EQ(QString::fromLatin1(readFile(polyMesh() + "/stages")).split('\n', Qt::SkipEmptyParts).size(), 2);
+
+  int finished = 0;
+  QObject::connect(&m_workflow, &MeshWorkflow::snappyFinished, [&] { ++finished; });
+  m_meshReady.clear();
+  m_workflow.mergeSnappySteps();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_FALSE(m_workflow.canMergeSteps());
+  EXPECT_EQ(finished, 1);
+  EXPECT_EQ(m_meshReady, QStringList{m_project.caseDirectory()});
+  EXPECT_TRUE(m_workflow.checkReport()["ok"].toBool());
+  views.clear();
+  for (const QVariant &view : m_workflow.meshViews())
+    views << view.toMap()["id"].toString();
+  EXPECT_EQ(views, (QStringList{"block", "current"}));
+  EXPECT_FALSE(QDir(m_project.caseDirectory() + "/meshSteps/castellated").exists());
+}
+
+TEST_F(MeshWorkflowTest, SeparateStepsInParallelEachReconstruct) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyValue("processors", 2);
+  m_workflow.setSnappyOption("reconstruct", false);
+  m_workflow.runSnappyStep("block");
+  ASSERT_TRUE(waitForJob());
+  m_workflow.runSnappyStep("castellated");
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran().mid(2), (QStringList{"decomposePar", "mpirun 2", "snappyHexMesh -parallel castellatedMesh", "reconstructParMesh"}));
+  EXPECT_TRUE(QFile::exists(m_project.caseDirectory() + "/meshSteps/castellated/constant/polyMesh/boundary"));
+  EXPECT_FALSE(m_workflow.meshDecomposed());
+}
+
+TEST_F(MeshWorkflowTest, ReopeningKeepsTheParallelAndStepOptions) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyValue("processors", 4);
+  m_workflow.setSnappyOption("reconstruct", false);
+  m_workflow.setSnappyOption("separateSteps", true);
+  m_workflow.runSnappyStep("block");
+  ASSERT_TRUE(waitForJob());
+  const QString file = m_project.filePath();
+  ASSERT_TRUE(m_project.saveProject());
+  ASSERT_TRUE(m_project.openProject(file));
+  EXPECT_EQ(m_workflow.snappy()["processors"].toInt(), 4);
+  EXPECT_FALSE(m_workflow.snappy()["reconstruct"].toBool());
+  EXPECT_TRUE(m_workflow.snappy()["separateSteps"].toBool());
+  EXPECT_EQ(m_workflow.meshViews()[0].toMap()["id"].toString(), QStringLiteral("block"));
+}
+
+TEST_F(MeshWorkflowTest, TooFewProcessesBlockSnappy) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyValue("processors", 0);
+  EXPECT_FALSE(m_workflow.snappyBlockedReason().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, SnappyStopsAtTheFirstFailureAndSaysWhy) {
+  createProject();
+  addStl("fatal");
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+
+  ASSERT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(m_errors[0].contains("Point (1 2 3) is not inside the mesh.")) << m_errors[0].toStdString();
+  EXPECT_TRUE(m_meshReady.isEmpty());
+  EXPECT_FALSE(m_workflow.checkReport()["complete"].toBool());
+}
+
+TEST_F(MeshWorkflowTest, SnappyMeshOfOnlyTheInsideIsReportedThoughItExitedZero) {
+  createProject();
+  addStl("inside");
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_workflow.meshWarnings().size(), 1);
+  EXPECT_TRUE(m_workflow.meshWarnings()[0].contains("inside of the STL"));
+}
+
+TEST_F(MeshWorkflowTest, SnappyMeshMissingTheSurfaceIsReportedThoughItExitedZero) {
+  createProject();
+  addStl("missed");
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_workflow.meshWarnings().size(), 1);
+  EXPECT_TRUE(m_workflow.meshWarnings()[0].contains("no faces on part"));
+}
+
+TEST_F(MeshWorkflowTest, OpenSurfaceIsReportedAndMeshingContinues) {
+  createProject();
+  addStl("open");
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  const QVariantMap report = m_workflow.snappySurfaces()[0].toMap()["report"].toMap();
+  EXPECT_FALSE(report["closed"].toBool());
+  EXPECT_EQ(report["openEdges"].toLongLong(), 7);
+  ASSERT_EQ(m_workflow.meshWarnings().size(), 1);
+  EXPECT_TRUE(m_workflow.meshWarnings()[0].contains("not closed"));
+  EXPECT_EQ(m_meshReady.size(), 1);
+}
+
+TEST_F(MeshWorkflowTest, SnappyWithNoCellsIsAnError) {
+  createProject();
+  addStl("empty");
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(m_meshReady.isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, EditedSnappyDictionaryIsKeptUntilConfirmed) {
+  createProject();
+  addStl();
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  const QString dict = m_project.caseDirectory() + "/system/snappyHexMeshDict";
+  writeFile(dict, "my own settings\n");
+  writeFile(dictPath(), "my own block\n");
+  m_meshReady.clear();
+
+  m_workflow.generateSnappyMesh();
+  EXPECT_FALSE(m_workflow.isBusy());
+  ASSERT_EQ(m_conflicts.size(), 1);
+  // Both are listed, so confirming cannot replace one the user was not told about
+  EXPECT_TRUE(m_conflicts[0].contains("system/snappyHexMeshDict"));
+  EXPECT_TRUE(m_conflicts[0].contains("system/blockMeshDict"));
+  EXPECT_EQ(readFile(dict), "my own settings\n");
+
+  m_workflow.confirmOverwrite();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_NE(readFile(dict), "my own settings\n");
+  EXPECT_EQ(m_meshReady.size(), 1);
+}
+
+TEST_F(MeshWorkflowTest, ConfirmingAfterAHexGenerationRepeatsTheHexGeneration) {
+  createProject();
+  addStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  writeFile(dictPath(), "my own block\n");
+  m_workflow.generateMesh();
+  ASSERT_EQ(m_conflicts.size(), 1);
+
+  m_workflow.confirmOverwrite();
+  ASSERT_TRUE(waitForJob());
+
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/system/snappyHexMeshDict"));
+  EXPECT_EQ(m_workflow.meshMethod(), QStringLiteral("blockMesh"));
+}
+
+TEST_F(MeshWorkflowTest, SurfaceNamesAreUsableUniqueAndNotBlockPatches) {
+  BlockMeshSettings domain;
+  domain.patches[0] = "wing";
+  EXPECT_EQ(MeshWorkflow::surfaceNames({"/a/my part.stl", "/a/my-part.stl", "/a/wing.stl", "/a/2nd.stl", "/a/xMax.stl"}, domain),
+            (QStringList{"my_part", "my_part_2", "wing_2", "stl_2nd", "xMax_2"}));
+}
+
+TEST_F(MeshWorkflowTest, StlWithAnUnusableNameIsCopiedUnderAUsableOne) {
+  createProject();
+  addStl("solid", "my part.stl");
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_TRUE(QFile::exists(m_project.caseDirectory() + "/constant/triSurface/my_part.stl"));
+  EXPECT_TRUE(readFile(m_project.caseDirectory() + "/system/snappyHexMeshDict").contains("my_part.stl { type triSurfaceMesh; name my_part; }"));
+}
+
+TEST_F(MeshWorkflowTest, LocationStartsOutsideTheStlFollowsTheDomainAndCanBeSet) {
+  createProject();
+  addStl();
+  const auto location = [&] { return m_workflow.snappy()["location"].toList(); };
+
+  EXPECT_LT(location()[0].toDouble(), 0);
+  EXPECT_TRUE(m_workflow.locationWarning().isEmpty());
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().isEmpty());
+
+  m_workflow.moveFace(0, -5);
+  EXPECT_LT(location()[0].toDouble(), -4);
+
+  m_workflow.setLocationInMesh(0, 0.5);
+  m_workflow.setLocationInMesh(1, 0.5);
+  m_workflow.setLocationInMesh(2, 0.5);
+  EXPECT_FALSE(m_workflow.locationWarning().isEmpty());
+
+  m_workflow.setLocationInMesh(0, 99);
+  EXPECT_FALSE(m_workflow.snappyBlockedReason().isEmpty());
+  m_workflow.generateSnappyMesh();
+  EXPECT_EQ(m_errors.size(), 1);
+
+  m_workflow.resetLocationInMesh();
+  EXPECT_LT(location()[0].toDouble(), -4);
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, AutomaticLocationIsOutsideABoxStlWithTheSmallerMargin) {
+  createProject();
+  m_workflow.setAutosizePercent(5);
+  addStl();
+  EXPECT_TRUE(m_workflow.locationWarning().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, SnappySettingsAreValidatedAndSavedWithTheProject) {
+  createProject();
+  addStl();
+  m_workflow.setSnappyValue("surfaceLevelMin", 3);
+  EXPECT_FALSE(m_workflow.snappyBlockedReason().isEmpty()); // above the maximum
+  m_workflow.setSnappyValue("surfaceLevelMax", 4);
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().isEmpty());
+  m_workflow.setSnappyValue("featureLevel", 2.5); // not whole: ignored
+  EXPECT_EQ(m_workflow.snappy()["featureLevel"].toInt(), 2);
+  m_workflow.setSnappyOption("addLayers", true);
+  m_workflow.setSnappyValue("layers", 5);
+  m_workflow.setSnappyValue("minThickness", 0.9);
+  EXPECT_FALSE(m_workflow.snappyBlockedReason().isEmpty()); // above the final thickness
+  m_workflow.setSnappyValue("minThickness", 0.2);
+  m_workflow.setSnappyOption("hasRegion", true);
+  m_workflow.setLocationInMesh(0, -0.05);
+  ASSERT_TRUE(m_project.saveProject());
+
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(m_project.filePath()));
+  const SnappySettings &saved = reopened.caseModel().snappy;
+  EXPECT_EQ(saved.surfaceLevelMax, 4);
+  EXPECT_EQ(saved.layers, 5);
+  EXPECT_TRUE(saved.addLayers);
+  EXPECT_TRUE(saved.hasRegion);
+  EXPECT_TRUE(saved.hasLocation);
+  EXPECT_EQ(saved.location[0], -0.05);
+  // The box starts a quarter of the STL's size beyond it, kept within the domain
+  EXPECT_EQ(saved.regionMin[0], m_project.caseModel().blockMesh.min[0]);
+  EXPECT_EQ(saved.regionMax[0], m_project.caseModel().blockMesh.max[0]);
+
+  const QByteArray dict = renderSnappyHexMeshDict(saved, reopened.caseModel().blockMesh, {"part"});
+  EXPECT_TRUE(dict.contains("addLayers       true;"));
+  EXPECT_TRUE(dict.contains("level (3 4)"));
+  EXPECT_TRUE(dict.contains("\"part.*\" { nSurfaceLayers 5; }"));
+  EXPECT_TRUE(dict.contains("refinementBox { mode inside; levels ((1e15 1)); }"));
+}
+
+TEST_F(MeshWorkflowTest, SnappyIsBlockedWithoutAnStlInTheProjectAndForAnImportedMesh) {
+  createProject();
+  m_workflow.setStlBounds({{"part", boundsList(0, 1, 0, 1, 0, 1)}});
+  EXPECT_FALSE(m_workflow.snappyBlockedReason().isEmpty());
+
+  addStl();
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().isEmpty());
+  m_workflow.importFluentMesh(fluentFile(), 1);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_FALSE(m_workflow.snappyBlockedReason().isEmpty());
+  m_workflow.setSnappyValue("layers", 9);
+  EXPECT_EQ(m_workflow.snappy()["layers"].toInt(), 3);
+}
+
+TEST_F(MeshWorkflowTest, SurfacesUpdateWhenTheProjectStoresAnStlAfterItsBoundsArrive) {
+  createProject();
+  m_workflow.setStlBounds({{"part", boundsList(0, 1, 0, 1, 0, 1)}});
+  EXPECT_TRUE(m_workflow.snappySurfaces().isEmpty());
+  int changes = 0;
+  QObject::connect(&m_workflow, &MeshWorkflow::snappyChanged, [&] { ++changes; });
+  const QString path = fluentFile("solid", "part.stl");
+
+  ASSERT_TRUE(m_project.addGeometry(path));
+
+  EXPECT_GT(changes, 0);
+  EXPECT_EQ(m_workflow.snappySurfaces().size(), 1);
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, ProgramThatCannotStartIsDescribedByItsOwnMessage) {
+  createProject();
+  addStl();
+  m_install.addProgram("snappyHexMesh", "echo 'snappyHexMesh: error while loading shared libraries: libkahip.so'\nexit 127\n");
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(m_errors[0].contains("libkahip.so")) << m_errors[0].toStdString();
+}
+
+TEST(SurfaceCheckReportTest, ParsesRealOutput) {
+  const SurfaceCheckReport closed = SurfaceCheckReport::parse(
+      "Triangles    : 1280 in 1 region(s)\nBounding Box : (-0.5 -0.5 -0.5) (0.5 0.5 0.5)\n"
+      "Surface has no illegal triangles.\nSurface is closed. All edges connected to two faces.\n");
+  EXPECT_TRUE(closed.complete);
+  EXPECT_TRUE(closed.closed);
+  EXPECT_EQ(closed.triangles, 1280);
+  EXPECT_FALSE(closed.illegalTriangles);
+  EXPECT_EQ(closed.boundingBox, QStringLiteral("(-0.5 -0.5 -0.5) (0.5 0.5 0.5)"));
+
+  const SurfaceCheckReport open = SurfaceCheckReport::parse(
+      "Surface is not closed since not all edges (1917) connected to two faces:\n");
+  EXPECT_TRUE(open.complete);
+  EXPECT_FALSE(open.closed);
+  EXPECT_EQ(open.openEdges, 1917);
+
+  EXPECT_FALSE(SurfaceCheckReport::parse("--> FOAM FATAL ERROR\n").complete);
+}
+
+TEST(DecomposeParDictTest, PiecesMultiplyToTheCountAndCutTheLongestSideFirst) {
+  BlockMeshSettings domain;
+  domain.min = {0, 0, 0};
+  domain.max = {4, 1, 1};
+  EXPECT_TRUE(renderDecomposeParDict(4, domain).contains("n       (4 1 1);"));
+  domain.max = {1, 1, 1};
+  EXPECT_TRUE(renderDecomposeParDict(8, domain).contains("n       (2 2 2);"));
+  EXPECT_TRUE(renderDecomposeParDict(7, domain).contains("n       (7 1 1);"));
+  const QByteArray dict = renderDecomposeParDict(12, domain);
+  EXPECT_TRUE(dict.contains("numberOfSubdomains 12;"));
+  EXPECT_TRUE(dict.contains("n       (3 2 2);"));
 }
 
 TEST(BlockMeshSettingsTest, RendersEveryValueAndRoundTripsJson) {
@@ -873,4 +1474,135 @@ TEST(MeshWorkflowInstallTest, NamedPatchesSurviveARoundTripThroughARealFluentMes
   EXPECT_EQ(errors.size(), 1);
   EXPECT_EQ(readFile(project.caseDirectory() + "/constant/polyMesh/points"), goodMesh);
   EXPECT_EQ(workflow.importedMesh()["file"].toString(), QStringLiteral("my mesh.msh"));
+}
+
+namespace {
+
+// A watertight octahedron of half-width r around the origin
+QByteArray octahedron(double r) {
+  const QString v = QString::number(r);
+  const QString corners[6] = {v + " 0 0", "-" + v + " 0 0", "0 " + v + " 0", "0 -" + v + " 0", "0 0 " + v, "0 0 -" + v};
+  const int faces[8][3] = {{0, 2, 4}, {2, 1, 4}, {1, 3, 4}, {3, 0, 4}, {2, 0, 5}, {1, 2, 5}, {3, 1, 5}, {0, 3, 5}};
+  QString text = "solid part\n";
+  for (const auto &face : faces) {
+    text += " facet normal 0 0 0\n  outer loop\n";
+    for (const int corner : face)
+      text += "   vertex " + corners[corner] + "\n";
+    text += "  endloop\n endfacet\n";
+  }
+  return (text + "endsolid part\n").toLatin1();
+}
+
+} // namespace
+
+// Set RYUJIN_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
+TEST(MeshWorkflowInstallTest, SnappyMeshesAroundARealStlAndReportsWhatGoesWrong) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  MeshWorkflow workflow(&project, &runner);
+  QStringList errors;
+  QObject::connect(&workflow, &MeshWorkflow::errorOccurred,
+                   [&](const QString &message) { errors << message; });
+  const auto finish = [&] { return pumpUntil([&] { return !workflow.isBusy(); }, 300000); };
+
+  ASSERT_TRUE(project.newProject(dir.path(), "around", "simpleFoam"));
+  const QString stl = dir.filePath("my part.stl");
+  writeFile(stl, octahedron(0.5));
+  ASSERT_TRUE(project.addGeometry(stl));
+  workflow.setStlBounds({{"my part", boundsList(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5)}});
+  workflow.setDomainValue("min", 0, -2);
+  workflow.setDomainValue("max", 0, 3);
+  workflow.setDomainValue("min", 1, -1);
+  workflow.setDomainValue("max", 1, 1);
+  workflow.setDomainValue("min", 2, -1);
+  workflow.setDomainValue("max", 2, 1);
+  workflow.setDomainValue("cells", 0, 25);
+  workflow.setDomainValue("cells", 1, 10);
+  workflow.setDomainValue("cells", 2, 10);
+  workflow.setPatchName(0, "inlet");
+  workflow.setPatchName(1, "outlet");
+  for (int side = 2; side < 6; ++side)
+    workflow.setPatchName(side, "farfield");
+  workflow.setSnappyOption("addLayers", true);
+  workflow.setSnappyOption("hasRegion", true);
+
+  workflow.generateSnappyMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_TRUE(workflow.meshWarnings().isEmpty()) << workflow.meshWarnings().join('\n').toStdString();
+  EXPECT_TRUE(workflow.checkReport()["ok"].toBool());
+  EXPECT_GT(workflow.checkReport()["cells"].toLongLong(), 2500);
+  const QVariantMap surface = workflow.snappySurfaces()[0].toMap();
+  EXPECT_TRUE(surface["report"].toMap()["closed"].toBool());
+  EXPECT_EQ(surface["report"].toMap()["triangles"].toInt(), 8);
+
+  const QString boundaryFile = project.caseDirectory() + "/constant/polyMesh/boundary";
+  QByteArray boundary = readFile(boundaryFile);
+  for (const char *patch : {"inlet", "outlet", "farfield", "my_part"})
+    EXPECT_TRUE(boundary.contains(patch)) << patch;
+  // Into constant, leaving no time directory
+  EXPECT_FALSE(QDir(project.caseDirectory() + "/1").exists());
+  EXPECT_FALSE(QDir(project.caseDirectory() + "/2").exists());
+
+  // A point in the STL: exits 0, and the outer patches are gone
+  workflow.setLocationInMesh(0, 0.031);
+  workflow.setLocationInMesh(1, 0.023);
+  workflow.setLocationInMesh(2, 0.017);
+  EXPECT_FALSE(workflow.locationWarning().isEmpty());
+  workflow.generateSnappyMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  ASSERT_EQ(workflow.meshWarnings().size(), 1);
+  EXPECT_TRUE(workflow.meshWarnings()[0].contains("inside of the STL"));
+  workflow.resetLocationInMesh();
+
+  // One step at a time on two processes reaches the same mesh as one serial run
+  const qint64 wholeCells = [&] {
+    workflow.setSnappyValue("processors", 1);
+    workflow.generateSnappyMesh();
+    finish();
+    return workflow.checkReport()["cells"].toLongLong();
+  }();
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  workflow.setSnappyValue("processors", 2);
+  for (const char *step : {"block", "castellated", "snapped", "layers"}) {
+    workflow.runSnappyStep(step);
+    ASSERT_TRUE(finish());
+    ASSERT_TRUE(errors.isEmpty()) << step << errors.join('\n').toStdString();
+  }
+  workflow.mergeSnappySteps();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_TRUE(workflow.checkReport()["ok"].toBool());
+  // Decomposition changes which cells are refined only slightly
+  EXPECT_NEAR(workflow.checkReport()["cells"].toDouble(), double(wholeCells), wholeCells * 0.05);
+  EXPECT_TRUE(workflow.meshWarnings().isEmpty()) << workflow.meshWarnings().join('\n').toStdString();
+
+  // On two processes, left decomposed, then reconstructed on request
+  workflow.setSnappyOption("reconstruct", false);
+  workflow.generateSnappyMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_TRUE(workflow.meshDecomposed());
+  EXPECT_TRUE(workflow.checkReport()["ok"].toBool());
+  EXPECT_TRUE(workflow.meshWarnings().isEmpty()) << workflow.meshWarnings().join('\n').toStdString();
+  workflow.reconstructMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_FALSE(workflow.meshDecomposed());
+  EXPECT_TRUE(readFile(boundaryFile).contains("my_part"));
+  workflow.setSnappyValue("processors", 1);
+
+  // A plain block after snappyHexMesh leaves none of its files
+  workflow.generateMesh();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_FALSE(QFile::exists(project.caseDirectory() + "/constant/polyMesh/cellLevel"));
+  EXPECT_FALSE(readFile(boundaryFile).contains("my_part"));
 }

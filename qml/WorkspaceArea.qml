@@ -11,6 +11,20 @@ Rectangle {
     VtkViewport {
         id: vtkView
         anchors.fill: parent
+
+        // Passive, so VTK still gets a right drag, which zooms
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            gesturePolicy: TapHandler.DragThreshold
+            onTapped: function(eventPoint) {
+                viewportMenu.popup(vtkView, eventPoint.position.x, eventPoint.position.y)
+            }
+        }
+
+        ViewportMenu {
+            id: viewportMenu
+            viewport: vtkView
+        }
     }
 
     ViewGizmo {
@@ -48,14 +62,13 @@ Rectangle {
                 icon.source: "../icons/wireframe.png"
                 icon.width: 20
                 icon.height: 20
-                checkable: true
-                checked: false
+                checked: vtkView.geometryStyle === "wireframe" && vtkView.meshStyle === "wireframe"
                 width: 36
                 height: 36
                 ToolTip.text: "Wireframe"
                 ToolTip.visible: hovered
                 ToolTip.delay: 500
-                onToggled: vtkView.setWireframe(checked)
+                onClicked: vtkView.setWireframe(!checked)
                 background: Rectangle {
                     radius: 6
                     color: parent.checked

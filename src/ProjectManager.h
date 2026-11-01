@@ -35,6 +35,8 @@ public:
 
     void setBlockMesh(const BlockMeshSettings &settings);
     void setImportedMesh(const ImportedMesh &mesh);
+    void setSnappy(const SnappySettings &settings);
+    void setMeshMethod(const QString &method);
     void recordGeneratedFile(const QString &relativePath, const QString &hash);
 
     // Copies an imported STL into <project>/geometry and lists it in the project
@@ -65,6 +67,7 @@ signals:
     void solverChanged();
     void projectOpened();
     void projectSaved();
+    void geometryChanged();
     void errorOccurred(const QString &message);
 
 private:

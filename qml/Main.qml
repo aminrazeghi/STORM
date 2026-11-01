@@ -18,6 +18,10 @@ ApplicationWindow {
         ? "Ryujin — " + ProjectManager.projectName + (ProjectManager.isModified ? " •" : "")
         : "Ryujin"
 
+    // Applied when the mesh arrives: an earlier mesh's removal is reported first,
+    // and that brings the geometry back
+    property bool hideGeometryWithMesh: false
+
     Material.theme: Style.isDark ? Material.Dark : Material.Light
     // Material.accent: "Orange"
 
@@ -102,7 +106,7 @@ ApplicationWindow {
 
     OverwriteDialog {
         id: overwriteDialog
-        onAccepted: MeshWorkflow.generateMesh(true)
+        onAccepted: MeshWorkflow.confirmOverwrite()
     }
 
     Connections {
@@ -116,6 +120,8 @@ ApplicationWindow {
             workspaceArea.vtkViewport.clearActors()
             for (const path of ProjectManager.geometryFiles())
                 workspaceArea.vtkViewport.showProjectStl(path)
+            workspaceArea.vtkViewport.setGeometryVisible(true)
+            mainWindow.hideGeometryWithMesh = MeshWorkflow.hasSnappyMesh
         }
     }
 
@@ -144,9 +150,14 @@ ApplicationWindow {
         }
         function onMeshLoaded(mesh) {
             propertiesPanel.meshInfo = mesh
+            if (mainWindow.hideGeometryWithMesh)
+                workspaceArea.vtkViewport.setGeometryVisible(false)
+            mainWindow.hideGeometryWithMesh = false
         }
         function onMeshUnloaded() {
             propertiesPanel.meshInfo = null
+            // Nothing else shows what the settings apply to
+            workspaceArea.vtkViewport.setGeometryVisible(true)
         }
         function onMeshLoadFailed(message) {
             propertiesPanel.meshInfo = null
@@ -171,6 +182,9 @@ ApplicationWindow {
         }
         function onMeshReady(caseDirectory) {
             workspaceArea.vtkViewport.loadMesh(caseDirectory)
+        }
+        function onSnappyFinished() {
+            mainWindow.hideGeometryWithMesh = true
         }
         function onMeshCleared() {
             workspaceArea.vtkViewport.clearMesh()

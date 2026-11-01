@@ -202,6 +202,7 @@ Rectangle {
             MeshPanel {
                 id: meshPanel
                 vtkViewport: root.vtkViewport
+                active: root.currentTab === "mesh"
             }
 
             // ── Placeholder for all other tabs ────────────────────────────

@@ -12,7 +12,10 @@ set(APP_QML_SOURCES
     qml/ErrorDialog.qml
     qml/PreferencesDialog.qml
     qml/ProjectPanel.qml
+    qml/SettingRow.qml
     qml/ShortcutMenuItem.qml
+    qml/SnappyPanel.qml
+    qml/ViewportMenu.qml
     qml/PropertiesPanel.qml
     qml/Style.qml
     qml/TopMenuBar.qml

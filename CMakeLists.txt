@@ -21,6 +21,7 @@ find_package(VTK 9.3 REQUIRED COMPONENTS
     RenderingOpenGL2
     GUISupportQtQuick
     IOGeometry
+    IOParallel
 )
 if(NOT VTK_FOUND)
     message(FATAL_ERROR "VTK 9.3+ is required!")

@@ -17,6 +17,10 @@ class VtkViewport : public QQuickVTKItem {
   // focal point, and the screen's up direction
   Q_PROPERTY(QVector3D viewDirection READ viewDirection NOTIFY cameraChanged)
   Q_PROPERTY(QVector3D viewUp READ viewUp NOTIFY cameraChanged)
+  Q_PROPERTY(bool geometryVisible READ geometryVisible NOTIFY displayChanged)
+  Q_PROPERTY(bool meshVisible READ meshVisible NOTIFY displayChanged)
+  Q_PROPERTY(QString geometryStyle READ geometryStyle NOTIFY displayChanged)
+  Q_PROPERTY(QString meshStyle READ meshStyle NOTIFY displayChanged)
 
 public:
   explicit VtkViewport(QQuickItem *parent = nullptr);
@@ -33,14 +37,27 @@ public:
   Q_INVOKABLE void viewFrom(const QVector3D &axis);
   QVector3D viewDirection() const { return m_viewDirection; }
   QVector3D viewUp() const { return m_viewUp; }
+  // Wireframe for the geometry and the mesh, or back to their usual look
   Q_INVOKABLE void setWireframe(bool enable);
+  bool geometryVisible() const { return m_geometryVisible; }
+  bool meshVisible() const { return m_meshVisible; }
+  QString geometryStyle() const { return m_geometryStyle; }
+  QString meshStyle() const { return m_meshStyle; }
+  // All the geometry at once; each actor's own setActorVisible still applies
+  Q_INVOKABLE void setGeometryVisible(bool visible);
+  Q_INVOKABLE void setMeshVisible(bool visible);
+  // "solid" or "wireframe"
+  Q_INVOKABLE void setGeometryStyle(const QString &style);
+  // "solid", "wireframe", or "transparent"
+  Q_INVOKABLE void setMeshStyle(const QString &style);
 
   void addActor(const QString &id, vtkSmartPointer<vtkActor> actor);
   Q_INVOKABLE void removeActor(const QString &id);
   Q_INVOKABLE void setActorVisible(const QString &id, bool visible);
   Q_INVOKABLE void requestActorList();
 
-  // The OpenFOAM mesh is kept apart from the imported geometry
+  // The OpenFOAM mesh is kept apart from the imported geometry. A case whose mesh
+  // is only in processor* is read from there.
   Q_INVOKABLE void loadMesh(const QString &caseDirectory);
   Q_INVOKABLE void clearMesh();
   Q_INVOKABLE void setMeshPatchVisible(const QString &patch, bool visible);
@@ -50,9 +67,13 @@ public:
   Q_INVOKABLE void setBlockPreview(const QVariantMap &divisions);
   // The preview is hidden until asked for, whatever setBlockPreview is given
   Q_INVOKABLE void setBlockPreviewVisible(bool visible);
+  // snappyHexMesh's settings in the scene, from {location: [x, y, z], radius}, and
+  // regionMin and regionMax for a refinement box. An empty map draws nothing.
+  Q_INVOKABLE void setSnappyMarkers(const QVariantMap &markers);
 
 signals:
   void cameraChanged();
+  void displayChanged();
   void actorListChanged(QStringList ids);
   void stlImported(QString path);
   // Every actor as {id: [xMin, xMax, yMin, yMax, zMin, zMax]}
@@ -72,6 +93,11 @@ private:
   void loadStl(const QString &id, const QString &filePath, bool newImport);
 
   void setCameraOrientation(const QVector3D &direction, const QVector3D &up);
+
+  bool m_geometryVisible = true;
+  bool m_meshVisible = true;
+  QString m_geometryStyle = QStringLiteral("solid");
+  QString m_meshStyle = QStringLiteral("transparent");
 
   QVector3D m_viewDirection{0, 0, -1};
   QVector3D m_viewUp{0, 1, 0};
