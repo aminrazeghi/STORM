@@ -1424,6 +1424,31 @@ void MeshWorkflow::scaleStl(const QString &id, double x, double y, double z) {
                QStringLiteral("(%1 %2 %3)").arg(x, 0, 'g', 17).arg(y, 0, 'g', 17).arg(z, 0, 'g', 17), kStlEditInput, kStlEditOutput});
 }
 
+QVariantList MeshWorkflow::stlUnits() const {
+  QVariantList units;
+  const auto add = [&units](const QString &id, const QString &label, double metres) {
+    units << QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("label"), label}, {QStringLiteral("metres"), metres}};
+  };
+  add(QStringLiteral("m"), tr("Metres (m)"), 1);
+  add(QStringLiteral("cm"), tr("Centimetres (cm)"), 0.01);
+  add(QStringLiteral("mm"), tr("Millimetres (mm)"), 0.001);
+  add(QStringLiteral("in"), tr("Inches (in)"), 0.0254);
+  add(QStringLiteral("ft"), tr("Feet (ft)"), 0.3048);
+  return units;
+}
+
+void MeshWorkflow::setStlUnit(const QString &id, const QString &unit) {
+  for (const QVariant &entry : stlUnits()) {
+    const QVariantMap map = entry.toMap();
+    if (map.value(QStringLiteral("id")).toString() == unit) {
+      const double metres = map.value(QStringLiteral("metres")).toDouble();
+      scaleStl(id, metres, metres, metres);
+      return;
+    }
+  }
+  emit errorOccurred(tr("Unknown unit %1.").arg(unit));
+}
+
 void MeshWorkflow::translateStl(const QString &id, double x, double y, double z) {
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
     emit errorOccurred(tr("A translation needs three numbers."));

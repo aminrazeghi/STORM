@@ -15,7 +15,8 @@ Ryujin (previously known as STORM) is a GUI for OpenFOAM. The name comes from Ry
 - Split, hide, rotate, Scale, etc of STL files
 - Import Obj, and Step files too (convert step to STL)
 - Console doesn't contain all the logs (fix)
-- Import obj and stl (and set scaling or dimension)
+- Import obj and STL (and set scaling or dimension)
+- feature extract in snappyHexMesh
 
 ## Packages
 

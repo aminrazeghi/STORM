@@ -107,6 +107,7 @@ struct MyVtkData : vtkObject {
   // The arrows that move the location in mesh along x, y, and z
   std::array<vtkSmartPointer<vtkActor>, 3> locationHandles;
   int draggedLocationAxis = -1;
+  bool locationArrowsVisible = true;
   bool previewVisible = false;
 };
 
@@ -1137,6 +1138,7 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
         handle->SetScale(6 * markers.value(QStringLiteral("radius")).toDouble());
         handle->SetOrientation(orientations[axis][0], orientations[axis][1], orientations[axis][2]);
         handle->SetPickable(true);
+        handle->SetVisibility(vtk->locationArrowsVisible);
         vtk->locationHandles[axis] = handle;
         setLocationHandleActive(vtk, axis, axis == vtk->draggedLocationAxis);
       }
@@ -1162,6 +1164,20 @@ void VtkViewport::setGeometryFaded(bool faded) {
     vtk->geometryFaded = faded;
     for (const auto &entry : vtk->actors)
       applyGeometryDisplay(vtk, entry);
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::setLocationArrowsVisible(bool visible) {
+  dispatch_async([visible](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtk->locationArrowsVisible = visible;
+    for (const auto &handle : vtk->locationHandles) {
+      if (handle)
+        handle->SetVisibility(visible);
+    }
     renderWindow->Render();
   });
 }

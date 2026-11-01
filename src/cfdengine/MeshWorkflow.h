@@ -168,6 +168,10 @@ public:
    *  not involved. id is the file's base name. Factors must be above zero, as a
    *  negative one would turn the surface inside out. */
   Q_INVOKABLE void scaleStl(const QString &id, double x, double y, double z);
+  // What an STL's numbers can mean, as {id, label, metres}. OpenFOAM reads them as metres.
+  Q_INVOKABLE QVariantList stlUnits() const;
+  // Scales a newly imported STL from that unit into metres
+  Q_INVOKABLE void setStlUnit(const QString &id, const QString &unit);
   Q_INVOKABLE void translateStl(const QString &id, double x, double y, double z);
   /** Around axis 0, 1, or 2, through the STL's centre or through the origin. */
   Q_INVOKABLE void rotateStl(const QString &id, int axis, double degrees, bool aboutOrigin);

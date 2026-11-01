@@ -10,6 +10,8 @@ ColumnLayout {
     id: root
 
     required property var domain
+    property bool arrowsShown: true
+    signal arrowsToggled(bool shown)
     readonly property var settings: MeshWorkflow.snappy
     readonly property bool hasDomain: domain.min !== undefined
     readonly property var axisNames: ["x", "y", "z"]
@@ -115,6 +117,26 @@ ColumnLayout {
         font.pixelSize: 11
         color: Style.textColor
         text: qsTr("The mesh is kept on this point's side of the surfaces: outside the STL for a flow around it. The sphere shows it: drag its arrows, or click the view and use the arrow keys, Page Up and Page Down, with Shift for small steps.")
+    }
+    CheckBox {
+        id: arrowsBox
+        Layout.fillWidth: true
+        Layout.leftMargin: 4
+        implicitHeight: 26
+        font.pixelSize: 11
+        text: qsTr("Show move arrows")
+        checked: root.arrowsShown
+        ToolTip.text: qsTr("Hidden, the arrows and keys do not move it. Turns off when a mesh finishes.")
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        onToggled: root.arrowsToggled(checked)
+        contentItem: Text {
+            text: arrowsBox.text
+            font: arrowsBox.font
+            color: Style.textColor
+            leftPadding: arrowsBox.indicator.width + 4
+            verticalAlignment: Text.AlignVCenter
+        }
     }
     RowLayout {
         Layout.fillWidth: true

@@ -87,6 +87,8 @@ public:
   Q_INVOKABLE void setSnappyMarkers(const QVariantMap &markers);
   // See-through and not pickable, for reaching what is behind the geometry
   Q_INVOKABLE void setGeometryFaded(bool faded);
+  // The location in mesh's arrows; hidden ones cannot be dragged. Its sphere stays.
+  Q_INVOKABLE void setLocationArrowsVisible(bool visible);
 
 signals:
   void cameraChanged();

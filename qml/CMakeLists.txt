@@ -23,6 +23,7 @@ set(APP_QML_SOURCES
     qml/ViewportMenu.qml
     qml/StlMenu.qml
     qml/StlEditDialog.qml
+    qml/StlUnitDialog.qml
     qml/LocationKeys.qml
     qml/PropertiesPanel.qml
     qml/Style.qml

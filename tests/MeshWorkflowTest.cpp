@@ -1561,6 +1561,34 @@ TEST_F(MeshWorkflowTest, RenamingCannotTakeAnotherStlsName) {
   EXPECT_FALSE(m_errors.isEmpty() && m_project.geometryFiles().size() != 2);
 }
 
+TEST_F(MeshWorkflowTest, AnStlsUnitScalesItIntoMetres) {
+  createProject();
+  addStl("solid", "part.stl");
+  const QStringList units{"cm", "mm", "in", "ft"};
+  const QList<double> factors{0.01, 0.001, 0.0254, 0.3048};
+  for (int i = 0; i < units.size(); ++i) {
+    m_workflow.setStlUnit("part", units[i]);
+    ASSERT_TRUE(waitForJob());
+    const QString factor = QString::number(factors[i], 'g', 17);
+    EXPECT_EQ(ran().last(), QStringLiteral("surfaceTransformPoints -write-scale (%1 %1 %1) stlEditing.in.stl stlEditing.out.stl").arg(factor));
+  }
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+}
+
+TEST_F(MeshWorkflowTest, AnStlInMetresIsLeftAloneAndAnUnknownUnitIsRefused) {
+  createProject();
+  addStl("solid", "part.stl");
+  const int before = ran().size();
+  m_workflow.setStlUnit("part", "m");
+  EXPECT_FALSE(m_workflow.isBusy());
+  EXPECT_EQ(ran().size(), before);
+  EXPECT_TRUE(m_errors.isEmpty());
+
+  m_workflow.setStlUnit("part", "yard");
+  EXPECT_FALSE(m_workflow.isBusy());
+  EXPECT_EQ(m_errors.size(), 1);
+}
+
 TEST_F(MeshWorkflowTest, SnappyStopsAtTheFirstFailureAndSaysWhy) {
   createProject();
   addStl("fatal");

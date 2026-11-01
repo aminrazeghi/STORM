@@ -11,10 +11,12 @@ Rectangle {
 
     property string currentTab: ""
     property var vtkViewport: null
+    signal importGeometryRequested()
     signal createPatchRequested()
     signal renamePatchRequested(var patch)
     property alias meshInfo: meshPanel.meshInfo
     readonly property alias snappyShowing: meshPanel.snappyShowing
+    readonly property alias showLocationArrows: meshPanel.showLocationArrows
 
     // Both share one panel, as the mesh they make is the same one
     readonly property bool showsMesh: currentTab === "mesh" || currentTab === "hexmesh"
@@ -73,8 +75,12 @@ Rectangle {
             return
         root.vtkViewport.setPartSelectionEnabled(showsGeometry)
         // Its surfaces are what this tab selects, and a snappy mesh hides them
-        if (showsGeometry)
+        if (showsGeometry) {
             root.vtkViewport.setGeometryVisible(true)
+            // A solid mesh's outer patches would cover them
+            if (root.vtkViewport.meshStyle === "solid")
+                root.vtkViewport.setMeshStyle("transparent")
+        }
     }
     onShowsGeometryChanged: updatePartSelection()
     onVtkViewportChanged: updatePartSelection()
@@ -152,6 +158,15 @@ Rectangle {
                             }
                         }
                     }
+                }
+
+                Button {
+                    Layout.fillWidth: true
+                    Layout.margins: 8
+                    implicitHeight: 30
+                    font.pixelSize: 11
+                    text: qsTr("Import Geometry… (Ctrl+I)")
+                    onClicked: root.importGeometryRequested()
                 }
 
                 Item {

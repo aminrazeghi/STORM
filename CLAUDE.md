@@ -223,6 +223,10 @@ Each row of the Geometry tab has a ⋮ menu. Scale, translate, and rotate run `s
 
 `Split by Angle` runs `surfacePatch` (`autoPatch`, `featureAngle`) on a copy in `constant/triSurface`, the only place it reads, with a temporary dictionary passed by `-dict`, so a `system/surfacePatchDict` of the user's stays. It writes `<name>_patched.stl`, or nothing and exits 0 when no edge is sharp enough, which `stlSplit` reports as an empty list. Exit 0 cannot be trusted here either: on 8 single-triangle regions it logs 8 and writes one solid, so the log's count is compared with the distinct solid names written, and a mismatch leaves the STL unchanged. Count names, not `solid` lines: a part whose triangles are not together in the file is written as several blocks of one name, and `surfaceCheck` and `VtkViewport` treat those as one part. `VtkViewport` colours an STL's solids apart, by vertex with each triangle's own points, because colours by cell, with or without a lookup table, left the lit surface invisible until it was clicked, and `snappyHexMesh` makes one patch of each, `<surface>_<solid>`. Levels still apply to the whole STL. Splitting an STL that has patches removes them, and its dialog says so, as the parts are new.
 
+### Units of an imported STL (`qml/StlUnitDialog.qml`, `MeshWorkflow::setStlUnit`)
+
+The Geometry tab's `Import Geometry` button, Ctrl+I, and the File menu share one file dialog. Every new import into a project then opens a dialog for what the file's numbers mean: m (default), cm, mm, in, or ft, with the size before and after. It cannot be dismissed without an answer. `setStlUnit` is `scaleStl` with that unit's factor to metres, so m runs nothing and any other unit replaces the project's copy with an ASCII file, and the domain autosizes as after any scale. The original file is not changed, the unit is not saved, and OK waits while a job runs, which would refuse the scale. Reloading a project does not ask again.
+
 ### Patches of an STL (`StlPatch` in `CaseModel`, `src/cfdengine/StlFile.h/cpp`, `qml/StlPatchList.qml`, `qml/StlPatchDialog.qml`)
 
 While the Geometry tab shows, a click in the viewport selects the solid under it (`vtkCellPicker`, on release, so a drag still turns the camera), Ctrl+click adds or removes one, and a click on nothing clears. Opening the tab brings back geometry a snappy mesh hid. A selection belongs to one STL. Ctrl+P, the right-click menu, or the tab's button names it.
@@ -251,8 +255,9 @@ The HexMesh tab's block is the background mesh, and every STL listed in the proj
 - **Merging** (`mergeSnappySteps`): the case's mesh already is the last step's, so this deletes the steps' copies, shows the mesh, and runs `checkMesh`. The `block` copy stays. A single run also keeps a `block` copy.
 - **`meshMethod`** becomes `snappyHexMesh` only when a mesh exists: `blockMesh` once the block is done, so a failed run leaves a block mesh correctly labelled. `hasSnappyMesh` follows from it.
 - **Moving the location**: while the Snappy tab shows, the geometry is see-through and not pickable (`setGeometryFaded`), so the point and its arrows can be seen and reached. Dragging an arrow calls `moveLocation`; `qml/LocationKeys.qml` calls `nudgeLocation`: the arrow keys, Page Up, and Page Down go along the world axis nearest that direction on screen, one block cell, or an eighth with Shift. Both snap to eighths of a block cell with an offset, which no refinement level of a uniform block has a face at. Clicking the view moves focus to an item beside `VtkViewport`, never into it: `QQuickVTKItem` takes every key that reaches it, shortcuts included.
-- **Display**: the geometry is hidden when a snappy mesh arrives (`snappyFinished`, and on reopening one), and comes back when a mesh leaves the scene or an STL is imported. `meshViews` lists what can be shown (Block, Castellated, Snapped, Layers, Snappy, or Imported), and `showMeshView` loads it.
-- **Not reported**: whether layers were actually added, which is in the log's table only. Levels are per project, not per STL. STL units are not checked: the panel shows the bounds from `surfaceCheck`.
+- **Location arrows**: the panel's checkbox shows or hides them (`setLocationArrowsVisible`); hidden, neither they nor the keys move the point, though the fields and the sphere remain. They turn off with `snappyFinished` and on opening a project with a snappy mesh, and on again when the mesh is deleted. Checking the box turns a solid mesh see-through, whose outer patches would hide them. So does opening the Geometry tab, for the same reason with the STL. Not saved.
+- **Display**: when a snappy mesh arrives (`snappyFinished`, and on reopening one) the geometry is hidden and the mesh style becomes solid, so the outer patches hide what is inside until they are hidden or the style is changed. A step's mesh keeps the current style. Deleting a mesh puts back see-through. The geometry comes back when a mesh leaves the scene or an STL is imported. `meshViews` lists what can be shown (Block, Castellated, Snapped, Layers, Snappy, or Imported), and `showMeshView` loads it.
+- **Not reported**: whether layers were actually added, which is in the log's table only. Levels are per project, not per STL.
 
 ### Logger (`src/Logger.h/cpp`)
 
@@ -460,11 +465,11 @@ Delivered the Mesh panel, `MeshWorkflow`, `DictRenderer`, `CaseWriter`, `CheckMe
 
 Start with a constrained workflow and safe defaults. Do not expose every `snappyHexMesh` parameter in the first UI.
 
-**State:** the steps, dictionaries, surface check, location in mesh, one refinement box, layers, display, and the failure reports exist, as described under [snappyHexMesh](#snappyhexmesh-meshworkflow-snappysettings-in-casemodel-qmlsnappypanelqml), and a sphere STL meshes on v2412, v2506, and v2606. Still open: STL units, whether the autosize margin suits the flow, per-surface settings, STLs with several solids, reporting layer coverage, and more demanding geometry. Do not mark this phase done until those are settled.
+**State:** the steps, dictionaries, surface check, location in mesh, one refinement box, layers, display, and the failure reports exist, as described under [snappyHexMesh](#snappyhexmesh-meshworkflow-snappysettings-in-casemodel-qmlsnappypanelqml), and a sphere STL meshes on v2412, v2506, and v2606. Still open: whether the autosize margin suits the flow, per-surface settings, STLs with several solids, reporting layer coverage, and more demanding geometry. Do not mark this phase done until those are settled.
 
 **Scope:**
 - Copy or link the STLs in `geometry/` into `constant/triSurface`, under names OpenFOAM can read: `geometry/` keeps names with spaces.
-- Check STL units, and review whether a 5% or 10% margin is enough for the flow: autosizing comes from Phase 1.
+- Review whether a 5% or 10% margin is enough for the flow: autosizing comes from Phase 1.
 - Configure geometry names, surface refinement levels, feature handling, refinement regions, and `locationInMesh`.
 - Provide basic castellated mesh, snapping, and layer settings.
 - Generate `system/snappyHexMeshDict` and supporting dictionaries, using the variant's feature utility.

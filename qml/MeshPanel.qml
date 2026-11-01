@@ -35,8 +35,12 @@ ScrollView {
         tabs.currentIndex = isImported ? importTab : snappyTab
     }
     readonly property bool snappyShowing: active && !showsHex && tabs.currentIndex === snappyTab
+    // Off once a snappy mesh exists, as the point has done its job
+    property bool showLocationArrows: true
+    onShowLocationArrowsChanged: updateMarkers()
     function updateMarkers() {
         if (vtkViewport) {
+            vtkViewport.setLocationArrowsVisible(showLocationArrows)
             vtkViewport.setSnappyMarkers(snappyShowing ? MeshWorkflow.snappyMarkers : ({}))
             vtkViewport.setGeometryFaded(snappyShowing)
         }
@@ -46,11 +50,16 @@ ScrollView {
     onIsImportedChanged: showMeshTab()
     Connections {
         target: ProjectManager
-        function onProjectOpened() { root.showMeshTab() }
+        function onProjectOpened() {
+            root.showMeshTab()
+            root.showLocationArrows = !MeshWorkflow.hasSnappyMesh
+        }
     }
     Connections {
         target: MeshWorkflow
         function onSnappyChanged() { root.updateMarkers() }
+        function onSnappyFinished() { root.showLocationArrows = false }
+        function onMeshCleared() { root.showLocationArrows = true }
     }
 
     function importMesh(path) {
@@ -228,6 +237,13 @@ ScrollView {
             Layout.fillWidth: true
             visible: !root.showsHex && tabs.currentIndex === root.snappyTab
             domain: root.domain
+            arrowsShown: root.showLocationArrows
+            onArrowsToggled: function(shown) {
+                root.showLocationArrows = shown
+                // A solid mesh's outer patches would hide them
+                if (shown && root.vtkViewport && root.vtkViewport.meshStyle === "solid")
+                    root.vtkViewport.setMeshStyle("transparent")
+            }
         }
 
         // What the last snappyHexMesh run's mesh shows, though it exited 0

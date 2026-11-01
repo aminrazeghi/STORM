@@ -21,6 +21,7 @@ ApplicationWindow {
     // Applied when the mesh arrives: an earlier mesh's removal is reported first,
     // and that brings the geometry back
     property bool hideGeometryWithMesh: false
+    property var stlBounds: ({})
 
     function showPatchGroups() {
         var groups = {}
@@ -44,6 +45,7 @@ ApplicationWindow {
 
     // --- Top Menu Bar ---
     menuBar: TopMenuBar {
+        id: topMenuBar
         onImportStlRequested: function(path) {
             ReadSTL.read(workspaceArea.vtkViewport, path)
         }
@@ -89,6 +91,7 @@ ApplicationWindow {
                     width: parent.width - projectDock.width - 1
                     height: parent.height
                     vtkViewport: workspaceArea.vtkViewport
+                    onImportGeometryRequested: topMenuBar.chooseStl()
                     onCreatePatchRequested: workspaceArea.createPatch()
                     onRenamePatchRequested: function(patch) { workspaceArea.renamePatch(patch) }
                 }
@@ -107,7 +110,7 @@ ApplicationWindow {
             WorkspaceArea {
                 id: workspaceArea
                 SplitView.fillHeight: true
-                locationKeysEnabled: propertiesPanel.snappyShowing
+                locationKeysEnabled: propertiesPanel.snappyShowing && propertiesPanel.showLocationArrows
             }
 
             Console {
@@ -141,6 +144,10 @@ ApplicationWindow {
         id: errorDialog
     }
 
+    StlUnitDialog {
+        id: stlUnitDialog
+    }
+
     OverwriteDialog {
         id: overwriteDialog
         onAccepted: MeshWorkflow.confirmOverwrite()
@@ -164,6 +171,7 @@ ApplicationWindow {
             for (const path of ProjectManager.geometryFiles())
                 workspaceArea.vtkViewport.showProjectStl(path)
             workspaceArea.vtkViewport.setGeometryVisible(true)
+            workspaceArea.vtkViewport.setMeshStyle("transparent")
             mainWindow.hideGeometryWithMesh = MeshWorkflow.hasSnappyMesh
         }
     }
@@ -183,6 +191,7 @@ ApplicationWindow {
             propertiesPanel.updateActorList(ids)
         }
         function onActorBoundsChanged(bounds) {
+            mainWindow.stlBounds = bounds
             MeshWorkflow.setStlBounds(bounds)
         }
         function onBlockFaceDragged(side, position) {
@@ -193,11 +202,17 @@ ApplicationWindow {
         }
         function onStlImported(path) {
             ProjectManager.addGeometry(path)
+            if (ProjectManager.hasProject) {
+                const id = path.split("/").pop().replace(/\.[^.]*$/, "")
+                stlUnitDialog.start(id, mainWindow.stlBounds[id])
+            }
         }
         function onMeshLoaded(mesh) {
             propertiesPanel.meshInfo = mesh
-            if (mainWindow.hideGeometryWithMesh)
+            if (mainWindow.hideGeometryWithMesh) {
                 workspaceArea.vtkViewport.setGeometryVisible(false)
+                workspaceArea.vtkViewport.setMeshStyle("solid")
+            }
             mainWindow.hideGeometryWithMesh = false
             // The save that came with generating it happened before it appeared
             if (ProjectManager.hasProject)
@@ -243,6 +258,7 @@ ApplicationWindow {
         }
         function onMeshCleared() {
             workspaceArea.vtkViewport.clearMesh()
+            workspaceArea.vtkViewport.setMeshStyle("transparent")
         }
     }
 }

@@ -8,6 +8,7 @@ import ReadSTL
 
 MenuBar {
     signal importStlRequested(string path)
+    function chooseStl() { stlFileDialog.open() }
     signal newProjectRequested()
     signal welcomeRequested()
 
