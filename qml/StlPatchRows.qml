@@ -24,6 +24,7 @@ Column {
             name: modelData.name
             badge: "PATCH"
             italic: modelData.rest
+            swatch: Style.patchColor(modelData.type)
             indent: 22
             active: root.chosen.kind === "patch" && root.chosen.stl === modelData.stl && root.chosen.name === modelData.name
             onRenamed: function(newName) { MeshWorkflow.renameStlPatch(row.modelData.stl, row.modelData.name, newName) }

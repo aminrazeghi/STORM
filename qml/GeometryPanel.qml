@@ -4,7 +4,8 @@ import QtQuick.Layouts
 import MeshWorkflow
 import "."
 
-// The Geometry tab: what is selected in the view, and the STL or patch chosen in the tree
+// The Geometry tab: what is selected in the view and the STL or patch chosen in the
+// tree, or splitting an STL by angle
 ColumnLayout {
     id: root
 
@@ -12,19 +13,43 @@ ColumnLayout {
     required property var actorModel
     property var viewport: null
     property var bounds: ({})
-    signal importRequested()
+    // "surfaces" or "split"
+    property string tool: "surfaces"
     signal createPatchRequested()
     signal stlEditRequested(string kind, string id)
 
     readonly property int selectedCount: viewport ? viewport.selectedParts.length : 0
-    readonly property bool showsStl: chosen.kind === "stl"
-    readonly property bool showsPatch: chosen.kind === "patch"
+    readonly property bool showsSplit: tool === "split"
+    readonly property bool showsStl: !showsSplit && chosen.kind === "stl"
+    readonly property bool showsPatch: !showsSplit && chosen.kind === "patch"
     readonly property var stlBounds: showsStl ? bounds[chosen.id] : undefined
     readonly property var patch: showsPatch ? MeshWorkflow.stlPatches.find(function(entry) {
         return entry.stl === root.chosen.stl && entry.name === root.chosen.name
     }) : undefined
     readonly property var patchTypes: ["wall", "inlet", "outlet", "symmetry", "patch"]
 
+    // What Split by Angle acts on: the STL chosen in the tree or clicked in the view
+    property string splitStl: ""
+    property double splitAngle: 30
+    readonly property var stlIds: {
+        var ids = []
+        for (var i = 0; i < actorModel.count; i++)
+            ids.push(actorModel.get(i).actorId)
+        return ids
+    }
+    function followStl(id) {
+        if (id && stlIds.indexOf(id) >= 0)
+            splitStl = id
+    }
+    onChosenChanged: followStl(chosen.kind === "patch" ? chosen.stl : chosen.id)
+    onStlIdsChanged: {
+        if (stlIds.indexOf(splitStl) < 0)
+            splitStl = stlIds.length > 0 ? stlIds[0] : ""
+    }
+    Connections {
+        target: root.viewport
+        function onPartSelectionChanged() { root.followStl(root.viewport.selectedStl) }
+    }
 
     spacing: 0
 
@@ -44,24 +69,22 @@ ColumnLayout {
                 spacing: 6
 
                 // ── Selection ──
-                SectionTitle { title: qsTr("Selection in the view") }
-                Label {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    font.pixelSize: 11
-                    color: Style.textColor
-                    text: root.actorModel.count === 0
-                          ? qsTr("No geometry yet. Import an STL to begin.")
-                          : root.selectedCount > 0
-                            ? qsTr("%n surface(s) of %1 selected.", "", root.selectedCount).arg(root.viewport.selectedStl)
-                            : qsTr("Click a surface in the view. Ctrl+click adds more.")
-                }
-                AppButton {
-                    Layout.fillWidth: true
-                    text: qsTr("Create Patch… (Ctrl+P)")
-                    primary: root.selectedCount > 0
-                    enabled: root.selectedCount > 0 && !MeshWorkflow.busy
-                    onClicked: root.createPatchRequested()
+                    visible: !root.showsSplit
+                    spacing: 6
+                    SectionTitle { title: qsTr("Selection in the view") }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: root.actorModel.count === 0
+                              ? qsTr("No geometry yet. Import an STL to begin.")
+                              : root.selectedCount > 0
+                                ? qsTr("%n surface(s) of %1 selected. Click the background to clear.", "", root.selectedCount).arg(root.viewport.selectedStl)
+                                : qsTr("Click a surface in the view. Ctrl+click adds more.")
+                    }
                 }
 
                 // ── An STL ──
@@ -117,6 +140,12 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true
                         Label { text: qsTr("Type"); font.pixelSize: 11; color: Style.textColor; Layout.fillWidth: true }
+                        Rectangle {
+                            implicitWidth: 10
+                            implicitHeight: 10
+                            radius: 5
+                            color: Style.patchColor(root.patch ? root.patch.type : "")
+                        }
                         ComboBox {
                             implicitHeight: 28
                             Layout.preferredWidth: 110
@@ -127,16 +156,86 @@ ColumnLayout {
                         }
                     }
                 }
+
+                // ── Split by angle ──
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.showsSplit
+                    spacing: 6
+                    SectionTitle { title: qsTr("Geometry") }
+                    ComboBox {
+                        Layout.fillWidth: true
+                        implicitHeight: 28
+                        font.pixelSize: 11
+                        enabled: root.stlIds.length > 0
+                        model: root.stlIds
+                        currentIndex: root.stlIds.indexOf(root.splitStl)
+                        onActivated: root.splitStl = currentText
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: root.stlIds.length === 0 ? qsTr("No geometry yet. Import an STL to begin.")
+                                                       : qsTr("Choose it here, in the project tree, or by clicking it in the view.")
+                    }
+                    SectionTitle { title: qsTr("Feature angle"); Layout.topMargin: 6 }
+                    SettingRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Angle (degrees)")
+                        hint: qsTr("Faces meeting at more than this become separate parts")
+                        value: root.splitAngle
+                        minimum: 0
+                        onEdited: function(number) { root.splitAngle = number }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: qsTr("Divides the STL into parts wherever its faces meet at more than this angle. Each part can then be selected on its own and named as a patch. This changes the project's copy and cannot be undone here.")
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: MeshWorkflow.stlPatches.some(function(patch) { return patch.stl === root.splitStl })
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.warningColor
+                        text: qsTr("Splitting makes new parts, so this STL's patches will be removed.")
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: MeshWorkflow.hasMesh
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.warningColor
+                        text: qsTr("The mesh in the case will not follow until you generate it again.")
+                    }
+                }
             }
         }
     }
 
     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
+
+    // The section's main action
     AppButton {
         Layout.fillWidth: true
         Layout.margins: 10
         primary: true
-        text: qsTr("Import STL… (Ctrl+I)")
-        onClicked: root.importRequested()
+        visible: !root.showsSplit
+        text: qsTr("Create Patch… (Ctrl+P)")
+        enabled: root.selectedCount > 0 && !MeshWorkflow.busy
+        onClicked: root.createPatchRequested()
+    }
+    AppButton {
+        Layout.fillWidth: true
+        Layout.margins: 10
+        primary: true
+        visible: root.showsSplit
+        text: qsTr("Split")
+        enabled: root.splitStl !== "" && root.splitAngle > 0 && !MeshWorkflow.busy
+        onClicked: MeshWorkflow.splitStl(root.splitStl, root.splitAngle)
     }
 }

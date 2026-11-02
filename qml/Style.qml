@@ -45,6 +45,15 @@ QtObject {
     property color  warningColor:     _p.orange
     property color  errorColor:       _p.red
 
+    // Each patch type, in every tab and in the view (VtkViewport.cpp has the same), and
+    // what is selected in the view, which glows unlike any of them
+    readonly property var patchColors: ({
+        inlet: "#e2574c", outlet: "#4caf50", wall: "#969ca6",
+        symmetry: "#9575cd", patch: "#6c9bd2", empty: "#5a606a"
+    })
+    readonly property color selectionColor: "#ccff00"
+    function patchColor(type) { return patchColors[type] || "transparent" }
+
     // The welcome screen's sidebar
     readonly property color sidebar:         "#1e4c7a"
     readonly property color sidebarSelected: "#2d6399"

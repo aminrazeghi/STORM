@@ -107,6 +107,7 @@ struct MyVtkData : vtkObject {
   QString selectedStl;
   QSet<QString> selectedParts;
   QVariantMap partGroups;
+  QVariantMap patchTypes;
 
   QMap<QString, ActorEntry> actors;
   QMap<vtkActor *, QString> actorToId;
@@ -147,27 +148,40 @@ void setLocationHandleActive(MyVtkData *vtk, int axis, bool active) {
   }
 }
 
-// A colour per patch and per part in no patch, with the selected parts picked out. One
-// part alone stays the actor's colour until it is selected.
+// The same in every tab: red in, green out, grey walls. Style.qml has these too.
+const unsigned char *patchTypeColor(const QString &type) {
+  static const QHash<QString, std::array<unsigned char, 3>> kTypeColors = {
+      {QStringLiteral("inlet"), {226, 87, 76}},     {QStringLiteral("outlet"), {76, 175, 80}},
+      {QStringLiteral("wall"), {150, 156, 166}},    {QStringLiteral("symmetry"), {149, 117, 205}},
+      {QStringLiteral("patch"), {108, 155, 210}},    {QStringLiteral("empty"), {90, 96, 106}}};
+  const auto it = kTypeColors.constFind(type);
+  return it == kTypeColors.cend() ? nullptr : it->data();
+}
+
+// Selected surfaces glow, unlike any patch type
+const unsigned char kSelectedColor[3] = {204, 255, 0};
+
+// A patch's parts in its type's colour, parts in no patch in colours of their own, and
+// the selected parts picked out. One part alone stays the actor's colour until selected.
 void paintParts(MyVtkData *vtk, const QString &id, const ActorEntry &entry) {
   if (!entry.colors)
     return;
-  static const unsigned char kColors[][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}, {229, 192, 123},
-                                             {198, 120, 221}, {86, 182, 194},  {209, 154, 102}, {171, 178, 191}};
-  static const unsigned char kSelected[3] = {74, 127, 212};
-  QHash<QString, int> colorOfPart;
-  int nextColor = 0;
+  // None of them red, green, or grey, which are patch types
+  static const unsigned char kColors[][3] = {{97, 175, 239}, {229, 192, 123}, {198, 120, 221}, {86, 182, 194}, {209, 154, 102}};
+  QHash<QString, const unsigned char *> colorOfPart;
   for (const QVariant &group : vtk->partGroups.value(id).toList()) {
-    for (const QVariant &part : group.toList())
-      colorOfPart[part.toString()] = nextColor;
-    ++nextColor;
+    const QVariantMap patch = group.toMap();
+    const unsigned char *color = patchTypeColor(patch.value(QStringLiteral("type")).toString());
+    for (const QVariant &part : patch.value(QStringLiteral("parts")).toList())
+      colorOfPart[part.toString()] = color ? color : kColors[0];
   }
   std::vector<const unsigned char *> colorOf(entry.partNames.size());
   const bool anySelected = vtk->selectedStl == id && !vtk->selectedParts.isEmpty();
+  int nextColor = 0;
   for (int part = 0; part < entry.partNames.size(); ++part) {
     const QString &name = entry.partNames[part];
-    const int color = colorOfPart.contains(name) ? colorOfPart[name] : nextColor++;
-    colorOf[part] = anySelected && vtk->selectedParts.contains(name) ? kSelected : kColors[color % 8];
+    const unsigned char *color = colorOfPart.contains(name) ? colorOfPart[name] : kColors[nextColor++ % 5];
+    colorOf[part] = anySelected && vtk->selectedParts.contains(name) ? kSelectedColor : color;
   }
   for (size_t cell = 0; cell < entry.cellPart.size(); ++cell) {
     for (int corner = 0; corner < 3; ++corner)
@@ -175,7 +189,7 @@ void paintParts(MyVtkData *vtk, const QString &id, const ActorEntry &entry) {
   }
   entry.colors->Modified();
   entry.surface->Modified();
-  entry.actor->GetMapper()->SetScalarVisibility(entry.partNames.size() > 1 || anySelected);
+  entry.actor->GetMapper()->SetScalarVisibility(entry.partNames.size() > 1 || anySelected || !colorOfPart.isEmpty());
 }
 
 // Highlights the actor under a left click, and drags the preview's arrows. Runs on
@@ -500,6 +514,15 @@ void setUpParts(MyVtkData *vtk, const QString &id, ActorEntry &entry, vtkPolyDat
 
 const double kGeometryColor[3] = {0.60, 0.62, 0.65};
 
+// A patch of unknown type, such as one of an older mesh, looks like a wall
+void setMeshPatchColor(MyVtkData *vtk, const QString &name, vtkActor *actor) {
+  const unsigned char *color = patchTypeColor(vtk->patchTypes.value(name).toString());
+  if (color)
+    actor->GetProperty()->SetColor(color[0] / 255.0, color[1] / 255.0, color[2] / 255.0);
+  else
+    actor->GetProperty()->SetColor(kGeometryColor[0], kGeometryColor[1], kGeometryColor[2]);
+}
+
 void removeGeometry(MyVtkData *vtk, const ActorEntry &entry) {
   vtk->renderer->RemoveActor(entry.actor);
   if (entry.edges)
@@ -656,7 +679,7 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3], const
   const double min[3] = {axes[0].front(), axes[1].front(), axes[2].front()};
   const double max[3] = {axes[0].back(), axes[1].back(), axes[2].back()};
 
-  // One boundary per side, tinted by axis, with the names blockMeshDict gives them
+  // One boundary per side, in its patch type's colour, with the names blockMeshDict gives them
   vtkNew<vtkPoints> corners;
   for (int k = 0; k < 2; ++k)
     for (int corner = 0; corner < 4; ++corner)
@@ -676,7 +699,8 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3], const
   colors->SetNumberOfComponents(3);
   for (int side = 0; side < 6; ++side) {
     faces->InsertNextCell(4, sides[side]);
-    colors->InsertNextTypedTuple(kAxisTints[side / 2]);
+    const unsigned char *color = patchTypeColor(vtk->patchTypes.value(names.value(side)).toString());
+    colors->InsertNextTypedTuple(color ? color : patchTypeColor(QStringLiteral("patch")));
 
     double center[3];
     for (int axis = 0; axis < 3; ++axis)
@@ -889,6 +913,18 @@ void VtkViewport::setPartGroups(const QVariantMap &groups) {
     vtk->partGroups = groups;
     for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it)
       paintParts(vtk, it.key(), it.value());
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::setPatchTypes(const QVariantMap &types) {
+  dispatch_async([types](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || vtk->patchTypes == types)
+      return;
+    vtk->patchTypes = types;
+    for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+      setMeshPatchColor(vtk, it.key(), it.value());
     renderWindow->Render();
   });
 }
@@ -1188,7 +1224,7 @@ void VtkViewport::loadMesh(const QString &caseDirectory) {
           // See-through, so geometry inside stays visible; not pickable, so
           // clicks reach that geometry
           actor->SetPickable(false);
-          actor->GetProperty()->SetColor(kGeometryColor[0], kGeometryColor[1], kGeometryColor[2]);
+          setMeshPatchColor(vtk, QString::fromUtf8(patchName), actor);
           actor->GetProperty()->SetEdgeVisibility(true);
           actor->GetProperty()->SetEdgeColor(0.1, 0.1, 0.1);
           applyMeshDisplay(vtk, QString::fromUtf8(patchName), actor);

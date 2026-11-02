@@ -516,6 +516,8 @@ TEST_F(MeshWorkflowTest, CheckMeshProducesReport) {
   importStl();
   m_workflow.generateMesh();
   ASSERT_TRUE(waitForJob());
+  // Checked as part of generating, as a snappy mesh is
+  EXPECT_TRUE(m_workflow.checkReport()["ok"].toBool());
 
   m_workflow.checkMesh();
   ASSERT_TRUE(m_workflow.isBusy());
@@ -2108,6 +2110,37 @@ TEST(CheckMeshReportTest, ParsesFailedChecks) {
   EXPECT_TRUE(report.complete);
   EXPECT_FALSE(report.ok);
   EXPECT_EQ(report.failedChecks, 2);
+}
+
+TEST(CheckMeshReportTest, ReadsCellTypesAndWhatEachCheckFlagged) {
+  const CheckMeshReport report = CheckMeshReport::parse(R"(Overall number of cells of each type:
+    hexahedra:     132768
+    prisms:        4635
+    polyhedra:     4589
+    Breakdown of polyhedra by number of faces:
+Checking geometry...
+ ***High aspect ratio cells found, Max aspect ratio: 1234.5, number of cells 12
+  <<Writing 12 cells with high aspect ratio to set highAspectRatioCells
+    Min volume = 6.05028e-13. Max volume = 1.2007e-10.  Total volume = 1.74048e-06.  Cell volumes OK.
+    Mesh non-orthogonality Max: 75.2 average: 10.1
+   *Number of severely non-orthogonal (> 70 degrees) faces: 3.
+    Non-orthogonality check OK.
+ ***Max skewness = 5.2, 2 highly skew faces detected which may impair the quality of the results
+
+Failed 2 mesh checks.
+)");
+  ASSERT_EQ(report.cellTypes.size(), 3);
+  EXPECT_EQ(report.cellTypes[1], (QPair<QString, qint64>{"prisms", 4635}));
+  EXPECT_EQ(report.maxAspectRatio, 1234.5);
+  EXPECT_EQ(report.maxSkewness, 5.2);
+  EXPECT_EQ(report.minVolume, 6.05028e-13);
+  EXPECT_EQ(report.totalVolume, 1.74048e-06);
+  EXPECT_EQ(report.failures.size(), 2);
+  EXPECT_EQ(report.warnings, QStringList{"Number of severely non-orthogonal (> 70 degrees) faces: 3."});
+  EXPECT_EQ(report.status("aspect ratio"), QStringLiteral("failed"));
+  EXPECT_EQ(report.status("non-orthogonal"), QStringLiteral("warning"));
+  EXPECT_EQ(report.status("skew"), QStringLiteral("failed"));
+  EXPECT_EQ(report.status("volume"), QStringLiteral("ok"));
 }
 
 TEST(CheckMeshReportTest, TruncatedOutputIsIncomplete) {

@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import MeshWorkflow
 import "."
 
-// Asks for what one edit of an STL needs; kind is scale, translate, rotate, split, or rename
+// Asks for what one edit of an STL needs; kind is scale, translate, rotate, or rename
 Dialog {
     id: root
     modal: true
@@ -17,7 +17,7 @@ Dialog {
 
     readonly property bool usesVector: kind === "scale" || kind === "translate"
     readonly property var entries: [xField, yField, zField]
-    readonly property bool usesAngle: kind === "rotate" || kind === "split"
+    readonly property bool usesAngle: kind === "rotate"
     readonly property bool valid: kind === "rename" ? nameField.text.trim() !== ""
                                 : usesAngle ? !isNaN(parseFloat(angleField.text))
                                 : !isNaN(parseFloat(xField.text)) && !isNaN(parseFloat(yField.text)) && !isNaN(parseFloat(zField.text))
@@ -25,10 +25,10 @@ Dialog {
     function start(editKind, id) {
         kind = editKind
         stlId = id
-        title = { scale: qsTr("Scale %1"), translate: qsTr("Translate %1"), rotate: qsTr("Rotate %1"), split: qsTr("Split %1"), rename: qsTr("Rename %1") }[editKind].arg(id)
+        title = { scale: qsTr("Scale %1"), translate: qsTr("Translate %1"), rotate: qsTr("Rotate %1"), rename: qsTr("Rename %1") }[editKind].arg(id)
         for (const field of entries)
             field.text = editKind === "scale" ? "1" : "0"
-        angleField.text = editKind === "split" ? "30" : "0"
+        angleField.text = "0"
         nameField.text = id
         open()
     }
@@ -47,8 +47,6 @@ Dialog {
             MeshWorkflow.translateStl(stlId, x, y, z)
         else if (kind === "rotate")
             MeshWorkflow.rotateStl(stlId, axisBox.currentIndex, parseFloat(angleField.text), centreBox.currentIndex === 1)
-        else if (kind === "split")
-            MeshWorkflow.splitStl(stlId, parseFloat(angleField.text))
         else
             renameAccepted(stlId, nameField.text.trim())
         close()
@@ -67,7 +65,6 @@ Dialog {
             text: root.kind === "scale" ? qsTr("Factors along x, y, and z, from the origin: 0.001 turns millimetres into metres.")
                 : root.kind === "translate" ? qsTr("Distance along x, y, and z.")
                 : root.kind === "rotate" ? qsTr("Angle in degrees.")
-                : root.kind === "split" ? qsTr("Divides it into parts wherever its faces meet at more than this angle, in degrees. Each part becomes a patch in snappyHexMesh.")
                 : qsTr("The project's copy of the file is renamed.")
         }
         RowLayout {
@@ -113,16 +110,7 @@ Dialog {
             wrapMode: Text.Wrap
             color: Style.textColor
             font.pixelSize: 11
-            text: root.kind === "split" ? qsTr("This changes the project's copy and cannot be undone here.")
-                : qsTr("This changes the project's copy and cannot be undone here. The domain is autosized again if this STL sets it.")
-        }
-        Label {
-            Layout.fillWidth: true
-            visible: root.kind === "split" && MeshWorkflow.stlPatches.some(function(patch) { return patch.stl === root.stlId })
-            wrapMode: Text.Wrap
-            color: Style.warningColor
-            font.pixelSize: 11
-            text: qsTr("Splitting makes new parts, so this STL's patches will be removed.")
+            text: qsTr("This changes the project's copy and cannot be undone here. The domain is autosized again if this STL sets it.")
         }
         RowLayout {
             Layout.alignment: Qt.AlignRight

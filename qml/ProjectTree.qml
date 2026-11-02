@@ -12,12 +12,15 @@ FloatingPanel {
     required property var actorModel
     property var viewport: null
     property var meshInfo: null
+    // {patch name: type}, for the mesh's patches
+    property var patchTypes: ({})
     // { kind: "stl" | "patch" | "domain" | "side" | "mesh", ... } of what was chosen
     property var chosen: ({})
     signal itemChosen(var item)
     signal importRequested()
     signal renameStlRequested(string id, string newId)
     signal renamePatchRequested(var patch)
+    signal splitRequested(string id)
 
     function openStlEdit(kind, id) { stlMenu.startEdit(kind, id) }
     function setStlVisible(id, visible) { stlMenu.setVisibleById(id, visible) }
@@ -34,6 +37,7 @@ FloatingPanel {
         id: stlMenu
         actorModel: root.actorModel
         viewport: root.viewport
+        onSplitRequested: function(id) { root.splitRequested(id) }
     }
     StlPatchMenu {
         id: patchMenu
@@ -187,6 +191,7 @@ FloatingPanel {
                             width: parent.width
                             indent: 10
                             badge: "BOX"
+                            swatch: Style.patchColor(MeshWorkflow.stlPatchType(modelData))
                             name: modelData
                             active: root.chosen.kind === "side" && root.chosen.name === modelData
                             onTapped: root.itemChosen({ kind: "side", name: modelData })
@@ -218,6 +223,7 @@ FloatingPanel {
                             width: parent.width
                             indent: 10
                             badge: "FOAM"
+                            swatch: Style.patchColor(root.patchTypes[modelData.name])
                             editable: false
                             name: modelData.name
                             onTapped: root.itemChosen({ kind: "mesh" })

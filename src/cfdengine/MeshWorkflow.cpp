@@ -108,6 +108,24 @@ QMap<QString, qint64> meshPatches(const QString &caseDirectory) {
   return patches;
 }
 
+// The type of each patch in the mesh's boundary files
+QMap<QString, QString> meshPatchTypes(const QString &caseDirectory) {
+  QMap<QString, QString> types;
+  static const QRegularExpression patch(QStringLiteral(R"(^\s*(\S+)\s*\{[^{}]*?\btype\s+(\w+)\s*;)"),
+                                        QRegularExpression::MultilineOption);
+  for (const QString &directory : meshDirectories(caseDirectory)) {
+    QFile file(QDir(caseDirectory).filePath(directory + QStringLiteral("/boundary")));
+    if (!file.open(QIODevice::ReadOnly))
+      continue;
+    const QString text = QString::fromLatin1(file.readAll());
+    for (auto it = patch.globalMatch(text); it.hasNext();) {
+      const QRegularExpressionMatch match = it.next();
+      types.insert(match.captured(1), match.captured(2));
+    }
+  }
+  return types;
+}
+
 bool copyDirectory(const QString &from, const QString &to) {
   if (!QDir().mkpath(to))
     return false;
@@ -416,6 +434,33 @@ QVariantList MeshWorkflow::stlPatches() const {
 
 QString MeshWorkflow::stlPatchType(const QString &name) const {
   return StlPatch::typeFromName(name);
+}
+
+QVariantMap MeshWorkflow::patchTypes() const {
+  QVariantMap types;
+  // The mesh says what is a wall, but inlets and outlets are all "patch" to it
+  if (m_project->hasCase()) {
+    const QMap<QString, QString> mesh = meshPatchTypes(m_project->caseDirectory());
+    for (auto it = mesh.cbegin(); it != mesh.cend(); ++it) {
+      if (it.value() == QLatin1String("wall") || it.value() == QLatin1String("empty"))
+        types[it.key()] = it.value();
+      else if (it.value().startsWith(QLatin1String("symmetry")))
+        types[it.key()] = QStringLiteral("symmetry");
+      else
+        types[it.key()] = StlPatch::typeFromName(it.key());
+    }
+  }
+  for (const QString &name : m_project->caseModel().blockMesh.patches) {
+    if (!types.contains(name))
+      types[name] = StlPatch::typeFromName(name);
+  }
+  // Their own types, which the mesh may not have caught up with
+  const auto &byStl = m_project->caseModel().stlPatches;
+  for (auto it = byStl.cbegin(); it != byStl.cend(); ++it) {
+    for (const StlPatch &patch : it.value())
+      types[patch.name] = patch.type;
+  }
+  return types;
 }
 
 bool MeshWorkflow::writeTriSurface(const QString &file, const QString &surface, const QVector<StlPatch> &patches, QString *error) {
@@ -1419,11 +1464,18 @@ void MeshWorkflow::generateMesh(bool overwrite) {
   setReport({});
   removeMeshCopies(kSteps);
   removeProcessorDirectories();
-  m_currentJob = {};
   m_jobCase = m_project->caseDirectory();
-  m_step = Step::BlockMesh;
+  // Checked straight away, as a snappy mesh is
+  Job block;
+  block.step = Step::BlockMesh;
+  block.program = QStringLiteral("blockMesh");
+  block.showView = kViewCurrent;
+  Job check;
+  check.step = Step::CheckMesh;
+  check.program = QStringLiteral("checkMesh");
+  m_jobs = {block, check};
+  startNextJob();
   emit availabilityChanged();
-  m_runner->run(QStringLiteral("blockMesh"), {}, m_jobCase);
 }
 
 void MeshWorkflow::checkMesh() {
@@ -1894,8 +1946,6 @@ void MeshWorkflow::onJobStateChanged() {
   if (state == FoamJobRunner::State::Failed) {
     emit errorOccurred(tr("%1 %2\nSee the Console or the log: %3")
                            .arg(m_runner->errorString(), failureReason(m_runner->logFilePath()), m_runner->logFilePath()));
-  } else if (step == Step::BlockMesh && job.step == Step::None && state == FoamJobRunner::State::Completed && sameCase) {
-    announceMesh(kViewCurrent);
   }
 }
 

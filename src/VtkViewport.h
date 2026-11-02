@@ -71,8 +71,11 @@ public:
   Q_INVOKABLE void setPartSelectionEnabled(bool enabled);
   Q_INVOKABLE void selectParts(const QString &id, const QStringList &parts);
   Q_INVOKABLE void clearPartSelection();
-  // Parts that are one patch share a colour: {id: [[part, ...], ...]}
+  // Parts that are one patch share its type's colour: {id: [{type, parts: [part, ...]}, ...]}
   Q_INVOKABLE void setPartGroups(const QVariantMap &groups);
+  // {patch name: "inlet" | "outlet" | "wall" | "symmetry" | "patch" | "empty"}, which
+  // colours the mesh's patches and the block preview's sides
+  Q_INVOKABLE void setPatchTypes(const QVariantMap &types);
 
   void addActor(const QString &id, vtkSmartPointer<vtkActor> actor);
   Q_INVOKABLE void removeActor(const QString &id);

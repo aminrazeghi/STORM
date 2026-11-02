@@ -49,13 +49,20 @@ ApplicationWindow {
     // What the project tree last chose
     property var chosenItem: ({})
 
+    // Every patch's colour comes from its type
+    property var patchTypes: ({})
+    function updatePatchTypes() {
+        patchTypes = MeshWorkflow.patchTypes()
+        workspaceArea.vtkViewport.setPatchTypes(patchTypes)
+    }
     function showPatchGroups() {
         var groups = {}
         for (const patch of MeshWorkflow.stlPatches) {
             groups[patch.stl] = groups[patch.stl] || []
-            groups[patch.stl].push(patch.parts)
+            groups[patch.stl].push({ type: patch.type, parts: patch.parts })
         }
         workspaceArea.vtkViewport.setPartGroups(groups)
+        updatePatchTypes()
     }
 
     // Each tab comes back to the section last shown in it
@@ -68,10 +75,20 @@ ApplicationWindow {
     function showTab(tab) {
         showTool(tab, tab === "mesh" && meshImported ? "import" : lastTools[tab])
     }
+    function showSplit(id) {
+        if (id)
+            chosenItem = { kind: "stl", id: id }
+        showTool("geometry", "split")
+    }
     function runAction(action) {
         switch (action) {
         case "import-stl": titleBar.chooseStl(); break
-        case "create-patch": workspaceArea.createPatch(); break
+        case "create-patch":
+            if (workspaceArea.vtkViewport.selectedParts.length > 0)
+                workspaceArea.createPatch()
+            else
+                showTool("geometry", "surfaces")
+            break
         case "check-stl": MeshWorkflow.checkStl(chosenItem.id); break
         case "generate-block": MeshWorkflow.generateMesh(); break
         case "generate-snappy": MeshWorkflow.generateSnappyMesh(); break
@@ -86,7 +103,9 @@ ApplicationWindow {
         chosenItem = item
         switch (item.kind) {
         case "geometry": case "stl": case "patch":
-            showTool("geometry", "surfaces")
+            // Splitting stays open, to split what was chosen
+            if (propertiesPanel.currentTab !== "geometry" || propertiesPanel.currentTool !== "split")
+                showTool("geometry", "surfaces")
             break
         case "domain":
             if (!meshImported)
@@ -166,7 +185,6 @@ ApplicationWindow {
             currentTool: propertiesPanel.currentTool
             meshImported: mainWindow.meshImported
             stlChosen: mainWindow.chosenItem.kind === "stl"
-            partsSelected: workspaceArea.vtkViewport.selectedParts.length > 0
             searchEnabled: !welcomeScreen.visible
             onTabSelected: function(tab) { mainWindow.showTab(tab) }
             onToolSelected: function(tab, tool) { mainWindow.showTool(tab, tool) }
@@ -188,6 +206,8 @@ ApplicationWindow {
             onImportRequested: titleBar.chooseStl()
             onRenameStlRequested: function(id, newId) { propertiesPanel.renameStl(id, newId) }
             onRenamePatchRequested: function(patch) { workspaceArea.renamePatch(patch) }
+            onSplitRequested: function(id) { mainWindow.showSplit(id) }
+            patchTypes: mainWindow.patchTypes
 
             PanelResizeHandle {
                 anchors.top: parent.top
@@ -211,9 +231,13 @@ ApplicationWindow {
             vtkViewport: workspaceArea.vtkViewport
             chosen: mainWindow.chosenItem
             stlBounds: mainWindow.stlBounds
-            onImportGeometryRequested: titleBar.chooseStl()
             onCreatePatchRequested: workspaceArea.createPatch()
-            onStlEditRequested: function(kind, id) { projectTree.openStlEdit(kind, id) }
+            onStlEditRequested: function(kind, id) {
+                if (kind === "split")
+                    mainWindow.showSplit(id)
+                else
+                    projectTree.openStlEdit(kind, id)
+            }
 
             PanelResizeHandle {
                 anchors.top: parent.top
@@ -356,6 +380,11 @@ ApplicationWindow {
         function onActorListChanged(ids) {
             propertiesPanel.updateActorList(ids)
         }
+        // A click on nothing clears the selection, and with it a patch chosen in the tree
+        function onPartSelectionChanged() {
+            if (workspaceArea.vtkViewport.selectedParts.length === 0 && mainWindow.chosenItem.kind === "patch")
+                mainWindow.chosenItem = ({})
+        }
         function onActorBoundsChanged(bounds) {
             mainWindow.stlBounds = bounds
             MeshWorkflow.setStlBounds(bounds)
@@ -399,6 +428,8 @@ ApplicationWindow {
     Connections {
         target: MeshWorkflow
         function onDomainChanged() {
+            // Before the preview, whose sides take their colours from these
+            mainWindow.updatePatchTypes()
             workspaceArea.vtkViewport.setBlockPreview(MeshWorkflow.preview)
         }
         function onErrorOccurred(message) {
@@ -411,7 +442,14 @@ ApplicationWindow {
             overwriteDialog.open();
         }
         function onMeshReady(caseDirectory) {
+            mainWindow.updatePatchTypes()
             workspaceArea.vtkViewport.loadMesh(caseDirectory)
+        }
+        // A finished check shows its report, from either mesh tab
+        function onCheckReportChanged() {
+            const tab = propertiesPanel.currentTab
+            if (MeshWorkflow.checkReport.complete === true && (tab === "hexmesh" || tab === "mesh"))
+                mainWindow.showTool(tab, "quality")
         }
         function onStlPatchesChanged() {
             mainWindow.showPatchGroups()

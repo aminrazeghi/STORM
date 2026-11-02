@@ -99,6 +99,7 @@ qt_add_qml_module(appRyujin
         icons/tool-domain.svg
         icons/tool-cells.svg
         icons/tool-sides.svg
+        icons/tool-split.svg
         icons/tool-generate.svg
         icons/tool-delete.svg
         icons/tool-surface.svg

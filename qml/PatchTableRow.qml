@@ -13,6 +13,8 @@ Rectangle {
     property bool active: false
     property int indent: 8
     property bool editable: true
+    // Its patch type's colour, or none
+    property color swatch: "transparent"
     default property alias trailing: endRow.data
     signal renamed(string newName)
     signal tapped()
@@ -29,6 +31,13 @@ Rectangle {
         anchors.rightMargin: 4
         spacing: 6
 
+        Rectangle {
+            visible: root.swatch.a > 0
+            implicitWidth: 8
+            implicitHeight: 8
+            radius: 4
+            color: root.swatch
+        }
         Rectangle {
             implicitWidth: Math.max(24, badgeText.implicitWidth + 6)
             implicitHeight: 13

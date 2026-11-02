@@ -15,7 +15,6 @@ FloatingPanel {
     property var chosen: ({})
     property var stlBounds: ({})
     readonly property alias actorModel: actorModel
-    signal importGeometryRequested()
     signal createPatchRequested()
     signal stlEditRequested(string kind, string id)
     readonly property alias snappyShowing: meshPanel.snappyShowing
@@ -27,8 +26,8 @@ FloatingPanel {
 
     readonly property var toolTitles: ({
         "surfaces": qsTr("Geometry"),
+        "split": qsTr("Split by Angle"),
         "domain": qsTr("Box Domain"),
-        "cells": qsTr("Cell Counts"),
         "sides": qsTr("Domain Patches"),
         "quality": qsTr("Mesh Quality"),
         "surface": qsTr("Surface Refinement"),
@@ -131,7 +130,7 @@ FloatingPanel {
             actorModel: actorModel
             viewport: root.vtkViewport
             bounds: root.stlBounds
-            onImportRequested: root.importGeometryRequested()
+            tool: root.currentTool
             onCreatePatchRequested: root.createPatchRequested()
             onStlEditRequested: function(kind, id) { root.stlEditRequested(kind, id) }
         }

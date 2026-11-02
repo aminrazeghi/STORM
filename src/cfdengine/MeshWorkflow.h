@@ -202,6 +202,10 @@ public:
   /** What a patch of this name would be: "wall", "inlet", "outlet", "symmetry", or
    *  "patch". */
   Q_INVOKABLE QString stlPatchType(const QString &name) const;
+  /** The type of every patch there is, for colouring them: STL patches as set, the
+   *  block's sides by name, and the rest of the mesh's by its boundary file, with
+   *  "inlet" and "outlet" from the name where that says "patch". */
+  Q_INVOKABLE QVariantMap patchTypes() const;
   /** Names parts of an STL as one patch, saves that in the project, and rewrites the
    *  STL in constant/triSurface. Everything no patch has becomes one more patch, the
    *  rest, so the surface stays closed. Parts in another patch move to this one, and

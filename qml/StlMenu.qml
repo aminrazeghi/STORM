@@ -5,7 +5,7 @@ import AppConfig
 import MeshWorkflow
 import "."
 
-// What the ⋮ button on an STL's row in the Geometry tab offers
+// What the ⋮ button on an STL's row in the project tree offers
 Item {
     id: root
 
@@ -14,6 +14,8 @@ Item {
     property int row: -1
     readonly property string stlId: row >= 0 && row < actorModel.count ? actorModel.get(row).actorId : ""
     property bool stlVisible: true
+    // Splitting has its own section in the Geometry tab
+    signal splitRequested(string id)
 
     function openFor(index, button) {
         row = index
@@ -49,7 +51,7 @@ Item {
         MenuItem { text: qsTr("Scale…"); onTriggered: editDialog.start("scale", root.stlId) }
         MenuItem { text: qsTr("Translate…"); onTriggered: editDialog.start("translate", root.stlId) }
         MenuItem { text: qsTr("Rotate…"); onTriggered: editDialog.start("rotate", root.stlId) }
-        MenuItem { text: qsTr("Split by Angle…"); onTriggered: editDialog.start("split", root.stlId) }
+        MenuItem { text: qsTr("Split by Angle…"); onTriggered: root.splitRequested(root.stlId) }
         MenuItem { text: qsTr("Rename…"); onTriggered: editDialog.start("rename", root.stlId) }
         MenuItem { text: qsTr("Check"); onTriggered: MeshWorkflow.checkStl(root.stlId) }
         MenuSeparator {}

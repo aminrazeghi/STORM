@@ -147,7 +147,20 @@ ColumnLayout {
                             { title: qsTr("Max"), kind: "max", integer: false }
                         ]
                     }
+                    SectionTitle { title: qsTr("Cell counts"); Layout.topMargin: 6 }
+                    DomainTable {
+                        Layout.fillWidth: true
+                        enabled: root.hasDomain
+                        domain: root.domain
+                        fields: [{ title: qsTr("Divisions"), kind: "cells", integer: true }]
+                    }
                     AdvancedSection {
+                        DomainTable {
+                            Layout.fillWidth: true
+                            enabled: root.hasDomain
+                            domain: root.domain
+                            fields: [{ title: qsTr("Grading"), kind: "grading", integer: false }]
+                        }
                         RowLayout {
                             Layout.fillWidth: true
                             Label { text: qsTr("Autosize margin"); font.pixelSize: 11; color: Style.textColor; Layout.fillWidth: true }
@@ -165,26 +178,6 @@ ColumnLayout {
                                 currentIndex: percents.indexOf(MeshWorkflow.autosizePercent)
                                 onActivated: function(index) { MeshWorkflow.autosizePercent = percents[index] }
                             }
-                        }
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: root.showsHex && root.tool === "cells"
-                    spacing: 6
-                    SectionTitle { title: qsTr("Cell counts") }
-                    DomainTable {
-                        Layout.fillWidth: true
-                        enabled: root.hasDomain
-                        domain: root.domain
-                        fields: [{ title: qsTr("Divisions"), kind: "cells", integer: true }]
-                    }
-                    AdvancedSection {
-                        DomainTable {
-                            Layout.fillWidth: true
-                            enabled: root.hasDomain
-                            domain: root.domain
-                            fields: [{ title: qsTr("Grading"), kind: "grading", integer: false }]
                         }
                     }
                 }
@@ -220,37 +213,18 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.showsQuality
                     spacing: 6
-                    SectionTitle { title: qsTr("Mesh quality") }
                     Label {
                         Layout.fillWidth: true
                         visible: root.report.complete !== true
                         wrapMode: Text.Wrap
                         font.pixelSize: 11
                         color: Style.textColor
-                        text: MeshWorkflow.hasMesh ? qsTr("Run Check to see this mesh's quality.") : qsTr("No mesh yet.")
+                        text: MeshWorkflow.busy ? qsTr("Working…") : MeshWorkflow.hasMesh ? qsTr("Run Check to see this mesh's quality.") : qsTr("No mesh yet.")
                     }
-                    Label {
+                    MeshQualityReport {
                         Layout.fillWidth: true
                         visible: root.report.complete === true
-                        wrapMode: Text.Wrap
-                        font.pixelSize: 11
-                        font.bold: true
-                        color: root.report.ok ? Style.successColor : Style.errorColor
-                        text: root.report.ok ? qsTr("checkMesh: mesh OK")
-                                             : qsTr("checkMesh: %1 failed check(s)").arg(root.report.failedChecks)
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: root.report.complete === true
-                        wrapMode: Text.Wrap
-                        font.pixelSize: 11
-                        color: Style.textColor
-                        text: visible ? qsTr("Cells: %1\nFaces: %2\nPoints: %3\nBounds: %4\nMax aspect ratio: %5\nNon-orthogonality: max %6, average %7\nMax skewness: %8")
-                                        .arg(root.report.cells).arg(root.report.faces).arg(root.report.points)
-                                        .arg(root.report.boundingBox).arg(root.report.maxAspectRatio)
-                                        .arg(root.report.maxNonOrthogonality).arg(root.report.averageNonOrthogonality)
-                                        .arg(root.report.maxSkewness)
-                                      : ""
+                        report: root.report
                     }
                 }
 

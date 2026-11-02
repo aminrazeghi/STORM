@@ -13,7 +13,6 @@ FloatingPanel {
     property string currentTool: ""
     property bool meshImported: false
     property bool stlChosen: false
-    property bool partsSelected: false
     property bool searchEnabled: true
     signal tabSelected(string tab)
     signal toolSelected(string tab, string tool)
@@ -43,12 +42,13 @@ FloatingPanel {
             "geometry": [
                 { id: "import-stl", label: qsTr("Import STL"), icon: icon("tool-import"), action: true, enabled: true },
                 { id: "surfaces", label: qsTr("Surfaces"), icon: icon("tool-list"), enabled: true },
-                { id: "create-patch", label: qsTr("Create Patch"), icon: icon("tool-patch"), action: true, enabled: root.partsSelected && !MeshWorkflow.busy },
+                { id: "split", label: qsTr("Split by Angle"), icon: icon("tool-split"), enabled: true },
+                // Without a selection it shows where to make one
+                { id: "create-patch", label: qsTr("Create Patch"), icon: icon("tool-patch"), action: true, enabled: !MeshWorkflow.busy },
                 { id: "check-stl", label: qsTr("Inspect"), icon: icon("tool-inspect"), action: true, enabled: root.stlChosen && !MeshWorkflow.busy }
             ],
             "hexmesh": [
                 { id: "domain", label: qsTr("Box Domain"), icon: icon("tool-domain"), enabled: true },
-                { id: "cells", label: qsTr("Cell Counts"), icon: icon("tool-cells"), enabled: true },
                 { id: "sides", label: qsTr("Patches"), icon: icon("tool-sides"), enabled: true },
                 { id: "quality", label: qsTr("Mesh Quality"), icon: icon("tool-quality"), enabled: true }
             ].concat(meshActions("generate-block", MeshWorkflow.blockedReason)),

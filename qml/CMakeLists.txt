@@ -32,6 +32,8 @@ set(APP_QML_SOURCES
     qml/ErrorDialog.qml
     qml/PreferencesDialog.qml
     qml/SettingRow.qml
+    qml/ReportRow.qml
+    qml/MeshQualityReport.qml
     qml/ShortcutMenuItem.qml
     qml/StlPatchDialog.qml
     qml/StlPatchMenu.qml
