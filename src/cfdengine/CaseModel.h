@@ -1,8 +1,11 @@
 #ifndef CASEMODEL_H
 #define CASEMODEL_H
 
+#include "solvers/Region.h"
+
 #include <QJsonObject>
 #include <QMap>
+#include <QVariantMap>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -162,6 +165,12 @@ struct CaseModel {
 	QStringList geometry;
 	// By STL, under the file's base name
 	QMap<QString, QVector<StlPatch>> stlPatches;
+	// Always at least one: a normal case is one fluid region; conjugate heat transfer
+	// has fluid and solid ones. Saved under "physics".
+	QVector<Region> regions{Region()};
+	// The run's settings, each optional: "endTime", "deltaT", "writeInterval",
+	// "processors" (above 1 decomposes the case), and "initializeFlow" (potentialFoam first)
+	QVariantMap runControls;
 
 	// Only writes this model's keys, so obj keeps anything else it holds
 	void writeTo(QJsonObject &obj) const;

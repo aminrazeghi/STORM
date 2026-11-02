@@ -1,5 +1,8 @@
 #include "CaseWriter.h"
 
+#include "DictRenderer.h"
+#include "solvers/DictBuilder.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -62,6 +65,14 @@ bool writeCaseFile(const QString &caseDirectory, const QString &relativePath,
   if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size() || !file.commit()) {
     *error = QStringLiteral("Cannot write file: ") + path;
     return false;
+  }
+  return true;
+}
+
+bool writeDictionaries(const QString &caseDirectory, const DictBuilder &builder, QString *error) {
+  for (const QString &path : builder.paths()) {
+    if (!writeCaseFile(caseDirectory, path, renderFoamDictionary(*builder.find(path)), error))
+      return false;
   }
   return true;
 }

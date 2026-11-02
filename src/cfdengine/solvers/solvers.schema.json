@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "solvers.schema.json",
+  "title": "Ryujin solver registry",
+  "description": "Solvers are data: each names a family (the C++ class), the physics modules it composes, its tags per facet, and how each OpenFOAM fork runs it. SolverRegistry also checks that tags belong to their facet and module ids exist.",
+  "type": "object",
+  "required": ["version", "facets", "solvers"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "type": "string" },
+    "facets": { "type": "array", "items": { "$ref": "#/$defs/facet" } },
+    "solvers": { "type": "array", "items": { "$ref": "#/$defs/solver" } }
+  },
+  "$defs": {
+    "facet": {
+      "type": "object",
+      "required": ["id", "label", "type", "values"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "type": { "enum": ["single", "multi"] },
+        "values": { "type": "array", "items": { "type": "string" } },
+        "userFacing": { "type": "boolean", "description": "Whether the Physics panel shows it as a control" },
+        "narrows": { "type": "boolean", "description": "Whether choosing a value narrows the solvers; turbulence and rheology are options checked against the solver" }
+      }
+    },
+    "tags": {
+      "type": "object",
+      "description": "Facet id to the tags supported. A facet that does not apply is left out.",
+      "additionalProperties": { "type": "array", "items": { "type": "string" } }
+    },
+    "executable": {
+      "type": "object",
+      "required": ["cmd"],
+      "additionalProperties": false,
+      "properties": {
+        "cmd": { "type": "string" },
+        "args": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "moduleList": { "type": "array", "items": { "type": "string" } },
+    "solver": {
+      "type": "object",
+      "required": ["id", "displayName", "family", "modules", "tags", "executable", "role", "tier", "hidden"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "displayName": { "type": "string" },
+        "family": { "enum": ["segregated", "densityBased", "multiRegion", "solid", "init"] },
+        "algorithm": { "enum": ["simple", "piso", "pimple", "density-based"] },
+        "modules": { "$ref": "#/$defs/moduleList" },
+        "regionModules": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fluid": { "$ref": "#/$defs/moduleList" },
+            "solid": { "$ref": "#/$defs/moduleList" }
+          }
+        },
+        "tags": { "$ref": "#/$defs/tags" },
+        "limited": { "$ref": "#/$defs/tags", "description": "Tags shown only where IForkAdapter::supports(\"<id>:<facet>:<tag>\")" },
+        "executable": {
+          "type": "object",
+          "required": ["esi", "foundation"],
+          "additionalProperties": false,
+          "properties": {
+            "esi": { "$ref": "#/$defs/executable" },
+            "foundation": { "$ref": "#/$defs/executable" }
+          }
+        },
+        "role": { "enum": ["main", "init"] },
+        "tier": { "enum": [1, 2] },
+        "hidden": { "type": "boolean" }
+      }
+    }
+  }
+}

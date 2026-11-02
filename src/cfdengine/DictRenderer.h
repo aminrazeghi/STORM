@@ -2,6 +2,7 @@
 #define DICTRENDERER_H
 
 #include "CaseModel.h"
+#include "solvers/DictBuilder.h"
 
 #include <QByteArray>
 #include <QStringList>
@@ -30,5 +31,9 @@ QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domai
 QByteArray renderDefaultControlDict(const QString &solver);
 QByteArray renderDefaultFvSchemes();
 QByteArray renderDefaultFvSolution();
+
+// One file of a DictBuilder, with its FoamFile header: entries aligned as OpenFOAM's
+// own files are, and a blank line around each top-level sub-dictionary
+QByteArray renderFoamDictionary(const DictFile &file);
 
 #endif // !DICTRENDERER_H

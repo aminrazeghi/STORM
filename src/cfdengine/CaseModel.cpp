@@ -319,6 +319,11 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 		obj.remove(QStringLiteral("stlPatches"));
 	else
 		obj[QStringLiteral("stlPatches")] = patchesByStl;
+	QJsonArray regionArray;
+	for (const Region &region : regions)
+		regionArray.append(region.toJson());
+	obj[QStringLiteral("physics")] = QJsonObject{{QStringLiteral("regions"), regionArray},
+	                                             {QStringLiteral("controls"), QJsonObject::fromVariantMap(runControls)}};
 }
 
 CaseModel CaseModel::fromJson(const QJsonObject &obj) {
@@ -350,6 +355,15 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 			model.stlPatches[it.key()].append(patch);
 		}
 	}
+	// Projects from before physics settings have the one fluid region
+	const QJsonObject physics = obj[QStringLiteral("physics")].toObject();
+	const QJsonArray regionArray = physics[QStringLiteral("regions")].toArray();
+	if (!regionArray.isEmpty()) {
+		model.regions.clear();
+		for (const QJsonValue &region : regionArray)
+			model.regions.append(Region::fromJson(region.toObject()));
+	}
+	model.runControls = physics[QStringLiteral("controls")].toObject().toVariantMap();
 	return model;
 }
 

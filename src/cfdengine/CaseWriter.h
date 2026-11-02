@@ -21,4 +21,10 @@ QString overwriteConflict(const QString &caseDirectory, const QString &relativeP
 bool writeCaseFile(const QString &caseDirectory, const QString &relativePath,
                    const QByteArray &contents, QString *error);
 
+class DictBuilder;
+
+/** Writes every file of a generated case, rendered by renderFoamDictionary. Stops at
+ *  the first failure, returning false and setting error. */
+bool writeDictionaries(const QString &caseDirectory, const DictBuilder &builder, QString *error);
+
 #endif // !CASEWRITER_H

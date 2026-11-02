@@ -141,6 +141,13 @@ if(WIN32)
     set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT appRyujin)
 endif()
 
+# The solver registry, read by SolverRegistry
+qt_add_resources(appRyujin "solvers"
+    PREFIX "/ryujin/solvers"
+    BASE src/cfdengine/solvers
+    FILES src/cfdengine/solvers/solvers.json
+)
+
 target_link_libraries(appRyujin
     PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick
     PRIVATE ${VTK_LIBRARIES}

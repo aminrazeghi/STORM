@@ -1,7 +1,7 @@
 #include "ProjectManager.h"
 #include "ConfigManager.h"
 #include "Logger.h"
-#include "cfdengine/FoamVariant.h"
+#include "cfdengine/solvers/ForkAdapter.h"
 
 #include <QDir>
 #include <QFile>

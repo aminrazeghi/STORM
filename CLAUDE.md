@@ -57,7 +57,8 @@ ctest --preset localvtk
 ```
 qml/            QML UI (QML module "Ryujin"); sources listed in qml/CMakeLists.txt
 src/            C++ backend; sources listed in src/CMakeLists.txt (Application and main in the root CMakeLists.txt)
-src/cfdengine/  FoamEnvironment, FoamVariant, FoamJobRunner, CaseModel, DictRenderer, CaseWriter, CheckMeshReport, SurfaceCheckReport, StlFile, MeshWorkflow
+src/cfdengine/  FoamEnvironment, FoamJobRunner, CaseModel, DictRenderer, CaseWriter, CheckMeshReport, SurfaceCheckReport, StlFile, MeshWorkflow
+src/cfdengine/solvers/  Fork adapters, solver registry (solvers.json), solver families, and physics modules (modules/)
 tests/          One *Test.cpp per class, plus FakeFoamInstall.h, compiled against the src/ classes directly
 third-party/    inja submodule
 icons/          Assets bundled through qt_add_qml_module
@@ -142,6 +143,7 @@ Owns the active `.foam` metadata file and knows where the OpenFOAM case is. It k
   "generatedFiles": { "system/blockMeshDict": "<sha256>" },
   "geometry": [ "geometry/part.stl" ],
   "stlPatches": { "part": [ { "name": "mainInlet", "type": "inlet", "parts": ["part4", "part17"] } ] },
+  "physics": { "regions": [ { "name": "region0", "type": "fluid", "values": { "turbulence.model": "kOmegaSST" }, "patches": [ { "name": "inlet", "type": "inlet" } ] } ], "controls": { "endTime": 2000 } },
   "created": "2026-06-27T10:00:00Z",
   "modified": "2026-06-27T10:05:00Z"
 }
@@ -184,9 +186,12 @@ The constructor sets up the environment once. Linux: it takes an `etc/bashrc` pa
 - `start(process, command)` calls `setProcessEnvironment` on the `QProcess` and starts the program directly; `processors > 1` uses `mpirun --oversubscribe -np N`, or `mpiexec -n N` on Windows. The caller adds `-parallel` and sets the working directory.
 - `found()` and `error()` report failures. `variant()`, `version()`, `foamEtcPath()`, and `foamAppBin()` read the captured variables. `programPath(name)` resolves a program. `supportForFoamRun()` and `supportForMultiRun()` check for those programs.
 
-### FoamVariant (`src/cfdengine/FoamVariant.h/cpp`)
+### Fork adapters (`src/cfdengine/solvers/ForkAdapter.h/cpp`)
 
-`IFoamVariant::create(variant)` is the adapter for distribution differences. So far it answers only `unsupportedReason()` and `requiredPrograms()`: ESI needs `blockMesh`, `snappyHexMesh`, `surfaceFeatureExtract`, `surfaceCheck`, `surfaceTransformPoints`, `surfacePatch`, `decomposePar`, `reconstructParMesh`, `checkMesh`, and `simpleFoam`, and it names the feature utility and its dictionary; Foundation and unknown releases are unsupported. Add dictionary and utility names here in later phases. `foamInstallationProblem(environment)` separates broken, unsupported, and incomplete installs in its message, and refuses an install in a path `foamPathProblem` rejects: OpenFOAM cannot read paths with spaces or non-ASCII characters. `newProject` and `FoamJobRunner::run` check the case path the same way.
+`IForkAdapter::create(variant, version)` is the one place that knows how OpenFOAM distributions differ; nothing else branches on the fork. `EsiAdapter` and `FoundationAdapter` (Foundation 11 onward, where `foamRun` with a solver module replaces the application solvers) answer:
+
+- **For solvers**: `solverCommand(definition)` (solvers.json's `executable` entry for `forkKey()`), `applicationEntries` (`application simpleFoam;`, or `application foamRun; solver incompressibleFluid;`), `name(ForkName)` for dictionary files and keywords (`turbulenceProperties`/`momentumTransport`, `RASModel`/`model`, ...), `algorithmDict` (ESI's `icoFoam` and `pisoFoam` read `PISO`; Foundation runs them as `PIMPLE`), `bcName`, and `supports(feature)` for version-dependent features and solvers.json's ◐ tags (`"<solverId>:<facet>:<tag>"`). Each name cites the tutorial it was checked against (ESI v2606, Foundation 12); `TODO(verify)` marks the rest.
+- **For the installation**, as before: `unsupportedReason()` and `requiredPrograms()`: ESI needs `blockMesh`, `snappyHexMesh`, `surfaceFeatureExtract`, `surfaceCheck`, `surfaceTransformPoints`, `surfacePatch`, `decomposePar`, `reconstructParMesh`, `checkMesh`, and `simpleFoam`, and it names the feature utility and its dictionary. Foundation and unknown releases are still unsupported for running Ryujin, as meshing uses ESI's utilities; the Foundation adapter serves case generation and its tests. `foamInstallationProblem(environment)` separates broken, unsupported, and incomplete installs in its message, and refuses an install in a path `foamPathProblem` rejects: OpenFOAM cannot read paths with spaces or non-ASCII characters. `newProject` and `FoamJobRunner::run` check the case path the same way.
 
 ### FoamJobRunner (`src/cfdengine/FoamJobRunner.h/cpp`)
 
@@ -266,6 +271,17 @@ The Background Mesh tab's block is the background mesh, and every STL listed in 
 - **Display**: when a snappy mesh arrives (`snappyFinished`, and on reopening one) the geometry is hidden and the mesh style becomes solid, so the outer patches hide what is inside until they are hidden or the style is changed (`shaded` in code). A step's mesh keeps the current style. Deleting a mesh puts back see-through. The geometry comes back when a mesh leaves the scene or an STL is imported. `meshViews` lists what can be shown (Block, Castellated, Snapped, Layers, Snappy, or Imported), and `showMeshView` loads it.
 - **Not reported**: whether layers were actually added, which is in the log's table only.
 
+### Solvers (`src/cfdengine/solvers/`)
+
+**A solver is data, not a class.** `solvers.json` (bundled at `:/ryujin/solvers/solvers.json`, described by `solvers.schema.json`) lists the 18 tier-1 and tier-2 solvers of `solver-tags.md`, which is the source of truth for their tags. Each entry names a family, the physics modules it composes, its tags per facet (always arrays; a facet that does not apply is left out), ◐ tags in `limited`, and how each fork runs it. Don't add C++ classes for individual solvers.
+
+- **`SolverRegistry`** loads and checks the file, reporting every error (unknown modules, tags, families, missing executables), and creates an `ISolver` for a definition and an `IForkAdapter`. Its facet queries, `matchingSolvers`, `availableTagValues`, and `resolveSolver`, are `Q_INVOKABLE` for the Physics panel, which does not exist yet; the registry is not registered with QML. Turbulence and rheology do not narrow the choice (`narrows: false`); a solver without a facet matches no choice in it; hidden (`icoFoam`, `pisoFoam`) and init (`potentialFoam`) solvers are left out unless asked for; ◐ tags count only where `setForkAdapter`'s adapter supports them.
+- **Families** (`SolverBase`, `SolverFamilies.h`): `SolverBase` takes the union of its modules' fields (less what one replaces, as VoF replaces `p`), boundary-condition types, sections, and checks, including that the chosen turbulence and viscosity models are among the solver's tags; it writes `controlDict`, `decomposeParDict` above one process, and the skeleton of `fvSchemes` and `fvSolution`, and builds the run pipeline: `potentialFoam` if `initializeFlow`, module pre-steps (`setFields`), `decomposePar`, the solver, `reconstructPar`. `SegregatedSolver` writes SIMPLE (consistent, residual control, relaxation) or PISO/PIMPLE (Final solvers, `adjustTimeStep`), and a pressure reference when no outlet fixes p. `DensityBasedSolver` writes `fluxScheme`; `MultiRegionSolver` adds `splitMeshRegions` and coupled temperature conditions; `SolidSolver` and `InitSolver` write their own blocks.
+- **Modules** (`IPhysicsModule`, `modules/`, created by `ModuleFactory`): `incompressibleFlow` (U, p, nu), `turbulence` (laminar, kEpsilon, kOmegaSST, SpalartAllmaras, Smagorinsky, with their fields and wall functions), and `rheology` (Newtonian) generate their files. `compressibleFlow`, `energy`, `gravity`, `vof`, `solidEnergy`, `driftFlux`, and `multiphaseEuler` know their fields and boundary conditions but return a "not implemented yet" error from `contribute`, as do non-Newtonian models and multi-region numerics.
+- **Generating**: `generate(model, builder)` validates, then fills a `DictBuilder` (files of nested entries that families and modules contribute to); any error leaves it empty, so nothing partial is written. `renderFoamDictionary` (`DictRenderer`) renders a file, and `writeDictionaries` (`CaseWriter`) writes them all; neither checks hashes yet, and nothing in the UI calls them. Default boundary conditions come from each `BoundaryPatch`'s type in the `Region`.
+- **`CaseModel`** holds `regions`, at least one (`Region`: name, fluid or solid, module settings as `"<module>.<setting>"`, patches with types), and `runControls` (`endTime`, `deltaT`, `writeInterval`, `maxCo`, `processors`, `initializeFlow`), saved under `physics` in the `.foam` file. Solvers and modules hold no case state.
+- **Only `simpleFoam` is complete**: on ESI and Foundation, single region, laminar or RANS, its case matches the structure of each fork's pitzDaily tutorial, and `blockMesh` plus `simpleFoam` run on it (`SolverRegistryInstallTest`).
+
 ### Logger (`src/Logger.h/cpp`)
 
 `Logger::info/warning/error(message)` emits formatted lines that `Application.cpp` connects to `ShellRunner::appendLog`, so they appear in the Console. It is safe from any thread, including VTK lambdas. Use it for user-relevant events such as project and import activity. Messages logged before QML first creates `ShellRunner` are lost.
@@ -301,7 +317,7 @@ Packages ship Qt, VTK, the OpenFOAM programs in `OPENFOAM_PROGRAMS` / `$OpenFoam
 
 ### Tests
 
-Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary installation with a real `bashrc` and real scripts, for tests of `FoamEnvironment`, `FoamVariant`, `FoamJobRunner`, and `ConfigManager`. `ProjectManagerTest.cpp` and `MeshWorkflowTest.cpp` use real files. The `*InstallTest` tests, which run the real `blockMesh` and `checkMesh`, are skipped unless `RYUJIN_TEST_BASHRC` points at an installed OpenFOAM's `etc/bashrc`. QML, `VtkViewport`, and `ReadSTL` have no automated tests.
+Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary installation with a real `bashrc` and real scripts, for tests of `FoamEnvironment`, the fork adapters, `FoamJobRunner`, and `ConfigManager`. `ProjectManagerTest.cpp` and `MeshWorkflowTest.cpp` use real files. The `*InstallTest` tests, which run the real `blockMesh` and `checkMesh`, are skipped unless `RYUJIN_TEST_BASHRC` points at an installed OpenFOAM's `etc/bashrc`; the Foundation one also needs `RYUJIN_TEST_FOUNDATION_BASHRC` (11 or later). `SolverRegistryTest.cpp` checks `solvers.json` against its schema (`tests/JsonSchemaCheck.h`, a subset of JSON Schema) and the tag tables. QML, `VtkViewport`, and `ReadSTL` have no automated tests.
 
 ## Status
 
@@ -328,6 +344,7 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 ### Stubbed or incomplete
 
 - **Solver selection**: `WelcomeScreen` always passes `simpleFoam`.
+- **Solver cases**: `SolverRegistry` and the families and modules exist without any UI. Only `simpleFoam` generates a complete case (ESI and Foundation, laminar or RANS, Newtonian), verified by running it; other solvers stop at "not implemented yet". Generated solver files are not hash-protected, and meshing's placeholder `controlDict`, `fvSchemes`, and `fvSolution` are not replaced.
 - **Meshing**: the `checkMesh` report is not saved. `Check` does not say when the mesh on disk is older than the settings shown.
 - **Older projects**: `.foam` files without `caseDirectory` have no way to get a case.
 - **Tabs**: only Geometry, Background Mesh, and Meshing have content. Physics, Boundary Conditions, Numerics, Run, and Results are disabled.
@@ -343,7 +360,7 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 
 ### Not implemented
 
-Solver dictionary generation, case import, the full simulation domain model, physics, boundary-condition, and numerics configuration, validation beyond the OpenFOAM path check, running a solver on a case from the UI, residual or other solver monitoring, and results visualization.
+Solver dictionary generation beyond `simpleFoam` (and any of it from the UI), case import, the full simulation domain model, physics, boundary-condition, and numerics configuration, validation beyond the OpenFOAM path check, running a solver on a case from the UI, residual or other solver monitoring, and results visualization.
 
 ### Known issues
 
@@ -392,7 +409,7 @@ The first product milestone is the `simpleFoam` workflow in the [Development pla
 
 ### Existing sketches
 
-The `README.md` TODO list names early ideas: `FoamEnvironment`, `IFoamVariant`, `DictRenderer`, `CaseParams`, `ISolverPlugin`, `CaseManager`, `ToolchainManager`. `FoamEnvironment` and `DictRenderer` are implemented. Treat these names as starting points, and reconcile `ISolverPlugin` with the declarative registry before building on it.
+The `README.md` TODO list names early ideas: `FoamEnvironment`, `IFoamVariant` (now `IForkAdapter`), `DictRenderer`, `CaseParams`, `ISolverPlugin`, `CaseManager`, `ToolchainManager`. `FoamEnvironment`, `IForkAdapter`, and `DictRenderer` are implemented. `ISolverPlugin` is reserved for adding solver families and physics modules, never built-in solvers, which are data in `solvers.json`.
 
 ## Intended case-management architecture
 
@@ -419,13 +436,14 @@ Ryujin's JSON `.foam` file must stay outside the case directory. Store the case 
 | Component | Responsibility | State |
 |---|---|---|
 | `FoamEnvironment` | Installation, environment, program paths | Exists |
-| `IFoamVariant` | Distribution and version differences: file names, utility names, keywords | Exists, minimal; extend per phase |
+| `IForkAdapter` | Distribution and version differences: file names, utility names, keywords | Exists; ESI and Foundation 11+ |
+| `SolverRegistry`, families, physics modules | Solvers from `solvers.json`, composed of modules | Exist; only `simpleFoam` generates a complete case |
 | `CaseModel` | Typed state: domain, geometry, mesh settings, fluid, turbulence, patches, numerics | Exists, minimal; extend per phase |
 | `FoamJobRunner` | Run steps in a case: state, working directory, cancellation, log file | Exists; runs one step, and `MeshWorkflow` queues them |
 | `ProjectManager` | Load and save metadata, including `CaseModel` | Exists; extend |
 | `VtkViewport` | Mesh, patch, and field display | Exists; extend |
 | `CaseValidator` | Errors, warnings, and information for a `CaseModel` | Planned |
-| `DictRenderer` / `CaseWriter` | Render dictionaries from inja templates and write them safely | Exist for `blockMeshDict`; extend per phase |
+| `DictRenderer` / `CaseWriter` | Render dictionaries from inja templates or a `DictBuilder`, and write them safely | Exist for meshing and the solver slice; hash protection of solver files is still to come |
 | `MeshWorkflow` | The steps from an STL to a checked mesh | Exists for `blockMesh` and `snappyHexMesh`; extend through Phase 2 |
 | `SolverLogParser` | Turn solver output into iterations, residuals, and errors | Planned |
 
@@ -433,7 +451,7 @@ Ryujin's JSON `.foam` file must stay outside the case directory. Store the case 
 
 ### Decisions for the plan
 
-- **First target is OpenCFD/ESI OpenFOAM (`vNNNN`)**, tested on the local v2306 and v2606 installs, and enforced by `IFoamVariant`. They provide `simpleFoam`, `surfaceFeatureExtract`, and `constant/transportProperties` plus `turbulenceProperties`.
+- **First target is OpenCFD/ESI OpenFOAM (`vNNNN`)**, tested on the local v2306 and v2606 installs, and enforced by `IForkAdapter`. They provide `simpleFoam`, `surfaceFeatureExtract`, and `constant/transportProperties` plus `turbulenceProperties`.
 - **Foundation releases are not interchangeable.** OpenFOAM 12 has no `simpleFoam`: it uses `foamRun` with the `incompressibleFluid` solver module, `surfaceFeatures`, and `constant/physicalProperties` plus `momentumTransport`. Until an adapter exists, these installs are reported as unsupported.
 - **Results use `vtkOpenFOAMReader`.** It is in VTK's `IOGeometry` module, which is already a dependency, so no conversion step is needed. Mesh display was verified on a mesh from v2606 only; the v2306 and v2606 installation tests do not use VTK.
 - **Generated-file safety**: record a hash of each generated file. Regenerating a file whose hash no longer matches must ask for confirmation and show what would change. `CaseWriter` does this.
@@ -491,6 +509,8 @@ Start with a constrained workflow and safe defaults. Do not expose every `snappy
 
 ### Phase 3 — simpleFoam case configuration
 
+**State:** the solver registry, families, modules, and fork adapters exist, as described under [Solvers](#solvers-srccfdenginesolvers), and generate a `simpleFoam` case that runs on ESI v2606 and Foundation 12. Still open: the Physics and boundary-condition UI, writing into the project's case with hash protection, and validation of field coverage against the mesh's real patches.
+
 **Scope:**
 - Generate `0/U`, `0/p`, and turbulence fields when required.
 - Replace the placeholder `controlDict`, `fvSchemes`, and `fvSolution` from Phase 1, with the same protection for edits as `blockMeshDict`.
@@ -500,7 +520,7 @@ Start with a constrained workflow and safe defaults. Do not expose every `snappy
 - Generate `system/controlDict`, `fvSchemes`, and `fvSolution` with sensible steady SIMPLE defaults.
 - Validate field coverage, patch names, turbulence compatibility, and required entries. This includes a pressure reference for closed domains such as Case A.
 - Let experts inspect generated dictionaries, without silently discarding their edits.
-- Keep distribution and version differences in `IFoamVariant`.
+- Keep distribution and version differences in `IForkAdapter`.
 
 **Acceptance:** Ryujin generates a complete, valid `simpleFoam` case for a supported flow problem, and that case runs from a terminal without Ryujin.
 

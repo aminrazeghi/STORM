@@ -1,6 +1,6 @@
 #include "FoamJobRunner.h"
 
-#include "FoamVariant.h"
+#include "solvers/ForkAdapter.h"
 
 #include <QDateTime>
 #include <QDir>

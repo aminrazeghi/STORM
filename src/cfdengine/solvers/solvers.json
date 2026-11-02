@@ -1,0 +1,1225 @@
+{
+  "$schema": "./solvers.schema.json",
+  "version": "1.0",
+  "facets": [
+    {
+      "id": "domain",
+      "label": "Domain",
+      "type": "single",
+      "values": [
+        "fluid",
+        "solid"
+      ],
+      "userFacing": true,
+      "narrows": true
+    },
+    {
+      "id": "compressibility",
+      "label": "Compressibility",
+      "type": "single",
+      "values": [
+        "incompressible",
+        "compressible"
+      ],
+      "userFacing": true,
+      "narrows": true
+    },
+    {
+      "id": "speed",
+      "label": "Speed regime",
+      "type": "multi",
+      "values": [
+        "low-mach",
+        "subsonic",
+        "transonic",
+        "supersonic"
+      ],
+      "userFacing": true,
+      "narrows": true
+    },
+    {
+      "id": "time",
+      "label": "Time",
+      "type": "single",
+      "values": [
+        "steady",
+        "transient"
+      ],
+      "userFacing": true,
+      "narrows": true
+    },
+    {
+      "id": "phases",
+      "label": "Phases",
+      "type": "single",
+      "values": [
+        "single-phase",
+        "vof",
+        "vof-multi",
+        "drift-flux",
+        "euler-euler"
+      ],
+      "userFacing": true,
+      "narrows": true
+    },
+    {
+      "id": "energy",
+      "label": "Energy",
+      "type": "single",
+      "values": [
+        "isothermal",
+        "heat-transfer"
+      ],
+      "userFacing": true,
+      "narrows": true
+    },
+    {
+      "id": "gravity",
+      "label": "Gravity",
+      "type": "single",
+      "values": [
+        "no-gravity",
+        "buoyant"
+      ],
+      "userFacing": true,
+      "narrows": true
+    },
+    {
+      "id": "turbulence",
+      "label": "Turbulence",
+      "type": "multi",
+      "values": [
+        "laminar",
+        "rans",
+        "les"
+      ],
+      "narrows": false,
+      "userFacing": true
+    },
+    {
+      "id": "rheology",
+      "label": "Rheology",
+      "type": "multi",
+      "values": [
+        "newtonian",
+        "non-newtonian"
+      ],
+      "narrows": false,
+      "userFacing": true
+    },
+    {
+      "id": "regions",
+      "label": "Regions",
+      "type": "single",
+      "values": [
+        "single-region",
+        "multi-region"
+      ],
+      "userFacing": true,
+      "narrows": true
+    },
+    {
+      "id": "algorithm",
+      "label": "Algorithm",
+      "type": "single",
+      "values": [
+        "simple",
+        "piso",
+        "pimple",
+        "density-based"
+      ],
+      "userFacing": false,
+      "narrows": false
+    },
+    {
+      "id": "role",
+      "label": "Role",
+      "type": "single",
+      "values": [
+        "main",
+        "init"
+      ],
+      "userFacing": false,
+      "narrows": false
+    },
+    {
+      "id": "tier",
+      "label": "Tier",
+      "type": "single",
+      "values": [
+        "tier-1",
+        "tier-2"
+      ],
+      "userFacing": false,
+      "narrows": false
+    }
+  ],
+  "solvers": [
+    {
+      "id": "icoFoam",
+      "displayName": "Transient laminar incompressible",
+      "family": "segregated",
+      "algorithm": "piso",
+      "modules": [
+        "incompressibleFlow",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "incompressible"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "isothermal"
+        ],
+        "gravity": [
+          "no-gravity"
+        ],
+        "turbulence": [
+          "laminar"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "icoFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "incompressibleFluid"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": true
+    },
+    {
+      "id": "simpleFoam",
+      "displayName": "Steady incompressible",
+      "family": "segregated",
+      "algorithm": "simple",
+      "modules": [
+        "incompressibleFlow",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "incompressible"
+        ],
+        "time": [
+          "steady"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "isothermal"
+        ],
+        "gravity": [
+          "no-gravity"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans"
+        ],
+        "rheology": [
+          "newtonian",
+          "non-newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "simpleFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "incompressibleFluid"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": false
+    },
+    {
+      "id": "pisoFoam",
+      "displayName": "Transient incompressible (PISO)",
+      "family": "segregated",
+      "algorithm": "piso",
+      "modules": [
+        "incompressibleFlow",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "incompressible"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "isothermal"
+        ],
+        "gravity": [
+          "no-gravity"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans",
+          "les"
+        ],
+        "rheology": [
+          "newtonian",
+          "non-newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "pisoFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "incompressibleFluid"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": true
+    },
+    {
+      "id": "pimpleFoam",
+      "displayName": "Transient incompressible",
+      "family": "segregated",
+      "algorithm": "pimple",
+      "modules": [
+        "incompressibleFlow",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "incompressible"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "isothermal"
+        ],
+        "gravity": [
+          "no-gravity"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans",
+          "les"
+        ],
+        "rheology": [
+          "newtonian",
+          "non-newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "pimpleFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "incompressibleFluid"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": false
+    },
+    {
+      "id": "buoyantSimpleFoam",
+      "displayName": "Steady buoyant (compressible, heat transfer)",
+      "family": "segregated",
+      "algorithm": "simple",
+      "modules": [
+        "compressibleFlow",
+        "energy",
+        "gravity",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "compressible"
+        ],
+        "speed": [
+          "low-mach"
+        ],
+        "time": [
+          "steady"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "heat-transfer"
+        ],
+        "gravity": [
+          "buoyant"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "limited": {
+        "rheology": [
+          "non-newtonian"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "buoyantSimpleFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "fluid"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": false
+    },
+    {
+      "id": "buoyantPimpleFoam",
+      "displayName": "Transient buoyant (compressible, heat transfer)",
+      "family": "segregated",
+      "algorithm": "pimple",
+      "modules": [
+        "compressibleFlow",
+        "energy",
+        "gravity",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "compressible"
+        ],
+        "speed": [
+          "low-mach"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "heat-transfer"
+        ],
+        "gravity": [
+          "buoyant"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans",
+          "les"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "limited": {
+        "rheology": [
+          "non-newtonian"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "buoyantPimpleFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "fluid"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": false
+    },
+    {
+      "id": "rhoSimpleFoam",
+      "displayName": "Steady compressible",
+      "family": "segregated",
+      "algorithm": "simple",
+      "modules": [
+        "compressibleFlow",
+        "energy",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "compressible"
+        ],
+        "speed": [
+          "subsonic",
+          "transonic"
+        ],
+        "time": [
+          "steady"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "heat-transfer"
+        ],
+        "gravity": [
+          "no-gravity"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "limited": {
+        "rheology": [
+          "non-newtonian"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "rhoSimpleFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "fluid"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": false
+    },
+    {
+      "id": "rhoPimpleFoam",
+      "displayName": "Transient compressible",
+      "family": "segregated",
+      "algorithm": "pimple",
+      "modules": [
+        "compressibleFlow",
+        "energy",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "compressible"
+        ],
+        "speed": [
+          "subsonic",
+          "transonic"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "heat-transfer"
+        ],
+        "gravity": [
+          "no-gravity"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans",
+          "les"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "limited": {
+        "rheology": [
+          "non-newtonian"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "rhoPimpleFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "fluid"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": false
+    },
+    {
+      "id": "chtMultiRegionSimpleFoam",
+      "displayName": "Steady conjugate heat transfer",
+      "family": "multiRegion",
+      "algorithm": "simple",
+      "modules": [],
+      "regionModules": {
+        "fluid": [
+          "compressibleFlow",
+          "energy",
+          "gravity",
+          "turbulence",
+          "rheology"
+        ],
+        "solid": [
+          "solidEnergy"
+        ]
+      },
+      "tags": {
+        "domain": [
+          "fluid",
+          "solid"
+        ],
+        "compressibility": [
+          "compressible"
+        ],
+        "speed": [
+          "low-mach"
+        ],
+        "time": [
+          "steady"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "heat-transfer"
+        ],
+        "gravity": [
+          "buoyant"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "multi-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "chtMultiRegionSimpleFoam"
+        },
+        "foundation": {
+          "cmd": "foamMultiRun"
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": false
+    },
+    {
+      "id": "chtMultiRegionFoam",
+      "displayName": "Transient conjugate heat transfer",
+      "family": "multiRegion",
+      "algorithm": "pimple",
+      "modules": [],
+      "regionModules": {
+        "fluid": [
+          "compressibleFlow",
+          "energy",
+          "gravity",
+          "turbulence",
+          "rheology"
+        ],
+        "solid": [
+          "solidEnergy"
+        ]
+      },
+      "tags": {
+        "domain": [
+          "fluid",
+          "solid"
+        ],
+        "compressibility": [
+          "compressible"
+        ],
+        "speed": [
+          "low-mach"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "heat-transfer"
+        ],
+        "gravity": [
+          "buoyant"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans",
+          "les"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "multi-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "chtMultiRegionFoam"
+        },
+        "foundation": {
+          "cmd": "foamMultiRun"
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": false
+    },
+    {
+      "id": "laplacianFoam",
+      "displayName": "Heat conduction in a solid",
+      "family": "solid",
+      "modules": [
+        "solidEnergy"
+      ],
+      "tags": {
+        "domain": [
+          "solid"
+        ],
+        "time": [
+          "transient"
+        ],
+        "energy": [
+          "heat-transfer"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "laplacianFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "solid"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 2,
+      "hidden": false
+    },
+    {
+      "id": "rhoCentralFoam",
+      "displayName": "Transient high-speed compressible (density-based)",
+      "family": "densityBased",
+      "algorithm": "density-based",
+      "modules": [
+        "compressibleFlow",
+        "energy",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "compressible"
+        ],
+        "speed": [
+          "transonic",
+          "supersonic"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "heat-transfer"
+        ],
+        "gravity": [
+          "no-gravity"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans",
+          "les"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "rhoCentralFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "shockFluid"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 2,
+      "hidden": false
+    },
+    {
+      "id": "interFoam",
+      "displayName": "Free surface, two phases (VoF)",
+      "family": "segregated",
+      "algorithm": "pimple",
+      "modules": [
+        "incompressibleFlow",
+        "vof",
+        "gravity",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "incompressible"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "vof"
+        ],
+        "energy": [
+          "isothermal"
+        ],
+        "gravity": [
+          "buoyant"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans",
+          "les"
+        ],
+        "rheology": [
+          "newtonian",
+          "non-newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "interFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "incompressibleVoF"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 1,
+      "hidden": false
+    },
+    {
+      "id": "multiphaseInterFoam",
+      "displayName": "Free surface, several phases (VoF)",
+      "family": "segregated",
+      "algorithm": "pimple",
+      "modules": [
+        "incompressibleFlow",
+        "vof",
+        "gravity",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "incompressible"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "vof-multi"
+        ],
+        "energy": [
+          "isothermal"
+        ],
+        "gravity": [
+          "buoyant"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans",
+          "les"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "limited": {
+        "rheology": [
+          "non-newtonian"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "multiphaseInterFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "incompressibleMultiphaseVoF"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 2,
+      "hidden": false
+    },
+    {
+      "id": "compressibleInterFoam",
+      "displayName": "Free surface with compressibility and heat transfer (VoF)",
+      "family": "segregated",
+      "algorithm": "pimple",
+      "modules": [
+        "compressibleFlow",
+        "vof",
+        "energy",
+        "gravity",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "compressible"
+        ],
+        "speed": [
+          "low-mach"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "vof"
+        ],
+        "energy": [
+          "heat-transfer"
+        ],
+        "gravity": [
+          "buoyant"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans",
+          "les"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "compressibleInterFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "compressibleVoF"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 2,
+      "hidden": false
+    },
+    {
+      "id": "driftFluxFoam",
+      "displayName": "Settling suspensions (drift flux)",
+      "family": "segregated",
+      "algorithm": "pimple",
+      "modules": [
+        "incompressibleFlow",
+        "driftFlux",
+        "gravity",
+        "turbulence",
+        "rheology"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "incompressible"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "drift-flux"
+        ],
+        "energy": [
+          "isothermal"
+        ],
+        "gravity": [
+          "buoyant"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans"
+        ],
+        "rheology": [
+          "non-newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "driftFluxFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "incompressibleDriftFlux"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 2,
+      "hidden": false
+    },
+    {
+      "id": "multiphaseEulerFoam",
+      "displayName": "Dispersed multiphase (Euler-Euler)",
+      "family": "segregated",
+      "algorithm": "pimple",
+      "modules": [
+        "multiphaseEuler",
+        "gravity",
+        "turbulence"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "compressible"
+        ],
+        "speed": [
+          "low-mach"
+        ],
+        "time": [
+          "transient"
+        ],
+        "phases": [
+          "euler-euler"
+        ],
+        "energy": [
+          "heat-transfer"
+        ],
+        "gravity": [
+          "buoyant"
+        ],
+        "turbulence": [
+          "laminar",
+          "rans",
+          "les"
+        ],
+        "rheology": [
+          "newtonian"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "multiphaseEulerFoam"
+        },
+        "foundation": {
+          "cmd": "foamRun",
+          "args": [
+            "-solver",
+            "multiphaseEuler"
+          ]
+        }
+      },
+      "role": "main",
+      "tier": 2,
+      "hidden": false
+    },
+    {
+      "id": "potentialFoam",
+      "displayName": "Initialize flow (potential flow)",
+      "family": "init",
+      "modules": [
+        "incompressibleFlow"
+      ],
+      "tags": {
+        "domain": [
+          "fluid"
+        ],
+        "compressibility": [
+          "incompressible"
+        ],
+        "phases": [
+          "single-phase"
+        ],
+        "energy": [
+          "isothermal"
+        ],
+        "gravity": [
+          "no-gravity"
+        ],
+        "regions": [
+          "single-region"
+        ]
+      },
+      "executable": {
+        "esi": {
+          "cmd": "potentialFoam"
+        },
+        "foundation": {
+          "cmd": "potentialFoam"
+        }
+      },
+      "role": "init",
+      "tier": 1,
+      "hidden": false
+    }
+  ]
+}

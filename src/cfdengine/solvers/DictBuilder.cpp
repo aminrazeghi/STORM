@@ -1,0 +1,87 @@
+#include "DictBuilder.h"
+
+DictNode &DictNode::set(const QString &key, const QString &value) {
+  if (Entry *entry = find(key)) {
+    entry->value = value;
+    entry->dict.reset();
+  } else {
+    m_entries.push_back({key, value, nullptr});
+  }
+  return *this;
+}
+
+DictNode &DictNode::set(const QString &key, double value) { return set(key, foamNumber(value)); }
+
+DictNode &DictNode::sub(const QString &key) {
+  Entry *entry = find(key);
+  if (!entry) {
+    m_entries.push_back({key, {}, nullptr});
+    entry = &m_entries.back();
+  }
+  if (!entry->dict) {
+    entry->value.clear();
+    entry->dict = std::make_unique<DictNode>();
+  }
+  return *entry->dict;
+}
+
+const DictNode *DictNode::child(const QString &key) const {
+  const Entry *entry = find(key);
+  return entry ? entry->dict.get() : nullptr;
+}
+
+QString DictNode::value(const QString &key) const {
+  const Entry *entry = find(key);
+  return entry && !entry->dict ? entry->value : QString();
+}
+
+bool DictNode::contains(const QString &key) const { return find(key) != nullptr; }
+
+QStringList DictNode::keys() const {
+  QStringList list;
+  for (const Entry &entry : m_entries)
+    list << entry.key;
+  return list;
+}
+
+DictNode::Entry *DictNode::find(const QString &key) {
+  for (Entry &entry : m_entries) {
+    if (entry.key == key)
+      return &entry;
+  }
+  return nullptr;
+}
+
+const DictNode::Entry *DictNode::find(const QString &key) const {
+  for (const Entry &entry : m_entries) {
+    if (entry.key == key)
+      return &entry;
+  }
+  return nullptr;
+}
+
+DictFile &DictBuilder::file(const QString &path, const QString &foamClass, const QString &location) {
+  auto it = m_files.find(path);
+  if (it == m_files.end()) {
+    DictFile file;
+    file.path = path;
+    file.foamClass = foamClass;
+    file.location = location;
+    it = m_files.emplace(path, std::move(file)).first;
+  }
+  return it->second;
+}
+
+const DictFile *DictBuilder::find(const QString &path) const {
+  const auto it = m_files.find(path);
+  return it == m_files.end() ? nullptr : &it->second;
+}
+
+QStringList DictBuilder::paths() const {
+  QStringList list;
+  for (const auto &[path, file] : m_files)
+    list << path;
+  return list;
+}
+
+QString foamNumber(double value) { return QString::number(value, 'g', 12); }

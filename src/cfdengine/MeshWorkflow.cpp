@@ -3,7 +3,7 @@
 #include "CaseWriter.h"
 #include "DictRenderer.h"
 #include "FoamJobRunner.h"
-#include "FoamVariant.h"
+#include "solvers/ForkAdapter.h"
 #include "ProjectManager.h"
 #include "StlFile.h"
 
@@ -1137,7 +1137,7 @@ bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
   const CaseModel &model = m_project->caseModel();
   const QStringList files = m_project->geometryFiles();
   const QStringList names = surfaceNames(files, model.blockMesh);
-  const auto variant = IFoamVariant::create(FoamEnvironment::Variant::Esi);
+  const auto variant = IForkAdapter::create(FoamEnvironment::Variant::Esi);
   QMap<QString, QVector<StlPatch>> patches;
   for (int i = 0; i < files.size(); ++i)
     patches[names[i]] = model.stlPatches.value(QFileInfo(files[i]).completeBaseName());
@@ -1227,7 +1227,7 @@ void MeshWorkflow::appendSnappyJobs(bool reconstruct, const QString &copyTo, con
   if (m_project->caseModel().snappy.extractFeatures) {
     Job features;
     features.step = Step::FeatureExtract;
-    features.program = IFoamVariant::create(FoamEnvironment::Variant::Esi)->featureExtractProgram();
+    features.program = IForkAdapter::create(FoamEnvironment::Variant::Esi)->featureExtractProgram();
     m_jobs.append(features);
   }
   if (parallel) {

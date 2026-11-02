@@ -1,6 +1,6 @@
 #include "ConfigManager.h"
 #include "cfdengine/FoamEnvironment.h"
-#include "cfdengine/FoamVariant.h"
+#include "cfdengine/solvers/ForkAdapter.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -191,7 +191,7 @@ QString ConfigManager::describeOpenFoam(const QString &path) const
 {
     const FoamEnvironment environment(path);
     QStringList lines{QStringLiteral("OpenFOAM v%1 at %2").arg(environment.version().toString(), environment.root())};
-    const QStringList programs = IFoamVariant::create(environment.variant())->requiredPrograms();
+    const QStringList programs = IForkAdapter::create(environment.variant())->requiredPrograms();
     for (const QString &program : programs)
         lines << environment.programPath(program);
     return lines.join(QLatin1Char('\n'));

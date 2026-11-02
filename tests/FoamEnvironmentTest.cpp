@@ -1,6 +1,6 @@
 #include "FakeFoamInstall.h"
 #include "cfdengine/FoamEnvironment.h"
-#include "cfdengine/FoamVariant.h"
+#include "cfdengine/solvers/ForkAdapter.h"
 
 #include <QProcess>
 
