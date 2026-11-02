@@ -319,7 +319,7 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 - Refinement levels and boundary layers for each patch, from Meshing's Patches section.
 - Selecting an STL's surfaces in the viewport and naming them as a patch, with a type from the name, written to `constant/triSurface`, saved in the project, and used by `snappyHexMesh`.
 - Importing an ASCII Fluent mesh in the Meshing tab, which disables the other mesh methods until it is removed.
-- Shortcuts: Ctrl+N, Ctrl+O, Ctrl+S, and Ctrl+I (import STL), shown in the File menu.
+- Shortcuts: Ctrl+N, Ctrl+O, Ctrl+S, and Ctrl+I (import STL), shown in the File menu, and Ctrl+K (search commands), shown in the search box.
 - VTK viewport: a dark view with a grid and origin axes, a tray for left-drag mode, fit, home, visual style, grid, and projection, picking highlight, animated camera presets, and an orientation gizmo.
 - Preferences: theme, shipped or installed OpenFOAM, install selection and validation (broken, incomplete, and unsupported are reported separately), ParaView path.
 - Linux packages (AppImage, tar.gz) with OpenFOAM and Open MPI. Windows packaging exists but is untested.

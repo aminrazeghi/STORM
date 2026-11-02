@@ -167,6 +167,7 @@ ApplicationWindow {
             meshImported: mainWindow.meshImported
             stlChosen: mainWindow.chosenItem.kind === "stl"
             partsSelected: workspaceArea.vtkViewport.selectedParts.length > 0
+            searchEnabled: !welcomeScreen.visible
             onTabSelected: function(tab) { mainWindow.showTab(tab) }
             onToolSelected: function(tab, tool) { mainWindow.showTool(tab, tool) }
             onActionTriggered: function(action) { mainWindow.runAction(action) }

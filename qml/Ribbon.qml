@@ -14,6 +14,7 @@ FloatingPanel {
     property bool meshImported: false
     property bool stlChosen: false
     property bool partsSelected: false
+    property bool searchEnabled: true
     signal tabSelected(string tab)
     signal toolSelected(string tab, string tool)
     signal actionTriggered(string action)
@@ -128,7 +129,8 @@ FloatingPanel {
             }
             Item { Layout.fillWidth: true }
             RibbonSearch {
-                Layout.preferredWidth: 170
+                Layout.preferredWidth: 190
+                shortcutEnabled: root.searchEnabled
                 commands: root.allCommands
                 onChosen: function(command) { root.trigger(command.tab, command) }
             }
