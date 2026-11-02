@@ -376,7 +376,8 @@ QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domai
 
 QByteArray renderDefaultControlDict(const QString &solver) {
   inja::json data;
-  data["solver"] = solver.toStdString();
+  // Before a solver is chosen: meshing's tools read controlDict but not this entry
+  data["solver"] = solver.isEmpty() ? std::string("simpleFoam") : solver.toStdString();
   return render("controlDict", kControlDict, data);
 }
 

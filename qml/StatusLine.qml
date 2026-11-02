@@ -26,7 +26,7 @@ RowLayout {
     }
     Text { text: " | "; color: Style.mutedText; font.pixelSize: 9 }
     Text {
-        text: qsTr("Solver: %1").arg(ProjectManager.hasProject ? ProjectManager.solver : "-")
+        text: qsTr("Solver: %1").arg(ProjectManager.hasProject && ProjectManager.solver !== "" ? ProjectManager.solver : "-")
         color: Style.mutedText
         font.pixelSize: 9
     }

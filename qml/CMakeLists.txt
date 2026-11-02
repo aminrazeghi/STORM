@@ -54,6 +54,14 @@ set(APP_QML_SOURCES
     qml/LocationKeys.qml
     qml/PropertiesPanel.qml
     qml/Style.qml
+    qml/PhysicsText.qml
+    qml/PhysicsPanel.qml
+    qml/SolverWizard.qml
+    qml/TagOption.qml
+    qml/SolverCard.qml
+    qml/SolverBrowser.qml
+    qml/SolverSetupPanel.qml
+    qml/ChipFlow.qml
     qml/TreeItem.qml
     qml/ViewGizmo.qml
     qml/WorkspaceArea.qml

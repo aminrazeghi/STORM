@@ -33,6 +33,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 set(QT_QML_GENERATE_QMLLS_INI ON)
 
 set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/PhysicsText.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 add_subdirectory(qml)
 add_subdirectory(src)
@@ -100,6 +101,16 @@ qt_add_qml_module(appRyujin
         icons/tool-cells.svg
         icons/tool-sides.svg
         icons/tool-split.svg
+        icons/tool-solver.svg
+        icons/tool-fluid.svg
+        icons/tool-turbulence.svg
+        icons/tool-viscosity.svg
+        icons/tool-energy.svg
+        icons/tool-gravity.svg
+        icons/tool-phases.svg
+        icons/tool-regions.svg
+        icons/tool-fields.svg
+        icons/tool-numerics.svg
         icons/tool-generate.svg
         icons/tool-delete.svg
         icons/tool-surface.svg

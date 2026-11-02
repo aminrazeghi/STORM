@@ -1,7 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import AppConfig
 import MeshWorkflow
+import PhysicsSetup
 import "."
 
 // The workflow's tabs, and the commands of the one showing. A section shows its settings
@@ -22,11 +24,12 @@ FloatingPanel {
         { id: "geometry", label: qsTr("Geometry"), enabled: true },
         { id: "hexmesh", label: qsTr("Background Mesh"), enabled: !root.meshImported },
         { id: "mesh", label: qsTr("Meshing"), enabled: true },
-        { id: "physics", label: qsTr("Physics"), enabled: false },
-        { id: "boundaries", label: qsTr("Boundary Conditions"), enabled: false },
-        { id: "numerics", label: qsTr("Numerics"), enabled: false },
-        { id: "run", label: qsTr("Run"), enabled: false },
-        { id: "results", label: qsTr("Results"), enabled: false }
+        { id: "physics", label: qsTr("Physics"), enabled: ProjectManager.hasCase, why: qsTr("Open a project first") },
+        // The solver decides what these hold
+        { id: "boundaries", label: qsTr("Boundary Conditions"), enabled: PhysicsSetup.hasSolver, why: qsTr("Choose a solver in the Physics tab first") },
+        { id: "numerics", label: qsTr("Numerics"), enabled: PhysicsSetup.hasSolver, why: qsTr("Choose a solver in the Physics tab first") },
+        { id: "run", label: qsTr("Run"), enabled: PhysicsSetup.hasSolver, why: qsTr("Choose a solver in the Physics tab first") },
+        { id: "results", label: qsTr("Results"), enabled: false, why: qsTr("Not available yet") }
     ]
     readonly property var tools: {
         const icon = function(name) { return "../icons/" + name + ".svg" }
@@ -38,7 +41,29 @@ FloatingPanel {
             ]
         }
         const snappy = !root.meshImported
+        // An input is there when the chosen solver has a module for it
+        const modules = PhysicsSetup.solverInfo.modules || []
+        const uses = function(ids) { return ids.some(function(id) { return modules.indexOf(id) >= 0 }) }
         return {
+            "physics": [
+                { id: "solver", label: qsTr("Solver"), icon: icon("tool-solver"), enabled: true },
+                { id: "fluid", label: qsTr("Fluid"), icon: icon("tool-fluid"), enabled: uses(["incompressibleFlow", "compressibleFlow"]) },
+                { id: "turbulence", label: qsTr("Turbulence"), icon: icon("tool-turbulence"), enabled: uses(["turbulence"]) },
+                { id: "rheology", label: qsTr("Viscosity"), icon: icon("tool-viscosity"), enabled: uses(["rheology"]) },
+                { id: "energy", label: qsTr("Energy"), icon: icon("tool-energy"), enabled: uses(["energy", "solidEnergy"]) },
+                { id: "gravity", label: qsTr("Gravity"), icon: icon("tool-gravity"), enabled: uses(["gravity"]) },
+                { id: "phases", label: qsTr("Phases"), icon: icon("tool-phases"), enabled: uses(["vof", "driftFlux", "multiphaseEuler"]) },
+                { id: "regions", label: qsTr("Regions"), icon: icon("tool-regions"), enabled: PhysicsSetup.solverInfo.family === "multiRegion" }
+            ],
+            "boundaries": [
+                { id: "fields", label: qsTr("Fields"), icon: icon("tool-fields"), enabled: true }
+            ],
+            "numerics": [
+                { id: "algorithm", label: qsTr("Algorithm"), icon: icon("tool-numerics"), enabled: true }
+            ],
+            "run": [
+                { id: "steps", label: qsTr("Run Steps"), icon: icon("tool-run"), enabled: true }
+            ],
             "geometry": [
                 { id: "import-stl", label: qsTr("Import STL"), icon: icon("tool-import"), action: true, enabled: true },
                 { id: "surfaces", label: qsTr("Surfaces"), icon: icon("tool-list"), enabled: true },
@@ -100,8 +125,8 @@ FloatingPanel {
                     Layout.preferredHeight: 25
                     radius: 4
                     color: selected ? Style.accentBackground : tabHover.hovered && modelData.enabled ? Style.hoverColor : "transparent"
-                    ToolTip.text: qsTr("Not available yet")
-                    ToolTip.visible: tabHover.hovered && !modelData.enabled && modelData.id !== "hexmesh"
+                    ToolTip.text: modelData.why || ""
+                    ToolTip.visible: tabHover.hovered && !modelData.enabled && modelData.why !== undefined
                     ToolTip.delay: 300
                     Text {
                         id: tabText

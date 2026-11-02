@@ -6,6 +6,7 @@ import AppConfig
 import "."
 
 import MeshWorkflow
+import PhysicsSetup
 import ReadSTL
 
 ApplicationWindow {
@@ -66,7 +67,8 @@ ApplicationWindow {
     }
 
     // Each tab comes back to the section last shown in it
-    property var lastTools: ({ "geometry": "surfaces", "hexmesh": "domain", "mesh": "surface" })
+    property var lastTools: ({ "geometry": "surfaces", "hexmesh": "domain", "mesh": "surface", "physics": "solver",
+                               "boundaries": "fields", "numerics": "algorithm", "run": "steps" })
     function showTool(tab, tool) {
         lastTools[tab] = tool
         propertiesPanel.currentTab = tab
@@ -364,6 +366,21 @@ ApplicationWindow {
             workspaceArea.vtkViewport.setGeometryVisible(true)
             workspaceArea.vtkViewport.setMeshStyle("transparent")
             mainWindow.hideGeometryWithMesh = MeshWorkflow.hasSnappyMesh
+        }
+    }
+
+    // A tab or input the new solver lacks goes back to choosing one
+    Connections {
+        target: PhysicsSetup
+        function onSolverChanged() {
+            Qt.callLater(function() {
+                const tab = propertiesPanel.currentTab
+                if (tab === "geometry" || tab === "hexmesh" || tab === "mesh")
+                    return
+                const tool = (ribbon.tools[tab] || []).find(function(entry) { return entry.id === propertiesPanel.currentTool })
+                if (!PhysicsSetup.hasSolver || (tool && !tool.enabled))
+                    mainWindow.showTool("physics", "solver")
+            })
         }
     }
 

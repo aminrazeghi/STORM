@@ -37,7 +37,18 @@ FloatingPanel {
         "layers": qsTr("Boundary Layers"),
         "patches": qsTr("Patches"),
         "run": qsTr("Processes"),
-        "import": qsTr("Import Mesh")
+        "import": qsTr("Import Mesh"),
+        "solver": qsTr("Solver"),
+        "fluid": qsTr("Fluid"),
+        "turbulence": qsTr("Turbulence"),
+        "rheology": qsTr("Viscosity"),
+        "energy": qsTr("Energy"),
+        "gravity": qsTr("Gravity"),
+        "phases": qsTr("Phases"),
+        "regions": qsTr("Regions"),
+        "fields": qsTr("Fields"),
+        "algorithm": qsTr("Algorithm"),
+        "steps": qsTr("Run Steps")
     })
 
     ListModel { id: actorModel }
@@ -133,6 +144,18 @@ FloatingPanel {
             tool: root.currentTool
             onCreatePatchRequested: root.createPatchRequested()
             onStlEditRequested: function(kind, id) { root.stlEditRequested(kind, id) }
+        }
+        PhysicsPanel {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.currentTab === "physics"
+            tool: root.currentTool
+        }
+        SolverSetupPanel {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: ["boundaries", "numerics", "run"].indexOf(root.currentTab) >= 0
+            tool: root.currentTool
         }
         MeshPanel {
             id: meshPanel

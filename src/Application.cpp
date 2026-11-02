@@ -16,6 +16,7 @@
 #include "ShellRunner.h"
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/MeshWorkflow.h"
+#include "cfdengine/PhysicsSetup.h"
 
 Application::Application(int argc, char *argv[])
     : m_app(nullptr), m_engine(nullptr) {
@@ -103,6 +104,12 @@ void Application::registerQmlTypes() {
         auto *runner =
             engine->singletonInstance<FoamJobRunner *>("FoamJobRunner", "FoamJobRunner");
         return new MeshWorkflow(&ProjectManager::instance(), runner, engine);
+      });
+
+  qmlRegisterSingletonType<PhysicsSetup>(
+      "PhysicsSetup", 1, 0, "PhysicsSetup",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        return new PhysicsSetup(&ProjectManager::instance(), engine);
       });
 
   qmlRegisterSingletonType<ConfigManager>(

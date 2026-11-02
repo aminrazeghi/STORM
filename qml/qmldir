@@ -1,1 +1,2 @@
 singleton Style 1.0 Style.qml
+singleton PhysicsText 1.0 PhysicsText.qml

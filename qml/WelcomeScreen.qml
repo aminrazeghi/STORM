@@ -39,7 +39,7 @@ Rectangle {
         }
         errorLabel.text = ""
         newDialog.close()
-        ProjectManager.newProject(ConfigManager.projectsDirectory, name, "simpleFoam")
+        ProjectManager.newProject(ConfigManager.projectsDirectory, name, "")
     }
 
     Component.onCompleted: show()

@@ -41,6 +41,8 @@ public:
     void setMeshMethod(const QString &method);
     // The patches of an STL, by its base name. An empty list removes them.
     void setStlPatches(const QString &id, const QVector<StlPatch> &patches);
+    // The case's regions and their physics settings; there is always at least one
+    void setRegions(const QVector<Region> &regions);
     void recordGeneratedFile(const QString &relativePath, const QString &hash);
 
     // Copies an imported STL into <project>/geometry and lists it in the project

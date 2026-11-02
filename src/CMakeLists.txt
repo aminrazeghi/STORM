@@ -34,6 +34,8 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/StlFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetup.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetup.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Command.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/DictBuilder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/DictBuilder.h

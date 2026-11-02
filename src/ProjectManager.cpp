@@ -76,7 +76,7 @@ bool ProjectManager::newProject(const QString &parentDir,
     }
 
     Logger::info(QStringLiteral("Creating project '%1' (solver: %2) in %3")
-                     .arg(projectName, solver, projectDir));
+                     .arg(projectName, solver.isEmpty() ? QStringLiteral("not chosen yet") : solver, projectDir));
 
     QString error;
     const QString caseDir = QDir(projectDir).filePath(kCaseDirectoryName);
@@ -224,6 +224,13 @@ void ProjectManager::setSolver(const QString &solver) {
         return;
     m_case.solver = solver;
     emit solverChanged();
+    markModified();
+}
+
+void ProjectManager::setRegions(const QVector<Region> &regions) {
+    if (regions.isEmpty() || m_case.regions == regions)
+        return;
+    m_case.regions = regions;
     markModified();
 }
 
