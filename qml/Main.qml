@@ -211,7 +211,7 @@ ApplicationWindow {
             propertiesPanel.meshInfo = mesh
             if (mainWindow.hideGeometryWithMesh) {
                 workspaceArea.vtkViewport.setGeometryVisible(false)
-                workspaceArea.vtkViewport.setMeshStyle("solid")
+                workspaceArea.vtkViewport.setMeshStyle("shaded")
             }
             mainWindow.hideGeometryWithMesh = false
             // The save that came with generating it happened before it appeared

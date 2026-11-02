@@ -13,7 +13,7 @@ Item {
     signal homeClicked()
 
     implicitWidth: 144; implicitHeight: 144
-    readonly property real ballRadius: 13
+    readonly property real ballRadius: 11
     readonly property real armLength: Math.min(width, height) / 2 - ballRadius - 2
     readonly property vector3d screenRight: viewDirection.crossProduct(viewUp).normalized()
     readonly property vector3d screenUp: screenRight.crossProduct(viewDirection).normalized() // viewUp, made perpendicular
@@ -23,21 +23,23 @@ Item {
         return Qt.point(centre.x + armLength * axis.dotProduct(screenRight), centre.y - armLength * axis.dotProduct(screenUp))
     }
     readonly property var ends: [
-        { label: "X", axis: Qt.vector3d(1, 0, 0), color: "#e5544f" },
-        { label: "Y", axis: Qt.vector3d(0, 1, 0), color: "#4db55c" },
-        { label: "Z", axis: Qt.vector3d(0, 0, 1), color: "#5478f5" },
-        { label: "-X", axis: Qt.vector3d(-1, 0, 0), color: "#e5544f" },
-        { label: "-Y", axis: Qt.vector3d(0, -1, 0), color: "#4db55c" },
-        { label: "-Z", axis: Qt.vector3d(0, 0, -1), color: "#5478f5" }
+        { label: "X", axis: Qt.vector3d(1, 0, 0), color: "#e53e3e" },
+        { label: "Y", axis: Qt.vector3d(0, 1, 0), color: "#38a845" },
+        { label: "Z", axis: Qt.vector3d(0, 0, 1), color: "#3b62d9" },
+        { label: "-X", axis: Qt.vector3d(-1, 0, 0), color: "#e53e3e" },
+        { label: "-Y", axis: Qt.vector3d(0, -1, 0), color: "#38a845" },
+        { label: "-Z", axis: Qt.vector3d(0, 0, -1), color: "#3b62d9" }
     ]
 
     Rectangle {
         anchors.centerIn: parent
+        z: -20
         width: 2 * (root.armLength + root.ballRadius) + 6; height: width; radius: width / 2
-        color: Qt.rgba(0, 0, 0, 0.45)
+        color: Style.viewTray
+        border.color: Style.viewTrayBorder
     }
 
-    // Arms to the positive ends, under every ball.
+    // Arms to every end, under every ball.
     Shape {
         anchors.fill: parent
         z: -10
@@ -57,6 +59,21 @@ Item {
             startX: root.centre.x; startY: root.centre.y
             PathLine { x: root.project(root.ends[2].axis).x; y: root.project(root.ends[2].axis).y }
         }
+        ShapePath {
+            strokeColor: root.ends[3].color; strokeWidth: 2; capStyle: ShapePath.RoundCap
+            startX: root.centre.x; startY: root.centre.y
+            PathLine { x: root.project(root.ends[3].axis).x; y: root.project(root.ends[3].axis).y }
+        }
+        ShapePath {
+            strokeColor: root.ends[4].color; strokeWidth: 2; capStyle: ShapePath.RoundCap
+            startX: root.centre.x; startY: root.centre.y
+            PathLine { x: root.project(root.ends[4].axis).x; y: root.project(root.ends[4].axis).y }
+        }
+        ShapePath {
+            strokeColor: root.ends[5].color; strokeWidth: 2; capStyle: ShapePath.RoundCap
+            startX: root.centre.x; startY: root.centre.y
+            PathLine { x: root.project(root.ends[5].axis).x; y: root.project(root.ends[5].axis).y }
+        }
     }
 
     Repeater {
@@ -72,14 +89,16 @@ Item {
             // Ends pointing at the viewer are drawn on top.
             z: -modelData.axis.dotProduct(root.viewDirection)
             width: 2 * root.ballRadius; height: width; radius: width / 2
-            color: active ? axisColor : Style.panelColor
-            border.width: 2
-            border.color: negative && !active ? Qt.rgba(axisColor.r, axisColor.g, axisColor.b, 0.5) : axisColor
+            // The positive ends are solid and named; the negative ones are rings until hovered
+            scale: negative && !active ? 0.7 : 1
+            color: negative && !active ? Style.viewTray : axisColor
+            border.width: negative && !active ? 3 : 0
+            border.color: axisColor
             Label {
                 anchors.centerIn: parent
+                visible: !ball.negative || ball.active
                 text: ball.modelData.label
-                color: ball.active ? "#ffffff"
-                     : ball.negative ? Qt.rgba(ball.axisColor.r, ball.axisColor.g, ball.axisColor.b, 0.6) : ball.axisColor
+                color: "#ffffff"
                 font.pixelSize: ball.negative ? 10 : 12; font.bold: true
             }
             HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
@@ -92,14 +111,16 @@ Item {
     ToolButton {
         id: home
         anchors { left: parent.left; top: parent.top }
-        ToolTip.visible: hovered; ToolTip.text: "Reset view"; ToolTip.delay: 500
+        ToolTip.visible: hovered; ToolTip.text: qsTr("Home"); ToolTip.delay: 500
         onClicked: root.homeClicked()
         implicitWidth: 30; implicitHeight: 30
-        icon.source: "../icons/view-perspective.svg"
-        icon.width: 20; icon.height: 20
+        icon.source: "../icons/view-home.svg"
+        icon.width: 18; icon.height: 18
+        icon.color: Style.viewIcon
         background: Rectangle {
-            radius: 6
-            color: parent.hovered ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.45)
+            radius: width / 2
+            color: parent.hovered ? Style.viewActive : Style.viewTray
+            border.color: Style.viewTrayBorder
         }
     }
 }

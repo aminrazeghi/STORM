@@ -243,7 +243,7 @@ ScrollView {
             onArrowsToggled: function(shown) {
                 root.showLocationArrows = shown
                 // A solid mesh's outer patches would hide them
-                if (shown && root.vtkViewport && root.vtkViewport.meshStyle === "solid")
+                if (shown && root.vtkViewport && (root.vtkViewport.meshStyle === "solid" || root.vtkViewport.meshStyle === "shaded"))
                     root.vtkViewport.setMeshStyle("transparent")
             }
         }

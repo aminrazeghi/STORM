@@ -50,6 +50,12 @@ Menu {
             onTriggered: root.viewport.setGeometryStyle("solid")
         }
         MenuItem {
+            text: qsTr("Shaded Solid")
+            checkable: true
+            checked: root.viewport.geometryStyle === "shaded"
+            onTriggered: root.viewport.setGeometryStyle("shaded")
+        }
+        MenuItem {
             text: qsTr("Wireframe")
             checkable: true
             checked: root.viewport.geometryStyle === "wireframe"
@@ -90,6 +96,12 @@ Menu {
             onTriggered: root.viewport.setMeshStyle("solid")
         }
         MenuItem {
+            text: qsTr("Shaded Solid")
+            checkable: true
+            checked: root.viewport.meshStyle === "shaded"
+            onTriggered: root.viewport.setMeshStyle("shaded")
+        }
+        MenuItem {
             text: qsTr("Wireframe")
             checkable: true
             checked: root.viewport.meshStyle === "wireframe"
@@ -106,6 +118,7 @@ Menu {
     Menu {
         title: qsTr("View")
         palette: root.palette
+        MenuItem { text: qsTr("Home"); onTriggered: root.viewport.setCameraView("home") }
         MenuItem { text: qsTr("Top"); onTriggered: root.viewport.setCameraView("top") }
         MenuItem { text: qsTr("Bottom"); onTriggered: root.viewport.setCameraView("bottom") }
         MenuItem { text: qsTr("Front"); onTriggered: root.viewport.setCameraView("front") }

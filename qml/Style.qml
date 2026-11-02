@@ -101,4 +101,12 @@ QtObject {
     property color  white:            _p.fg
     property color  lightBlue:        _p.blue
     property color  black:            _p.bg
+
+    // The 3D view is the same dark in every theme, and so is what floats over it
+    readonly property color viewTray:         Qt.rgba(0.14, 0.16, 0.21, 0.92)
+    readonly property color viewTrayBorder:   Qt.rgba(1, 1, 1, 0.08)
+    readonly property color viewIcon:         "#c3c9d4"
+    readonly property color viewActive:       "#2b4a7a"
+    readonly property color viewActiveIcon:   "#5b9dfa"
+    readonly property color viewHover:        Qt.rgba(1, 1, 1, 0.09)
 }

@@ -90,7 +90,7 @@ Rectangle {
         if (showsGeometry) {
             root.vtkViewport.setGeometryVisible(true)
             // A solid mesh's outer patches would cover them
-            if (root.vtkViewport.meshStyle === "solid")
+            if (root.vtkViewport.meshStyle === "solid" || root.vtkViewport.meshStyle === "shaded")
                 root.vtkViewport.setMeshStyle("transparent")
         }
     }

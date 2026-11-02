@@ -21,6 +21,9 @@ class VtkViewport : public QQuickVTKItem {
   Q_PROPERTY(bool meshVisible READ meshVisible NOTIFY displayChanged)
   Q_PROPERTY(QString geometryStyle READ geometryStyle NOTIFY displayChanged)
   Q_PROPERTY(QString meshStyle READ meshStyle NOTIFY displayChanged)
+  Q_PROPERTY(QString mouseMode READ mouseMode NOTIFY displayChanged)
+  Q_PROPERTY(bool gridVisible READ gridVisible NOTIFY displayChanged)
+  Q_PROPERTY(bool orthographic READ orthographic NOTIFY displayChanged)
   Q_PROPERTY(QString selectedStl READ selectedStl NOTIFY partSelectionChanged)
   Q_PROPERTY(QStringList selectedParts READ selectedParts NOTIFY partSelectionChanged)
 
@@ -39,8 +42,16 @@ public:
   Q_INVOKABLE void viewFrom(const QVector3D &axis);
   QVector3D viewDirection() const { return m_viewDirection; }
   QVector3D viewUp() const { return m_viewUp; }
-  // Wireframe for the geometry and the mesh, or back to their usual look
-  Q_INVOKABLE void setWireframe(bool enable);
+  // Fits the scene from the present direction
+  Q_INVOKABLE void fitView();
+  // What a left drag does: "rotate", "pan", or "zoom"
+  Q_INVOKABLE void setMouseMode(const QString &mode);
+  Q_INVOKABLE void setGridVisible(bool visible);
+  // Keeps the scene about the same size on screen
+  Q_INVOKABLE void setOrthographic(bool orthographic);
+  QString mouseMode() const { return m_mouseMode; }
+  bool gridVisible() const { return m_gridVisible; }
+  bool orthographic() const { return m_orthographic; }
   bool geometryVisible() const { return m_geometryVisible; }
   bool meshVisible() const { return m_meshVisible; }
   QString geometryStyle() const { return m_geometryStyle; }
@@ -48,9 +59,9 @@ public:
   // All the geometry at once; each actor's own setActorVisible still applies
   Q_INVOKABLE void setGeometryVisible(bool visible);
   Q_INVOKABLE void setMeshVisible(bool visible);
-  // "solid" or "wireframe"
+  // "solid" (one flat colour per surface), "shaded", or "wireframe"
   Q_INVOKABLE void setGeometryStyle(const QString &style);
-  // "solid", "wireframe", or "transparent"
+  // "solid", "shaded", "wireframe", or "transparent"
   Q_INVOKABLE void setMeshStyle(const QString &style);
 
   QString selectedStl() const { return m_selectedStl; }
@@ -123,7 +134,10 @@ private:
   QStringList m_selectedParts;
   bool m_geometryVisible = true;
   bool m_meshVisible = true;
-  QString m_geometryStyle = QStringLiteral("solid");
+  QString m_geometryStyle = QStringLiteral("shaded");
+  QString m_mouseMode = QStringLiteral("rotate");
+  bool m_gridVisible = true;
+  bool m_orthographic = true;
   QString m_meshStyle = QStringLiteral("transparent");
 
   QVector3D m_viewDirection{0, 0, -1};

@@ -26,6 +26,9 @@ set(APP_QML_SOURCES
     qml/PatchTableRow.qml
     qml/StepField.qml
     qml/ViewportMenu.qml
+    qml/ViewportTray.qml
+    qml/TrayButton.qml
+    qml/TrayMenuRow.qml
     qml/StlMenu.qml
     qml/StlEditDialog.qml
     qml/StlUnitDialog.qml

@@ -24,6 +24,7 @@
 #include <vtkCommand.h>
 #include <vtkCompositeDataSet.h>
 #include <vtkDataSet.h>
+#include <vtkFeatureEdges.h>
 #include <vtkInformation.h>
 #include <vtkInteractorStyleTrackballCamera.h>
 #include <vtkDataArray.h>
@@ -68,6 +69,8 @@ namespace {
 
 struct ActorEntry {
   vtkSmartPointer<vtkActor> actor;
+  // Its sharp edges and the rims of its parts
+  vtkSmartPointer<vtkActor> edges;
   bool visible = true;
   double opacity = 1;
   // What an STL is made of, and which part each triangle is in. Each triangle has its
@@ -83,9 +86,18 @@ struct MyVtkData : vtkObject {
   vtkTypeMacro(MyVtkData, vtkObject);
 
   vtkSmartPointer<vtkRenderer> renderer;
+  // Behind the scene, with a camera of its own that follows the scene's, so the grid
+  // neither counts towards fitting the view nor is clipped to what the scene spans
+  vtkSmartPointer<vtkRenderer> backdrop;
+  vtkSmartPointer<vtkActor> grid;
+  vtkSmartPointer<vtkActor> axes;
+  double gridStep = 0;
+  double gridHalf = 0;
+
+  QString mouseMode = QStringLiteral("rotate");
 
   bool geometryVisible = true;
-  bool geometryWireframe = false;
+  QString geometryStyle = QStringLiteral("shaded");
   bool geometryFaded = false;
   bool meshVisible = true;
   QString meshStyle = QStringLiteral("transparent");
@@ -142,7 +154,7 @@ void paintParts(MyVtkData *vtk, const QString &id, const ActorEntry &entry) {
     return;
   static const unsigned char kColors[][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}, {229, 192, 123},
                                              {198, 120, 221}, {86, 182, 194},  {209, 154, 102}, {171, 178, 191}};
-  static const unsigned char kSelected[3] = {255, 255, 0};
+  static const unsigned char kSelected[3] = {74, 127, 212};
   QHash<QString, int> colorOfPart;
   int nextColor = 0;
   for (const QVariant &group : vtk->partGroups.value(id).toList()) {
@@ -179,8 +191,6 @@ public:
   }
   virtual ~MouseInteractorHighLightActor() { LastPickedProperty->Delete(); }
   virtual void OnLeftButtonDown() override {
-    vtkNew<vtkNamedColors> colors;
-
     int *clickPos = this->GetInteractor()->GetEventPosition();
 
     vtkNew<vtkPropPicker> picker;
@@ -190,7 +200,9 @@ public:
       // The display style may have changed since it was picked
       const int representation = this->LastPickedActor->GetProperty()->GetRepresentation();
       const double opacity = this->LastPickedActor->GetProperty()->GetOpacity();
+      const bool lighting = this->LastPickedActor->GetProperty()->GetLighting();
       this->LastPickedActor->GetProperty()->DeepCopy(this->LastPickedProperty);
+      this->LastPickedActor->GetProperty()->SetLighting(lighting);
       this->LastPickedActor->GetProperty()->SetRepresentation(representation);
       this->LastPickedActor->GetProperty()->SetOpacity(opacity);
     }
@@ -203,21 +215,20 @@ public:
       SelectionPress[0] = clickPos[0];
       SelectionPress[1] = clickPos[1];
       SelectionPressed = true;
-      vtkInteractorStyleTrackballCamera::OnLeftButtonDown();
+      startLeftDrag();
       return;
     }
 
     this->LastPickedActor = picker->GetActor();
     if (this->LastPickedActor) {
       this->LastPickedProperty->DeepCopy(this->LastPickedActor->GetProperty());
-      this->LastPickedActor->GetProperty()->SetColor(
-          colors->GetColor3d("Red").GetData());
+      this->LastPickedActor->GetProperty()->SetColor(74 / 255.0, 127 / 255.0, 212 / 255.0);
       this->LastPickedActor->GetProperty()->SetDiffuse(1.0);
       this->LastPickedActor->GetProperty()->SetSpecular(0.0);
       this->LastPickedActor->GetProperty()->EdgeVisibilityOn();
     }
 
-    vtkInteractorStyleTrackballCamera::OnLeftButtonDown();
+    startLeftDrag();
   }
 
   virtual void OnMouseMove() override {
@@ -263,6 +274,23 @@ public:
   std::function<void(const QString &id, const QStringList &parts)> PartsSelected;
 
 private:
+  void startLeftDrag() {
+    const QString mode = Data ? Data->mouseMode : QString();
+    if (mode != QLatin1String("pan") && mode != QLatin1String("zoom")) {
+      vtkInteractorStyleTrackballCamera::OnLeftButtonDown();
+      return;
+    }
+    const int *position = this->GetInteractor()->GetEventPosition();
+    this->FindPokedRenderer(position[0], position[1]);
+    if (!this->CurrentRenderer)
+      return;
+    this->GrabFocus(this->EventCallbackCommand);
+    if (mode == QLatin1String("pan"))
+      this->StartPan();
+    else
+      this->StartDolly();
+  }
+
   void selectAt(const int *position) {
     const QString previous = Data->selectedStl;
     const bool adding = this->GetInteractor()->GetControlKey();
@@ -470,17 +498,119 @@ void setUpParts(MyVtkData *vtk, const QString &id, ActorEntry &entry, vtkPolyDat
   paintParts(vtk, id, entry);
 }
 
+const double kGeometryColor[3] = {0.60, 0.62, 0.65};
+
+void removeGeometry(MyVtkData *vtk, const ActorEntry &entry) {
+  vtk->renderer->RemoveActor(entry.actor);
+  if (entry.edges)
+    vtk->renderer->RemoveActor(entry.edges);
+}
+
+// Round numbers, and rebuilt only when they change. Fades out, as in a view that
+// goes on for ever.
+void updateBackdrop(MyVtkData *vtk) {
+  double bounds[6];
+  vtk->renderer->ComputeVisiblePropBounds(bounds);
+  double reach = 0;
+  if (bounds[0] <= bounds[1]) {
+    for (const double value : bounds)
+      reach = std::max(reach, std::abs(value));
+  }
+  if (reach <= 0)
+    reach = 1;
+  const double magnitude = std::pow(10.0, std::floor(std::log10(reach)));
+  const double scaled = reach / magnitude;
+  const double step = magnitude * (scaled < 2 ? 0.2 : scaled < 5 ? 0.5 : 1);
+  const double half = step * std::ceil(4 * reach / step);
+  if (step == vtk->gridStep && half == vtk->gridHalf)
+    return;
+  vtk->gridStep = step;
+  vtk->gridHalf = half;
+
+  vtkNew<vtkPoints> points;
+  vtkNew<vtkCellArray> lines;
+  vtkNew<vtkUnsignedCharArray> colors;
+  colors->SetNumberOfComponents(4);
+  const auto addPoint = [&](double x, double y, double z, unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
+    colors->InsertNextTuple4(r, g, b, a);
+    return points->InsertNextPoint(x, y, z);
+  };
+  const int count = static_cast<int>(std::round(half / step));
+  const auto gridPoint = [&](double x, double y) {
+    const double fade = std::max(0.0, 1 - std::hypot(x, y) / half);
+    return addPoint(x, y, 0, 255, 255, 255, static_cast<unsigned char>(60 * fade));
+  };
+  for (int line = -count; line <= count; ++line) {
+    for (int along = -count; along < count; ++along) {
+      const double at = line * step, from = along * step, to = (along + 1) * step;
+      lines->InsertNextCell(2);
+      lines->InsertCellPoint(gridPoint(at, from));
+      lines->InsertCellPoint(gridPoint(at, to));
+      lines->InsertNextCell(2);
+      lines->InsertCellPoint(gridPoint(from, at));
+      lines->InsertCellPoint(gridPoint(to, at));
+    }
+  }
+  vtkNew<vtkPolyData> grid;
+  grid->SetPoints(points);
+  grid->SetLines(lines);
+  grid->GetPointData()->SetScalars(colors);
+  vtkPolyDataMapper::SafeDownCast(vtk->grid->GetMapper())->SetInputData(grid);
+
+  // Each axis bright in its positive direction
+  vtkNew<vtkPoints> axisPoints;
+  vtkNew<vtkCellArray> axisLines;
+  vtkNew<vtkUnsignedCharArray> axisColors;
+  axisColors->SetNumberOfComponents(4);
+  const unsigned char axisRgb[3][3] = {{229, 84, 79}, {77, 181, 92}, {84, 120, 245}};
+  for (int axis = 0; axis < 3; ++axis) {
+    for (const int sign : {1, -1}) {
+      double end[3] = {0, 0, 0};
+      end[axis] = sign * half;
+      const unsigned char alpha = sign > 0 ? 255 : 90;
+      axisLines->InsertNextCell(2);
+      axisLines->InsertCellPoint(axisPoints->InsertNextPoint(0, 0, 0));
+      axisLines->InsertCellPoint(axisPoints->InsertNextPoint(end));
+      for (int corner = 0; corner < 2; ++corner)
+        axisColors->InsertNextTuple4(axisRgb[axis][0], axisRgb[axis][1], axisRgb[axis][2], alpha);
+    }
+  }
+  vtkNew<vtkPolyData> axes;
+  axes->SetPoints(axisPoints);
+  axes->SetLines(axisLines);
+  axes->GetPointData()->SetScalars(axisColors);
+  vtkPolyDataMapper::SafeDownCast(vtk->axes->GetMapper())->SetInputData(axes);
+}
+
+vtkSmartPointer<vtkActor> backdropActor(MyVtkData *vtk, double lineWidth) {
+  vtkNew<vtkPolyDataMapper> mapper;
+  mapper->SetColorModeToDirectScalars();
+  auto actor = vtkSmartPointer<vtkActor>::New();
+  actor->SetMapper(mapper);
+  actor->SetPickable(false);
+  actor->ForceTranslucentOn();
+  actor->GetProperty()->SetLighting(false);
+  actor->GetProperty()->SetLineWidth(lineWidth);
+  vtk->backdrop->AddActor(actor);
+  return actor;
+}
+
 void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
   entry.actor->SetVisibility(entry.visible && vtk->geometryVisible);
-  entry.actor->GetProperty()->SetRepresentation(vtk->geometryWireframe ? VTK_WIREFRAME : VTK_SURFACE);
+  const bool wireframe = vtk->geometryStyle == QLatin1String("wireframe");
+  entry.actor->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
+  entry.actor->GetProperty()->SetLighting(vtk->geometryStyle != QLatin1String("solid"));
   entry.actor->GetProperty()->SetOpacity(vtk->geometryFaded ? std::min(entry.opacity, 0.25) : entry.opacity);
   entry.actor->SetPickable(!vtk->geometryFaded);
+  if (entry.edges)
+    entry.edges->SetVisibility(entry.visible && vtk->geometryVisible && !wireframe && !vtk->geometryFaded);
 }
 
 void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
   patch->SetVisibility(vtk->meshVisible && !vtk->hiddenPatches.contains(name));
   const bool wireframe = vtk->meshStyle == QLatin1String("wireframe");
   patch->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
+  patch->GetProperty()->SetLighting(vtk->meshStyle != QLatin1String("solid"));
   // See-through keeps whatever is inside the outer patches in sight
   patch->GetProperty()->SetOpacity(vtk->meshStyle == QLatin1String("transparent") ? 0.25 : 1.0);
 }
@@ -631,7 +761,7 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3], const
   linesData->SetPoints(linePoints);
   linesData->SetLines(lines);
   auto linesActor = previewActor(linesData);
-  linesActor->GetProperty()->SetColor(0.1, 0.1, 0.1);
+  linesActor->GetProperty()->SetColor(0.8, 0.82, 0.86);
   linesActor->GetProperty()->SetLighting(false);
   addPreviewProp(vtk, linesActor);
 }
@@ -642,11 +772,39 @@ QQuickVTKItem::vtkUserData
 VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   auto vtk = vtkNew<MyVtkData>();
 
-  vtkNew<vtkNamedColors> colors;
-
   vtkNew<vtkRenderer> renderer;
+  renderWindow->SetNumberOfLayers(2);
+  renderer->SetLayer(1);
   renderWindow->AddRenderer(renderer);
   vtk->renderer = renderer;
+
+  vtkNew<vtkRenderer> backdrop;
+  backdrop->SetLayer(0);
+  backdrop->SetInteractive(false);
+  backdrop->SetBackground(0.176, 0.2, 0.25);
+  // Otherwise the window is see-through wherever nothing covers it
+  backdrop->SetBackgroundAlpha(1.0);
+  renderWindow->AddRenderer(backdrop);
+  vtk->backdrop = backdrop;
+  vtk->grid = backdropActor(vtk, 1);
+  vtk->axes = backdropActor(vtk, 1.5);
+
+  // Looking along a diagonal, with z up
+  vtkCamera *camera = renderer->GetActiveCamera();
+  camera->SetPosition(1, -1, 0.8);
+  camera->SetFocalPoint(0, 0, 0);
+  camera->SetViewUp(0, 0, 1);
+  camera->ParallelProjectionOn();
+
+  vtkNew<vtkCallbackCommand> backdropWatch;
+  backdropWatch->SetClientData(vtk.GetPointer());
+  backdropWatch->SetCallback([](vtkObject *, unsigned long, void *clientData, void *) {
+    auto *data = static_cast<MyVtkData *>(clientData);
+    updateBackdrop(data);
+    data->backdrop->GetActiveCamera()->DeepCopy(data->renderer->GetActiveCamera());
+    data->backdrop->ResetCameraClippingRange();
+  });
+  backdrop->AddObserver(vtkCommand::StartEvent, backdropWatch);
 
   // Report the camera after every render, however it was moved
   vtkNew<vtkCallbackCommand> cameraWatch;
@@ -674,8 +832,6 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   style->PartsSelected = [this](const QString &id, const QStringList &parts) { reportPartSelection(id, parts); };
   renderWindow->GetInteractor()->SetInteractorStyle(style);
 
-  renderer->SetBackground(colors->GetColor3d("SteelBlue").GetData());
-  renderer->SetBackgroundAlpha(1.0);
   return vtk;
 }
 
@@ -752,7 +908,7 @@ void VtkViewport::addActor(const QString &id, vtkSmartPointer<vtkActor> actor) {
       return;
     if (vtk->actors.contains(id)) {
       vtkActor *old = vtk->actors[id].actor;
-      vtk->renderer->RemoveActor(old);
+      removeGeometry(vtk, vtk->actors[id]);
       vtk->actorToId.remove(old);
     }
     vtk->actors[id] = ActorEntry{actor};
@@ -798,7 +954,7 @@ void VtkViewport::clearActors() {
     if (!vtk || !vtk->renderer)
       return;
     for (const auto &entry : vtk->actors)
-      vtk->renderer->RemoveActor(entry.actor);
+      removeGeometry(vtk, entry);
     vtk->actors.clear();
     vtk->actorToId.clear();
     vtk->selectedStl.clear();
@@ -821,7 +977,7 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
     if (vtk->actors.contains(id)) {
       shown = vtk->actors[id];
       vtkActor *old = shown.actor;
-      vtk->renderer->RemoveActor(old);
+      removeGeometry(vtk, shown);
       vtk->actorToId.remove(old);
       vtk->actors.remove(id);
     }
@@ -852,11 +1008,33 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
 
     vtkNew<vtkActor> actor;
     actor->SetMapper(mapper);
+    actor->GetProperty()->SetColor(kGeometryColor[0], kGeometryColor[1], kGeometryColor[2]);
     shown.actor = actor.GetPointer();
     setUpParts(vtk, id, shown, polyData, filePath);
+
+    vtkNew<vtkFeatureEdges> sharp;
+    sharp->SetInputData(polyData);
+    sharp->SetFeatureAngle(30);
+    sharp->FeatureEdgesOn();
+    sharp->BoundaryEdgesOn();
+    sharp->NonManifoldEdgesOn();
+    sharp->ManifoldEdgesOff();
+    sharp->ColoringOff();
+    sharp->Update();
+    vtkNew<vtkPolyDataMapper> edgesMapper;
+    edgesMapper->SetInputConnection(sharp->GetOutputPort());
+    edgesMapper->ScalarVisibilityOff();
+    edgesMapper->SetRelativeCoincidentTopologyLineOffsetParameters(-1, -4);
+    shown.edges = vtkSmartPointer<vtkActor>::New();
+    shown.edges->SetMapper(edgesMapper);
+    shown.edges->SetPickable(false);
+    shown.edges->GetProperty()->SetColor(0.05, 0.06, 0.08);
+    shown.edges->GetProperty()->SetLighting(false);
+
     vtk->actors[id] = shown;
     applyGeometryDisplay(vtk, vtk->actors[id]);
     vtk->renderer->AddActor(actor);
+    vtk->renderer->AddActor(shown.edges);
     vtk->renderer->ResetCamera();
     vtk->actorToId[actor.GetPointer()] = id;
     renderWindow->Render();
@@ -883,7 +1061,7 @@ void VtkViewport::removeActor(const QString &id) {
     if (!vtk || !vtk->renderer || !vtk->actors.contains(id))
       return;
     vtkActor *actor = vtk->actors[id].actor;
-    vtk->renderer->RemoveActor(actor);
+    removeGeometry(vtk, vtk->actors[id]);
     vtk->actorToId.remove(actor);
     vtk->actors.remove(id);
     if (vtk->selectedStl == id) {
@@ -1010,7 +1188,7 @@ void VtkViewport::loadMesh(const QString &caseDirectory) {
           // See-through, so geometry inside stays visible; not pickable, so
           // clicks reach that geometry
           actor->SetPickable(false);
-          actor->GetProperty()->SetColor(0.85, 0.87, 0.9);
+          actor->GetProperty()->SetColor(kGeometryColor[0], kGeometryColor[1], kGeometryColor[2]);
           actor->GetProperty()->SetEdgeVisibility(true);
           actor->GetProperty()->SetEdgeColor(0.1, 0.1, 0.1);
           applyMeshDisplay(vtk, QString::fromUtf8(patchName), actor);
@@ -1196,9 +1374,46 @@ void VtkViewport::setMeshPatchVisible(const QString &patch, bool visible) {
   });
 }
 
-void VtkViewport::setWireframe(bool enable) {
-  setGeometryStyle(enable ? QStringLiteral("wireframe") : QStringLiteral("solid"));
-  setMeshStyle(enable ? QStringLiteral("wireframe") : QStringLiteral("transparent"));
+void VtkViewport::setMouseMode(const QString &mode) {
+  m_mouseMode = mode;
+  emit displayChanged();
+  dispatch_async([mode](vtkRenderWindow *, vtkUserData userData) {
+    if (auto *vtk = MyVtkData::SafeDownCast(userData))
+      vtk->mouseMode = mode;
+  });
+}
+
+void VtkViewport::setGridVisible(bool visible) {
+  m_gridVisible = visible;
+  emit displayChanged();
+  dispatch_async([visible](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->grid)
+      return;
+    vtk->grid->SetVisibility(visible);
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::setOrthographic(bool orthographic) {
+  m_orthographic = orthographic;
+  emit displayChanged();
+  dispatch_async([orthographic](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtkCamera *camera = vtk->renderer->GetActiveCamera();
+    const double slope = std::tan(vtkMath::RadiansFromDegrees(camera->GetViewAngle() / 2));
+    if (orthographic) {
+      camera->SetParallelScale(camera->GetDistance() * slope);
+    } else {
+      // Far enough away that the same scene fills the same height
+      camera->SetDistance(camera->GetParallelScale() / slope);
+    }
+    camera->SetParallelProjection(orthographic);
+    vtk->renderer->ResetCameraClippingRange();
+    renderWindow->Render();
+  });
 }
 
 void VtkViewport::setGeometryVisible(bool visible) {
@@ -1238,12 +1453,11 @@ void VtkViewport::setMeshVisible(bool visible) {
 void VtkViewport::setGeometryStyle(const QString &style) {
   m_geometryStyle = style;
   emit displayChanged();
-  const bool wireframe = style == QLatin1String("wireframe");
-  dispatch_async([wireframe](vtkRenderWindow *renderWindow, vtkUserData userData) {
+  dispatch_async([style](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
-    vtk->geometryWireframe = wireframe;
+    vtk->geometryStyle = style;
     for (const auto &entry : vtk->actors)
       applyGeometryDisplay(vtk, entry);
     renderWindow->Render();
@@ -1328,18 +1542,20 @@ void VtkViewport::setStandardView(double posX, double posY, double posZ,
 }
 
 void VtkViewport::setCameraView(const QString &view) {
-  if (view == "front")
-    setStandardView(0, 0, 1, 0, 1, 0);
+  if (view == "home")
+    setStandardView(0.625, -0.625, 0.5, 0, 0, 1);
+  else if (view == "front")
+    setStandardView(0, -1, 0, 0, 0, 1);
   else if (view == "back")
-    setStandardView(0, 0, -1, 0, 1, 0);
-  else if (view == "left")
-    setStandardView(-1, 0, 0, 0, 1, 0);
-  else if (view == "right")
-    setStandardView(1, 0, 0, 0, 1, 0);
-  else if (view == "top")
     setStandardView(0, 1, 0, 0, 0, 1);
+  else if (view == "left")
+    setStandardView(-1, 0, 0, 0, 0, 1);
+  else if (view == "right")
+    setStandardView(1, 0, 0, 0, 0, 1);
+  else if (view == "top")
+    setStandardView(0, 0, 1, 0, 1, 0);
   else if (view == "bottom")
-    setStandardView(0, -1, 0, 0, 0, -1);
+    setStandardView(0, 0, -1, 0, 1, 0);
 }
 
 void VtkViewport::viewFrom(const QVector3D &axis) {
@@ -1347,8 +1563,21 @@ void VtkViewport::viewFrom(const QVector3D &axis) {
     return;
   const QVector3D side = axis.normalized();
   // The same up directions as the camera presets
-  const QVector3D up = std::abs(side.y()) > 0.9f ? QVector3D(0, 0, side.y() > 0 ? 1 : -1) : QVector3D(0, 1, 0);
+  const QVector3D up = std::abs(side.z()) > 0.9f ? QVector3D(0, 1, 0) : QVector3D(0, 0, 1);
   setStandardView(side.x(), side.y(), side.z(), up.x(), up.y(), up.z());
+}
+
+void VtkViewport::fitView() {
+  dispatch_async([this](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtkCamera *camera = vtk->renderer->GetActiveCamera();
+    const double *direction = camera->GetDirectionOfProjection();
+    double up[3];
+    camera->GetViewUp(up);
+    setStandardView(-direction[0], -direction[1], -direction[2], up[0], up[1], up[2]);
+  });
 }
 
 void VtkViewport::onCameraTimerTick() {

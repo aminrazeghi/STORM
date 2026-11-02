@@ -11,6 +11,7 @@ find_package(VTK 9.3 REQUIRED COMPONENTS
     CommonCore
     CommonColor
     CommonDataModel
+    FiltersCore
     FiltersSources
     InteractionStyle
     InteractionWidgets
@@ -78,6 +79,18 @@ qt_add_qml_module(appRyujin
         icons/wireframe.png
         icons/patch-refinement.svg
         icons/patch-layers.svg
+        icons/view-rotate.svg
+        icons/view-pan.svg
+        icons/view-zoom.svg
+        icons/view-fit.svg
+        icons/view-home.svg
+        icons/view-style.svg
+        icons/view-solid.svg
+        icons/view-shaded.svg
+        icons/view-wireframe.svg
+        icons/view-display.svg
+        icons/view-grid.svg
+        icons/view-orthographic.svg
 )
 
 set_target_properties(appRyujin PROPERTIES
