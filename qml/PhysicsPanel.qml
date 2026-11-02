@@ -103,20 +103,6 @@ ColumnLayout {
                         value: root.values["incompressibleFlow.nu"] !== undefined ? root.values["incompressibleFlow.nu"] : 1e-05
                         onEdited: function(number) { if (number > 0) PhysicsSetup.setRegionValue("incompressibleFlow.nu", number) }
                     }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: root.modules.indexOf("incompressibleFlow") >= 0
-                        Label { text: qsTr("Inlet velocity (m/s)"); font.pixelSize: 11; color: Style.textColor; Layout.fillWidth: true }
-                        TextField {
-                            Layout.preferredWidth: 110
-                            implicitHeight: 26
-                            font.pixelSize: 11
-                            text: root.values["incompressibleFlow.inletVelocity"] || "(10 0 0)"
-                            validator: RegularExpressionValidator { regularExpression: /\(\s*[-+0-9.eE]+\s+[-+0-9.eE]+\s+[-+0-9.eE]+\s*\)/ }
-                            onEditingFinished: if (acceptableInput) PhysicsSetup.setRegionValue("incompressibleFlow.inletVelocity", text)
-                            background: Rectangle { radius: 4; color: Style.fieldColor; border.color: parent.activeFocus ? Style.highlightColor : Style.handleColor }
-                        }
-                    }
                 }
 
                 // ── Turbulence ──
