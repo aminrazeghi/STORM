@@ -64,6 +64,7 @@ qt_add_qml_module(appRyujin
     SOURCES
         ${APP_SOURCES}
     RESOURCES
+        linux_build/Ryujin.png
         icons/setup.png
         icons/gear.png
         icons/tech.png
@@ -91,6 +92,30 @@ qt_add_qml_module(appRyujin
         icons/view-display.svg
         icons/view-grid.svg
         icons/view-orthographic.svg
+        icons/tool-import.svg
+        icons/tool-inspect.svg
+        icons/tool-list.svg
+        icons/tool-patch.svg
+        icons/tool-domain.svg
+        icons/tool-cells.svg
+        icons/tool-sides.svg
+        icons/tool-generate.svg
+        icons/tool-delete.svg
+        icons/tool-surface.svg
+        icons/tool-features.svg
+        icons/tool-location.svg
+        icons/tool-box.svg
+        icons/tool-fluent.svg
+        icons/tool-run.svg
+        icons/tool-quality.svg
+        icons/app-save.svg
+        icons/app-settings.svg
+        icons/app-help.svg
+        icons/app-minimize.svg
+        icons/app-maximize.svg
+        icons/app-close.svg
+        icons/app-new.svg
+        icons/app-open.svg
 )
 
 set_target_properties(appRyujin PROPERTIES

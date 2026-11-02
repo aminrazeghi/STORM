@@ -16,19 +16,15 @@ RowLayout {
         text: ConfigManager.projectsDirectory
         color: Style.white
         font.pixelSize: 11
-        background: Rectangle { color: Style.consoleBackground; border.color: Style.panelColor; radius: 3 }
+        background: Rectangle { radius: 4; color: Style.fieldColor; border.color: field.activeFocus ? Style.highlightColor : Style.handleColor }
         onEditingFinished: {
             ConfigManager.projectsDirectory = text
             text = ConfigManager.projectsDirectory
         }
     }
-    Button {
+    AppButton {
+        implicitWidth: 80
         text: qsTr("Browse…")
-        contentItem: Text {
-            text: parent.text; font: parent.font; color: Style.textColor
-            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-        }
-        background: Rectangle { color: parent.down ? Style.highlightColor : Style.panelColor; radius: 4 }
         onClicked: folderDialog.open()
     }
     FolderDialog {

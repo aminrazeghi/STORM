@@ -103,7 +103,7 @@ Dialog {
             Layout.fillWidth: true
             visible: root.kind !== "rename" && MeshWorkflow.hasMesh
             wrapMode: Text.Wrap
-            color: "#e5c07b"
+            color: Style.warningColor
             font.pixelSize: 11
             text: qsTr("The mesh in the case will not follow until you generate it again.")
         }
@@ -120,7 +120,7 @@ Dialog {
             Layout.fillWidth: true
             visible: root.kind === "split" && MeshWorkflow.stlPatches.some(function(patch) { return patch.stl === root.stlId })
             wrapMode: Text.Wrap
-            color: "#e5c07b"
+            color: Style.warningColor
             font.pixelSize: 11
             text: qsTr("Splitting makes new parts, so this STL's patches will be removed.")
         }

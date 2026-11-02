@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import AppConfig
 import "."
@@ -11,6 +10,10 @@ Rectangle {
     color: Style.backgroundColor
 
     property var projects: []
+    signal openRequested()
+    signal saveAsRequested()
+    signal preferencesRequested()
+    signal aboutRequested()
 
     function refresh() {
         projects = ConfigManager.previousProjects()
@@ -18,7 +21,12 @@ Rectangle {
     function show() {
         visible = true
         refresh()
+        forceActiveFocus()
+    }
+    function startNew() {
         nameField.text = ""
+        errorLabel.text = ""
+        newDialog.open()
         nameField.forceActiveFocus()
     }
     function create() {
@@ -30,6 +38,7 @@ Rectangle {
             return
         }
         errorLabel.text = ""
+        newDialog.close()
         ProjectManager.newProject(ConfigManager.projectsDirectory, name, "simpleFoam")
     }
 
@@ -38,6 +47,7 @@ Rectangle {
         target: ConfigManager
         function onProjectsDirectoryChanged() { root.refresh() }
     }
+    Keys.onEscapePressed: if (ProjectManager.hasProject) root.visible = false
 
     // Nothing reaches the layout underneath
     MouseArea {
@@ -47,159 +57,176 @@ Rectangle {
         onWheel: function(wheel) { wheel.accepted = true }
     }
 
-    ColumnLayout {
+    RowLayout {
         anchors.fill: parent
-        anchors.margins: 32
-        spacing: 12
+        spacing: 0
 
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: "Ryujin"; font.pixelSize: 28; font.bold: true; color: Style.white; Layout.fillWidth: true }
-            Button {
-                visible: ProjectManager.hasProject
-                text: qsTr("Back to %1").arg(ProjectManager.projectName)
-                onClicked: root.visible = false
-            }
-        }
+        Rectangle {
+            Layout.preferredWidth: 215
+            Layout.fillHeight: true
+            color: Style.sidebar
 
-        Label { text: qsTr("New project"); font.pixelSize: 14; font.bold: true; color: Style.textColor }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            TextField {
-                id: nameField
-                Layout.fillWidth: true
-                Layout.maximumWidth: 420
-                color: Style.white
-                placeholderText: qsTr("Project name, e.g. cavity_flow")
-                background: Rectangle { color: Style.consoleBackground; border.color: Style.panelColor; radius: 3 }
-                onAccepted: root.create()
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 9
+                anchors.topMargin: 18
+                spacing: 2
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 12
+                    Layout.rightMargin: 10
+                    Layout.bottomMargin: 14
+                    visible: ProjectManager.hasProject
+                    spacing: 10
+                    Text { text: "‹"; color: "#ffffff"; font.pixelSize: 20 }
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("Back to <b>%1</b>").arg(ProjectManager.projectName)
+                        textFormat: Text.StyledText
+                        color: "#ffffff"
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
+                    Rectangle {
+                        implicitWidth: 26
+                        implicitHeight: 16
+                        radius: 3
+                        color: "transparent"
+                        border.color: "#a9c2de"
+                        Text { anchors.centerIn: parent; text: "Esc"; color: "#ffffff"; font.family: "monospace"; font.pixelSize: 9 }
+                    }
+                    TapHandler { onTapped: root.visible = false }
+                }
+
+                WelcomeSideItem { label: qsTr("Start"); selected: true }
+                WelcomeSideItem { label: qsTr("New"); shortcut: "Ctrl+N"; onClicked: root.startNew() }
+                WelcomeSideItem { label: qsTr("Open"); shortcut: "Ctrl+O"; onClicked: root.openRequested() }
+                Rectangle { Layout.fillWidth: true; Layout.margins: 10; implicitHeight: 1; color: Style.sidebarLine }
+                WelcomeSideItem {
+                    label: qsTr("Save")
+                    shortcut: "Ctrl+S"
+                    available: ProjectManager.hasProject
+                    onClicked: ProjectManager.saveProject()
+                }
+                WelcomeSideItem {
+                    label: qsTr("Save As")
+                    available: ProjectManager.hasProject
+                    onClicked: root.saveAsRequested()
+                }
+                Rectangle { Layout.fillWidth: true; Layout.margins: 10; implicitHeight: 1; color: Style.sidebarLine }
+                WelcomeSideItem { label: qsTr("Preferences"); onClicked: root.preferencesRequested() }
+                WelcomeSideItem { label: qsTr("About Ryujin"); onClicked: root.aboutRequested() }
+                Item { Layout.fillHeight: true }
             }
-            Button {
-                text: qsTr("Create")
-                enabled: nameField.text.trim() !== ""
-                onClicked: root.create()
-            }
-            Button {
-                text: qsTr("Open Other…")
-                onClicked: openDialog.open()
-            }
-            Item { Layout.fillWidth: true }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 4
-            Label {
-                text: qsTr("In %1").arg(ConfigManager.projectsDirectory)
-                color: Style.textColor
-                font.pixelSize: 11
-                elide: Text.ElideMiddle
-                Layout.maximumWidth: 600
-            }
-            ToolButton {
-                icon.source: "../icons/gear.png"
-                icon.color: Style.white
-                icon.width: 16
-                icon.height: 16
-                implicitWidth: 28
-                implicitHeight: 28
-                ToolTip.text: qsTr("Change where new projects go")
-                ToolTip.visible: hovered
-                ToolTip.delay: 400
-                onClicked: folderPopup.open()
-            }
-            Item { Layout.fillWidth: true }
-        }
-        Label {
-            id: errorLabel
-            visible: text !== ""
-            color: "#e06c75"
-            font.pixelSize: 11
         }
 
-        Label { text: qsTr("Previous projects"); font.pixelSize: 14; font.bold: true; color: Style.textColor; Layout.topMargin: 12 }
-        Label {
-            visible: root.projects.length === 0
-            text: qsTr("None yet. A project you save appears here, with a picture of its view.")
-            color: Style.textColor
-            font.pixelSize: 11
-        }
         ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             contentWidth: availableWidth
 
-            Flow {
+            ColumnLayout {
                 width: parent.width
-                spacing: 12
-                Repeater {
-                    model: root.projects
-                    Rectangle {
-                        required property var modelData
-                        width: 220
-                        height: 176
-                        radius: 6
-                        color: cardHover.hovered ? Style.headerColor : Style.panelColor
-                        border.color: cardHover.hovered ? Style.highlightColor : "transparent"
+                spacing: 0
 
-                        ToolTip.text: modelData.file
-                        ToolTip.visible: cardHover.hovered
-                        ToolTip.delay: 700
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.margins: 35
+                    spacing: 0
 
-                        Column {
-                            anchors.fill: parent
-                            anchors.margins: 6
-                            spacing: 4
-                            Rectangle {
-                                width: parent.width
-                                height: 124
-                                color: Style.consoleBackground
-                                Image {
-                                    anchors.fill: parent
-                                    visible: modelData.preview !== ""
-                                    source: modelData.preview
-                                    // Replaced at each save, under the same name
-                                    cache: false
-                                    asynchronous: true
-                                    fillMode: Image.PreserveAspectFit
-                                }
-                                Label {
-                                    anchors.centerIn: parent
-                                    visible: modelData.preview === ""
-                                    text: qsTr("No picture yet")
-                                    color: Style.textColor
-                                    font.pixelSize: 10
-                                }
-                            }
-                            Label { text: modelData.name; width: parent.width; elide: Text.ElideRight; color: Style.white; font.pixelSize: 12; font.bold: true }
-                            Label { text: modelData.modified; color: Style.textColor; font.pixelSize: 9 }
+                    Text { text: qsTr("Start"); color: Style.white; font.pixelSize: 26; font.bold: true }
+                    Text {
+                        text: qsTr("Create a simulation, or open a recent project.")
+                        color: Style.textColor
+                        font.pixelSize: 13
+                        Layout.topMargin: 8
+                    }
+
+                    Text { text: qsTr("New"); color: Style.white; font.pixelSize: 14; font.bold: true; Layout.topMargin: 28 }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 14
+                        spacing: 13
+                        WelcomeCard {
+                            title: qsTr("New Project")
+                            subtitle: qsTr("Create a new project (Ctrl+N)")
+                            iconSource: "../icons/app-new.svg"
+                            onClicked: root.startNew()
                         }
-                        HoverHandler { id: cardHover }
-                        TapHandler { onTapped: ProjectManager.openProject(modelData.file) }
+                        WelcomeCard {
+                            title: qsTr("Open…")
+                            subtitle: qsTr("Open a project (Ctrl+O)")
+                            iconSource: "../icons/app-open.svg"
+                            onClicked: root.openRequested()
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    Text { text: qsTr("Recent"); color: Style.white; font.pixelSize: 14; font.bold: true; Layout.topMargin: 32 }
+                    Text {
+                        visible: root.projects.length === 0
+                        text: qsTr("None yet. A project you save appears here, with a picture of its view.")
+                        color: Style.textColor
+                        font.pixelSize: 11
+                        Layout.topMargin: 12
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 12
+                        spacing: 12
+                        Repeater {
+                            model: root.projects
+                            ProjectCard {}
+                        }
                     }
                 }
             }
         }
     }
 
-    Popup {
-        id: folderPopup
+    Dialog {
+        id: newDialog
         anchors.centerIn: parent
         width: Math.min(520, root.width - 40)
         modal: true
-        background: Rectangle { color: Style.backgroundColor; border.color: Style.headerColor; radius: 8 }
+        title: qsTr("New Project")
+        background: Rectangle { color: Style.panelColor; border.color: Style.handleColor; radius: 8 }
         contentItem: ColumnLayout {
             spacing: 8
+            Label { text: qsTr("Name"); color: Style.textColor; font.pixelSize: 11 }
+            TextField {
+                id: nameField
+                Layout.fillWidth: true
+                color: Style.white
+                placeholderText: qsTr("Project name, e.g. cavity_flow")
+                placeholderTextColor: Style.mutedText
+                background: Rectangle { radius: 4; color: Style.fieldColor; border.color: nameField.activeFocus ? Style.highlightColor : Style.handleColor }
+                onAccepted: root.create()
+            }
             Label { text: qsTr("New projects are created in:"); color: Style.textColor; font.pixelSize: 11 }
             ProjectsFolderField { Layout.fillWidth: true }
+            Label {
+                id: errorLabel
+                Layout.fillWidth: true
+                visible: text !== ""
+                wrapMode: Text.Wrap
+                color: Style.errorColor
+                font.pixelSize: 11
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 6
+                AppButton { text: qsTr("Cancel"); implicitWidth: 80; onClicked: newDialog.close() }
+                AppButton {
+                    text: qsTr("Create")
+                    implicitWidth: 80
+                    primary: true
+                    enabled: nameField.text.trim() !== ""
+                    onClicked: root.create()
+                }
+            }
         }
-    }
-
-    FileDialog {
-        id: openDialog
-        title: qsTr("Open Project")
-        nameFilters: ["Ryujin project files (*.foam)", "All files (*)"]
-        onAccepted: ProjectManager.openProject(ConfigManager.localPath(selectedFile))
     }
 }

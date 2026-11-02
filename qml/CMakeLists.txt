@@ -1,5 +1,24 @@
 set(APP_QML_SOURCES
     qml/Main.qml
+    qml/AppCheckBox.qml
+    qml/AppButton.qml
+    qml/AdvancedSection.qml
+    qml/SectionTitle.qml
+    qml/FloatingPanel.qml
+    qml/PanelResizeHandle.qml
+    qml/WindowEdges.qml
+    qml/TitleBar.qml
+    qml/TitleBarButton.qml
+    qml/Ribbon.qml
+    qml/RibbonTool.qml
+    qml/RibbonSearch.qml
+    qml/ProjectTree.qml
+    qml/TreeHeader.qml
+    qml/GeometryPanel.qml
+    qml/StatusLine.qml
+    qml/WelcomeSideItem.qml
+    qml/WelcomeCard.qml
+    qml/ProjectCard.qml
     qml/ConfirmDialog.qml
     qml/DomainTable.qml
     qml/MeshPanel.qml
@@ -12,11 +31,9 @@ set(APP_QML_SOURCES
     qml/Console.qml
     qml/ErrorDialog.qml
     qml/PreferencesDialog.qml
-    qml/ProjectPanel.qml
     qml/SettingRow.qml
     qml/ShortcutMenuItem.qml
     qml/StlPatchDialog.qml
-    qml/StlPatchList.qml
     qml/StlPatchMenu.qml
     qml/StlPatchRows.qml
     qml/SnappyPanel.qml
@@ -35,7 +52,6 @@ set(APP_QML_SOURCES
     qml/LocationKeys.qml
     qml/PropertiesPanel.qml
     qml/Style.qml
-    qml/TopMenuBar.qml
     qml/TreeItem.qml
     qml/ViewGizmo.qml
     qml/WorkspaceArea.qml

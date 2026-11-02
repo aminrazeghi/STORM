@@ -35,7 +35,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 implicitHeight: 26
                 text: row.patch
-                color: acceptableInput ? Style.textColor : "#e06c75"
+                color: acceptableInput ? Style.white : Style.errorColor
                 font.pixelSize: 11
                 leftPadding: 4
                 rightPadding: 4
@@ -43,7 +43,7 @@ ColumnLayout {
                 bottomPadding: 2
                 selectByMouse: true
                 validator: RegularExpressionValidator { regularExpression: /[A-Za-z_][A-Za-z0-9_.-]*/ }
-                background: Rectangle { color: Style.consoleBackground; border.color: Style.panelColor }
+                background: Rectangle { radius: 4; color: Style.fieldColor; border.color: nameField.activeFocus ? Style.highlightColor : Style.handleColor }
                 ToolTip.text: qsTr("Sides with the same name form one patch")
                 ToolTip.visible: hovered
                 ToolTip.delay: 500

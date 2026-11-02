@@ -82,7 +82,7 @@ Dialog {
             Layout.fillWidth: true
             visible: MeshWorkflow.hasMesh
             wrapMode: Text.Wrap
-            color: "#e5c07b"
+            color: Style.warningColor
             font.pixelSize: 11
             text: qsTr("The mesh in the case will not follow until you generate it again.")
         }

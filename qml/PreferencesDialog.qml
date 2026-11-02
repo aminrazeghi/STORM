@@ -107,16 +107,8 @@ Window {
             Item {
                 id: themeTab
                 readonly property var themes: [
-                    { id: "catppuccin",       label: "Catppuccin",       dark: true,  swatches: ["#1e1e2e","#313244","#a6e3a1","#cdd6f4"] },
-                    { id: "catppuccin-latte", label: "Catppuccin Latte", dark: false, swatches: ["#eff1f5","#e6e9ef","#40a02b","#4c4f69"] },
-                    { id: "tokyo-night",      label: "Tokyo Night",      dark: true,  swatches: ["#1a1b26","#24283b","#9ece6a","#c0caf5"] },
-                    { id: "tokyo-night-day",  label: "Tokyo Night Day",  dark: false, swatches: ["#e1e2e7","#d5d6db","#587539","#3760bf"] },
-                    { id: "dracula",          label: "Dracula",          dark: true,  swatches: ["#282a36","#383a4a","#50fa7b","#f8f8f2"] },
-                    { id: "nord",             label: "Nord",             dark: true,  swatches: ["#2e3440","#3b4252","#a3be8c","#eceff4"] },
-                    { id: "gruvbox",          label: "Gruvbox",          dark: true,  swatches: ["#282828","#3c3836","#8ec07c","#ebdbb2"] },
-                    { id: "gruvbox-light",    label: "Gruvbox Light",    dark: false, swatches: ["#fbf1c7","#ebdbb2","#79740e","#3c3836"] },
-                    { id: "solarized",        label: "Solarized",        dark: true,  swatches: ["#002b36","#073642","#859900","#93a1a1"] },
-                    { id: "solarized-light",  label: "Solarized Light",  dark: false, swatches: ["#fdf6e3","#eee8d5","#859900","#586e75"] },
+                    { id: "ryujin-dark",  label: "Ryujin Dark",  dark: true,  swatches: ["#1f232b","#242a33","#3988e8","#e7ebf1"] },
+                    { id: "ryujin-light", label: "Ryujin Light", dark: false, swatches: ["#e9ecf1","#f6f7f9","#2f7de1","#1f2630"] },
                 ]
 
                 ScrollView {
@@ -132,12 +124,13 @@ Window {
                             model: themeTab.themes
 
                             delegate: Rectangle {
-                                property bool isSelected: ConfigManager.theme === modelData.id
+                                // Any name from an older version is the dark one
+                                property bool isSelected: (ConfigManager.theme === "ryujin-light") === (modelData.id === "ryujin-light")
                                 width: 148; height: 86
                                 color: modelData.swatches[0]
                                 radius: 8
-                                border.color: isSelected ? Style.highlightColor : "transparent"
-                                border.width: isSelected ? 2 : 0
+                                border.color: isSelected ? Style.highlightColor : Style.handleColor
+                                border.width: isSelected ? 2 : 1
 
                                 // checkmark
                                 Rectangle {
@@ -148,7 +141,7 @@ Window {
                                     color: Style.highlightColor
                                     Text {
                                         anchors.centerIn: parent
-                                        text: "✓"; color: "#000000"
+                                        text: "✓"; color: "#ffffff"
                                         font.pixelSize: 11; font.bold: true
                                     }
                                 }

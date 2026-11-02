@@ -58,7 +58,7 @@ Dialog {
             Layout.fillWidth: true
             visible: MeshWorkflow.busy
             wrapMode: Text.Wrap
-            color: "#e5c07b"
+            color: Style.warningColor
             font.pixelSize: 11
             text: qsTr("Waiting for the running job to finish.")
         }

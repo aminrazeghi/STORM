@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import "."
 
-// A menu item that shows its key. The key itself is a Shortcut in TopMenuBar,
+// A menu item that shows its key. The key itself is a Shortcut in TitleBar,
 // which works while the menu is closed.
 MenuItem {
     id: root

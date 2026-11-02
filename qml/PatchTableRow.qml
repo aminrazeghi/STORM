@@ -12,12 +12,13 @@ Rectangle {
     property bool italic: false
     property bool active: false
     property int indent: 8
+    property bool editable: true
     default property alias trailing: endRow.data
     signal renamed(string newName)
     signal tapped()
 
     implicitHeight: 30
-    color: active ? Qt.rgba(1, 1, 1, 0.08) : hover.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+    color: hover.hovered ? Style.hoverColor : active ? Style.accentBackground : "transparent"
 
     HoverHandler { id: hover }
     TapHandler { onTapped: root.tapped() }
@@ -29,11 +30,12 @@ Rectangle {
         spacing: 6
 
         Rectangle {
-            implicitWidth: 24
+            implicitWidth: Math.max(24, badgeText.implicitWidth + 6)
             implicitHeight: 13
             radius: 2
-            color: root.badge === "STL" ? "#4a78c2" : "#7a7f8c"
+            color: root.badge === "STL" ? "#4a78c2" : root.badge === "PATCH" ? "#3f8f8a" : "#7a7f8c"
             Text {
+                id: badgeText
                 anchors.centerIn: parent
                 text: root.badge
                 font.pixelSize: 8
@@ -46,6 +48,7 @@ Rectangle {
             Layout.preferredHeight: 24
             name: root.name
             italic: root.italic
+            editable: root.editable
             onRenamed: function(newName) { root.renamed(newName) }
         }
         RowLayout {

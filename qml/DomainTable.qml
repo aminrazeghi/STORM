@@ -15,7 +15,7 @@ GridLayout {
     readonly property bool hasDomain: domain.min !== undefined
     readonly property var axisNames: ["x", "y", "z"]
 
-    columns: 3
+    columns: fields.length + 1
     rowSpacing: 4
     columnSpacing: 4
 
@@ -38,7 +38,7 @@ GridLayout {
         delegate: RowLayout {
             required property int index
             readonly property int axis: index
-            Layout.columnSpan: 3
+            Layout.columnSpan: root.fields.length + 1
             Layout.fillWidth: true
             spacing: 4
 

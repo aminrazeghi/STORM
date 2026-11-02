@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import AppConfig
 import "."
@@ -11,17 +10,44 @@ import ReadSTL
 
 ApplicationWindow {
     id: mainWindow
-    width: 1000
-    height: 700
+    width: 1400
+    height: 860
+    minimumWidth: 900
+    minimumHeight: 600
     visible: true
+    flags: Qt.Window | Qt.FramelessWindowHint
     title: ProjectManager.hasProject
         ? "Ryujin — " + ProjectManager.projectName + (ProjectManager.isModified ? " •" : "")
         : "Ryujin"
+    // Seen between the panels, as part of the 3D view
+    color: Style.viewBackground
+
+    palette.window: Style.panelColor
+    palette.windowText: Style.white
+    palette.base: Style.fieldColor
+    palette.alternateBase: Style.panelAltColor
+    palette.text: Style.white
+    palette.button: Style.panelColor
+    palette.buttonText: Style.white
+    palette.brightText: "#ffffff"
+    palette.highlight: Style.highlightColor
+    palette.highlightedText: "#ffffff"
+    palette.toolTipBase: Style.panelColor
+    palette.toolTipText: Style.white
+    palette.placeholderText: Style.mutedText
+    palette.light: Style.hoverColor
+    palette.midlight: Style.hoverColor
+    palette.mid: Style.handleColor
+    palette.dark: Style.handleColor
+    palette.shadow: Style.titleBarColor
 
     // Applied when the mesh arrives: an earlier mesh's removal is reported first,
     // and that brings the geometry back
     property bool hideGeometryWithMesh: false
     property var stlBounds: ({})
+    property var meshInfo: null
+    // What the project tree last chose
+    property var chosenItem: ({})
 
     function showPatchGroups() {
         var groups = {}
@@ -32,98 +58,227 @@ ApplicationWindow {
         workspaceArea.vtkViewport.setPartGroups(groups)
     }
 
+    // Each tab comes back to the section last shown in it
+    property var lastTools: ({ "geometry": "surfaces", "hexmesh": "domain", "mesh": "surface" })
+    function showTool(tab, tool) {
+        lastTools[tab] = tool
+        propertiesPanel.currentTab = tab
+        propertiesPanel.currentTool = tool
+    }
+    function showTab(tab) {
+        showTool(tab, tab === "mesh" && meshImported ? "import" : lastTools[tab])
+    }
+    function runAction(action) {
+        switch (action) {
+        case "import-stl": titleBar.chooseStl(); break
+        case "create-patch": workspaceArea.createPatch(); break
+        case "check-stl": MeshWorkflow.checkStl(chosenItem.id); break
+        case "generate-block": MeshWorkflow.generateMesh(); break
+        case "generate-snappy": MeshWorkflow.generateSnappyMesh(); break
+        case "check-mesh":
+            MeshWorkflow.checkMesh()
+            showTool(propertiesPanel.currentTab === "geometry" ? "mesh" : propertiesPanel.currentTab, "quality")
+            break
+        case "delete-mesh": propertiesPanel.requestDeleteMesh(); break
+        }
+    }
+    function chooseItem(item) {
+        chosenItem = item
+        switch (item.kind) {
+        case "geometry": case "stl": case "patch":
+            showTool("geometry", "surfaces")
+            break
+        case "domain":
+            if (!meshImported)
+                showTool("hexmesh", "domain")
+            break
+        case "side":
+            if (!meshImported)
+                showTool("hexmesh", "sides")
+            break
+        case "mesh":
+            showTool(propertiesPanel.currentTab === "hexmesh" ? "hexmesh" : "mesh", "quality")
+            break
+        }
+    }
+
     readonly property bool meshImported: MeshWorkflow.importedMesh.file !== undefined
     onMeshImportedChanged: {
-        if (meshImported && projectDock.currentTab === "hexmesh") {
-            projectDock.currentTab = "mesh"
-            propertiesPanel.currentTab = "mesh"
-        }
+        if (meshImported && propertiesPanel.currentTab !== "geometry")
+            showTool("mesh", "import")
+        else if (!meshImported && propertiesPanel.currentTool === "import")
+            lastTools["mesh"] = "surface"
     }
 
-    Material.theme: Style.isDark ? Material.Dark : Material.Light
-    // Material.accent: "Orange"
+    // A panel's edge goes no further than this leaves room for the view
+    property real treeWidth: 250
+    property real propertiesWidth: 310
+    property real consoleHeight: 150
 
-    // --- Top Menu Bar ---
-    menuBar: TopMenuBar {
-        id: topMenuBar
-        onImportStlRequested: function(path) {
-            ReadSTL.read(workspaceArea.vtkViewport, path)
-        }
-        onNewProjectRequested: welcomeScreen.show()
-        onWelcomeRequested: welcomeScreen.show()
-    }
-
-    SplitView {
+    Item {
         anchors.fill: parent
-        orientation: Qt.Horizontal
-        handle: Rectangle {
-            implicitWidth: 1
-            color: Style.handleColor
+
+        TitleBar {
+            id: titleBar
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            window: mainWindow
+            onImportStlRequested: function(path) {
+                ReadSTL.read(workspaceArea.vtkViewport, path)
+            }
+            onNewProjectRequested: {
+                welcomeScreen.show()
+                welcomeScreen.startNew()
+            }
+            onWelcomeRequested: welcomeScreen.show()
         }
 
-        Rectangle {
-            SplitView.preferredWidth: parent.width * 0.2
-            SplitView.minimumWidth: 250
-            SplitView.maximumWidth: 650
-            color: Style.handleColor
-
-            Row {
-                anchors.fill: parent
-
-                ProjectPanel {
-                    id: projectDock
-                    hexMeshEnabled: !mainWindow.meshImported
-                    width: 64
-                    height: parent.height
-                    onTabSelected: function(tab) {
-                        propertiesPanel.currentTab = tab
-                    }
-                }
-
-                Rectangle {
-                    width: 1
-                    height: parent.height
-                    color: Style.handleColor
-                }
-
-                PropertiesPanel {
-                    id: propertiesPanel
-                    width: parent.width - projectDock.width - 1
-                    height: parent.height
-                    vtkViewport: workspaceArea.vtkViewport
-                    onImportGeometryRequested: topMenuBar.chooseStl()
-                    onCreatePatchRequested: workspaceArea.createPatch()
-                    onRenamePatchRequested: function(patch) { workspaceArea.renamePatch(patch) }
-                }
+        // Behind the panels by their margin, so that the view reaches them on every side
+        WorkspaceArea {
+            id: workspaceArea
+            anchors.left: projectTree.right
+            anchors.right: propertiesPanel.left
+            anchors.top: ribbon.bottom
+            anchors.bottom: consolePanel.top
+            anchors.leftMargin: -6
+            anchors.rightMargin: -6
+            anchors.topMargin: -2
+            anchors.bottomMargin: -2
+            locationKeysEnabled: propertiesPanel.snappyShowing && propertiesPanel.showLocationArrows
+            infoText: {
+                if (!ProjectManager.hasProject)
+                    return ""
+                const tab = ribbon.tabs.find(function(entry) { return entry.id === propertiesPanel.currentTab })
+                const tool = propertiesPanel.toolTitles[propertiesPanel.currentTool]
+                return !tab ? "" : tab.label === tool ? tab.label : tab.label + "  /  " + tool
             }
         }
 
-        SplitView {
-            SplitView.fillWidth: true
-            orientation: Qt.Vertical
-            handle: Rectangle {
-                implicitHeight: 1
-                color: Style.handleColor
-            }
+        Ribbon {
+            id: ribbon
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: titleBar.bottom
+            anchors.margins: 6
+            height: implicitHeight
+            currentTab: propertiesPanel.currentTab
+            currentTool: propertiesPanel.currentTool
+            meshImported: mainWindow.meshImported
+            stlChosen: mainWindow.chosenItem.kind === "stl"
+            partsSelected: workspaceArea.vtkViewport.selectedParts.length > 0
+            onTabSelected: function(tab) { mainWindow.showTab(tab) }
+            onToolSelected: function(tab, tool) { mainWindow.showTool(tab, tool) }
+            onActionTriggered: function(action) { mainWindow.runAction(action) }
+        }
 
-            // right panel
-            WorkspaceArea {
-                id: workspaceArea
-                SplitView.fillHeight: true
-                locationKeysEnabled: propertiesPanel.snappyShowing && propertiesPanel.showLocationArrows
-            }
+        ProjectTree {
+            id: projectTree
+            anchors.left: parent.left
+            anchors.top: ribbon.bottom
+            anchors.bottom: consolePanel.top
+            anchors.margins: 6
+            width: mainWindow.treeWidth
+            actorModel: propertiesPanel.actorModel
+            viewport: workspaceArea.vtkViewport
+            meshInfo: mainWindow.meshInfo
+            chosen: mainWindow.chosenItem
+            onItemChosen: function(item) { mainWindow.chooseItem(item) }
+            onImportRequested: titleBar.chooseStl()
+            onRenameStlRequested: function(id, newId) { propertiesPanel.renameStl(id, newId) }
+            onRenamePatchRequested: function(patch) { workspaceArea.renamePatch(patch) }
 
-            Console {
-                SplitView.preferredHeight: isVisible ? 150 : 20
-                SplitView.minimumHeight: 20
-                SplitView.maximumHeight: 500
+            PanelResizeHandle {
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                anchors.rightMargin: -3
+                width: 6
+                onDragged: function(delta) {
+                    mainWindow.treeWidth = Math.max(190, Math.min(500, mainWindow.treeWidth + delta))
+                }
             }
         }
-    }
 
-    WelcomeScreen {
-        id: welcomeScreen
-        anchors.fill: parent
+        PropertiesPanel {
+            id: propertiesPanel
+            anchors.right: parent.right
+            anchors.top: ribbon.bottom
+            anchors.bottom: consolePanel.top
+            anchors.margins: 6
+            width: mainWindow.propertiesWidth
+            vtkViewport: workspaceArea.vtkViewport
+            chosen: mainWindow.chosenItem
+            stlBounds: mainWindow.stlBounds
+            onImportGeometryRequested: titleBar.chooseStl()
+            onCreatePatchRequested: workspaceArea.createPatch()
+            onStlEditRequested: function(kind, id) { projectTree.openStlEdit(kind, id) }
+
+            PanelResizeHandle {
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.leftMargin: -3
+                width: 6
+                onDragged: function(delta) {
+                    mainWindow.propertiesWidth = Math.max(240, Math.min(650, mainWindow.propertiesWidth - delta))
+                }
+            }
+        }
+
+        Console {
+            id: consolePanel
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: statusLine.top
+            anchors.leftMargin: 6
+            anchors.rightMargin: 6
+            anchors.bottomMargin: 3
+            height: isVisible ? mainWindow.consoleHeight : 32
+
+            PanelResizeHandle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.topMargin: -3
+                height: 6
+                vertical: true
+                enabled: consolePanel.isVisible
+                onDragged: function(delta) {
+                    mainWindow.consoleHeight = Math.max(70, Math.min(500, mainWindow.consoleHeight - delta))
+                }
+            }
+        }
+
+        StatusLine {
+            id: statusLine
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 10
+            anchors.rightMargin: 10
+            anchors.bottomMargin: 4
+            height: 14
+            meshInfo: mainWindow.meshInfo
+        }
+
+        WelcomeScreen {
+            id: welcomeScreen
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: titleBar.bottom
+            anchors.bottom: parent.bottom
+            onOpenRequested: titleBar.chooseProject()
+            onSaveAsRequested: titleBar.chooseSaveAs()
+            onPreferencesRequested: titleBar.showPreferences()
+            onAboutRequested: titleBar.showAbout()
+        }
+
+        WindowEdges {
+            anchors.fill: parent
+            window: mainWindow
+            visible: mainWindow.visibility !== Window.Maximized
+        }
     }
 
     // After a moment, for the view to show what just changed
@@ -166,6 +321,17 @@ ApplicationWindow {
         function onProjectOpened() {
             previewTimer.stop()
             welcomeScreen.visible = false
+            mainWindow.chosenItem = ({})
+            // After MeshWorkflow has read the project: the Geometry tab would bring
+            // back what a snappy mesh hides
+            Qt.callLater(function() {
+                if (mainWindow.meshImported)
+                    mainWindow.showTool("mesh", "import")
+                else if (MeshWorkflow.hasMesh)
+                    mainWindow.showTool("mesh", "quality")
+                else
+                    mainWindow.showTool("geometry", "surfaces")
+            })
             workspaceArea.vtkViewport.clearActors()
             mainWindow.showPatchGroups()
             for (const path of ProjectManager.geometryFiles())
@@ -187,7 +353,6 @@ ApplicationWindow {
     Connections {
         target: workspaceArea.vtkViewport
         function onActorListChanged(ids) {
-            console.log("[DBG] Main: onActorListChanged received, ids=", JSON.stringify(ids))
             propertiesPanel.updateActorList(ids)
         }
         function onActorBoundsChanged(bounds) {
@@ -208,7 +373,7 @@ ApplicationWindow {
             }
         }
         function onMeshLoaded(mesh) {
-            propertiesPanel.meshInfo = mesh
+            mainWindow.meshInfo = mesh
             if (mainWindow.hideGeometryWithMesh) {
                 workspaceArea.vtkViewport.setGeometryVisible(false)
                 workspaceArea.vtkViewport.setMeshStyle("shaded")
@@ -219,12 +384,12 @@ ApplicationWindow {
                 previewTimer.restart()
         }
         function onMeshUnloaded() {
-            propertiesPanel.meshInfo = null
+            mainWindow.meshInfo = null
             // Nothing else shows what the settings apply to
             workspaceArea.vtkViewport.setGeometryVisible(true)
         }
         function onMeshLoadFailed(message) {
-            propertiesPanel.meshInfo = null
+            mainWindow.meshInfo = null
             errorDialog.text = message;
             errorDialog.open();
         }

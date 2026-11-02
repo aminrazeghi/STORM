@@ -5,45 +5,43 @@ import AppConfig
 import MeshWorkflow
 import "."
 
-Rectangle {
+// The right panel: the settings of the tab's chosen section
+FloatingPanel {
     id: root
-    color: Style.backgroundColor
 
-    property string currentTab: ""
+    property string currentTab: "geometry"
+    property string currentTool: "surfaces"
     property var vtkViewport: null
+    property var chosen: ({})
+    property var stlBounds: ({})
+    readonly property alias actorModel: actorModel
     signal importGeometryRequested()
     signal createPatchRequested()
-    signal renamePatchRequested(var patch)
-    property alias meshInfo: meshPanel.meshInfo
+    signal stlEditRequested(string kind, string id)
     readonly property alias snappyShowing: meshPanel.snappyShowing
     readonly property alias showLocationArrows: meshPanel.showLocationArrows
+    function requestDeleteMesh() { meshPanel.requestDelete() }
 
     // Both share one panel, as the mesh they make is the same one
     readonly property bool showsMesh: currentTab === "mesh" || currentTab === "hexmesh"
 
-    readonly property var tabTitles: ({
-        "general":    "General",
-        "geometry":    "Geometry",
-        "hexmesh":    "HexMesh",
-        "mesh":       "Mesh",
-        "models":     "Models",
-        "materials":  "Materials",
-        "boundaries": "Boundary Conditions",
+    readonly property var toolTitles: ({
+        "surfaces": qsTr("Geometry"),
+        "domain": qsTr("Box Domain"),
+        "cells": qsTr("Cell Counts"),
+        "sides": qsTr("Domain Patches"),
+        "quality": qsTr("Mesh Quality"),
+        "surface": qsTr("Surface Refinement"),
+        "features": qsTr("Feature Edges"),
+        "location": qsTr("Location in Mesh"),
+        "box": qsTr("Refinement Box"),
+        "layers": qsTr("Boundary Layers"),
+        "patches": qsTr("Patches"),
+        "run": qsTr("Processes"),
+        "import": qsTr("Import Mesh")
     })
 
     ListModel { id: actorModel }
-
-    StlMenu {
-        id: stlMenu
-        actorModel: actorModel
-        viewport: root.vtkViewport
-    }
-
-    StlPatchMenu {
-        id: patchMenu
-        viewport: root.vtkViewport
-        onRenameRequested: function(patch) { root.renamePatchRequested(patch) }
-    }
 
     function renameStl(id, newId) {
         if (!MeshWorkflow.renameStl(id, newId))
@@ -58,7 +56,6 @@ Rectangle {
     }
 
     function updateActorList(ids) {
-        console.log("[DBG] PropertiesPanel.updateActorList called, ids=", JSON.stringify(ids))
         var vis = {}
         var opacities = {}
         for (var i = 0; i < actorModel.count; i++) {
@@ -72,7 +69,6 @@ Rectangle {
                 visible: vis.hasOwnProperty(ids[j]) ? vis[ids[j]] : true,
                 actorOpacity: opacities.hasOwnProperty(ids[j]) ? opacities[ids[j]] : 1
             })
-        console.log("[DBG] PropertiesPanel.updateActorList done, actorModel.count=", actorModel.count)
     }
 
     // Not in onCurrentTabChanged, which runs before this has followed the tab
@@ -95,245 +91,60 @@ Rectangle {
         }
     }
     onShowsGeometryChanged: updatePartSelection()
-    onVtkViewportChanged: updatePartSelection()
-
-    onCurrentTabChanged: {
-        console.log("[DBG] PropertiesPanel.onCurrentTabChanged:", currentTab, "vtkViewport=", root.vtkViewport)
-        if (currentTab === "geometry" && root.vtkViewport)
+    onVtkViewportChanged: {
+        updatePartSelection()
+        if (root.vtkViewport)
             root.vtkViewport.requestActorList()
     }
 
     ColumnLayout {
         anchors.fill: parent
+        anchors.margins: 1
         spacing: 0
 
-        Rectangle {
+        RowLayout {
             Layout.fillWidth: true
-            height: 32
-            color: Style.headerColor
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                anchors.leftMargin: 12
-                text: currentTab !== "" ? (tabTitles[currentTab] ?? currentTab) : "Properties"
-                font.bold: true
-                font.pixelSize: 12
-                color: Style.white
-            }
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            Layout.topMargin: 8
+            Text { text: qsTr("PROPERTIES"); color: Style.white; font.bold: true; font.pixelSize: 11 }
         }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            Layout.topMargin: 6
+            Layout.bottomMargin: 6
+            text: root.toolTitles[root.currentTool] || ""
+            color: Style.accentText
+            font.pixelSize: 15
+            font.bold: true
+            elide: Text.ElideRight
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
 
-        StackLayout {
+        GeometryPanel {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: currentTab === "geometry" ? 0 : (root.showsMesh ? 1 : 2)
-
-            // ── General tab: geometry actor list ──────────────────────────
-            ColumnLayout {
-                spacing: 0
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 28
-                    color: Style.panelColor
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 4
-
-                        Text {
-                            text: "Geometry"
-                            font.pixelSize: 11
-                            font.bold: true
-                            color: Style.textColor
-                            Layout.fillWidth: true
-                        }
-
-                        ToolButton {
-                            implicitWidth: 28
-                            implicitHeight: 28
-                            ToolTip.text: "Refresh list"
-                            ToolTip.visible: hovered
-                            ToolTip.delay: 400
-                            onClicked: if (root.vtkViewport) root.vtkViewport.requestActorList()
-                            contentItem: Text {
-                                text: "↺"
-                                font.pixelSize: 14
-                                color: Style.textColor
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
-                            background: Rectangle {
-                                radius: 4
-                                color: parent.hovered ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
-                            }
-                        }
-                    }
-                }
-
-                Button {
-                    Layout.fillWidth: true
-                    Layout.margins: 8
-                    implicitHeight: 30
-                    font.pixelSize: 11
-                    text: qsTr("Import Geometry… (Ctrl+I)")
-                    onClicked: root.importGeometryRequested()
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    ListView {
-                        id: actorListView
-                        anchors.fill: parent
-                        clip: true
-                        model: actorModel
-                        visible: actorModel.count > 0
-
-                        delegate: Column {
-                            width: actorListView.width
-
-                        Rectangle {
-                            width: parent.width
-                            height: 34
-                            color: Qt.rgba(1, 1, 1, 0.03)
-
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                height: 1
-                                color: Style.handleColor
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 6
-                                anchors.rightMargin: 4
-                                spacing: 4
-
-                                CheckBox {
-                                    checked: model.visible
-                                    implicitWidth: 28
-                                    implicitHeight: 28
-                                    ToolTip.text: model.visible ? "Hide" : "Show"
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    onToggled: {
-                                        actorModel.setProperty(index, "visible", checked)
-                                        if (root.vtkViewport)
-                                            root.vtkViewport.setActorVisible(model.actorId, checked)
-                                    }
-                                }
-
-                                PatchNameCell {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 24
-                                    name: model.actorId
-                                    color: model.visible ? Style.white : Style.textColor
-                                    onRenamed: function(newName) { root.renameStl(model.actorId, newName) }
-                                }
-
-                                ToolButton {
-                                    id: moreButton
-                                    implicitWidth: 28
-                                    implicitHeight: 28
-                                    enabled: !MeshWorkflow.busy
-                                    ToolTip.text: qsTr("More")
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    onClicked: stlMenu.openFor(index, moreButton)
-                                    contentItem: Text {
-                                        text: "⋮"
-                                        font.pixelSize: 16
-                                        color: Style.textColor
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-                                    background: Rectangle {
-                                        radius: 4
-                                        color: parent.hovered ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
-                                    }
-                                }
-
-                                ToolButton {
-                                    implicitWidth: 28
-                                    implicitHeight: 28
-                                    ToolTip.text: "Remove"
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    onClicked: {
-                                        ProjectManager.removeGeometry(model.actorId)
-                                        if (root.vtkViewport)
-                                            root.vtkViewport.removeActor(model.actorId)
-                                    }
-                                    contentItem: Text {
-                                        text: "✕"
-                                        font.pixelSize: 12
-                                        color: "#e06c75"
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-                                    background: Rectangle {
-                                        radius: 4
-                                        color: parent.hovered
-                                            ? Qt.rgba(0.88, 0.42, 0.46, 0.15)
-                                            : "transparent"
-                                    }
-                                }
-                            }
-                        }
-
-                        StlPatchRows {
-                            width: parent.width
-                            stlId: model.actorId
-                            viewport: root.vtkViewport
-                            onMenuRequested: function(patch, button) { patchMenu.openFor(patch, button) }
-                        }
-                        }
-                    }
-
-                    Text {
-                        anchors.centerIn: parent
-                        visible: actorModel.count === 0
-                        text: "No geometry loaded.\nImport an STL to begin."
-                        horizontalAlignment: Text.AlignHCenter
-                        color: Style.textColor
-                        font.pixelSize: 11
-                    }
-                }
-
-                StlPatchList {
-                    Layout.fillWidth: true
-                    viewport: root.vtkViewport
-                    onCreateRequested: root.createPatchRequested()
-                }
-            }
-
-            MeshPanel {
-                id: meshPanel
-                onRenameStlRequested: function(id, newId) { root.renameStl(id, newId) }
-                vtkViewport: root.vtkViewport
-                active: root.showsMesh
-                section: root.currentTab === "hexmesh" ? "hexmesh" : "mesh"
-            }
-
-            // ── Placeholder for all other tabs ────────────────────────────
-            ScrollView {
-                clip: true
-
-                Text {
-                    padding: 12
-                    text: currentTab !== "" && currentTab !== "general"
-                        ? (tabTitles[currentTab] ?? currentTab) + " panel coming soon"
-                        : "Select a section from the dock"
-                    color: Style.textColor
-                    font.pixelSize: 11
-                    wrapMode: Text.Wrap
-                }
-            }
+            visible: root.showsGeometry
+            chosen: root.chosen
+            actorModel: actorModel
+            viewport: root.vtkViewport
+            bounds: root.stlBounds
+            onImportRequested: root.importGeometryRequested()
+            onCreatePatchRequested: root.createPatchRequested()
+            onStlEditRequested: function(kind, id) { root.stlEditRequested(kind, id) }
+        }
+        MeshPanel {
+            id: meshPanel
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.showsMesh
+            onRenameStlRequested: function(id, newId) { root.renameStl(id, newId) }
+            vtkViewport: root.vtkViewport
+            active: root.showsMesh
+            section: root.currentTab === "hexmesh" ? "hexmesh" : "mesh"
+            tool: root.currentTool
         }
     }
 }

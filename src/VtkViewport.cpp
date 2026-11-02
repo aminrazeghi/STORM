@@ -781,7 +781,7 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   vtkNew<vtkRenderer> backdrop;
   backdrop->SetLayer(0);
   backdrop->SetInteractive(false);
-  backdrop->SetBackground(0.176, 0.2, 0.25);
+  backdrop->SetBackground(0.165, 0.188, 0.227);
   // Otherwise the window is see-through wherever nothing covers it
   backdrop->SetBackgroundAlpha(1.0);
   renderWindow->AddRenderer(backdrop);

@@ -30,7 +30,7 @@ ColumnLayout {
         ToolTip.delay: 400
         background: Rectangle {
             radius: 3
-            color: button.selected ? Qt.rgba(1, 1, 1, 0.14) : button.hovered ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+            color: button.selected ? Style.accentBackground : button.hovered ? Style.hoverColor : "transparent"
             border.color: button.selected ? Style.highlightColor : "transparent"
         }
     }
@@ -76,7 +76,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.open !== ""
         implicitHeight: options.implicitHeight + 12
-        color: Qt.rgba(1, 1, 1, 0.04)
+        color: Style.panelAltColor
 
         RowLayout {
             id: options
@@ -116,7 +116,7 @@ ColumnLayout {
                         onEdited: function(number) { MeshWorkflow.setPatchLevel(root.patch.name, "max", number) }
                     }
                 }
-                Button {
+                AppButton {
                     Layout.fillWidth: true
                     implicitHeight: 24
                     font.pixelSize: 10
@@ -144,10 +144,10 @@ ColumnLayout {
                     visible: !root.layersAvailable
                     wrapMode: Text.Wrap
                     font.pixelSize: 11
-                    color: "#e5c07b"
+                    color: Style.warningColor
                     text: qsTr("Tick Add layers first.")
                 }
-                Button {
+                AppButton {
                     Layout.fillWidth: true
                     implicitHeight: 24
                     font.pixelSize: 10

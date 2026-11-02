@@ -9,6 +9,7 @@ Item {
 
     required property string name
     property bool italic: false
+    property bool editable: true
     property color color: Style.white
     signal renamed(string newName)
 
@@ -35,7 +36,8 @@ Item {
         verticalAlignment: Text.AlignVCenter
     }
     TapHandler {
-        enabled: !root.editing
+        enabled: !root.editing && root.editable
+        gesturePolicy: TapHandler.DragThreshold
         onDoubleTapped: {
             field.text = root.name
             root.editing = true
@@ -53,7 +55,7 @@ Item {
         rightPadding: 3
         topPadding: 1
         bottomPadding: 1
-        background: Rectangle { color: Style.consoleBackground; border.color: Style.highlightColor; radius: 2 }
+        background: Rectangle { color: Style.fieldColor; border.color: Style.highlightColor; radius: 2 }
         onAccepted: root.finish(true)
         onActiveFocusChanged: if (!activeFocus) root.finish(true)
         Keys.onEscapePressed: root.finish(false)

@@ -6,20 +6,22 @@ import AppConfig
 import MeshWorkflow
 import "."
 
-// The ways to get a mesh, then checking and showing it. The dock's HexMesh tab shows
-// blockMesh alone, and its Mesh tab shows snappyHexMesh and importing.
-ScrollView {
+// The ways to get a mesh, then checking it, one section at a time. The Background Mesh tab
+// is blockMesh alone, and the Meshing tab is snappyHexMesh and importing.
+ColumnLayout {
     id: root
-    clip: true
-    contentWidth: availableWidth
+    spacing: 0
 
     property var vtkViewport: null
-    property var meshInfo: null
     signal renameStlRequested(string id, string newId)
     // Whether this panel is the one on display
     property bool active: false
     // "hexmesh" or "mesh"
     property string section: "mesh"
+    // Which of the tab's sections shows
+    property string tool: ""
+
+    function requestDelete() { deleteMeshDialog.open() }
 
     readonly property var domain: MeshWorkflow.domain
     readonly property bool hasDomain: domain.min !== undefined
@@ -29,13 +31,10 @@ ScrollView {
     property double importScale: 1
     property string pendingImport: ""
 
-    readonly property int snappyTab: 0
-    readonly property int importTab: 1
     readonly property bool showsHex: section === "hexmesh"
-    function showMeshTab() {
-        tabs.currentIndex = isImported ? importTab : snappyTab
-    }
-    readonly property bool snappyShowing: active && !showsHex && tabs.currentIndex === snappyTab
+    readonly property bool showsImport: !showsHex && tool === "import"
+    readonly property bool showsQuality: tool === "quality"
+    readonly property bool snappyShowing: active && !showsHex && !showsImport
     // Off once a snappy mesh exists, as the point has done its job
     property bool showLocationArrows: true
     onShowLocationArrowsChanged: updateMarkers()
@@ -48,11 +47,9 @@ ScrollView {
     }
     onSnappyShowingChanged: updateMarkers()
     onVtkViewportChanged: updateMarkers()
-    onIsImportedChanged: showMeshTab()
     Connections {
         target: ProjectManager
         function onProjectOpened() {
-            root.showMeshTab()
             root.showLocationArrows = !MeshWorkflow.hasSnappyMesh
         }
     }
@@ -72,276 +69,263 @@ ScrollView {
         }
     }
 
+    ScrollView {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        clip: true
+        contentWidth: availableWidth
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 0
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.margins: 10
+                spacing: 6
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: text !== "" && !root.showsImport && !root.showsQuality
+                    text: root.showsHex ? MeshWorkflow.blockedReason : MeshWorkflow.snappyBlockedReason
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 11
+                    color: Style.errorColor
+                }
+
+                // ── Importing ──
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.showsImport
+                    spacing: 6
+                    SectionTitle { title: qsTr("Fluent mesh") }
+                    SettingRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Scale")
+                        hint: qsTr("Multiplies the file's coordinates: 0.001 for a mesh in millimetres")
+                        value: root.importScale
+                        onEdited: function(number) { root.importScale = number }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: root.isImported
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: visible ? qsTr("Imported from %1, scale %2").arg(root.imported.file).arg(root.imported.scale) : ""
+                    }
+                }
+
+                // ── The block ──
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.showsHex && root.tool === "domain"
+                    spacing: 6
+                    SectionTitle { title: qsTr("Around geometry") }
+                    ComboBox {
+                        Layout.fillWidth: true
+                        implicitHeight: 28
+                        font.pixelSize: 11
+                        enabled: MeshWorkflow.stlNames.length > 0
+                        model: MeshWorkflow.stlNames
+                        currentIndex: model.indexOf(MeshWorkflow.selectedStl)
+                        onActivated: MeshWorkflow.selectedStl = currentText
+                    }
+                    AppButton {
+                        Layout.fillWidth: true
+                        text: qsTr("Autosize")
+                        enabled: MeshWorkflow.selectedStl !== "" && ProjectManager.hasCase
+                        onClicked: MeshWorkflow.autosize()
+                    }
+                    SectionTitle { title: qsTr("Domain bounds") }
+                    DomainTable {
+                        Layout.fillWidth: true
+                        enabled: root.hasDomain
+                        domain: root.domain
+                        fields: [
+                            { title: qsTr("Min"), kind: "min", integer: false },
+                            { title: qsTr("Max"), kind: "max", integer: false }
+                        ]
+                    }
+                    AdvancedSection {
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: qsTr("Autosize margin"); font.pixelSize: 11; color: Style.textColor; Layout.fillWidth: true }
+                            ComboBox {
+                                id: marginBox
+                                Layout.preferredWidth: 72
+                                implicitHeight: 28
+                                font.pixelSize: 11
+                                enabled: ProjectManager.hasCase
+                                ToolTip.text: qsTr("Margin on each side of the geometry")
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 500
+                                readonly property var percents: [5, 10]
+                                model: percents.map(function(percent) { return percent + "%" })
+                                currentIndex: percents.indexOf(MeshWorkflow.autosizePercent)
+                                onActivated: function(index) { MeshWorkflow.autosizePercent = percents[index] }
+                            }
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.showsHex && root.tool === "cells"
+                    spacing: 6
+                    SectionTitle { title: qsTr("Cell counts") }
+                    DomainTable {
+                        Layout.fillWidth: true
+                        enabled: root.hasDomain
+                        domain: root.domain
+                        fields: [{ title: qsTr("Divisions"), kind: "cells", integer: true }]
+                    }
+                    AdvancedSection {
+                        DomainTable {
+                            Layout.fillWidth: true
+                            enabled: root.hasDomain
+                            domain: root.domain
+                            fields: [{ title: qsTr("Grading"), kind: "grading", integer: false }]
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.showsHex && root.tool === "sides"
+                    spacing: 6
+                    SectionTitle { title: qsTr("Patch of each side") }
+                    PatchNames {
+                        Layout.fillWidth: true
+                        enabled: root.hasDomain
+                        domain: root.domain
+                    }
+                }
+
+                SnappyPanel {
+                    Layout.fillWidth: true
+                    visible: !root.showsHex && !root.showsImport && !root.showsQuality
+                    domain: root.domain
+                    section: root.tool
+                    arrowsShown: root.showLocationArrows
+                    onRenameStlRequested: function(id, newId) { root.renameStlRequested(id, newId) }
+                    onArrowsToggled: function(shown) {
+                        root.showLocationArrows = shown
+                        // A solid mesh's outer patches would hide them
+                        if (shown && root.vtkViewport && (root.vtkViewport.meshStyle === "solid" || root.vtkViewport.meshStyle === "shaded"))
+                            root.vtkViewport.setMeshStyle("transparent")
+                    }
+                }
+
+                // ── Checking ──
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.showsQuality
+                    spacing: 6
+                    SectionTitle { title: qsTr("Mesh quality") }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: root.report.complete !== true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: MeshWorkflow.hasMesh ? qsTr("Run Check to see this mesh's quality.") : qsTr("No mesh yet.")
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: root.report.complete === true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        font.bold: true
+                        color: root.report.ok ? Style.successColor : Style.errorColor
+                        text: root.report.ok ? qsTr("checkMesh: mesh OK")
+                                             : qsTr("checkMesh: %1 failed check(s)").arg(root.report.failedChecks)
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: root.report.complete === true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: visible ? qsTr("Cells: %1\nFaces: %2\nPoints: %3\nBounds: %4\nMax aspect ratio: %5\nNon-orthogonality: max %6, average %7\nMax skewness: %8")
+                                        .arg(root.report.cells).arg(root.report.faces).arg(root.report.points)
+                                        .arg(root.report.boundingBox).arg(root.report.maxAspectRatio)
+                                        .arg(root.report.maxNonOrthogonality).arg(root.report.averageNonOrthogonality)
+                                        .arg(root.report.maxSkewness)
+                                      : ""
+                    }
+                }
+
+                // What the last snappyHexMesh run's mesh shows, though it exited 0
+                Repeater {
+                    model: MeshWorkflow.meshWarnings
+                    Label {
+                        required property string modelData
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.errorColor
+                        text: modelData
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
+
+    // The panel's main action
     ColumnLayout {
-        width: root.availableWidth
+        Layout.fillWidth: true
+        Layout.margins: 10
         spacing: 6
 
+        AppButton {
+            Layout.fillWidth: true
+            primary: true
+            visible: root.showsImport
+            text: qsTr("Import Fluent Mesh…")
+            enabled: ProjectManager.hasCase && !MeshWorkflow.busy
+            onClicked: meshFileDialog.open()
+        }
+        AppButton {
+            Layout.fillWidth: true
+            primary: true
+            visible: root.showsHex && !root.showsQuality
+            text: qsTr("Generate")
+            enabled: MeshWorkflow.blockedReason === "" && !MeshWorkflow.busy
+            onClicked: MeshWorkflow.generateMesh()
+        }
+        AppButton {
+            Layout.fillWidth: true
+            primary: true
+            visible: !root.showsHex && !root.showsImport && !root.showsQuality && !MeshWorkflow.snappy.separateSteps
+            text: qsTr("Generate")
+            enabled: MeshWorkflow.snappyBlockedReason === "" && !MeshWorkflow.busy
+            onClicked: MeshWorkflow.generateSnappyMesh()
+        }
         Label {
             Layout.fillWidth: true
-            Layout.margins: 8
-            visible: text !== "" && (root.showsHex || tabs.currentIndex !== root.importTab)
-            text: root.showsHex ? MeshWorkflow.blockedReason : MeshWorkflow.snappyBlockedReason
+            visible: !root.showsHex && !root.showsImport && !root.showsQuality && MeshWorkflow.snappy.separateSteps
             wrapMode: Text.Wrap
             font.pixelSize: 11
-            color: "#e06c75"
+            color: Style.textColor
+            text: qsTr("Each step runs from the Processes section.")
         }
-
-        TabBar {
-            id: tabs
-            Layout.fillWidth: true
-            visible: !root.showsHex
-            font.pixelSize: 11
-            onCurrentIndexChanged: root.updateMarkers()
-            // An imported mesh rules out generating one
-            TabButton { text: qsTr("Snappy"); enabled: !root.isImported }
-            TabButton { text: qsTr("Import") }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            visible: !root.showsHex && tabs.currentIndex === root.importTab
-            spacing: 6
-
-            Button {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                implicitHeight: 30
-                font.pixelSize: 11
-                text: qsTr("Import Fluent Mesh…")
-                enabled: ProjectManager.hasCase && !MeshWorkflow.busy
-                onClicked: meshFileDialog.open()
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                spacing: 4
-                Label { text: qsTr("Scale"); font.pixelSize: 11; color: Style.textColor }
-                NumberField {
-                    Layout.fillWidth: true
-                    value: root.importScale
-                    ToolTip.text: qsTr("Multiplies the file's coordinates: 0.001 for a mesh in millimetres")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    onEdited: function(number) { root.importScale = number }
-                }
-            }
-            Label {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                visible: root.isImported
-                wrapMode: Text.Wrap
-                font.pixelSize: 11
-                color: Style.textColor
-                text: visible ? qsTr("Imported from %1, scale %2").arg(root.imported.file).arg(root.imported.scale) : ""
-            }
-        }
-
-        // blockMesh's settings, which do not apply to an imported mesh
-        ColumnLayout {
-            Layout.fillWidth: true
-            visible: root.showsHex
-            spacing: 6
-
-            Label { text: qsTr("Geometry"); font.pixelSize: 12; font.bold: true; color: Style.textColor; Layout.leftMargin: 8 }
-            ComboBox {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                implicitHeight: 30
-                font.pixelSize: 11
-                enabled: MeshWorkflow.stlNames.length > 0
-                model: MeshWorkflow.stlNames
-                currentIndex: model.indexOf(MeshWorkflow.selectedStl)
-                onActivated: MeshWorkflow.selectedStl = currentText
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                spacing: 4
-                Button {
-                    Layout.fillWidth: true
-                    implicitHeight: 30
-                    font.pixelSize: 11
-                    text: qsTr("Autosize")
-                    enabled: MeshWorkflow.selectedStl !== "" && ProjectManager.hasCase
-                    onClicked: MeshWorkflow.autosize()
-                }
-                ComboBox {
-                    id: marginBox
-                    Layout.preferredWidth: 72
-                    implicitHeight: 30
-                    font.pixelSize: 11
-                    enabled: ProjectManager.hasCase
-                    ToolTip.text: qsTr("Margin on each side of the geometry")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    readonly property var percents: [5, 10]
-                    model: percents.map(function(percent) { return percent + "%" })
-                    currentIndex: percents.indexOf(MeshWorkflow.autosizePercent)
-                    onActivated: function(index) { MeshWorkflow.autosizePercent = percents[index] }
-                }
-            }
-
-            DomainTable {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                enabled: root.hasDomain
-                domain: root.domain
-                fields: [
-                    { title: qsTr("Min"), kind: "min", integer: false },
-                    { title: qsTr("Max"), kind: "max", integer: false }
-                ]
-            }
-            Label { text: qsTr("Mesh"); font.pixelSize: 12; font.bold: true; color: Style.textColor; Layout.leftMargin: 8; Layout.topMargin: 6 }
-            DomainTable {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                enabled: root.hasDomain
-                domain: root.domain
-                fields: [
-                    { title: qsTr("Divisions"), kind: "cells", integer: true },
-                    { title: qsTr("Grading"), kind: "grading", integer: false }
-                ]
-            }
-            Label { text: qsTr("Patches"); font.pixelSize: 11; color: Style.textColor; Layout.leftMargin: 8; Layout.topMargin: 2 }
-            PatchNames {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                enabled: root.hasDomain
-                domain: root.domain
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                spacing: 4
-                Button {
-                    Layout.fillWidth: true
-                    implicitHeight: 30
-                    font.pixelSize: 11
-                    text: qsTr("Generate")
-                    enabled: MeshWorkflow.blockedReason === "" && !MeshWorkflow.busy
-                    onClicked: MeshWorkflow.generateMesh()
-                }
-            }
-        }
-
-        SnappyPanel {
-            Layout.fillWidth: true
-            visible: !root.showsHex && tabs.currentIndex === root.snappyTab
-            domain: root.domain
-            arrowsShown: root.showLocationArrows
-            onRenameStlRequested: function(id, newId) { root.renameStlRequested(id, newId) }
-            onArrowsToggled: function(shown) {
-                root.showLocationArrows = shown
-                // A solid mesh's outer patches would hide them
-                if (shown && root.vtkViewport && (root.vtkViewport.meshStyle === "solid" || root.vtkViewport.meshStyle === "shaded"))
-                    root.vtkViewport.setMeshStyle("transparent")
-            }
-        }
-
-        // What the last snappyHexMesh run's mesh shows, though it exited 0
-        Repeater {
-            model: MeshWorkflow.meshWarnings
-            Label {
-                required property string modelData
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                wrapMode: Text.Wrap
-                font.pixelSize: 11
-                color: "#e06c75"
-                text: modelData
-            }
-        }
-
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            Layout.topMargin: 6
+            visible: root.showsQuality
             spacing: 4
-            Button {
+            AppButton {
                 Layout.fillWidth: true
-                implicitHeight: 30
-                font.pixelSize: 11
+                primary: true
                 text: qsTr("Check")
                 enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy
                 onClicked: MeshWorkflow.checkMesh()
             }
-            Button {
+            AppButton {
                 Layout.fillWidth: true
-                implicitHeight: 30
-                font.pixelSize: 11
                 text: qsTr("Delete Mesh")
                 enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy
-                onClicked: deleteMeshDialog.open()
-            }
-        }
-
-        Label {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            visible: root.report.complete === true
-            wrapMode: Text.Wrap
-            font.pixelSize: 11
-            font.bold: true
-            color: root.report.ok ? Style.highlightColor : "#e06c75"
-            text: root.report.ok ? qsTr("checkMesh: mesh OK")
-                                 : qsTr("checkMesh: %1 failed check(s)").arg(root.report.failedChecks)
-        }
-        Label {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            visible: root.report.complete === true
-            wrapMode: Text.Wrap
-            font.pixelSize: 11
-            color: Style.textColor
-            text: visible ? qsTr("Cells: %1\nFaces: %2\nPoints: %3\nBounds: %4\nMax aspect ratio: %5\nNon-orthogonality: max %6, average %7\nMax skewness: %8")
-                            .arg(root.report.cells).arg(root.report.faces).arg(root.report.points)
-                            .arg(root.report.boundingBox).arg(root.report.maxAspectRatio)
-                            .arg(root.report.maxNonOrthogonality).arg(root.report.averageNonOrthogonality)
-                            .arg(root.report.maxSkewness)
-                          : ""
-        }
-
-        Label {
-            visible: root.meshInfo !== null
-            Layout.leftMargin: 8
-            text: root.meshInfo ? qsTr("Mesh: %1 cells").arg(root.meshInfo.cells) : ""
-            font.pixelSize: 11
-            font.bold: true
-            color: Style.textColor
-        }
-        Repeater {
-            model: root.meshInfo ? root.meshInfo.patches : []
-            CheckBox {
-                id: patchBox
-                Layout.fillWidth: true
-                Layout.leftMargin: 4
-                implicitHeight: 26
-                font.pixelSize: 11
-                checked: true
-                text: qsTr("%1 (%2 faces)").arg(modelData.name).arg(modelData.faces)
-                contentItem: Text {
-                    text: patchBox.text
-                    font: patchBox.font
-                    color: Style.textColor
-                    leftPadding: patchBox.indicator.width + 4
-                    elide: Text.ElideRight
-                    verticalAlignment: Text.AlignVCenter
-                }
-                onToggled: if (root.vtkViewport) root.vtkViewport.setMeshPatchVisible(modelData.name, checked)
+                onClicked: root.requestDelete()
             }
         }
     }

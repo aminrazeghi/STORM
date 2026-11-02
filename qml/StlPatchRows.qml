@@ -4,12 +4,14 @@ import QtQuick.Layouts
 import MeshWorkflow
 import "."
 
-// The patches of one STL, under its row in the Geometry tab
+// The patches of one STL, under its row in the project tree
 Column {
     id: root
 
     required property string stlId
     property var viewport: null
+    property var chosen: ({})
+    signal chosenPatch(var patch)
     signal menuRequested(var patch, var button)
 
     Repeater {
@@ -20,21 +22,27 @@ Column {
             required property var modelData
             width: root.width
             name: modelData.name
+            badge: "PATCH"
             italic: modelData.rest
             indent: 22
+            active: root.chosen.kind === "patch" && root.chosen.stl === modelData.stl && root.chosen.name === modelData.name
             onRenamed: function(newName) { MeshWorkflow.renameStlPatch(row.modelData.stl, row.modelData.name, newName) }
 
-            onTapped: if (root.viewport) root.viewport.selectParts(row.modelData.stl, row.modelData.parts)
+            onTapped: {
+                if (root.viewport)
+                    root.viewport.selectParts(row.modelData.stl, row.modelData.parts)
+                root.chosenPatch(row.modelData)
+            }
 
             Text {
                 text: row.modelData.type
-                font.pixelSize: 10
-                color: Style.textColor
+                font.pixelSize: 9
+                color: Style.mutedText
             }
             ToolButton {
                 id: moreButton
-                implicitWidth: 24
-                implicitHeight: 24
+                implicitWidth: 22
+                implicitHeight: 22
                 enabled: !MeshWorkflow.busy
                 ToolTip.text: qsTr("Rename, set the type, or delete")
                 ToolTip.visible: hovered
@@ -49,7 +57,7 @@ Column {
                 }
                 background: Rectangle {
                     radius: 4
-                    color: parent.hovered ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
+                    color: parent.hovered ? Style.hoverColor : "transparent"
                 }
             }
         }

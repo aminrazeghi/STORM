@@ -1,0 +1,172 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import MeshWorkflow
+import "."
+
+// The workflow's tabs, and the commands of the one showing. A section shows its settings
+// in the right panel, and an action does something at once.
+FloatingPanel {
+    id: root
+
+    property string currentTab: "geometry"
+    property string currentTool: ""
+    property bool meshImported: false
+    property bool stlChosen: false
+    property bool partsSelected: false
+    signal tabSelected(string tab)
+    signal toolSelected(string tab, string tool)
+    signal actionTriggered(string action)
+
+    readonly property var tabs: [
+        { id: "geometry", label: qsTr("Geometry"), enabled: true },
+        { id: "hexmesh", label: qsTr("Background Mesh"), enabled: !root.meshImported },
+        { id: "mesh", label: qsTr("Meshing"), enabled: true },
+        { id: "physics", label: qsTr("Physics"), enabled: false },
+        { id: "boundaries", label: qsTr("Boundary Conditions"), enabled: false },
+        { id: "numerics", label: qsTr("Numerics"), enabled: false },
+        { id: "run", label: qsTr("Run"), enabled: false },
+        { id: "results", label: qsTr("Results"), enabled: false }
+    ]
+    readonly property var tools: {
+        const icon = function(name) { return "../icons/" + name + ".svg" }
+        const meshActions = function(generate, blocked) {
+            return [
+                { id: generate, label: qsTr("Generate"), icon: icon("tool-generate"), action: true, enabled: blocked === "" && !MeshWorkflow.busy && !root.meshImported },
+                { id: "check-mesh", label: qsTr("Check"), icon: icon("tool-inspect"), action: true, enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy },
+                { id: "delete-mesh", label: qsTr("Delete Mesh"), icon: icon("tool-delete"), action: true, enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy }
+            ]
+        }
+        const snappy = !root.meshImported
+        return {
+            "geometry": [
+                { id: "import-stl", label: qsTr("Import STL"), icon: icon("tool-import"), action: true, enabled: true },
+                { id: "surfaces", label: qsTr("Surfaces"), icon: icon("tool-list"), enabled: true },
+                { id: "create-patch", label: qsTr("Create Patch"), icon: icon("tool-patch"), action: true, enabled: root.partsSelected && !MeshWorkflow.busy },
+                { id: "check-stl", label: qsTr("Inspect"), icon: icon("tool-inspect"), action: true, enabled: root.stlChosen && !MeshWorkflow.busy }
+            ],
+            "hexmesh": [
+                { id: "domain", label: qsTr("Box Domain"), icon: icon("tool-domain"), enabled: true },
+                { id: "cells", label: qsTr("Cell Counts"), icon: icon("tool-cells"), enabled: true },
+                { id: "sides", label: qsTr("Patches"), icon: icon("tool-sides"), enabled: true },
+                { id: "quality", label: qsTr("Mesh Quality"), icon: icon("tool-quality"), enabled: true }
+            ].concat(meshActions("generate-block", MeshWorkflow.blockedReason)),
+            "mesh": [
+                { id: "surface", label: qsTr("Surface"), icon: icon("tool-surface"), enabled: snappy },
+                { id: "features", label: qsTr("Features"), icon: icon("tool-features"), enabled: snappy },
+                { id: "location", label: qsTr("Location"), icon: icon("tool-location"), enabled: snappy },
+                { id: "box", label: qsTr("Refine Box"), icon: icon("tool-box"), enabled: snappy },
+                { id: "layers", label: qsTr("Layers"), icon: icon("patch-layers"), enabled: snappy },
+                { id: "patches", label: qsTr("Patches"), icon: icon("patch-refinement"), enabled: snappy },
+                { id: "run", label: qsTr("Processes"), icon: icon("tool-run"), enabled: snappy },
+                { id: "import", label: qsTr("Import Mesh"), icon: icon("tool-fluent"), enabled: true },
+                { id: "quality", label: qsTr("Mesh Quality"), icon: icon("tool-quality"), enabled: true }
+            ].concat(meshActions("generate-snappy", MeshWorkflow.snappyBlockedReason))
+        }
+    }
+    readonly property var allCommands: {
+        var all = []
+        for (const tab of tabs) {
+            for (const tool of tools[tab.id] || [])
+                all.push(Object.assign({ tab: tab.id, tabLabel: tab.label }, tool))
+        }
+        return all
+    }
+    function trigger(tab, tool) {
+        if (tool.action)
+            actionTriggered(tool.id)
+        else
+            toolSelected(tab, tool.id)
+    }
+
+    implicitHeight: 104
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 5
+        spacing: 3
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 3
+            Repeater {
+                model: root.tabs
+                Rectangle {
+                    id: tab
+                    required property var modelData
+                    readonly property bool selected: root.currentTab === modelData.id
+                    Layout.preferredWidth: tabText.implicitWidth + 22
+                    Layout.preferredHeight: 25
+                    radius: 4
+                    color: selected ? Style.accentBackground : tabHover.hovered && modelData.enabled ? Style.hoverColor : "transparent"
+                    ToolTip.text: qsTr("Not available yet")
+                    ToolTip.visible: tabHover.hovered && !modelData.enabled && modelData.id !== "hexmesh"
+                    ToolTip.delay: 300
+                    Text {
+                        id: tabText
+                        anchors.centerIn: parent
+                        text: tab.modelData.label
+                        color: tab.selected ? Style.accentText : tab.modelData.enabled ? Style.white : Style.mutedText
+                        opacity: tab.modelData.enabled ? 1 : 0.6
+                        font.pixelSize: 11
+                        font.bold: tab.selected
+                    }
+                    Rectangle {
+                        visible: tab.selected
+                        height: 2
+                        color: Style.highlightColor
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                    }
+                    HoverHandler { id: tabHover }
+                    TapHandler {
+                        enabled: tab.modelData.enabled
+                        onTapped: root.tabSelected(tab.modelData.id)
+                    }
+                }
+            }
+            Item { Layout.fillWidth: true }
+            RibbonSearch {
+                Layout.preferredWidth: 170
+                commands: root.allCommands
+                onChosen: function(command) { root.trigger(command.tab, command) }
+            }
+        }
+
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 4
+            Repeater {
+                model: root.tools[root.currentTab] || []
+                RowLayout {
+                    id: toolCell
+                    required property var modelData
+                    required property int index
+                    readonly property var list: root.tools[root.currentTab] || []
+                    // Sections come before the actions on the mesh tabs
+                    readonly property bool firstAction: modelData.action === true && root.currentTab !== "geometry"
+                                                        && index > 0 && list[index - 1].action !== true
+                    spacing: 4
+                    Rectangle {
+                        visible: toolCell.firstAction
+                        implicitWidth: 1
+                        implicitHeight: 48
+                        color: Style.handleColor
+                    }
+                    RibbonTool {
+                        label: toolCell.modelData.label
+                        iconSource: toolCell.modelData.icon
+                        enabled: toolCell.modelData.enabled
+                        active: toolCell.modelData.action !== true && root.currentTool === toolCell.modelData.id
+                        onClicked: root.trigger(root.currentTab, toolCell.modelData)
+                    }
+                }
+            }
+            Item { Layout.fillWidth: true }
+        }
+    }
+}

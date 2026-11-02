@@ -27,17 +27,24 @@ Item {
             viewport.setActorVisible(stlId, visible)
     }
 
+    function rowOf(id) {
+        for (var i = 0; i < actorModel.count; i++) {
+            if (actorModel.get(i).actorId === id)
+                return i
+        }
+        return -1
+    }
+    function startEdit(kind, id) {
+        row = rowOf(id)
+        editDialog.start(kind, id)
+    }
+    function setVisibleById(id, visible) {
+        row = rowOf(id)
+        setVisible(visible)
+    }
+
     Menu {
         id: menu
-        palette.window: Style.panelColor
-        palette.base: Style.panelColor
-        palette.button: Style.panelColor
-        palette.text: Style.textColor
-        palette.windowText: Style.textColor
-        palette.buttonText: Style.textColor
-        palette.highlight: Style.highlightColor
-        palette.highlightedText: "#ffffff"
-        palette.mid: Style.headerColor
 
         MenuItem { text: qsTr("Scale…"); onTriggered: editDialog.start("scale", root.stlId) }
         MenuItem { text: qsTr("Translate…"); onTriggered: editDialog.start("translate", root.stlId) }

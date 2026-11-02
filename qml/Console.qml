@@ -5,98 +5,87 @@ import ShellRunner
 import FoamJobRunner
 import "."
 
-Item {
-    Layout.fillWidth: true
+FloatingPanel {
+    id: root
 
-    property bool isVisible: false
+    property bool isVisible: true
     readonly property bool busy: ShellRunner.running || FoamJobRunner.running
 
     Connections {
         target: ShellRunner
         function onOutputChanged() {
-            isVisible = true;
+            root.isVisible = true;
             consoleTextArea.cursorPosition = consoleTextArea.length;
         }
     }
 
-    Rectangle {
-        id: header
-        width: parent.width
-        height: 20
-        anchors.top: parent.top
-        color: Style.headerColor
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 7
+        spacing: 5
 
         RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
+            Layout.fillWidth: true
+            spacing: 8
 
-            Text {
-                anchors.centerIn: parent.centerIn
-                text: "Console"
-                color: Style.white
-            }
-            Item {
-                Layout.fillWidth: true
-            }
+            Text { text: qsTr("CONSOLE"); color: Style.white; font.bold: true; font.pixelSize: 10 }
+            Item { Layout.fillWidth: true }
             ProgressBar {
-                id: progressBar
-                width: 100
-                height: 10
-                visible: busy
+                Layout.preferredWidth: 100
+                Layout.preferredHeight: 8
+                visible: root.busy
                 indeterminate: true
             }
             Text {
-                text: "■ Abort"
-                color: "#ff4444"
-                font.pixelSize: 11
-                visible: busy
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: {
-                        ShellRunner.stop();
-                        FoamJobRunner.cancel();
-                    }
+                text: root.busy ? qsTr("Running") : qsTr("No process running")
+                color: root.busy ? Style.warningColor : Style.successColor
+                font.pixelSize: 10
+            }
+            AppButton {
+                implicitHeight: 20
+                font.pixelSize: 10
+                visible: root.busy
+                text: qsTr("Abort")
+                onClicked: {
+                    ShellRunner.stop();
+                    FoamJobRunner.cancel();
                 }
             }
-            Text {
-                text: isVisible ? "▼ Hide" : "▲ Show Logs"
-                color: Style.textColor
-                font.pixelSize: 11
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: isVisible = !isVisible
+            ToolButton {
+                implicitWidth: 24
+                implicitHeight: 18
+                padding: 0
+                onClicked: root.isVisible = !root.isVisible
+                ToolTip.text: root.isVisible ? qsTr("Hide") : qsTr("Show logs")
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                contentItem: Text {
+                    text: root.isVisible ? "▾" : "▴"
+                    color: Style.white
+                    font.pixelSize: 12
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                 }
+                background: Rectangle { radius: 4; color: parent.hovered ? Style.hoverColor : "transparent" }
             }
         }
-    }
-
-    Item {
-        id: consoleArea
-        width: parent.width
-        anchors.top: header.bottom
-        anchors.bottom: parent.bottom
-        visible: isVisible
-        clip: true
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor; visible: root.isVisible }
         ScrollView {
-            anchors.fill: parent
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.isVisible
             clip: true
-
-            background: Rectangle {
-                color: Style.consoleBackground
-            }
 
             TextArea {
                 id: consoleTextArea
-                width: parent.width
                 wrapMode: Text.Wrap
                 readOnly: true
                 background: null
+                padding: 0
                 color: Style.consoleText
-                font.family: "Courier New"
-                font.pixelSize: 14
+                selectionColor: Style.highlightColor
+                font.family: "monospace"
+                font.pixelSize: 11
                 selectByMouse: true
                 text: ShellRunner.output
 

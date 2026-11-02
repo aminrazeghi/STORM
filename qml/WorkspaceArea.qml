@@ -7,8 +7,8 @@ Rectangle {
     id: root
     property alias vtkViewport: vtkView
     property bool locationKeysEnabled: false
-    SplitView.fillWidth: true
-    color: "#2d3340"
+    property string infoText: ""
+    color: Style.viewBackground
 
     VtkViewport {
         id: vtkView
@@ -60,10 +60,30 @@ Rectangle {
     // included
     Item { id: focusHolder }
 
+    Rectangle {
+        anchors.top: parent.top
+        anchors.topMargin: 14
+        anchors.horizontalCenter: parent.horizontalCenter
+        visible: root.infoText !== ""
+        implicitWidth: viewInfo.implicitWidth + 18
+        implicitHeight: 24
+        radius: 4
+        color: Style.viewTray
+        border.color: Style.viewTrayBorder
+        Text {
+            id: viewInfo
+            anchors.centerIn: parent
+            text: root.infoText
+            color: Style.viewIcon
+            font.pixelSize: 10
+        }
+    }
+
     ViewGizmo {
         anchors.top: parent.top
         anchors.right: parent.right
-        anchors.margins: 12
+        anchors.topMargin: 14
+        anchors.rightMargin: 14
         viewDirection: vtkView.viewDirection
         viewUp: vtkView.viewUp
         onAxisClicked: function(axis) { vtkView.viewFrom(axis) }
@@ -72,7 +92,7 @@ Rectangle {
 
     ViewportTray {
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 12
+        anchors.bottomMargin: 14
         anchors.horizontalCenter: parent.horizontalCenter
         viewport: vtkView
     }

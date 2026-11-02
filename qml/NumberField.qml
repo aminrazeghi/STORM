@@ -18,16 +18,16 @@ TextField {
 
     text: format(value)
     inputMethodHints: integer ? Qt.ImhDigitsOnly : Qt.ImhFormattedNumbersOnly
-    color: acceptableInput ? Style.textColor : "#e06c75"
+    color: acceptableInput ? Style.white : Style.errorColor
     font.pixelSize: 11
     implicitHeight: 26
-    leftPadding: 4
-    rightPadding: 4
+    leftPadding: 6
+    rightPadding: 6
     topPadding: 2
     bottomPadding: 2
     selectByMouse: true
     validator: integer ? intValidator : doubleValidator
-    background: Rectangle { color: Style.consoleBackground; border.color: Style.panelColor }
+    background: Rectangle { radius: 4; color: Style.fieldColor; border.color: root.activeFocus ? Style.highlightColor : Style.handleColor }
 
     onEditingFinished: {
         if (text !== format(value))

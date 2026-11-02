@@ -40,7 +40,7 @@ RowLayout {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
-                background: Rectangle { color: parent.hovered ? Qt.rgba(1, 1, 1, 0.12) : Style.consoleBackground; border.color: Style.panelColor }
+                background: Rectangle { color: parent.hovered ? Style.hoverColor : Style.fieldColor; border.color: Style.handleColor }
             }
         }
     }

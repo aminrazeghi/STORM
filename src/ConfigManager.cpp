@@ -44,7 +44,7 @@ QString findShippedOpenFoam() {
 } // namespace
 
 ConfigManager::ConfigManager(QObject *parent)
-    : QObject(parent), m_theme(QStringLiteral("catppuccin"))
+    : QObject(parent), m_theme(QStringLiteral("ryujin-dark"))
 {
     init();
     load();
@@ -305,8 +305,8 @@ void ConfigManager::load()
         } else if (jsonObj.contains("isDarkMode")) {
             // migrate from old boolean dark-mode setting
             m_theme = jsonObj["isDarkMode"].toBool()
-                          ? QStringLiteral("catppuccin")
-                          : QStringLiteral("catppuccin-latte");
+                          ? QStringLiteral("ryujin-dark")
+                          : QStringLiteral("ryujin-light");
             emit themeChanged();
         }
         if (jsonObj.contains("openFoamPath")) {
