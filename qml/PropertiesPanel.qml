@@ -27,6 +27,9 @@ FloatingPanel {
     readonly property var toolTitles: ({
         "surfaces": qsTr("Geometry"),
         "split": qsTr("Split by Angle"),
+        "check": qsTr("Check STL"),
+        "clean": qsTr("Clean STL"),
+        "subset": qsTr("Subset STL"),
         "domain": qsTr("Box Domain"),
         "sides": qsTr("Domain Patches"),
         "quality": qsTr("Mesh Quality"),

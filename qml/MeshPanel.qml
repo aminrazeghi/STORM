@@ -55,7 +55,8 @@ ColumnLayout {
     }
     Connections {
         target: MeshWorkflow
-        function onSnappyChanged() { root.updateMarkers() }
+        // Only while shown: the Geometry tab's Subset draws its box with these markers
+        function onSnappyChanged() { if (root.snappyShowing) root.updateMarkers() }
         function onSnappyFinished() { root.showLocationArrows = false }
         function onMeshCleared() { root.showLocationArrows = true }
     }

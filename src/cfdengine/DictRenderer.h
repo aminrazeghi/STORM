@@ -7,6 +7,8 @@
 #include <QByteArray>
 #include <QStringList>
 
+#include <array>
+
 /**
  * Renders OpenFOAM dictionaries from inja templates. Nothing here touches the
  * disk; CaseWriter does that.
@@ -24,6 +26,9 @@ QByteArray renderSurfaceFeatureExtractDict(const SnappySettings &settings, const
 // For surfacePatch: splits a surface in constant/triSurface where its faces meet at
 // more than this many degrees
 QByteArray renderSurfacePatchDict(const QString &surfaceFile, double featureAngle);
+/** surfaceSubset's dictionary selecting the triangles whose centres are in the box;
+ *  inverted, those outside it. */
+QByteArray renderSurfaceSubsetDict(const std::array<double, 3> &min, const std::array<double, 3> &max, bool invert);
 QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domain);
 
 // The minimum blockMesh and checkMesh need in order to start. Phase 3 replaces

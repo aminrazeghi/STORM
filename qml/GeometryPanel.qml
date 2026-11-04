@@ -5,7 +5,7 @@ import MeshWorkflow
 import "."
 
 // The Geometry tab: what is selected in the view and the STL or patch chosen in the
-// tree, or splitting an STL by angle
+// tree, or a section acting on one STL: splitting it by angle, or a repair
 ColumnLayout {
     id: root
 
@@ -13,22 +13,26 @@ ColumnLayout {
     required property var actorModel
     property var viewport: null
     property var bounds: ({})
-    // "surfaces" or "split"
+    // "surfaces", "split", "check", "clean", or "subset"
     property string tool: "surfaces"
     signal createPatchRequested()
     signal stlEditRequested(string kind, string id)
 
     readonly property int selectedCount: viewport ? viewport.selectedParts.length : 0
     readonly property bool showsSplit: tool === "split"
-    readonly property bool showsStl: !showsSplit && chosen.kind === "stl"
-    readonly property bool showsPatch: !showsSplit && chosen.kind === "patch"
+    readonly property bool showsRepair: ["check", "clean", "subset"].indexOf(tool) >= 0
+    // Sections that act on one STL, chosen at their top
+    readonly property bool showsTarget: showsSplit || showsRepair
+    readonly property bool showsStl: !showsTarget && chosen.kind === "stl"
+    readonly property bool showsPatch: !showsTarget && chosen.kind === "patch"
     readonly property var stlBounds: showsStl ? bounds[chosen.id] : undefined
     readonly property var patch: showsPatch ? MeshWorkflow.stlPatches.find(function(entry) {
         return entry.stl === root.chosen.stl && entry.name === root.chosen.name
     }) : undefined
     readonly property var patchTypes: ["wall", "inlet", "outlet", "symmetry", "patch"]
 
-    // What Split by Angle acts on: the STL chosen in the tree or clicked in the view
+    // What Split by Angle and the repairs act on: the STL chosen in the tree or
+    // clicked in the view
     property string splitStl: ""
     property double splitAngle: 30
     readonly property var stlIds: {
@@ -71,7 +75,7 @@ ColumnLayout {
                 // ── Selection ──
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: !root.showsSplit
+                    visible: !root.showsTarget
                     spacing: 6
                     SectionTitle { title: qsTr("Selection in the view") }
                     Label {
@@ -111,7 +115,10 @@ ColumnLayout {
                                 { kind: "scale", label: qsTr("Scale…") },
                                 { kind: "translate", label: qsTr("Translate…") },
                                 { kind: "rotate", label: qsTr("Rotate…") },
-                                { kind: "split", label: qsTr("Split by Angle…") }
+                                { kind: "split", label: qsTr("Split by Angle…") },
+                                { kind: "check", label: qsTr("Check…") },
+                                { kind: "clean", label: qsTr("Clean…") },
+                                { kind: "subset", label: qsTr("Subset…") }
                             ]
                             AppButton {
                                 required property var modelData
@@ -157,10 +164,10 @@ ColumnLayout {
                     }
                 }
 
-                // ── Split by angle ──
+                // ── The STL a section acts on ──
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: root.showsSplit
+                    visible: root.showsTarget
                     spacing: 6
                     SectionTitle { title: qsTr("Geometry") }
                     ComboBox {
@@ -180,6 +187,13 @@ ColumnLayout {
                         text: root.stlIds.length === 0 ? qsTr("No geometry yet. Import an STL to begin.")
                                                        : qsTr("Choose it here, in the project tree, or by clicking it in the view.")
                     }
+                }
+
+                // ── Split by angle ──
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.showsSplit
+                    spacing: 6
                     SectionTitle { title: qsTr("Feature angle"); Layout.topMargin: 6 }
                     SettingRow {
                         Layout.fillWidth: true
@@ -213,6 +227,17 @@ ColumnLayout {
                         text: qsTr("The mesh in the case will not follow until you generate it again.")
                     }
                 }
+
+                StlRepairPanel {
+                    id: repairPanel
+                    Layout.fillWidth: true
+                    visible: root.showsRepair
+                    active: root.visible && root.showsRepair
+                    tool: root.showsRepair ? root.tool : "check"
+                    stl: root.splitStl
+                    stlBounds: root.bounds[root.splitStl]
+                    viewport: root.viewport
+                }
             }
         }
     }
@@ -224,7 +249,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.margins: 10
         primary: true
-        visible: !root.showsSplit
+        visible: !root.showsTarget
         text: qsTr("Create Patch… (Ctrl+P)")
         enabled: root.selectedCount > 0 && !MeshWorkflow.busy
         onClicked: root.createPatchRequested()
@@ -237,5 +262,14 @@ ColumnLayout {
         text: qsTr("Split")
         enabled: root.splitStl !== "" && root.splitAngle > 0 && !MeshWorkflow.busy
         onClicked: MeshWorkflow.splitStl(root.splitStl, root.splitAngle)
+    }
+    AppButton {
+        Layout.fillWidth: true
+        Layout.margins: 10
+        primary: true
+        visible: root.showsRepair
+        text: repairPanel.actionText
+        enabled: repairPanel.ready
+        onClicked: repairPanel.run()
     }
 }

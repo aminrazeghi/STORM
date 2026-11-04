@@ -195,6 +195,14 @@ public:
   Q_INVOKABLE void splitStl(const QString &id, double featureAngle);
   /** Runs surfaceCheck on one STL and reports through stlChecked. */
   Q_INVOKABLE void checkStl(const QString &id);
+  /** Runs surfaceClean on one STL: removes duplicate and illegal triangles, then
+   *  collapses edges shorter than minLength (m) and triangles of quality below
+   *  minQuality (0 to 1, equilateral 1). Reports through stlRepaired. */
+  Q_INVOKABLE void cleanStl(const QString &id, double minLength, double minQuality);
+  /** Runs surfaceSubset on one STL: keeps the triangles whose centres are in the box
+   *  from min to max, or with keepInside false those outside it. Reports through
+   *  stlRepaired; refuses to remove every triangle. */
+  Q_INVOKABLE void subsetStl(const QString &id, const QVariantList &min, const QVariantList &max, bool keepInside);
   /** Renames the project's copy of an STL; its bounds and selection go with it.
    *  The caller renames the viewport's actor. */
   Q_INVOKABLE bool renameStl(const QString &id, const QString &newId);
@@ -246,12 +254,15 @@ signals:
   void stlChecked(const QString &id, const QVariantMap &report);
   /** The solids it now has; empty if no edge was sharp enough to split it. */
   void stlSplit(const QString &id, const QStringList &solids);
+  /** surfaceClean ("clean") or surfaceSubset ("subset") finished; the STL was
+   *  replaced unless the triangle count is the same. */
+  void stlRepaired(const QString &id, const QString &tool, int trianglesBefore, int trianglesAfter);
   void snappyChanged();
   void snappySurfacesChanged();
   void snappyPatchesChanged();
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, StlTransform, StlCheck, StlSplit };
+  enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, StlTransform, StlCheck, StlSplit, StlClean, StlSubset };
   struct Job {
     Step step = Step::None;
     QString program;
@@ -278,6 +289,7 @@ private:
   bool startStlJob(Step step, const QString &id, const QString &program, const QStringList &arguments);
   void replaceStl(const QString &output, QString *error);
   void finishStlJob(Step step);
+  void finishStlRepair(Step step, QString *error);
   /** Writes an STL into constant/triSurface under its surface name, with its patches. */
   bool writeTriSurface(const QString &file, const QString &surface, const QVector<StlPatch> &patches, QString *error);
   bool replaceStlPatches(const QString &id, const QVector<StlPatch> &patches);

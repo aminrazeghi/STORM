@@ -135,3 +135,49 @@ bool writeStlWithPatches(const QString &source, const QString &target, const QVe
 	}
 	return true;
 }
+
+bool removeEmptyStlSolids(const QString &path, QString *error) {
+	QFile input(path);
+	if (!input.open(QIODevice::ReadOnly)) {
+		*error = QStringLiteral("Cannot read %1.").arg(path);
+		return false;
+	}
+	const QByteArray contents = input.readAll();
+	input.close();
+	if (isBinary(contents))
+		return true;
+
+	QByteArray output, block;
+	bool inside = false, hasFacet = false, removed = false;
+	for (const QByteArray &line : contents.split('\n')) {
+		const QByteArray trimmed = line.trimmed();
+		if (!inside && isSolidLine(trimmed)) {
+			inside = true;
+			hasFacet = false;
+			block = line + '\n';
+		} else if (inside) {
+			block += line + '\n';
+			hasFacet = hasFacet || trimmed.startsWith("facet");
+			if (trimmed.startsWith("endsolid")) {
+				inside = false;
+				if (hasFacet)
+					output += block;
+				else
+					removed = true;
+			}
+		} else if (!trimmed.isEmpty()) {
+			output += line + '\n';
+		}
+	}
+	if (inside)
+		output += block;
+	if (!removed)
+		return true;
+
+	QSaveFile file(path);
+	if (!file.open(QIODevice::WriteOnly) || file.write(output) != output.size() || !file.commit()) {
+		*error = QStringLiteral("Cannot write %1.").arg(path);
+		return false;
+	}
+	return true;
+}

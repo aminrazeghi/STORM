@@ -94,6 +94,7 @@ qt_add_qml_module(appRyujin
         icons/view-grid.svg
         icons/view-orthographic.svg
         icons/tool-import.svg
+        icons/tool-clean.svg
         icons/tool-inspect.svg
         icons/tool-list.svg
         icons/tool-patch.svg
@@ -101,6 +102,7 @@ qt_add_qml_module(appRyujin
         icons/tool-cells.svg
         icons/tool-sides.svg
         icons/tool-split.svg
+        icons/tool-subset.svg
         icons/tool-solver.svg
         icons/tool-fluid.svg
         icons/tool-turbulence.svg

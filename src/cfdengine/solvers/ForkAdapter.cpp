@@ -14,7 +14,8 @@ public:
   QString unsupportedReason() const override { return {}; }
   QStringList requiredPrograms() const override {
     return {QStringLiteral("blockMesh"), QStringLiteral("snappyHexMesh"), QStringLiteral("surfaceFeatureExtract"),
-            QStringLiteral("surfaceCheck"), QStringLiteral("surfaceTransformPoints"), QStringLiteral("surfacePatch"), QStringLiteral("decomposePar"), QStringLiteral("reconstructParMesh"),
+            QStringLiteral("surfaceCheck"), QStringLiteral("surfaceTransformPoints"), QStringLiteral("surfacePatch"),
+            QStringLiteral("surfaceClean"), QStringLiteral("surfaceSubset"), QStringLiteral("decomposePar"), QStringLiteral("reconstructParMesh"),
             QStringLiteral("checkMesh"), QStringLiteral("simpleFoam")};
   }
   QString featureExtractProgram() const override { return QStringLiteral("surfaceFeatureExtract"); }

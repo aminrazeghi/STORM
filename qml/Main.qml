@@ -77,10 +77,12 @@ ApplicationWindow {
     function showTab(tab) {
         showTool(tab, tab === "mesh" && meshImported ? "import" : lastTools[tab])
     }
-    function showSplit(id) {
+    // The Geometry tab's sections that act on one STL, which follows what is chosen
+    readonly property var stlTools: ["split", "check", "clean", "subset"]
+    function showStlTool(tool, id) {
         if (id)
             chosenItem = { kind: "stl", id: id }
-        showTool("geometry", "split")
+        showTool("geometry", tool)
     }
     function runAction(action) {
         switch (action) {
@@ -91,7 +93,6 @@ ApplicationWindow {
             else
                 showTool("geometry", "surfaces")
             break
-        case "check-stl": MeshWorkflow.checkStl(chosenItem.id); break
         case "generate-block": MeshWorkflow.generateMesh(); break
         case "generate-snappy": MeshWorkflow.generateSnappyMesh(); break
         case "check-mesh":
@@ -105,8 +106,8 @@ ApplicationWindow {
         chosenItem = item
         switch (item.kind) {
         case "geometry": case "stl": case "patch":
-            // Splitting stays open, to split what was chosen
-            if (propertiesPanel.currentTab !== "geometry" || propertiesPanel.currentTool !== "split")
+            // A section acting on one STL stays open, to act on what was chosen
+            if (propertiesPanel.currentTab !== "geometry" || stlTools.indexOf(propertiesPanel.currentTool) < 0)
                 showTool("geometry", "surfaces")
             break
         case "domain":
@@ -186,7 +187,6 @@ ApplicationWindow {
             currentTab: propertiesPanel.currentTab
             currentTool: propertiesPanel.currentTool
             meshImported: mainWindow.meshImported
-            stlChosen: mainWindow.chosenItem.kind === "stl"
             searchEnabled: !welcomeScreen.visible
             onTabSelected: function(tab) { mainWindow.showTab(tab) }
             onToolSelected: function(tab, tool) { mainWindow.showTool(tab, tool) }
@@ -208,7 +208,7 @@ ApplicationWindow {
             onImportRequested: titleBar.chooseStl()
             onRenameStlRequested: function(id, newId) { propertiesPanel.renameStl(id, newId) }
             onRenamePatchRequested: function(patch) { workspaceArea.renamePatch(patch) }
-            onSplitRequested: function(id) { mainWindow.showSplit(id) }
+            onStlSectionRequested: function(tool, id) { mainWindow.showStlTool(tool, id) }
             patchTypes: mainWindow.patchTypes
 
             PanelResizeHandle {
@@ -235,8 +235,8 @@ ApplicationWindow {
             stlBounds: mainWindow.stlBounds
             onCreatePatchRequested: workspaceArea.createPatch()
             onStlEditRequested: function(kind, id) {
-                if (kind === "split")
-                    mainWindow.showSplit(id)
+                if (mainWindow.stlTools.indexOf(kind) >= 0)
+                    mainWindow.showStlTool(kind, id)
                 else
                     projectTree.openStlEdit(kind, id)
             }

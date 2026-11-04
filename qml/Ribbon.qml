@@ -14,7 +14,6 @@ FloatingPanel {
     property string currentTab: "geometry"
     property string currentTool: ""
     property bool meshImported: false
-    property bool stlChosen: false
     property bool searchEnabled: true
     signal tabSelected(string tab)
     signal toolSelected(string tab, string tool)
@@ -70,7 +69,9 @@ FloatingPanel {
                 { id: "split", label: qsTr("Split by Angle"), icon: icon("tool-split"), enabled: true },
                 // Without a selection it shows where to make one
                 { id: "create-patch", label: qsTr("Create Patch"), icon: icon("tool-patch"), action: true, enabled: !MeshWorkflow.busy },
-                { id: "check-stl", label: qsTr("Inspect"), icon: icon("tool-inspect"), action: true, enabled: root.stlChosen && !MeshWorkflow.busy }
+                { id: "check", label: qsTr("Check"), icon: icon("tool-inspect"), enabled: true },
+                { id: "clean", label: qsTr("Clean"), icon: icon("tool-clean"), enabled: true },
+                { id: "subset", label: qsTr("Subset"), icon: icon("tool-subset"), enabled: true }
             ],
             "hexmesh": [
                 { id: "domain", label: qsTr("Box Domain"), icon: icon("tool-domain"), enabled: true },

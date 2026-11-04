@@ -15,6 +15,7 @@ set(APP_QML_SOURCES
     qml/ProjectTree.qml
     qml/TreeHeader.qml
     qml/GeometryPanel.qml
+    qml/BoxFields.qml
     qml/StatusLine.qml
     qml/WelcomeSideItem.qml
     qml/WelcomeCard.qml
@@ -49,6 +50,7 @@ set(APP_QML_SOURCES
     qml/TrayButton.qml
     qml/TrayMenuRow.qml
     qml/StlMenu.qml
+    qml/StlRepairPanel.qml
     qml/StlEditDialog.qml
     qml/StlUnitDialog.qml
     qml/LocationKeys.qml

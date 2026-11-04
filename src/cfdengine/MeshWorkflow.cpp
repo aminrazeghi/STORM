@@ -15,6 +15,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -37,6 +38,8 @@ const QString kStlSplitInput = QStringLiteral("constant/triSurface/stlEditing.st
 const QString kStlSplitOutput = QStringLiteral("constant/triSurface/stlEditing_patched.stl");
 // Its own name, so a surfacePatchDict the user keeps in the case is left alone
 const QString kStlSplitDict = QStringLiteral("system/stlEditingSurfacePatchDict");
+// surfaceSubset takes its dictionary as an argument; also named so a user's stays
+const QString kStlSubsetDict = QStringLiteral("system/stlEditingSurfaceSubsetDict");
 const QString kDecomposeParDict = QStringLiteral("system/decomposeParDict");
 // Copies of the mesh each step left, each a small case the viewport can read
 const QString kMeshSteps = QStringLiteral("meshSteps");
@@ -1729,6 +1732,83 @@ void MeshWorkflow::checkStl(const QString &id) {
   startStlJob(Step::StlCheck, id, QStringLiteral("surfaceCheck"), {kStlEditInput});
 }
 
+void MeshWorkflow::cleanStl(const QString &id, double minLength, double minQuality) {
+  if (!std::isfinite(minLength) || !std::isfinite(minQuality) || minLength < 0 || minQuality < 0 || minQuality > 1) {
+    emit errorOccurred(tr("The minimum length must be zero or more, and the minimum quality from 0 to 1."));
+    return;
+  }
+  startStlJob(Step::StlClean, id, QStringLiteral("surfaceClean"),
+              {kStlEditInput, QString::number(minLength, 'g', 15), QString::number(minQuality, 'g', 15), kStlEditOutput});
+}
+
+void MeshWorkflow::subsetStl(const QString &id, const QVariantList &min, const QVariantList &max, bool keepInside) {
+  std::array<double, 3> low{}, high{};
+  bool valid = min.size() == 3 && max.size() == 3;
+  for (int axis = 0; valid && axis < 3; ++axis) {
+    bool lowOk = false, highOk = false;
+    low[axis] = min[axis].toDouble(&lowOk);
+    high[axis] = max[axis].toDouble(&highOk);
+    valid = lowOk && highOk && std::isfinite(low[axis]) && std::isfinite(high[axis]) && low[axis] < high[axis];
+  }
+  if (!valid) {
+    emit errorOccurred(tr("The box needs a minimum below its maximum along each axis."));
+    return;
+  }
+  if (isBusy() || !m_project->hasCase())
+    return;
+  QString error;
+  if (!writeCaseFile(m_project->caseDirectory(), kStlSubsetDict, renderSurfaceSubsetDict(low, high, !keepInside), &error)) {
+    emit errorOccurred(error);
+    return;
+  }
+  if (!startStlJob(Step::StlSubset, id, QStringLiteral("surfaceSubset"), {kStlSubsetDict, kStlEditInput, kStlEditOutput}))
+    QDir(m_project->caseDirectory()).remove(kStlSubsetDict);
+}
+
+void MeshWorkflow::finishStlRepair(Step step, QString *error) {
+  // Both tools write their statistics before and after: surfaceClean as
+  // "Triangles : N in M region(s)", surfaceSubset as "faces : N (tri:N ...)"
+  QFile log(m_runner->logFilePath());
+  const QString text = log.open(QIODevice::ReadOnly) ? QString::fromLocal8Bit(log.readAll()) : QString();
+  static const QRegularExpression countLine(QStringLiteral("^\\s*(?:Triangles|faces)\\s*:\\s*(\\d+)"),
+                                            QRegularExpression::MultilineOption);
+  QList<int> counts;
+  for (auto match = countLine.globalMatch(text); match.hasNext();)
+    counts << match.next().captured(1).toInt();
+  const QString tool = step == Step::StlClean ? QStringLiteral("clean") : QStringLiteral("subset");
+  const QString program = step == Step::StlClean ? QStringLiteral("surfaceClean") : QStringLiteral("surfaceSubset");
+  if (counts.size() < 2) {
+    *error = tr("%1 did not report the triangles it kept, so %2 is unchanged.").arg(program, m_stlJobId);
+    return;
+  }
+  const int before = counts.first(), after = counts.last();
+  if (after == 0) {
+    *error = tr("That would remove every triangle, so %1 is unchanged.").arg(m_stlJobId);
+    return;
+  }
+  if (after != before) {
+    const QString output = QDir(m_jobCase).filePath(kStlEditOutput);
+    if (!removeEmptyStlSolids(output, error))
+      return;
+    replaceStl(output, error);
+    if (!error->isEmpty())
+      return;
+    // Both keep the solids' names, but a subset can remove whole parts
+    QVector<StlPatch> patches = m_project->caseModel().stlPatches.value(m_stlJobId);
+    if (!patches.isEmpty()) {
+      const QStringList parts = stlPartNames(stlFile(m_stlJobId));
+      for (StlPatch &patch : patches) {
+        patch.parts.erase(std::remove_if(patch.parts.begin(), patch.parts.end(),
+                                         [&parts](const QString &part) { return !parts.contains(part); }),
+                          patch.parts.end());
+      }
+      // Also writes constant/triSurface again from the new file
+      replaceStlPatches(m_stlJobId, patches);
+    }
+  }
+  emit stlRepaired(m_stlJobId, tool, before, after);
+}
+
 void MeshWorkflow::finishStlJob(Step step) {
   const QDir caseDirectory(m_jobCase);
   const QString output = caseDirectory.filePath(kStlEditOutput);
@@ -1748,6 +1828,8 @@ void MeshWorkflow::finishStlJob(Step step) {
     }
   } else if (step == Step::StlTransform && completed && sameCase) {
     replaceStl(output, &error);
+  } else if ((step == Step::StlClean || step == Step::StlSubset) && completed && sameCase) {
+    finishStlRepair(step, &error);
   } else if (step == Step::StlSplit && completed && sameCase) {
     // It exits 0 and writes nothing when no edge is sharp enough
     QStringList solids;
@@ -1773,7 +1855,7 @@ void MeshWorkflow::finishStlJob(Step step) {
     if (error.isEmpty())
       emit stlSplit(m_stlJobId, solids);
   }
-  for (const QString &leftover : {kStlEditInput, kStlEditOutput, kStlSplitInput, kStlSplitOutput, kStlSplitDict})
+  for (const QString &leftover : {kStlEditInput, kStlEditOutput, kStlSplitInput, kStlSplitOutput, kStlSplitDict, kStlSubsetDict})
     QDir(caseDirectory).remove(leftover);
   emit availabilityChanged();
   if (!error.isEmpty())
@@ -1902,7 +1984,8 @@ void MeshWorkflow::onJobStateChanged() {
     finishImport();
     return;
   }
-  if (step == Step::StlTransform || step == Step::StlCheck || step == Step::StlSplit) {
+  if (step == Step::StlTransform || step == Step::StlCheck || step == Step::StlSplit || step == Step::StlClean ||
+      step == Step::StlSubset) {
     finishStlJob(step);
     return;
   }

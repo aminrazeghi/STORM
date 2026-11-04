@@ -207,6 +207,15 @@ surfaces
 }
 )";
 
+// Every entry it reads without a default must be there, even when empty
+const char *const kSurfaceSubsetDict = R"(faces           ();
+localPoints     ();
+edges           ();
+zone            ( ({{ min }}) ({{ max }}) );
+addFaceNeighbours no;
+invertSelection {{ invert }};
+)";
+
 const char *const kControlDict = R"(application     {{ solver }};
 startFrom       startTime;
 startTime       0;
@@ -344,6 +353,14 @@ QByteArray renderSurfacePatchDict(const QString &surfaceFile, double featureAngl
   data["file"] = surfaceFile.toStdString();
   data["angle"] = number(featureAngle);
   return render("surfacePatchDict", kSurfacePatchDict, data);
+}
+
+QByteArray renderSurfaceSubsetDict(const std::array<double, 3> &min, const std::array<double, 3> &max, bool invert) {
+  inja::json data;
+  data["min"] = number(min[0]) + " " + number(min[1]) + " " + number(min[2]);
+  data["max"] = number(max[0]) + " " + number(max[1]) + " " + number(max[2]);
+  data["invert"] = invert ? "true" : "false";
+  return render("surfaceSubsetDict", kSurfaceSubsetDict, data);
 }
 
 QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domain) {

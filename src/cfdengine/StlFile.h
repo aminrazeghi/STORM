@@ -26,4 +26,9 @@ QStringList stlPartNames(const QString &path);
 // triangles in the file.
 bool writeStlWithPatches(const QString &source, const QString &target, const QVector<StlPatch> &patches, QString *error);
 
+// Rewrites an ASCII file without its solids that have no triangles, which
+// surfaceSubset leaves for each part it removed. A binary file is left as it is.
+// Returns false and sets error if the file cannot be read or written.
+bool removeEmptyStlSolids(const QString &path, QString *error);
+
 #endif // !STLFILE_H

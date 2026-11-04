@@ -136,7 +136,7 @@ TEST_F(ConfigManagerTest, DetectsHomeInstallsNewestFirstWithEsiBeforeFoundation)
 
 TEST_F(ConfigManagerTest, SetterStoresBashrcWhenGivenInstallDirectory) {
   FakeFoamInstall install;
-  install.addPrograms({"blockMesh", "snappyHexMesh", "surfaceFeatureExtract", "surfaceCheck", "surfaceTransformPoints", "surfacePatch", "decomposePar", "reconstructParMesh", "checkMesh", "simpleFoam"});
+  install.addPrograms({"blockMesh", "snappyHexMesh", "surfaceFeatureExtract", "surfaceCheck", "surfaceTransformPoints", "surfacePatch", "surfaceClean", "surfaceSubset", "decomposePar", "reconstructParMesh", "checkMesh", "simpleFoam"});
 
   ConfigManager config;
   config.setOpenFoamPath(install.root());
@@ -214,7 +214,7 @@ TEST_F(ConfigManagerTest, InstallInAPathWithSpacesIsRejected) {
 
 TEST_F(ConfigManagerTest, DescribesInstallWithProgramPaths) {
   FakeFoamInstall install;
-  install.addPrograms({"blockMesh", "snappyHexMesh", "surfaceFeatureExtract", "surfaceCheck", "surfaceTransformPoints", "surfacePatch", "decomposePar", "reconstructParMesh", "checkMesh", "simpleFoam"});
+  install.addPrograms({"blockMesh", "snappyHexMesh", "surfaceFeatureExtract", "surfaceCheck", "surfaceTransformPoints", "surfacePatch", "surfaceClean", "surfaceSubset", "decomposePar", "reconstructParMesh", "checkMesh", "simpleFoam"});
 
   ConfigManager config;
   const QString description = config.describeOpenFoam(install.bashrc());

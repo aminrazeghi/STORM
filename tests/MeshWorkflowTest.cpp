@@ -162,6 +162,23 @@ else
 fi
 )SH";
 
+// Like the real ones, each writes its triangle count before and after
+const char *const kFakeSurfaceClean = R"SH(echo "surfaceClean $*" >> ran
+test -f "$1" || exit 2
+grep -q failclean "$1" && { echo '--> FOAM FATAL ERROR: (openfoam-2606)'; echo 'Cannot clean.'; echo; echo '    From somewhere'; exit 1; }
+echo 'Triangles    : 12 in 2 region(s)'
+if grep -q alreadyclean "$1"; then echo 'Triangles    : 12 in 2 region(s)'; cp "$1" "$4"
+else echo 'Triangles    : 10 in 2 region(s)'; { cat "$1"; echo cleaned; } > "$4"; fi
+)SH";
+
+// Keeps every part of its input but a, or with "outsidebox" in it nothing
+const char *const kFakeSurfaceSubset = R"SH(test -f "$1" && test -f "$2" || exit 2
+echo "surfaceSubset $(grep -E 'zone|invertSelection' "$1" | tr -s ' ' | tr '\n' ' ')" >> ran
+echo 'faces       : 4  (tri:4 quad:0 poly:0)'
+if grep -q outsidebox "$2"; then echo 'faces       : 0  (tri:0 quad:0 poly:0)'; printf 'solid\nendsolid\n' > "$3"
+else echo 'faces       : 2  (tri:2 quad:0 poly:0)'; awk '/^solid a/{skip=1} !skip{print} /^endsolid/{skip=0}' "$2" > "$3"; fi
+)SH";
+
 // Takes the place of MPI: runs the program once, and records how it was asked to
 const char *const kFakeMpirun = R"SH(echo "mpirun $3" >> ran
 shift 3
@@ -183,6 +200,8 @@ protected:
     m_install.addProgram("snappyHexMesh", kFakeSnappyHexMesh);
     m_install.addProgram("surfaceTransformPoints", kFakeSurfaceTransformPoints);
     m_install.addProgram("surfacePatch", kFakeSurfacePatch);
+    m_install.addProgram("surfaceClean", kFakeSurfaceClean);
+    m_install.addProgram("surfaceSubset", kFakeSurfaceSubset);
     m_install.addProgram("decomposePar", kFakeDecomposePar);
     m_install.addProgram("reconstructParMesh", kFakeReconstructParMesh);
     m_install.addProgram("mpirun", kFakeMpirun);
@@ -1232,6 +1251,127 @@ QByteArray solid(const QByteArray &name, const QByteArray &vertex) {
   return "solid " + name + "\n facet normal 0 0 1\n  outer loop\n   vertex " + vertex + "\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid " + name + "\n";
 }
 const QByteArray kPartedStl = solid("a", "0 0 1") + solid("b", "0 0 2") + solid("c", "0 0 3") + solid("a", "0 0 4");
+}
+
+struct Repair {
+  QString tool;
+  int before = -1;
+  int after = -1;
+};
+
+TEST_F(MeshWorkflowTest, CleaningAnStlReplacesItAndReportsTheTriangles) {
+  createProject();
+  addStl("solid", "my part.stl");
+  Repair repair;
+  QStringList edited;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlRepaired, [&](const QString &, const QString &tool, int before, int after) {
+    repair = {tool, before, after};
+  });
+  QObject::connect(&m_workflow, &MeshWorkflow::stlEdited, [&](const QString &path) { edited << path; });
+
+  m_workflow.cleanStl("my part", 1e-5, 0.1);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran().last(), QStringLiteral("surfaceClean stlEditing.in.stl 1e-05 0.1 stlEditing.out.stl"));
+  EXPECT_EQ(repair.tool, "clean");
+  EXPECT_EQ(repair.before, 12);
+  EXPECT_EQ(repair.after, 10);
+  EXPECT_EQ(edited.size(), 1);
+  EXPECT_TRUE(readFile(m_project.geometryFiles().first()).contains("cleaned"));
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/stlEditing.in.stl"));
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/stlEditing.out.stl"));
+}
+
+TEST_F(MeshWorkflowTest, CleanThatRemovesNothingLeavesTheFileAlone) {
+  createProject();
+  addStl("alreadyclean");
+  Repair repair;
+  QStringList edited;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlRepaired, [&](const QString &, const QString &tool, int before, int after) {
+    repair = {tool, before, after};
+  });
+  QObject::connect(&m_workflow, &MeshWorkflow::stlEdited, [&](const QString &path) { edited << path; });
+  m_workflow.cleanStl("part", 0, 0);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(repair.before, 12);
+  EXPECT_EQ(repair.after, 12);
+  EXPECT_TRUE(edited.isEmpty());
+  EXPECT_EQ(readFile(m_project.geometryFiles().first()), QByteArray("alreadyclean"));
+}
+
+TEST_F(MeshWorkflowTest, FailedOrInvalidCleanLeavesTheStlAlone) {
+  createProject();
+  addStl("failclean");
+  m_workflow.cleanStl("part", -1, 0.1);
+  m_workflow.cleanStl("part", 0.1, 1.5);
+  m_workflow.cleanStl("part", std::nan(""), 0.1);
+  EXPECT_EQ(m_errors.size(), 3);
+  EXPECT_TRUE(ran().isEmpty());
+  m_errors.clear();
+
+  m_workflow.cleanStl("part", 0.001, 0.1);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(m_errors[0].contains("Cannot clean.")) << m_errors[0].toStdString();
+  EXPECT_EQ(readFile(m_project.geometryFiles().first()), QByteArray("failclean"));
+}
+
+TEST_F(MeshWorkflowTest, SubsetKeepsWhatIsInTheBoxAndDropsLostPartsFromPatches) {
+  createProject();
+  addStl(kPartedStl);
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a"}));
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "outlet", {"b"}));
+  Repair repair;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlRepaired, [&](const QString &, const QString &tool, int before, int after) {
+    repair = {tool, before, after};
+  });
+
+  m_workflow.subsetStl("part", {0, -1, 0.5}, {1, 2, 3}, false);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran().last(), QStringLiteral("surfaceSubset zone ( (0 -1 0.5) (1 2 3) ); invertSelection true; "));
+  EXPECT_EQ(repair.tool, "subset");
+  EXPECT_EQ(repair.before, 4);
+  EXPECT_EQ(repair.after, 2);
+  EXPECT_EQ(stlPartNames(m_project.geometryFiles().first()), (QStringList{"b", "c"}));
+  // Part a went, and the patch made of it with it; c stays in the rest
+  QStringList names;
+  for (const QVariant &patch : m_workflow.stlPatches())
+    names << patch.toMap()["name"].toString();
+  EXPECT_EQ(names, (QStringList{"outlet", "part_rest"}));
+  EXPECT_EQ(stlBlockNames(m_project.caseDirectory() + "/constant/triSurface/part.stl"), (QStringList{"outlet", "part_rest"}));
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/system/stlEditingSurfaceSubsetDict"));
+}
+
+TEST_F(MeshWorkflowTest, SubsetThatRemovesEverythingOrHasNoBoxChangesNothing) {
+  createProject();
+  addStl("outsidebox");
+  m_workflow.subsetStl("part", {0, 0, 0}, {1, 1}, true);
+  m_workflow.subsetStl("part", {0, 0, 2}, {1, 1, 1}, true);
+  m_workflow.subsetStl("part", {0, 0, "x"}, {1, 1, 1}, true);
+  EXPECT_EQ(m_errors.size(), 3);
+  EXPECT_TRUE(ran().isEmpty());
+  m_errors.clear();
+
+  m_workflow.subsetStl("part", {0, 0, 0}, {1, 1, 1}, true);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(m_errors[0].contains("every triangle")) << m_errors[0].toStdString();
+  EXPECT_TRUE(ran().last().contains("invertSelection false;")) << ran().last().toStdString();
+  EXPECT_EQ(readFile(m_project.geometryFiles().first()), QByteArray("outsidebox"));
+}
+
+TEST(StlFileTest, EmptySolidsAreRemovedAndTheRestKeptAsTheyAre) {
+  QTemporaryDir dir;
+  const QString path = dir.filePath("s.stl");
+  QString error;
+  writeFile(path, solid("a", "0 0 1") + "solid gone\nendsolid gone\n" + solid("b", "0 0 2"));
+  ASSERT_TRUE(removeEmptyStlSolids(path, &error)) << error.toStdString();
+  EXPECT_EQ(readFile(path), solid("a", "0 0 1") + solid("b", "0 0 2"));
+  ASSERT_TRUE(removeEmptyStlSolids(path, &error));
+  EXPECT_EQ(readFile(path), solid("a", "0 0 1") + solid("b", "0 0 2"));
+  EXPECT_FALSE(removeEmptyStlSolids(dir.filePath("missing.stl"), &error));
 }
 
 TEST(StlFileTest, PartsAreNamesNotBlocks) {
@@ -2535,6 +2675,68 @@ TEST(MeshWorkflowInstallTest, SnappyMeshesAroundARealStlAndReportsWhatGoesWrong)
 
 // A box whose triangles are shuffled, so its faces' triangles are not next to each
 // other, as in a real STL: a face is then written as several solid blocks of one name
+TEST(MeshWorkflowInstallTest, RealCleanAndSubsetKeepTheSolidsAndReportTheTriangles) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  MeshWorkflow workflow(&project, &runner);
+  QStringList errors;
+  QList<QPair<int, int>> counts;
+  QVariantMap checked;
+  QObject::connect(&workflow, &MeshWorkflow::errorOccurred, [&](const QString &message) { errors << message; });
+  QObject::connect(&workflow, &MeshWorkflow::stlRepaired, [&](const QString &, const QString &, int before, int after) {
+    counts << qMakePair(before, after);
+  });
+  QObject::connect(&workflow, &MeshWorkflow::stlChecked, [&](const QString &, const QVariantMap &report) { checked = report; });
+  ASSERT_TRUE(project.newProject(dir.path(), "repair", "simpleFoam"));
+  const auto finish = [&] { return pumpUntil([&] { return !workflow.isBusy(); }, 60000); };
+
+  // An octahedron with one triangle written twice, then a second solid
+  QByteArray text = octahedron(1);
+  const int firstFacet = text.indexOf(" facet");
+  const QByteArray facet = text.mid(firstFacet, text.indexOf("endfacet") + 9 - firstFacet);
+  text.insert(text.indexOf("endsolid"), facet);
+  text += "solid lid\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 3\n   vertex 1 0 3\n   vertex 0 1 3\n  endloop\n endfacet\nendsolid lid\n";
+  const QString stl = dir.filePath("oct.stl");
+  writeFile(stl, text);
+  ASSERT_TRUE(project.addGeometry(stl));
+  workflow.setStlBounds({{"oct", boundsList(-1, 1, -1, 1, -1, 3)}});
+
+  // The copy and the sliver go; both solids stay
+  workflow.cleanStl("oct", 0, 0);
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  ASSERT_EQ(counts.size(), 1);
+  EXPECT_EQ(counts.last(), qMakePair(10, 9));
+  EXPECT_EQ(stlPartNames(project.geometryFiles().first()), (QStringList{"part", "lid"}));
+  // Nothing left to clean
+  workflow.cleanStl("oct", 0, 0);
+  ASSERT_TRUE(finish());
+  EXPECT_EQ(counts.last(), qMakePair(9, 9));
+
+  // Removing what is in a box around the lid leaves the closed octahedron
+  workflow.subsetStl("oct", {-2, -2, 2}, {2, 2, 4}, false);
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_EQ(counts.last(), qMakePair(9, 8));
+  EXPECT_EQ(stlPartNames(project.geometryFiles().first()), QStringList{"part"});
+  workflow.checkStl("oct");
+  ASSERT_TRUE(finish());
+  EXPECT_TRUE(checked["closed"].toBool());
+  EXPECT_EQ(checked["triangles"].toInt(), 8);
+
+  // Keeping only the upper half
+  workflow.subsetStl("oct", {-2, -2, 0}, {2, 2, 2}, true);
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_EQ(counts.last(), qMakePair(8, 4));
+}
+
 TEST(MeshWorkflowInstallTest, SplitOfAShuffledStlCountsPartsNotBlocks) {
   const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
   if (bashrc.isEmpty())

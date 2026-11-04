@@ -20,7 +20,7 @@ FloatingPanel {
     signal importRequested()
     signal renameStlRequested(string id, string newId)
     signal renamePatchRequested(var patch)
-    signal splitRequested(string id)
+    signal stlSectionRequested(string tool, string id)
 
     function openStlEdit(kind, id) { stlMenu.startEdit(kind, id) }
     function setStlVisible(id, visible) { stlMenu.setVisibleById(id, visible) }
@@ -37,7 +37,7 @@ FloatingPanel {
         id: stlMenu
         actorModel: root.actorModel
         viewport: root.viewport
-        onSplitRequested: function(id) { root.splitRequested(id) }
+        onSectionRequested: function(tool, id) { root.stlSectionRequested(tool, id) }
     }
     StlPatchMenu {
         id: patchMenu

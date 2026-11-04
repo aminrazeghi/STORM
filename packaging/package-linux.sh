@@ -30,7 +30,7 @@ MAKE_APPIMAGE=1
 MAKE_TAR=1
 
 # OpenFOAM programs the app runs; everything they load comes along.
-OPENFOAM_PROGRAMS=(blockMesh checkMesh snappyHexMesh surfaceFeatureExtract surfaceCheck surfaceTransformPoints surfacePatch simpleFoam foamDictionary fluentMeshToFoam
+OPENFOAM_PROGRAMS=(blockMesh checkMesh snappyHexMesh surfaceFeatureExtract surfaceCheck surfaceTransformPoints surfacePatch surfaceClean surfaceSubset simpleFoam foamDictionary fluentMeshToFoam
                    decomposePar reconstructPar reconstructParMesh)
 # Open MPI programs: mpirun starts prterun, which launches the processes on this machine.
 OPENMPI_PROGRAMS=(mpirun mpiexec prterun prted prte ompi_info)

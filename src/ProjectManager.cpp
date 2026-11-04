@@ -162,7 +162,7 @@ bool ProjectManager::openProject(const QString &filePath) {
     emit isModifiedChanged();
     emit projectOpened();
     Logger::info(QStringLiteral("Project '%1' opened (solver: %2)")
-                     .arg(m_projectName, m_case.solver));
+                     .arg(m_projectName, m_case.solver.isEmpty() ? QStringLiteral("not chosen yet") : m_case.solver));
     if (m_case.caseDirectory.isEmpty())
         Logger::warning(QStringLiteral("This project has no OpenFOAM case directory."));
     else if (!hasCase())
