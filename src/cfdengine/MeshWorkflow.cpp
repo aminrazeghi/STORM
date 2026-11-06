@@ -3,10 +3,16 @@
 #include "CaseWriter.h"
 #include "DictRenderer.h"
 #include "FoamJobRunner.h"
+#include "../Logger.h"
 #include "solvers/ForkAdapter.h"
 #include "ProjectManager.h"
 #include "StlFile.h"
+#include "VtmReader.h"
 
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -26,6 +32,12 @@ const QString kSnappyHexMeshDict = QStringLiteral("system/snappyHexMeshDict");
 const QString kTriSurface = QStringLiteral("constant/triSurface");
 const QString kMethodBlockMesh = QStringLiteral("blockMesh");
 const QString kMethodSnappy = QStringLiteral("snappyHexMesh");
+const QString kMethodCfMesh = QStringLiteral("cfMesh");
+const QString kCfMeshDict = QStringLiteral("system/meshDict");
+// The one surface cartesianMesh reads: every STL's surface, as ASCII
+const QString kCfMeshSurface = QStringLiteral("constant/triSurface/cfMeshSurface.stl");
+// Feature edges of each STL, as surfaceFeatureEdges and FMSToVTK write them
+const QString kFeatureEdges = QStringLiteral("featureEdges");
 const QString kPolyMesh = QStringLiteral("constant/polyMesh");
 const QString kPolyMeshBackup = QStringLiteral("constant/polyMesh.beforeImport");
 // A source file whose path OpenFOAM cannot read is converted from this copy
@@ -141,6 +153,20 @@ bool copyDirectory(const QString &from, const QString &to) {
   return true;
 }
 
+// What keeps a surface from being closed, for a sentence about it
+QString closureProblem(const StlClosure &closure) {
+  if (closure.triangles == 0)
+    return QCoreApplication::translate("MeshWorkflow", "it has no triangles");
+  QStringList problems;
+  if (closure.openEdges > 0)
+    problems << QCoreApplication::translate("MeshWorkflow", "%n open edge(s)", nullptr, closure.openEdges);
+  if (closure.nonManifoldEdges > 0)
+    problems << QCoreApplication::translate("MeshWorkflow", "%n edge(s) shared by more than two faces", nullptr, closure.nonManifoldEdges);
+  if (closure.misorientedEdges > 0)
+    problems << QCoreApplication::translate("MeshWorkflow", "%n edge(s) with faces turned the wrong way", nullptr, closure.misorientedEdges);
+  return problems.join(QStringLiteral(", "));
+}
+
 // What a failed program said, so the message is more than an exit code
 QString failureReason(const QString &logFile) {
   QFile file(logFile);
@@ -188,6 +214,10 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   connect(this, &MeshWorkflow::snappyChanged, this, &MeshWorkflow::snappyPatchesChanged);
   connect(this, &MeshWorkflow::stlPatchesChanged, this, &MeshWorkflow::snappyPatchesChanged);
   connect(this, &MeshWorkflow::domainChanged, this, &MeshWorkflow::snappyPatchesChanged);
+  connect(this, &MeshWorkflow::availabilityChanged, this, &MeshWorkflow::cfMeshChanged);
+  connect(this, &MeshWorkflow::stlChanged, this, &MeshWorkflow::cfMeshChanged);
+  connect(this, &MeshWorkflow::stlPatchesChanged, this, &MeshWorkflow::cfMeshChanged);
+  connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::cfMeshChanged);
 }
 
 QVariantMap MeshWorkflow::domain() const {
@@ -1267,6 +1297,7 @@ void MeshWorkflow::generateSnappyMesh(bool overwrite) {
   if (!canStartSnappy())
     return;
   m_pendingSnappy = true;
+  m_pendingCfMesh = false;
   m_pendingStep.clear();
   if (!writeSnappyFiles(overwrite, SnappyStage::All))
     return;
@@ -1300,6 +1331,7 @@ void MeshWorkflow::runSnappyStep(const QString &step, bool overwrite) {
     return;
   }
   m_pendingSnappy = true;
+  m_pendingCfMesh = false;
   m_pendingStep = step;
   const SnappyStage stages[] = {SnappyStage::All, SnappyStage::Castellate, SnappyStage::Snap, SnappyStage::Layers};
   if (!writeSnappyFiles(overwrite, stages[index]))
@@ -1376,6 +1408,8 @@ void MeshWorkflow::confirmOverwrite() {
     runSnappyStep(m_pendingStep, true);
   else if (m_pendingSnappy)
     generateSnappyMesh(true);
+  else if (m_pendingCfMesh)
+    generateCfMesh(true);
   else
     generateMesh(true);
 }
@@ -1460,6 +1494,7 @@ void MeshWorkflow::generateMesh(bool overwrite) {
     return;
   }
   m_pendingSnappy = false;
+  m_pendingCfMesh = false;
   if (!writeDictionaries(overwrite))
     return;
 
@@ -1931,6 +1966,7 @@ void MeshWorkflow::onProjectOpened() {
   emit autosizePercentChanged();
   emit availabilityChanged();
   emit snappySurfacesChanged();
+  emit cfMeshChanged();
   // A project from before the rest was kept
   const auto &patchesByStl = m_project->caseModel().stlPatches;
   for (const QString &id : patchesByStl.keys()) {
@@ -1947,6 +1983,12 @@ void MeshWorkflow::onProjectOpened() {
 
 // What a completed job leaves to be done. False if the rest cannot go on.
 bool MeshWorkflow::finishJob(const Job &job) {
+  if (job.step == Step::CfMesh) {
+    // Not counted here: cfMesh's owner file has no nCells note, which the other
+    // meshers' files have, so the checkMesh that follows is what says how many cells
+    m_project->setMeshMethod(kMethodCfMesh);
+    m_project->saveProject();
+  }
   if (job.step == Step::BlockMesh) {
     m_project->setMeshMethod(kMethodBlockMesh);
     m_project->saveProject();
@@ -1968,6 +2010,13 @@ bool MeshWorkflow::finishJob(const Job &job) {
     return false;
   if (!job.showView.isEmpty())
     announceMesh(job.showView);
+  if (job.step == Step::FeatureView) {
+    m_featureEdgeFiles.append(QDir(m_jobCase).filePath(job.viewFile));
+    if (m_jobs.isEmpty()) {
+      emit featureEdgesReady(m_jobCase, m_featureEdgeFiles);
+      m_featureEdgeFiles.clear();
+    }
+  }
   if (job.snappyResult)
     emit snappyFinished();
   return true;
@@ -2035,4 +2084,392 @@ void MeshWorkflow::onJobStateChanged() {
 void MeshWorkflow::setReport(const QVariantMap &report) {
   m_report = report;
   emit checkReportChanged();
+}
+
+// The settings as they are saved, with the two cell sizes worked out where they are
+// automatic (maxAutomatic and boundaryAutomatic say which)
+QVariantMap MeshWorkflow::cfMesh() const {
+  const CfMeshSettings &settings = m_project->caseModel().cfMesh;
+  const double maxCell = settings.maxCellSize > 0 ? settings.maxCellSize : largestStlExtent() / 20;
+  const double boundaryCell = settings.boundaryCellSize > 0 ? settings.boundaryCellSize : maxCell / 2;
+  QVariantMap map = settings.toJson().toVariantMap();
+  map[QStringLiteral("maxCellSize")] = maxCell;
+  map[QStringLiteral("boundaryCellSize")] = boundaryCell;
+  map[QStringLiteral("maxAutomatic")] = settings.maxCellSize <= 0;
+  map[QStringLiteral("boundaryAutomatic")] = settings.boundaryCellSize <= 0;
+  // What the settings can take, so the panels offer only those
+  map[QStringLiteral("options")] = QVariantMap{
+      {QStringLiteral("methods"), CfMeshSettings::methods()},
+      {QStringLiteral("stopPoints"), CfMeshSettings::stopPoints()},
+      {QStringLiteral("objectTypes"), CfMeshSettings::objectTypes()},
+      {QStringLiteral("anisotropicTypes"), CfMeshSettings::anisotropicTypes()},
+      {QStringLiteral("renameTypes"), CfMeshSettings::renameTypes()},
+      {QStringLiteral("qualityKeywords"), CfMeshSettings::qualityKeywords()}};
+  return map;
+}
+
+double MeshWorkflow::largestStlExtent() const {
+  double extent = 0;
+  for (auto it = m_stlBounds.cbegin(); it != m_stlBounds.cend(); ++it) {
+    const QVariantList bounds = it.value().toList();
+    if (bounds.size() != 6)
+      continue;
+    for (int axis = 0; axis < 3; ++axis)
+      extent = std::max(extent, bounds[2 * axis + 1].toDouble() - bounds[2 * axis].toDouble());
+  }
+  return extent;
+}
+
+// Each project STL's patches for cfMesh: the ones made with Create Patch, or else each
+// solid as a patch of its own name. A solid with no name takes the surface's name.
+QVector<MeshWorkflow::CfMeshInput> MeshWorkflow::cfMeshInputs() const {
+  const QStringList files = m_project->geometryFiles();
+  const QStringList names = surfaceNames(files, m_project->caseModel().blockMesh);
+  QVector<CfMeshInput> inputs;
+  for (int i = 0; i < files.size(); ++i) {
+    CfMeshInput input{files[i], names[i], {}};
+    const QString id = QFileInfo(files[i]).completeBaseName();
+    input.patches = m_project->caseModel().stlPatches.value(id);
+    if (input.patches.isEmpty()) {
+      for (const QString &part : stlPartNames(files[i])) {
+        StlPatch patch;
+        patch.name = part == kUnnamedStlPart ? names[i] : part;
+        patch.parts = {part};
+        input.patches << patch;
+      }
+    }
+    inputs << input;
+  }
+  return inputs;
+}
+
+StlClosure MeshWorkflow::closureOf(const QString &file) const {
+  const QFileInfo info(file);
+  const auto found = m_closureCache.constFind(file);
+  if (found != m_closureCache.constEnd() && found->size == info.size() && found->modified == info.lastModified())
+    return found->closure;
+  const ClosureEntry entry{info.size(), info.lastModified(), stlClosure(file)};
+  m_closureCache.insert(file, entry);
+  return entry.closure;
+}
+
+QVariantMap MeshWorkflow::closureReport(const CfMeshInput &input, const StlClosure &closure) const {
+  QVariantMap report{{QStringLiteral("id"), QFileInfo(input.file).completeBaseName()},
+                     {QStringLiteral("closed"), closure.closed()},
+                     {QStringLiteral("solids"), closure.solids},
+                     {QStringLiteral("triangles"), closure.triangles},
+                     {QStringLiteral("openEdges"), closure.openEdges},
+                     {QStringLiteral("nonManifoldEdges"), closure.nonManifoldEdges},
+                     {QStringLiteral("misorientedEdges"), closure.misorientedEdges}};
+  QStringList patches;
+  for (const StlPatch &patch : input.patches)
+    patches << patch.name;
+  report[QStringLiteral("patches")] = patches;
+  QString message;
+  if (!closure.closed())
+    message = tr("Not closed (%1). cfMesh needs a closed surface: repair it in the Geometry tab.").arg(closureProblem(closure));
+  else if (closure.solids > 1)
+    message = tr("Closed, with %n solids: each is a patch.", nullptr, closure.solids);
+  else
+    message = tr("Closed, one solid: it is one patch, unless patches are made with Create Patch.");
+  report[QStringLiteral("message")] = message;
+  return report;
+}
+
+QVariantList MeshWorkflow::cfMeshSurfaces() const {
+  QVariantList surfaces;
+  for (const CfMeshInput &input : cfMeshInputs())
+    surfaces << closureReport(input, closureOf(input.file));
+  return surfaces;
+}
+
+QString MeshWorkflow::cfMeshBlockedReason() const { return cfMeshProblem(); }
+
+QString MeshWorkflow::cfMeshProblem() const {
+  if (!m_project->hasCase())
+    return tr("Open a project with a case first.");
+  const QStringList files = m_project->geometryFiles();
+  if (files.isEmpty())
+    return tr("cfMesh needs an STL in the project. Import one first.");
+  if (m_project->caseModel().importedMesh.exists())
+    return tr("The case holds an imported mesh. Delete it before meshing with cfMesh.");
+  if (const QString problem = m_project->caseModel().cfMesh.validationError(); !problem.isEmpty())
+    return problem;
+  const QVariantMap sizes = cfMesh();
+  const double maxCell = sizes[QStringLiteral("maxCellSize")].toDouble();
+  if (!(maxCell > 0))
+    return tr("The cell size cannot be worked out from the STL.");
+  if (sizes[QStringLiteral("boundaryCellSize")].toDouble() > maxCell)
+    return tr("The boundary cell size cannot be larger than the largest cell.");
+  const QVector<CfMeshInput> inputs = cfMeshInputs();
+  for (const CfMeshInput &input : inputs) {
+    const StlClosure closure = closureOf(input.file);
+    if (!closure.closed())
+      return tr("%1 is not closed (%2). cfMesh needs a closed surface: repair it in the Geometry tab.")
+          .arg(QFileInfo(input.file).completeBaseName(), closureProblem(closure));
+  }
+  // Patch names are used as they are, so they must be words OpenFOAM reads, and each once
+  static const QRegularExpression valid(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+  QMap<QString, QString> owners;
+  for (const CfMeshInput &input : inputs) {
+    const QString id = QFileInfo(input.file).completeBaseName();
+    for (const StlPatch &patch : input.patches) {
+      if (!valid.match(patch.name).hasMatch())
+        return tr("\"%1\" cannot name a patch: use letters, digits, and _, starting with a letter or _. Rename it with Create Patch.")
+            .arg(patch.name);
+      if (owners.contains(patch.name))
+        return tr("%1 and %2 both have a patch named %3.").arg(owners.value(patch.name), id, patch.name);
+      owners.insert(patch.name, id);
+    }
+  }
+  return {};
+}
+
+namespace {
+
+// Sets the value at a path of object keys and array indices. False if the path does
+// not lead to a place in the JSON; a null value removes an object's key.
+bool setJsonPath(QJsonValue &node, const QStringList &keys, const QJsonValue &value) {
+  if (keys.isEmpty()) {
+    node = value;
+    return true;
+  }
+  const QString &key = keys.first();
+  const QStringList rest = keys.mid(1);
+  if (node.isArray()) {
+    QJsonArray array = node.toArray();
+    bool numeric = false;
+    const int index = key.toInt(&numeric);
+    if (!numeric || index < 0 || index >= array.size())
+      return false;
+    QJsonValue child = array.at(index);
+    if (!setJsonPath(child, rest, value))
+      return false;
+    array.replace(index, child);
+    node = array;
+    return true;
+  }
+  if (!node.isObject())
+    return false;
+  QJsonObject object = node.toObject();
+  if (rest.isEmpty()) {
+    if (value.isNull() || value.isUndefined())
+      object.remove(key);
+    else
+      object.insert(key, value);
+    node = object;
+    return true;
+  }
+  if (!object.contains(key))
+    return false;
+  QJsonValue child = object.value(key);
+  if (!setJsonPath(child, rest, value))
+    return false;
+  object.insert(key, child);
+  node = object;
+  return true;
+}
+
+} // namespace
+
+void MeshWorkflow::setCfMeshField(const QString &path, const QVariant &value) {
+  QJsonValue root = m_project->caseModel().cfMesh.toJson();
+  if (!setJsonPath(root, path.split(QLatin1Char('.')), QJsonValue::fromVariant(value))) {
+    emit errorOccurred(tr("Unknown cfMesh setting: %1").arg(path));
+    return;
+  }
+  m_project->setCfMesh(CfMeshSettings::fromJson(root.toObject()));
+  emit cfMeshChanged();
+}
+
+// The surfaces of every STL, written as ASCII with each patch as one solid, in a file
+// of their own, and the meshDict that points at it
+bool MeshWorkflow::writeCfMeshFiles(bool overwrite) {
+  const QString caseDirectory = m_project->caseDirectory();
+  const QVariantMap sizes = cfMesh();
+  const QByteArray dict = renderCfMeshDict(m_project->caseModel().cfMesh, kCfMeshSurface,
+                                           sizes[QStringLiteral("maxCellSize")].toDouble(),
+                                           sizes[QStringLiteral("boundaryCellSize")].toDouble());
+  if (!overwrite) {
+    const QString conflict = overwriteConflict(caseDirectory, kCfMeshDict, dict,
+                                               m_project->caseModel().generatedFiles.value(kCfMeshDict));
+    if (!conflict.isEmpty()) {
+      emit overwriteConfirmationRequired(kCfMeshDict, conflict);
+      return false;
+    }
+  }
+
+  QString error;
+  if (!QDir(caseDirectory).mkpath(kTriSurface)) {
+    emit errorOccurred(tr("Cannot create %1").arg(QDir(caseDirectory).filePath(kTriSurface)));
+    return false;
+  }
+  QByteArray surface;
+  for (const CfMeshInput &input : cfMeshInputs()) {
+    const QString copy = QDir(caseDirectory).filePath(kTriSurface + QLatin1Char('/') + input.surface + QStringLiteral(".stl"));
+    if (!writeStlWithPatches(input.file, copy, input.patches, &error)) {
+      emit errorOccurred(error);
+      return false;
+    }
+    QFile part(copy);
+    if (!part.open(QIODevice::ReadOnly)) {
+      emit errorOccurred(tr("Cannot read %1").arg(copy));
+      return false;
+    }
+    surface += part.readAll();
+    if (!surface.endsWith('\n'))
+      surface += '\n';
+  }
+  if (!writeCaseFile(caseDirectory, kCfMeshSurface, surface, &error) || !writeCaseFile(caseDirectory, kCfMeshDict, dict, &error)) {
+    emit errorOccurred(error);
+    return false;
+  }
+  if (!writeSupportingFiles())
+    return false;
+
+  // The hash must reach the disk with the file, as for blockMeshDict
+  m_project->recordGeneratedFile(kCfMeshDict, contentHash(dict));
+  return m_project->saveProject();
+}
+
+void MeshWorkflow::generateCfMesh(bool overwrite) {
+  if (isBusy())
+    return;
+  if (const QString reason = cfMeshProblem(); !reason.isEmpty()) {
+    emit errorOccurred(reason);
+    return;
+  }
+  if (m_runner->isRunning()) {
+    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before meshing."));
+    return;
+  }
+  m_pendingSnappy = false;
+  m_pendingCfMesh = true;
+  if (!writeCfMeshFiles(overwrite))
+    return;
+
+  clearSnappyResults();
+  setReport({});
+  removeMeshCopies(kSteps);
+  removeProcessorDirectories();
+  m_jobCase = m_project->caseDirectory();
+  // Serial only: cfMesh's own parallel run is not offered yet
+  Job mesh;
+  mesh.step = Step::CfMesh;
+  mesh.program = m_project->caseModel().cfMesh.method;
+  mesh.showView = kViewCurrent;
+  Job check;
+  check.step = Step::CheckMesh;
+  check.program = QStringLiteral("checkMesh");
+  m_jobs = {mesh, check};
+  startNextJob();
+  emit availabilityChanged();
+}
+
+void MeshWorkflow::improveCfMesh() {
+  if (isBusy())
+    return;
+  if (!hasMesh()) {
+    emit errorOccurred(tr("There is no mesh to improve yet. Generate one first."));
+    return;
+  }
+  if (m_project->caseModel().importedMesh.exists()) {
+    emit errorOccurred(tr("The case holds an imported mesh. Delete it before improving a mesh."));
+    return;
+  }
+  if (m_runner->isRunning()) {
+    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before improving the mesh."));
+    return;
+  }
+  const CfMeshSettings &settings = m_project->caseModel().cfMesh;
+  // improveMeshQuality changes the mesh on disk, so the saved copies of steps are out of date
+  removeMeshCopies(kSteps);
+  setReport({});
+  m_jobCase = m_project->caseDirectory();
+  Job improve;
+  improve.step = Step::ImproveMesh;
+  improve.program = QStringLiteral("improveMeshQuality");
+  improve.arguments = {QStringLiteral("-nLoops"), QString::number(settings.improveLoops),
+                       QStringLiteral("-nIterations"), QString::number(settings.improveIterations),
+                       QStringLiteral("-nSurfaceIterations"), QString::number(settings.improveSurfaceIterations),
+                       QStringLiteral("-qualityThreshold"), foamNumber(settings.improveQualityThreshold)};
+  if (!settings.constrainedCellsSet.isEmpty())
+    improve.arguments << QStringLiteral("-constrainedCellsSet") << settings.constrainedCellsSet;
+  improve.showView = kViewCurrent;
+  Job check;
+  check.step = Step::CheckMesh;
+  check.program = QStringLiteral("checkMesh");
+  check.showView = kViewCurrent;
+  m_jobs = {improve, check};
+  startNextJob();
+  emit availabilityChanged();
+}
+
+void MeshWorkflow::extractFeatureEdges() {
+  if (isBusy())
+    return;
+  const QVector<CfMeshInput> inputs = cfMeshInputs();
+  if (inputs.isEmpty()) {
+    emit errorOccurred(tr("Import an STL first: its feature edges are taken from it."));
+    return;
+  }
+  if (m_runner->isRunning()) {
+    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before extracting feature edges."));
+    return;
+  }
+  const CfMeshSettings &settings = m_project->caseModel().cfMesh;
+  if (!(settings.featureAngle > 0 && settings.featureAngle < 180)) {
+    emit errorOccurred(tr("The feature angle must be between 0 and 180 degrees."));
+    return;
+  }
+  const QString caseDirectory = m_project->caseDirectory();
+  if (!QDir(caseDirectory).mkpath(kFeatureEdges)) {
+    emit errorOccurred(tr("Cannot create %1").arg(QDir(caseDirectory).filePath(kFeatureEdges)));
+    return;
+  }
+  m_jobs.clear();
+  m_featureEdgeFiles.clear();
+  QString error;
+  for (const CfMeshInput &input : inputs) {
+    // The STL keeps its patches, so the edges between them are feature edges too
+    const QString stl = kFeatureEdges + QLatin1Char('/') + input.surface + QStringLiteral(".stl");
+    if (!writeStlWithPatches(input.file, QDir(caseDirectory).filePath(stl), input.patches, &error)) {
+      emit errorOccurred(error);
+      return;
+    }
+    const QString fms = kFeatureEdges + QLatin1Char('/') + input.surface + QStringLiteral(".fms");
+    const QString prefix = kFeatureEdges + QLatin1Char('/') + input.surface;
+    Job edges;
+    edges.step = Step::FeatureEdges;
+    edges.program = QStringLiteral("surfaceFeatureEdges");
+    edges.arguments = {QStringLiteral("-angle"), foamNumber(settings.featureAngle), stl, fms};
+    Job check;
+    check.step = Step::FeatureCheck;
+    check.program = QStringLiteral("checkSurfaceMesh");
+    check.arguments = {fms};
+    Job view;
+    view.step = Step::FeatureView;
+    view.program = QStringLiteral("FMSToVTK");
+    view.arguments = {fms, prefix};
+    view.viewFile = prefix + QStringLiteral(".vtm");
+    m_jobs << edges << check << view;
+  }
+  m_jobCase = caseDirectory;
+  startNextJob();
+  emit availabilityChanged();
+}
+
+void MeshWorkflow::reportStlClosure(const QString &id) {
+  const QString file = stlFile(id);
+  if (file.isEmpty())
+    return;
+  const CfMeshInput input{file, id, {}};
+  const QVariantMap report = closureReport(input, closureOf(file));
+  const QString message = report[QStringLiteral("message")].toString();
+  const bool closed = report[QStringLiteral("closed")].toBool();
+  if (closed)
+    Logger::info(id + QStringLiteral(": ") + message);
+  else
+    Logger::warning(id + QStringLiteral(": ") + message);
+  emit stlClosureReported(id, message, closed);
 }

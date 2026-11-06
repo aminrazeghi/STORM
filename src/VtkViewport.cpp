@@ -2,6 +2,7 @@
 #include "VtkViewport.h"
 #include "Logger.h"
 #include "cfdengine/StlFile.h"
+#include "cfdengine/VtmReader.h"
 
 #include <algorithm>
 #include <array>
@@ -112,6 +113,8 @@ struct MyVtkData : vtkObject {
   QMap<QString, ActorEntry> actors;
   QMap<vtkActor *, QString> actorToId;
   QMap<QString, vtkSmartPointer<vtkActor>> meshPatches;
+  // The surfaces and feature edges shown by showFeatureEdges
+  std::vector<vtkSmartPointer<vtkActor>> featureEdgeActors;
   std::vector<vtkSmartPointer<vtkProp>> previewProps;
   // The arrows that move each side, in the order xMin, xMax, yMin, yMax, zMin, zMax
   std::array<vtkSmartPointer<vtkActor>, 6> previewHandles;
@@ -642,6 +645,12 @@ void removeMeshPatches(MyVtkData *vtk) {
   for (const auto &patch : vtk->meshPatches)
     vtk->renderer->RemoveActor(patch);
   vtk->meshPatches.clear();
+}
+
+void removeFeatureEdges(MyVtkData *vtk) {
+  for (const auto &actor : vtk->featureEdgeActors)
+    vtk->renderer->RemoveActor(actor);
+  vtk->featureEdgeActors.clear();
 }
 
 void removeBlockPreview(MyVtkData *vtk) {
@@ -1252,6 +1261,72 @@ void VtkViewport::loadMesh(const QString &caseDirectory) {
     emit meshLoaded({{QStringLiteral("cells"), cells},
                      {QStringLiteral("bounds"), QVariantList{b[0], b[1], b[2], b[3], b[4], b[5]}},
                      {QStringLiteral("patches"), patches}});
+  });
+}
+
+void VtkViewport::showFeatureEdges(const QString &caseDirectory, const QStringList &vtmFiles) {
+  dispatch_async([caseDirectory, vtmFiles](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    removeFeatureEdges(vtk);
+    for (const QString &file : vtmFiles) {
+      QVector<VtmPiece> pieces;
+      QString error;
+      if (!readVtmPieces(file, caseDirectory, &pieces, &error)) {
+        Logger::error(QStringLiteral("Cannot show the feature edges: ") + error);
+        continue;
+      }
+      for (const VtmPiece &piece : pieces) {
+        if (piece.pointCount() == 0 || piece.cellCount() == 0)
+          continue;
+        vtkNew<vtkPoints> points;
+        points->SetDataTypeToFloat();
+        for (int i = 0; i < piece.pointCount(); ++i)
+          points->InsertNextPoint(piece.points[3 * i], piece.points[3 * i + 1], piece.points[3 * i + 2]);
+        vtkNew<vtkCellArray> cells;
+        int start = 0;
+        for (const int end : piece.offsets) {
+          cells->InsertNextCell(end - start);
+          for (int j = start; j < end; ++j)
+            cells->InsertCellPoint(piece.connectivity[j]);
+          start = end;
+        }
+        vtkNew<vtkPolyData> polyData;
+        polyData->SetPoints(points);
+        if (piece.lines)
+          polyData->SetLines(cells);
+        else
+          polyData->SetPolys(cells);
+        vtkNew<vtkPolyDataMapper> mapper;
+        mapper->SetInputData(polyData);
+        mapper->ScalarVisibilityOff();
+        vtkNew<vtkActor> actor;
+        actor->SetMapper(mapper);
+        actor->SetPickable(false);
+        // The feature edges stand out from the surfaces they are on
+        if (piece.lines) {
+          actor->GetProperty()->SetColor(1.0, 0.55, 0.0);
+          actor->GetProperty()->SetLineWidth(3);
+        } else {
+          actor->GetProperty()->SetColor(0.55, 0.6, 0.65);
+          actor->GetProperty()->SetOpacity(0.35);
+        }
+        vtk->renderer->AddActor(actor);
+        vtk->featureEdgeActors.push_back(actor);
+      }
+    }
+    renderWindow->Render();
+  });
+}
+
+void VtkViewport::clearFeatureEdges() {
+  dispatch_async([this](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    removeFeatureEdges(vtk);
+    renderWindow->Render();
   });
 }
 

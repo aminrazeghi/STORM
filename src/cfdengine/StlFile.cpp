@@ -2,6 +2,11 @@
 
 #include <QFile>
 #include <QMap>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <vector>
 #include <QSaveFile>
 
 #include <cstring>
@@ -74,6 +79,76 @@ QStringList stlPartNames(const QString &path) {
 			parts << name;
 	}
 	return parts;
+}
+
+StlClosure stlClosure(const QString &path) {
+	StlClosure closure;
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly))
+		return closure;
+	const QByteArray contents = file.readAll();
+	closure.solids = stlPartNames(path).size();
+
+	// Corners as they are written, so the same point in two triangles is one vertex
+	std::vector<std::array<double, 3>> corners;
+	if (isBinary(contents)) {
+		for (qint64 at = kBinaryHeader; at + kBinaryTriangle <= contents.size(); at += kBinaryTriangle) {
+			float values[12];
+			std::memcpy(values, contents.constData() + at, sizeof(values));
+			for (const int first : {3, 6, 9})
+				corners.push_back({values[first], values[first + 1], values[first + 2]});
+		}
+	} else {
+		for (const QByteArray &line : contents.split('\n')) {
+			const QList<QByteArray> words = line.simplified().split(' ');
+			if (words.size() == 4 && words[0] == "vertex")
+				corners.push_back({words[1].toDouble(), words[2].toDouble(), words[3].toDouble()});
+		}
+	}
+	closure.triangles = int(corners.size() / 3);
+	if (closure.triangles == 0)
+		return closure;
+
+	// Points closer than a tiny fraction of the surface's size are the same point
+	std::array<double, 3> low = corners.front(), high = corners.front();
+	for (const auto &corner : corners) {
+		for (int axis = 0; axis < 3; ++axis) {
+			low[axis] = std::min(low[axis], corner[axis]);
+			high[axis] = std::max(high[axis], corner[axis]);
+		}
+	}
+	const double size = std::sqrt((high[0] - low[0]) * (high[0] - low[0]) + (high[1] - low[1]) * (high[1] - low[1]) +
+	                              (high[2] - low[2]) * (high[2] - low[2]));
+	const double tolerance = size > 0 ? size * 1e-9 : 1e-12;
+	std::map<std::array<long long, 3>, int> ids;
+	const auto idOf = [&](const std::array<double, 3> &point) {
+		const std::array<long long, 3> key{std::llround(point[0] / tolerance), std::llround(point[1] / tolerance),
+		                                   std::llround(point[2] / tolerance)};
+		return ids.try_emplace(key, int(ids.size())).first->second;
+	};
+
+	// Per undirected edge: uses running from the lower id to the higher, and the reverse
+	std::map<std::pair<int, int>, std::pair<int, int>> uses;
+	for (size_t triangle = 0; triangle + 2 < corners.size(); triangle += 3) {
+		const int corner[3] = {idOf(corners[triangle]), idOf(corners[triangle + 1]), idOf(corners[triangle + 2])};
+		for (int side = 0; side < 3; ++side) {
+			const int from = corner[side], to = corner[(side + 1) % 3];
+			if (from == to)
+				continue;
+			auto &count = uses[{std::min(from, to), std::max(from, to)}];
+			(from < to ? count.first : count.second)++;
+		}
+	}
+	for (const auto &[edge, count] : uses) {
+		const int total = count.first + count.second;
+		if (total == 1)
+			closure.openEdges++;
+		else if (total > 2)
+			closure.nonManifoldEdges++;
+		else if (count.first == 2 || count.second == 2)
+			closure.misorientedEdges++;
+	}
+	return closure;
 }
 
 bool writeStlWithPatches(const QString &source, const QString &target, const QVector<StlPatch> &patches, QString *error) {

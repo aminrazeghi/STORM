@@ -32,9 +32,10 @@ ColumnLayout {
     property string pendingImport: ""
 
     readonly property bool showsHex: section === "hexmesh"
-    readonly property bool showsImport: !showsHex && tool === "import"
+    readonly property bool showsCfMesh: section === "cfmesh"
+    readonly property bool showsImport: !showsHex && !showsCfMesh && tool === "import"
     readonly property bool showsQuality: tool === "quality"
-    readonly property bool snappyShowing: active && !showsHex && !showsImport
+    readonly property bool snappyShowing: active && !showsHex && !showsCfMesh && !showsImport
     // Off once a snappy mesh exists, as the point has done its job
     property bool showLocationArrows: true
     onShowLocationArrowsChanged: updateMarkers()
@@ -88,7 +89,8 @@ ColumnLayout {
                 Label {
                     Layout.fillWidth: true
                     visible: text !== "" && !root.showsImport && !root.showsQuality
-                    text: root.showsHex ? MeshWorkflow.blockedReason : MeshWorkflow.snappyBlockedReason
+                    text: root.showsHex ? MeshWorkflow.blockedReason
+                          : root.showsCfMesh ? MeshWorkflow.cfMeshBlockedReason : MeshWorkflow.snappyBlockedReason
                     wrapMode: Text.Wrap
                     font.pixelSize: 11
                     color: Style.errorColor
@@ -194,9 +196,16 @@ ColumnLayout {
                     }
                 }
 
+                // cfMesh's own sections: its sizes, and the surfaces it takes
+                CfMeshPanel {
+                    Layout.fillWidth: true
+                    visible: root.showsCfMesh && !root.showsQuality
+                    section: root.tool
+                }
+
                 SnappyPanel {
                     Layout.fillWidth: true
-                    visible: !root.showsHex && !root.showsImport && !root.showsQuality
+                    visible: !root.showsHex && !root.showsCfMesh && !root.showsImport && !root.showsQuality
                     domain: root.domain
                     section: root.tool
                     arrowsShown: root.showLocationArrows
@@ -272,14 +281,22 @@ ColumnLayout {
         AppButton {
             Layout.fillWidth: true
             primary: true
-            visible: !root.showsHex && !root.showsImport && !root.showsQuality && !MeshWorkflow.snappy.separateSteps
+            visible: root.showsCfMesh && !root.showsQuality
+            text: qsTr("Generate")
+            enabled: MeshWorkflow.cfMeshBlockedReason === "" && !MeshWorkflow.busy
+            onClicked: MeshWorkflow.generateCfMesh()
+        }
+        AppButton {
+            Layout.fillWidth: true
+            primary: true
+            visible: !root.showsHex && !root.showsCfMesh && !root.showsImport && !root.showsQuality && !MeshWorkflow.snappy.separateSteps
             text: qsTr("Generate")
             enabled: MeshWorkflow.snappyBlockedReason === "" && !MeshWorkflow.busy
             onClicked: MeshWorkflow.generateSnappyMesh()
         }
         Label {
             Layout.fillWidth: true
-            visible: !root.showsHex && !root.showsImport && !root.showsQuality && MeshWorkflow.snappy.separateSteps
+            visible: !root.showsHex && !root.showsCfMesh && !root.showsImport && !root.showsQuality && MeshWorkflow.snappy.separateSteps
             wrapMode: Text.Wrap
             font.pixelSize: 11
             color: Style.textColor

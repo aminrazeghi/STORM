@@ -10,15 +10,20 @@ TextField {
     property double value: 0
     property bool integer: false
     property int minimum: 1
+    // A negative value shows as blank, which an empty field sets back to -1: cfMesh's
+    // default for a count
+    property bool blankIfNegative: false
     signal edited(double value)
 
     function format(number) {
+        if (blankIfNegative && number < 0)
+            return ""
         return integer ? String(number) : String(Number(number.toPrecision(7)))
     }
 
     text: format(value)
     inputMethodHints: integer ? Qt.ImhDigitsOnly : Qt.ImhFormattedNumbersOnly
-    color: acceptableInput ? Style.white : Style.errorColor
+    color: acceptableInput || (blankIfNegative && text === "") ? Style.white : Style.errorColor
     font.pixelSize: 11
     implicitHeight: 26
     leftPadding: 6
@@ -30,6 +35,11 @@ TextField {
     background: Rectangle { radius: 4; color: Style.fieldColor; border.color: root.activeFocus ? Style.highlightColor : Style.handleColor }
 
     onEditingFinished: {
+        if (blankIfNegative && text.trim() === "") {
+            if (value >= 0)
+                edited(-1)
+            return
+        }
         if (text !== format(value))
             edited(Number(text))
     }

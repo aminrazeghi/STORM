@@ -363,6 +363,234 @@ QByteArray renderSurfaceSubsetDict(const std::array<double, 3> &min, const std::
   return render("surfaceSubsetDict", kSurfaceSubsetDict, data);
 }
 
+namespace {
+
+// cfMesh's own keywords for a point or vector, as OpenFOAM writes them
+QString vectorText(const std::array<double, 3> &values) {
+  return QStringLiteral("(%1 %2 %3)").arg(foamNumber(values[0]), foamNumber(values[1]), foamNumber(values[2]));
+}
+
+// A size of a refinement zone: its cell size, or the number of levels above maxCellSize
+void setSize(DictNode &zone, double cellSize, int levels) {
+  if (cellSize > 0)
+    zone.set(QStringLiteral("cellSize"), cellSize);
+  else
+    zone.set(QStringLiteral("additionalRefinementLevels"), QString::number(levels));
+}
+
+void setRefinement(DictNode &zone, const CfMeshRefinement &refinement) {
+  setSize(zone, refinement.cellSize, refinement.additionalLevels);
+  if (refinement.refinementThickness > 0)
+    zone.set(QStringLiteral("refinementThickness"), refinement.refinementThickness);
+}
+
+void setObject(DictNode &node, const CfMeshObject &object) {
+  node.set(QStringLiteral("type"), object.type);
+  setSize(node, object.cellSize, object.additionalLevels);
+  if (object.refinementThickness > 0)
+    node.set(QStringLiteral("refinementThickness"), object.refinementThickness);
+  if (object.type == QLatin1String("box")) {
+    node.set(QStringLiteral("centre"), vectorText(object.centre));
+    node.set(QStringLiteral("lengthX"), object.lengths[0]);
+    node.set(QStringLiteral("lengthY"), object.lengths[1]);
+    node.set(QStringLiteral("lengthZ"), object.lengths[2]);
+  } else if (object.type == QLatin1String("sphere")) {
+    node.set(QStringLiteral("centre"), vectorText(object.centre));
+    node.set(QStringLiteral("radius"), object.radius);
+  } else {
+    node.set(QStringLiteral("p0"), vectorText(object.p0));
+    node.set(QStringLiteral("p1"), vectorText(object.p1));
+    if (object.type == QLatin1String("cone")) {
+      node.set(QStringLiteral("radius0"), object.radius0);
+      node.set(QStringLiteral("radius1"), object.radius1);
+    } else if (object.type == QLatin1String("hollowCone")) {
+      node.set(QStringLiteral("radius0_Inner"), object.radius0Inner);
+      node.set(QStringLiteral("radius0_Outer"), object.radius0Outer);
+      node.set(QStringLiteral("radius1_Inner"), object.radius1Inner);
+      node.set(QStringLiteral("radius1_Outer"), object.radius1Outer);
+    }
+  }
+}
+
+void setAnisotropic(DictNode &node, const CfMeshAnisotropic &source) {
+  node.set(QStringLiteral("type"), source.type);
+  if (source.type == QLatin1String("box")) {
+    node.set(QStringLiteral("centre"), vectorText(source.centre));
+    node.set(QStringLiteral("lengthX"), source.lengths[0]);
+    node.set(QStringLiteral("lengthY"), source.lengths[1]);
+    node.set(QStringLiteral("lengthZ"), source.lengths[2]);
+    node.set(QStringLiteral("scaleX"), source.scales[0]);
+    node.set(QStringLiteral("scaleY"), source.scales[1]);
+    node.set(QStringLiteral("scaleZ"), source.scales[2]);
+  } else {
+    node.set(QStringLiteral("origin"), vectorText(source.origin));
+    node.set(QStringLiteral("normal"), vectorText(source.normal));
+    node.set(QStringLiteral("scalingDistance"), source.scalingDistance);
+    node.set(QStringLiteral("scalingFactor"), source.scalingFactor);
+  }
+}
+
+void setLayers(DictNode &node, const CfMeshLayers &layers) {
+  if (layers.nLayers >= 0)
+    node.set(QStringLiteral("nLayers"), QString::number(layers.nLayers));
+  if (layers.thicknessRatio > 0)
+    node.set(QStringLiteral("thicknessRatio"), layers.thicknessRatio);
+  if (layers.maxFirstLayerThickness > 0)
+    node.set(QStringLiteral("maxFirstLayerThickness"), layers.maxFirstLayerThickness);
+  if (!layers.patches.isEmpty()) {
+    DictNode &patches = node.sub(QStringLiteral("patchBoundaryLayers"));
+    for (const CfMeshPatchLayers &patch : layers.patches) {
+      DictNode &entry = patches.sub(patch.patch);
+      if (patch.nLayers >= 0)
+        entry.set(QStringLiteral("nLayers"), QString::number(patch.nLayers));
+      if (patch.thicknessRatio > 0)
+        entry.set(QStringLiteral("thicknessRatio"), patch.thicknessRatio);
+      if (patch.maxFirstLayerThickness > 0)
+        entry.set(QStringLiteral("maxFirstLayerThickness"), patch.maxFirstLayerThickness);
+      if (patch.allowDiscontinuity)
+        entry.set(QStringLiteral("allowDiscontinuity"), QStringLiteral("yes"));
+    }
+  }
+  if (layers.optimise)
+    node.set(QStringLiteral("optimiseLayer"), QStringLiteral("yes"));
+  if (!layers.untangle)
+    node.set(QStringLiteral("untangleLayers"), QStringLiteral("no"));
+  const bool parameters = layers.optimise && (!layers.reCalculateNormals || layers.nSmoothNormals > 0 ||
+                                              layers.maxNumIterations > 0 || layers.featureSizeFactor > 0 ||
+                                              layers.relThicknessTol > 0);
+  if (parameters) {
+    DictNode &optimisation = node.sub(QStringLiteral("optimisationParameters"));
+    if (!layers.reCalculateNormals)
+      optimisation.set(QStringLiteral("reCalculateNormals"), QStringLiteral("no"));
+    if (layers.nSmoothNormals > 0)
+      optimisation.set(QStringLiteral("nSmoothNormals"), QString::number(layers.nSmoothNormals));
+    if (layers.maxNumIterations > 0)
+      optimisation.set(QStringLiteral("maxNumIterations"), QString::number(layers.maxNumIterations));
+    if (layers.featureSizeFactor > 0)
+      optimisation.set(QStringLiteral("featureSizeFactor"), layers.featureSizeFactor);
+    if (layers.relThicknessTol > 0)
+      optimisation.set(QStringLiteral("relThicknessTol"), layers.relThicknessTol);
+  }
+}
+
+bool layersSet(const CfMeshLayers &layers) {
+  return layers.nLayers >= 0 || layers.thicknessRatio > 0 || layers.maxFirstLayerThickness > 0 ||
+         !layers.patches.isEmpty() || layers.optimise || !layers.untangle;
+}
+
+QString wordList(const QStringList &words) { return QStringLiteral("(%1)").arg(words.join(QLatin1Char(' '))); }
+
+} // namespace
+
+QByteArray renderCfMeshDict(const CfMeshSettings &settings, const QString &surfaceFile, double maxCellSize,
+                            double boundaryCellSize) {
+  DictBuilder builder;
+  DictNode &root = builder.file(QStringLiteral("system/meshDict"), QStringLiteral("dictionary"), QStringLiteral("system")).root;
+
+  // The sizes are the resolved ones: a size of zero in the settings is automatic
+  root.set(QStringLiteral("surfaceFile"), QStringLiteral("\"%1\"").arg(surfaceFile));
+  root.set(QStringLiteral("maxCellSize"), maxCellSize);
+  root.set(QStringLiteral("boundaryCellSize"), boundaryCellSize);
+  if (settings.boundaryCellSizeRefinementThickness > 0)
+    root.set(QStringLiteral("boundaryCellSizeRefinementThickness"), settings.boundaryCellSizeRefinementThickness);
+  if (settings.minCellSize > 0)
+    root.set(QStringLiteral("minCellSize"), settings.minCellSize);
+  if (settings.keepCellsIntersectingBoundary)
+    root.set(QStringLiteral("keepCellsIntersectingBoundary"), QStringLiteral("yes"));
+  if (settings.checkForGluedMesh)
+    root.set(QStringLiteral("checkForGluedMesh"), QStringLiteral("yes"));
+  if (settings.enforceGeometryConstraints)
+    root.set(QStringLiteral("enforceGeometryConstraints"), QStringLiteral("yes"));
+  if (settings.decomposePolyhedra && settings.method == QLatin1String("cartesianMesh"))
+    root.set(QStringLiteral("decomposePolyhedraIntoTetsAndPyrs"), QStringLiteral("yes"));
+
+  if (!settings.localRefinement.isEmpty()) {
+    DictNode &zones = root.sub(QStringLiteral("localRefinement"));
+    for (const CfMeshRefinement &zone : settings.localRefinement)
+      setRefinement(zones.sub(zone.name), zone);
+  }
+  // Each is a dictionary of names with a cellSize, the older form of localRefinement
+  if (!settings.patchCellSize.isEmpty()) {
+    DictNode &sizes = root.sub(QStringLiteral("patchCellSize"));
+    for (const CfMeshRefinement &size : settings.patchCellSize)
+      sizes.sub(size.name).set(QStringLiteral("cellSize"), size.cellSize);
+  }
+  if (!settings.subsetCellSize.isEmpty()) {
+    DictNode &sizes = root.sub(QStringLiteral("subsetCellSize"));
+    for (const CfMeshRefinement &size : settings.subsetCellSize)
+      sizes.sub(size.name).set(QStringLiteral("cellSize"), size.cellSize);
+  }
+  if (!settings.objectRefinements.isEmpty()) {
+    DictNode &objects = root.sub(QStringLiteral("objectRefinements"));
+    for (const CfMeshObject &object : settings.objectRefinements)
+      setObject(objects.sub(object.name), object);
+  }
+  if (!settings.surfaceRefinements.isEmpty()) {
+    DictNode &zones = root.sub(QStringLiteral("surfaceMeshRefinement"));
+    for (const CfMeshRefinement &zone : settings.surfaceRefinements) {
+      DictNode &entry = zones.sub(zone.name);
+      entry.set(QStringLiteral("surfaceFile"), QStringLiteral("\"%1\"").arg(zone.file));
+      setRefinement(entry, zone);
+    }
+  }
+  if (!settings.edgeRefinements.isEmpty()) {
+    DictNode &zones = root.sub(QStringLiteral("edgeMeshRefinement"));
+    for (const CfMeshRefinement &zone : settings.edgeRefinements) {
+      DictNode &entry = zones.sub(zone.name);
+      entry.set(QStringLiteral("edgeFile"), QStringLiteral("\"%1\"").arg(zone.file));
+      setRefinement(entry, zone);
+    }
+  }
+  // Without any layer setting, cfMesh's default: no boundaryLayers at all
+  if (layersSet(settings.layers))
+    setLayers(root.sub(QStringLiteral("boundaryLayers")), settings.layers);
+  if (!settings.anisotropicSources.isEmpty()) {
+    DictNode &sources = root.sub(QStringLiteral("anisotropicSources"));
+    for (const CfMeshAnisotropic &source : settings.anisotropicSources)
+      setAnisotropic(sources.sub(source.name), source);
+  }
+  if (!settings.keepCellsIntersectingPatches.isEmpty())
+    root.set(QStringLiteral("keepCellsIntersectingPatches"), wordList(settings.keepCellsIntersectingPatches));
+  if (!settings.removeCellsIntersectingPatches.isEmpty())
+    root.set(QStringLiteral("removeCellsIntersectingPatches"), wordList(settings.removeCellsIntersectingPatches));
+
+  const CfMeshRenaming &renaming = settings.renaming;
+  if (!renaming.defaultName.isEmpty() || !renaming.defaultType.isEmpty() || !renaming.patches.isEmpty()) {
+    DictNode &rename = root.sub(QStringLiteral("renameBoundary"));
+    if (!renaming.defaultName.isEmpty())
+      rename.set(QStringLiteral("defaultName"), renaming.defaultName);
+    if (!renaming.defaultType.isEmpty())
+      rename.set(QStringLiteral("defaultType"), renaming.defaultType);
+    if (!renaming.patches.isEmpty()) {
+      DictNode &patches = rename.sub(QStringLiteral("newPatchNames"));
+      for (const CfMeshRename &patch : renaming.patches) {
+        DictNode &entry = patches.sub(patch.patch);
+        entry.set(QStringLiteral("newName"), patch.newName.isEmpty() ? patch.patch : patch.newName);
+        if (!patch.type.isEmpty())
+          entry.set(QStringLiteral("type"), patch.type);
+      }
+    }
+  }
+
+  // Each of these is read whether or not it is set, so the block is always there
+  DictNode &workflow = root.sub(QStringLiteral("workflowControls"));
+  if (!settings.stopAfter.isEmpty())
+    workflow.set(QStringLiteral("stopAfter"), settings.stopAfter);
+  if (settings.restartFromLatestStep)
+    workflow.set(QStringLiteral("restartFromLatestStep"), QStringLiteral("yes"));
+
+  // A limit of zero is cfMesh's default, so it is not written
+  DictNode *quality = nullptr;
+  for (auto it = settings.qualityLimits.cbegin(); it != settings.qualityLimits.cend(); ++it) {
+    if (it.value() <= 0)
+      continue;
+    if (!quality)
+      quality = &root.sub(QStringLiteral("meshQualitySettings"));
+    quality->set(it.key(), it.value());
+  }
+  return renderFoamDictionary(*builder.find(QStringLiteral("system/meshDict")));
+}
+
 QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domain) {
   // Each factor of the count goes to the axis whose pieces are longest
   std::array<int, 3> pieces{1, 1, 1};

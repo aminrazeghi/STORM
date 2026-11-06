@@ -29,6 +29,11 @@ QByteArray renderSurfacePatchDict(const QString &surfaceFile, double featureAngl
 /** surfaceSubset's dictionary selecting the triangles whose centres are in the box;
  *  inverted, those outside it. */
 QByteArray renderSurfaceSubsetDict(const std::array<double, 3> &min, const std::array<double, 3> &max, bool invert);
+// cfMesh's system/meshDict for the settings, reading surfaceFile (relative to the case).
+// The cell sizes are the resolved ones, in metres: the settings' zero (automatic) is
+// not written here.
+QByteArray renderCfMeshDict(const CfMeshSettings &settings, const QString &surfaceFile, double maxCellSize,
+                            double boundaryCellSize);
 QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domain);
 
 // The minimum blockMesh and checkMesh need in order to start. Phase 3 replaces

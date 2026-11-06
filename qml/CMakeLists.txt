@@ -20,6 +20,21 @@ set(APP_QML_SOURCES
     qml/WelcomeSideItem.qml
     qml/WelcomeCard.qml
     qml/ProjectCard.qml
+    qml/CfMeshPanel.qml
+    qml/TextSettingRow.qml
+    qml/ChoiceSettingRow.qml
+    qml/VectorSettingRow.qml
+    qml/CfMeshField.qml
+    qml/CfMeshEntryList.qml
+    qml/CfMeshWordList.qml
+    qml/CfMeshBasics.qml
+    qml/CfMeshRefinement.qml
+    qml/CfMeshLayers.qml
+    qml/CfMeshAnisotropic.qml
+    qml/CfMeshCells.qml
+    qml/CfMeshPatches.qml
+    qml/CfMeshSurfaces.qml
+    qml/CfMeshImprove.qml
     qml/ConfirmDialog.qml
     qml/DomainTable.qml
     qml/MeshPanel.qml

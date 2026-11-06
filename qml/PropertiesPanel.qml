@@ -21,8 +21,10 @@ FloatingPanel {
     readonly property alias showLocationArrows: meshPanel.showLocationArrows
     function requestDeleteMesh() { meshPanel.requestDelete() }
 
-    // Both share one panel, as the mesh they make is the same one
-    readonly property bool showsMesh: currentTab === "mesh" || currentTab === "hexmesh"
+    // The three mesh tabs share one panel, as the mesh they make is the same one
+    readonly property bool showsMesh: currentTab === "mesh" || currentTab === "hexmesh" || currentTab === "cfmesh"
+    // Only the block's tabs draw the block: cfMesh has none
+    readonly property bool showsBlock: currentTab === "mesh" || currentTab === "hexmesh"
 
     readonly property var toolTitles: ({
         "surfaces": qsTr("Geometry"),
@@ -51,7 +53,15 @@ FloatingPanel {
         "regions": qsTr("Regions"),
         "fields": qsTr("Fields"),
         "algorithm": qsTr("Algorithm"),
-        "steps": qsTr("Run Steps")
+        "steps": qsTr("Run Steps"),
+        "cf-mesh": qsTr("cfMesh Mesh"),
+        "cf-refine": qsTr("Refinement"),
+        "cf-layers": qsTr("Boundary Layers"),
+        "cf-anisotropic": qsTr("Anisotropic Sources"),
+        "cf-cells": qsTr("Cell Retention"),
+        "cf-patches": qsTr("Patch Names and Types"),
+        "cf-surfaces": qsTr("Surfaces"),
+        "cf-improve": qsTr("Improve Mesh")
     })
 
     ListModel { id: actorModel }
@@ -85,9 +95,9 @@ FloatingPanel {
     }
 
     // Not in onCurrentTabChanged, which runs before this has followed the tab
-    onShowsMeshChanged: {
+    onShowsBlockChanged: {
         if (root.vtkViewport)
-            root.vtkViewport.setBlockPreviewVisible(showsMesh)
+            root.vtkViewport.setBlockPreviewVisible(showsBlock)
     }
 
     readonly property bool showsGeometry: currentTab === "geometry"
@@ -168,7 +178,7 @@ FloatingPanel {
             onRenameStlRequested: function(id, newId) { root.renameStl(id, newId) }
             vtkViewport: root.vtkViewport
             active: root.showsMesh
-            section: root.currentTab === "hexmesh" ? "hexmesh" : "mesh"
+            section: root.currentTab === "hexmesh" ? "hexmesh" : root.currentTab === "cfmesh" ? "cfmesh" : "mesh"
             tool: root.currentTool
         }
     }

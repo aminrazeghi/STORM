@@ -122,6 +122,178 @@ struct ImportedMesh {
 };
 
 /**
+ * One zone of cfMesh's refinement: a patch or facet subset (localRefinement), or a
+ * surface or edge file (surfaceMeshRefinement, edgeMeshRefinement). Its size is a
+ * cell size or a number of levels above maxCellSize, exactly one of them.
+ */
+struct CfMeshRefinement {
+	QString name;
+	// surfaceFile or edgeFile, relative to the case; empty for a patch
+	QString file;
+	double cellSize = 0;
+	int additionalLevels = 0;
+	// 0 for none: the refinement is only inside the zone
+	double refinementThickness = 0;
+};
+
+/**
+ * One object refinement inside the volume. Its type decides which of the shape
+ * fields are written: box (centre, lengths), sphere (centre, radius), cone (p0, p1,
+ * radius0, radius1), hollowCone (p0, p1, the inner and outer radii), or line (p0, p1).
+ */
+struct CfMeshObject {
+	QString name;
+	QString type = QStringLiteral("sphere");
+	double cellSize = 0;
+	int additionalLevels = 0;
+	double refinementThickness = 0;
+	std::array<double, 3> centre{};
+	std::array<double, 3> lengths{1, 1, 1};
+	std::array<double, 3> p0{};
+	std::array<double, 3> p1{};
+	double radius = 1;
+	double radius0 = 1;
+	double radius1 = 1;
+	double radius0Inner = 0;
+	double radius0Outer = 1;
+	double radius1Inner = 0;
+	double radius1Outer = 1;
+};
+
+/**
+ * One anisotropic source: a box, or a plane with cells stretched on its positive side.
+ */
+struct CfMeshAnisotropic {
+	QString name;
+	QString type = QStringLiteral("box");
+	// box
+	std::array<double, 3> centre{};
+	std::array<double, 3> lengths{1, 1, 1};
+	std::array<double, 3> scales{1, 1, 1};
+	// plane
+	std::array<double, 3> origin{};
+	std::array<double, 3> normal{0, 0, 1};
+	double scalingDistance = 1;
+	double scalingFactor = 1;
+};
+
+// The boundary layers of one patch. Negative or zero values follow the global ones.
+struct CfMeshPatchLayers {
+	QString patch;
+	int nLayers = -1;
+	double thicknessRatio = 0;
+	double maxFirstLayerThickness = 0;
+	bool allowDiscontinuity = false;
+};
+
+/**
+ * CfMeshLayers — cfMesh's boundaryLayers. Each value is written only when set: 0
+ * (or -1 for nLayers) is cfMesh's default.
+ */
+struct CfMeshLayers {
+	int nLayers = -1;
+	double thicknessRatio = 0;
+	double maxFirstLayerThickness = 0;
+	QVector<CfMeshPatchLayers> patches;
+	bool optimise = false;
+	bool untangle = true;
+	// optimisationParameters, used with optimise
+	bool reCalculateNormals = true;
+	int nSmoothNormals = 0;
+	int maxNumIterations = 0;
+	double featureSizeFactor = 0;
+	double relThicknessTol = 0;
+};
+
+// One patch renamed, and its new type; an empty field keeps the current one
+struct CfMeshRename {
+	QString patch;
+	QString newName;
+	QString type;
+};
+
+// renameBoundary: the names and types of all other patches, and the patches renamed
+struct CfMeshRenaming {
+	QString defaultName;
+	QString defaultType;
+	QVector<CfMeshRename> patches;
+};
+
+/**
+ * CfMeshSettings — everything Ryujin writes to cfMesh's system/meshDict, and the
+ * options of improveMeshQuality and surfaceFeatureEdges. cfMesh has no block: its
+ * cells fill the surfaces' bounds, so it shares nothing with BlockMeshSettings or
+ * SnappySettings.
+ */
+struct CfMeshSettings {
+	// cartesianMesh, tetMesh, or pMesh: each reads the same meshDict
+	QString method = QStringLiteral("cartesianMesh");
+	// The largest cell. 0 is automatic: a twentieth of the largest STL extent.
+	double maxCellSize = 0;
+	// The cell size at the surface. 0 is automatic: half the largest cell.
+	double boundaryCellSize = 0;
+	// Distance from the surface at which boundaryCellSize applies; 0 is off
+	double boundaryCellSizeRefinementThickness = 0;
+	// The smallest cell of automatic refinement; 0 is off
+	double minCellSize = 0;
+	bool keepCellsIntersectingBoundary = false;
+	bool checkForGluedMesh = false;
+	bool enforceGeometryConstraints = false;
+	// cartesianMesh only
+	bool decomposePolyhedra = false;
+
+	QVector<CfMeshRefinement> localRefinement;
+	// The older forms of a patch or subset's cell size, which cfMesh still reads: only
+	// their cellSize is used
+	QVector<CfMeshRefinement> patchCellSize;
+	QVector<CfMeshRefinement> subsetCellSize;
+	QVector<CfMeshObject> objectRefinements;
+	QVector<CfMeshRefinement> surfaceRefinements;
+	QVector<CfMeshRefinement> edgeRefinements;
+	CfMeshLayers layers;
+	QVector<CfMeshAnisotropic> anisotropicSources;
+	// Patches or subsets whose cells are kept or removed, when the boundary's are kept
+	QStringList keepCellsIntersectingPatches;
+	QStringList removeCellsIntersectingPatches;
+	CfMeshRenaming renaming;
+
+	// workflowControls: where to stop, empty for none; and whether to restart from the
+	// mesh saved at the last step
+	QString stopAfter;
+	bool restartFromLatestStep = false;
+
+	// meshQualitySettings: the limits a mesh is checked against, by cfMesh's keyword.
+	// Absent keys keep cfMesh's defaults.
+	QMap<QString, double> qualityLimits;
+
+	// improveMeshQuality's options, run on the mesh on disk
+	int improveLoops = 10;
+	int improveIterations = 50;
+	int improveSurfaceIterations = 2;
+	double improveQualityThreshold = 0.1;
+	// Empty for none, which improveMeshQuality takes as its default
+	QString constrainedCellsSet;
+
+	// surfaceFeatureEdges' -angle, in degrees, for the feature edges shown
+	double featureAngle = 30;
+
+	QJsonObject toJson() const;
+	static CfMeshSettings fromJson(const QJsonObject &obj);
+	// Empty if a meshDict can be generated from these settings
+	QString validationError() const;
+
+	// The methods the mesh can be made with, and the points workflowControls can stop at
+	static QStringList methods();
+	static QStringList stopPoints();
+	static QStringList objectTypes();
+	static QStringList anisotropicTypes();
+	// The types a renamed patch can take
+	static QStringList renameTypes();
+	// The keywords of meshQualitySettings, each with a limit
+	static QStringList qualityKeywords();
+};
+
+/**
  * StlPatch — parts of an STL named as one boundary. geometry/ keeps the parts, and
  * the STL in constant/triSurface has them as one solid of this name.
  */
@@ -157,7 +329,8 @@ struct CaseModel {
 	BlockMeshSettings blockMesh;
 	ImportedMesh importedMesh;
 	SnappySettings snappy;
-	// How the mesh in the case was last generated: "blockMesh" or "snappyHexMesh"
+	CfMeshSettings cfMesh;
+	// How the mesh in the case was last generated: "blockMesh", "snappyHexMesh", or "cfMesh"
 	QString meshMethod;
 	// Hash of each file Ryujin generated, by path relative to the case
 	QMap<QString, QString> generatedFiles;

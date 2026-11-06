@@ -3,12 +3,14 @@
 
 #include "CaseModel.h"
 #include "CheckMeshReport.h"
+#include "StlFile.h"
 #include "SurfaceCheckReport.h"
 
 #include <QObject>
 #include <QMap>
 #include <QStringList>
 #include <QVector>
+#include <QDateTime>
 #include <QVariantMap>
 
 class FoamJobRunner;
@@ -16,7 +18,8 @@ class ProjectManager;
 
 /**
  * MeshWorkflow — the steps from an imported STL to a checked mesh, by blockMesh
- * alone or with snappyHexMesh around the STLs, or from an imported mesh.
+ * alone, with snappyHexMesh around the STLs, or with cfMesh from the closed STLs,
+ * or from an imported mesh.
  * The domain is autosized around the selected STL, and can then be edited; a
  * domain saved with a project is kept when it is reopened.
  */
@@ -49,6 +52,9 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(bool hasSnappyMesh READ hasSnappyMesh NOTIFY availabilityChanged)
   Q_PROPERTY(bool meshDecomposed READ meshDecomposed NOTIFY availabilityChanged)
   Q_PROPERTY(bool canMergeSteps READ canMergeSteps NOTIFY availabilityChanged)
+  Q_PROPERTY(QVariantMap cfMesh READ cfMesh NOTIFY cfMeshChanged)
+  Q_PROPERTY(QVariantList cfMeshSurfaces READ cfMeshSurfaces NOTIFY cfMeshChanged)
+  Q_PROPERTY(QString cfMeshBlockedReason READ cfMeshBlockedReason NOTIFY cfMeshChanged)
 
 public:
   MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObject *parent = nullptr);
@@ -103,6 +109,14 @@ public:
   bool meshDecomposed() const;
   bool canMergeSteps() const;
 
+  /** cfMesh's sizes in use as {maxCellSize, boundaryCellSize, maxAutomatic,
+   *  boundaryAutomatic}: an automatic size is worked out from the STLs. */
+  QVariantMap cfMesh() const;
+  /** Each project STL as {id, closed, solids, triangles, openEdges, nonManifoldEdges,
+   *  misorientedEdges, patches, message}: what cfMesh would take from it. */
+  QVariantList cfMeshSurfaces() const;
+  /** Why cfMesh cannot mesh now; empty if it can. */
+  QString cfMeshBlockedReason() const;
   /** The name in constant/triSurface of each STL file, in order: valid for
    *  OpenFOAM, unique, and different from every block patch, as each becomes a
    *  patch. */
@@ -130,6 +144,22 @@ public:
    *  is true. */
   Q_INVOKABLE void generateMesh(bool overwrite = false);
   Q_INVOKABLE void checkMesh();
+  /** Sets one cfMesh setting by its path in the settings' JSON, such as "maxCellSize",
+   *  "localRefinement.0.cellSize", or "boundaryLayers.nLayers". A null value removes the
+   *  key, which is the default. Bad paths are reported, and the settings are kept. */
+  Q_INVOKABLE void setCfMeshField(const QString &path, const QVariant &value);
+  /** Runs improveMeshQuality on the mesh in the case, with the options in the settings,
+   *  then checkMesh. */
+  Q_INVOKABLE void improveCfMesh();
+  /** For each STL, writes its feature edges with surfaceFeatureEdges at the settings'
+   *  angle, checks them with checkSurfaceMesh, and converts them with FMSToVTK for
+   *  display. featureEdgesReady follows the last one. */
+  Q_INVOKABLE void extractFeatureEdges();
+  /** Writes system/meshDict and the surfaces, runs cartesianMesh in serial, then
+   *  checkMesh. Files changed outside Ryujin are handled as in generateMesh. */
+  Q_INVOKABLE void generateCfMesh(bool overwrite = false);
+  /** Checks an imported STL's surface and reports it through stlClosureReported. */
+  Q_INVOKABLE void reportStlClosure(const QString &id);
   /** Runs surfaceCheck on each STL, blockMesh, the feature utility, snappyHexMesh,
    *  and checkMesh, stopping at the first failure. Files changed outside Ryujin
    *  are handled as in generateMesh. */
@@ -260,9 +290,35 @@ signals:
   void snappyChanged();
   void snappySurfacesChanged();
   void snappyPatchesChanged();
+  void cfMeshChanged();
+  /** The result of checking an STL's surface, with the sentence to show about it. */
+  void stlClosureReported(const QString &id, const QString &message, bool closed);
+  /** The .vtm files of the feature edges made by extractFeatureEdges, for the view,
+   *  and the case directory they were made in: FMSToVTK names its files from there. */
+  void featureEdgesReady(const QString &caseDirectory, const QStringList &vtmFiles);
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, StlTransform, StlCheck, StlSplit, StlClean, StlSubset };
+  enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlCheck, StlSplit, StlClean, StlSubset };
+  // What cfMesh reads from one STL: its file, the name of its surface, and its patches
+  struct CfMeshInput {
+    QString file;
+    QString surface;
+    QVector<StlPatch> patches;
+  };
+  // An STL's closure, kept while the file is unchanged
+  struct ClosureEntry {
+    qint64 size = 0;
+    QDateTime modified;
+    StlClosure closure;
+  };
+  QVector<CfMeshInput> cfMeshInputs() const;
+  StlClosure closureOf(const QString &file) const;
+  QVariantMap closureReport(const CfMeshInput &input, const StlClosure &closure) const;
+  // Why cfMesh cannot mesh; empty if it can
+  QString cfMeshProblem() const;
+  bool writeCfMeshFiles(bool overwrite);
+  // The largest extent of the imported STLs, in metres; 0 if there are none
+  double largestStlExtent() const;
   struct Job {
     Step step = Step::None;
     QString program;
@@ -273,6 +329,7 @@ private:
     QString showView;  // the view to display afterwards
     bool snappyResult = false; // the mesh is complete afterwards, wherever it is
     bool dropSerial = false;   // the mesh stays decomposed, so the block goes
+    QString viewFile;          // the .vtm a FMSToVTK job writes, relative to the case
   };
 
   void applySelectedBounds();
@@ -326,6 +383,10 @@ private:
   QMap<QString, QVariantMap> m_surfaceReports;
   QStringList m_meshWarnings;
   bool m_pendingSnappy = false;
+  bool m_pendingCfMesh = false;
+  // The .vtm files of the feature edges being extracted, once each has been converted
+  QStringList m_featureEdgeFiles;
+  mutable QMap<QString, ClosureEntry> m_closureCache;
   QString m_pendingStep;
   Job m_currentJob;
   QString m_stlJobId;

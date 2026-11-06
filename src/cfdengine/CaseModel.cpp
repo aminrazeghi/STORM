@@ -173,6 +173,429 @@ QString SnappySettings::validationError(const BlockMeshSettings &domain) const {
 	return {};
 }
 
+namespace {
+
+// The keys are cfMesh's own, so a value can be found in the meshDict by its name
+QJsonObject refinementJson(const CfMeshRefinement &refinement) {
+	QJsonObject obj{{QStringLiteral("name"), refinement.name},
+	                {QStringLiteral("cellSize"), refinement.cellSize},
+	                {QStringLiteral("additionalLevels"), refinement.additionalLevels},
+	                {QStringLiteral("refinementThickness"), refinement.refinementThickness}};
+	if (!refinement.file.isEmpty())
+		obj[QStringLiteral("file")] = refinement.file;
+	return obj;
+}
+
+CfMeshRefinement refinementFrom(const QJsonObject &obj) {
+	CfMeshRefinement refinement;
+	refinement.name = obj[QStringLiteral("name")].toString();
+	refinement.file = obj[QStringLiteral("file")].toString();
+	refinement.cellSize = obj[QStringLiteral("cellSize")].toDouble();
+	refinement.additionalLevels = obj[QStringLiteral("additionalLevels")].toInt();
+	refinement.refinementThickness = obj[QStringLiteral("refinementThickness")].toDouble();
+	return refinement;
+}
+
+QJsonObject objectJson(const CfMeshObject &object) {
+	return QJsonObject{{QStringLiteral("name"), object.name},
+	                   {QStringLiteral("type"), object.type},
+	                   {QStringLiteral("cellSize"), object.cellSize},
+	                   {QStringLiteral("additionalLevels"), object.additionalLevels},
+	                   {QStringLiteral("refinementThickness"), object.refinementThickness},
+	                   {QStringLiteral("centre"), toArray(object.centre)},
+	                   {QStringLiteral("lengths"), toArray(object.lengths)},
+	                   {QStringLiteral("p0"), toArray(object.p0)},
+	                   {QStringLiteral("p1"), toArray(object.p1)},
+	                   {QStringLiteral("radius"), object.radius},
+	                   {QStringLiteral("radius0"), object.radius0},
+	                   {QStringLiteral("radius1"), object.radius1},
+	                   {QStringLiteral("radius0Inner"), object.radius0Inner},
+	                   {QStringLiteral("radius0Outer"), object.radius0Outer},
+	                   {QStringLiteral("radius1Inner"), object.radius1Inner},
+	                   {QStringLiteral("radius1Outer"), object.radius1Outer}};
+}
+
+CfMeshObject objectFrom(const QJsonObject &obj) {
+	CfMeshObject object;
+	object.name = obj[QStringLiteral("name")].toString();
+	object.type = obj[QStringLiteral("type")].toString(object.type);
+	object.cellSize = obj[QStringLiteral("cellSize")].toDouble();
+	object.additionalLevels = obj[QStringLiteral("additionalLevels")].toInt();
+	object.refinementThickness = obj[QStringLiteral("refinementThickness")].toDouble();
+	readArray(obj[QStringLiteral("centre")], object.centre);
+	readArray(obj[QStringLiteral("lengths")], object.lengths);
+	readArray(obj[QStringLiteral("p0")], object.p0);
+	readArray(obj[QStringLiteral("p1")], object.p1);
+	object.radius = obj[QStringLiteral("radius")].toDouble(object.radius);
+	object.radius0 = obj[QStringLiteral("radius0")].toDouble(object.radius0);
+	object.radius1 = obj[QStringLiteral("radius1")].toDouble(object.radius1);
+	object.radius0Inner = obj[QStringLiteral("radius0Inner")].toDouble(object.radius0Inner);
+	object.radius0Outer = obj[QStringLiteral("radius0Outer")].toDouble(object.radius0Outer);
+	object.radius1Inner = obj[QStringLiteral("radius1Inner")].toDouble(object.radius1Inner);
+	object.radius1Outer = obj[QStringLiteral("radius1Outer")].toDouble(object.radius1Outer);
+	return object;
+}
+
+QJsonObject anisotropicJson(const CfMeshAnisotropic &source) {
+	return QJsonObject{{QStringLiteral("name"), source.name},
+	                   {QStringLiteral("type"), source.type},
+	                   {QStringLiteral("centre"), toArray(source.centre)},
+	                   {QStringLiteral("lengths"), toArray(source.lengths)},
+	                   {QStringLiteral("scales"), toArray(source.scales)},
+	                   {QStringLiteral("origin"), toArray(source.origin)},
+	                   {QStringLiteral("normal"), toArray(source.normal)},
+	                   {QStringLiteral("scalingDistance"), source.scalingDistance},
+	                   {QStringLiteral("scalingFactor"), source.scalingFactor}};
+}
+
+CfMeshAnisotropic anisotropicFrom(const QJsonObject &obj) {
+	CfMeshAnisotropic source;
+	source.name = obj[QStringLiteral("name")].toString();
+	source.type = obj[QStringLiteral("type")].toString(source.type);
+	readArray(obj[QStringLiteral("centre")], source.centre);
+	readArray(obj[QStringLiteral("lengths")], source.lengths);
+	readArray(obj[QStringLiteral("scales")], source.scales);
+	readArray(obj[QStringLiteral("origin")], source.origin);
+	readArray(obj[QStringLiteral("normal")], source.normal);
+	source.scalingDistance = obj[QStringLiteral("scalingDistance")].toDouble(source.scalingDistance);
+	source.scalingFactor = obj[QStringLiteral("scalingFactor")].toDouble(source.scalingFactor);
+	return source;
+}
+
+QJsonObject patchLayersJson(const CfMeshPatchLayers &layers) {
+	return QJsonObject{{QStringLiteral("patch"), layers.patch},
+	                   {QStringLiteral("nLayers"), layers.nLayers},
+	                   {QStringLiteral("thicknessRatio"), layers.thicknessRatio},
+	                   {QStringLiteral("maxFirstLayerThickness"), layers.maxFirstLayerThickness},
+	                   {QStringLiteral("allowDiscontinuity"), layers.allowDiscontinuity}};
+}
+
+CfMeshPatchLayers patchLayersFrom(const QJsonObject &obj) {
+	CfMeshPatchLayers layers;
+	layers.patch = obj[QStringLiteral("patch")].toString();
+	layers.nLayers = obj[QStringLiteral("nLayers")].toInt(layers.nLayers);
+	layers.thicknessRatio = obj[QStringLiteral("thicknessRatio")].toDouble();
+	layers.maxFirstLayerThickness = obj[QStringLiteral("maxFirstLayerThickness")].toDouble();
+	layers.allowDiscontinuity = obj[QStringLiteral("allowDiscontinuity")].toBool();
+	return layers;
+}
+
+template <typename T, typename Convert> QJsonArray arrayOf(const QVector<T> &items, Convert convert) {
+	QJsonArray array;
+	for (const T &item : items)
+		array.append(convert(item));
+	return array;
+}
+
+template <typename T, typename Convert> QVector<T> vectorOf(const QJsonValue &value, Convert convert) {
+	QVector<T> items;
+	for (const QJsonValue &item : value.toArray()) {
+		if (item.isObject())
+			items.append(convert(item.toObject()));
+	}
+	return items;
+}
+
+QJsonArray stringsOf(const QStringList &strings) { return QJsonArray::fromStringList(strings); }
+
+QStringList stringsFrom(const QJsonValue &value) {
+	QStringList strings;
+	for (const QJsonValue &item : value.toArray()) {
+		if (item.isString())
+			strings.append(item.toString());
+	}
+	return strings;
+}
+
+// A name cfMesh and OpenFOAM accept as a word
+bool isWord(const QString &name) {
+	static const QRegularExpression word(QStringLiteral("^[A-Za-z_][A-Za-z0-9_.-]*$"));
+	return word.match(name).hasMatch();
+}
+
+// The size of a refinement zone: a cell size, or levels above the largest cell, one of them
+QString sizeProblem(const QString &zone, double cellSize, int levels) {
+	if (cellSize < 0 || levels < 0)
+		return zone + QStringLiteral(": sizes cannot be negative.");
+	if ((cellSize > 0) == (levels > 0))
+		return zone + QStringLiteral(": give either a cell size or additional levels, one of them.");
+	return {};
+}
+
+QString layersProblem(const CfMeshLayers &layers) {
+	if (layers.nLayers < -1)
+		return QStringLiteral("Boundary layers: the number of layers cannot be negative.");
+	if (layers.thicknessRatio != 0 && !(layers.thicknessRatio > 1))
+		return QStringLiteral("Boundary layers: the thickness ratio must be larger than 1.");
+	if (layers.maxFirstLayerThickness < 0)
+		return QStringLiteral("Boundary layers: the first layer's thickness cannot be negative.");
+	if (layers.featureSizeFactor < 0 || layers.featureSizeFactor > 1)
+		return QStringLiteral("Boundary layers: the feature size factor must be between zero and one.");
+	if (layers.nSmoothNormals < 0 || layers.maxNumIterations < 0 || layers.relThicknessTol < 0)
+		return QStringLiteral("Boundary layers: the optimisation parameters cannot be negative.");
+	for (const CfMeshPatchLayers &patch : layers.patches) {
+		if (!isWord(patch.patch))
+			return QStringLiteral("Boundary layers: %1 is not a valid patch name.").arg(patch.patch);
+		if (patch.nLayers < -1)
+			return QStringLiteral("Boundary layers of %1: the number of layers cannot be negative.").arg(patch.patch);
+		if (patch.thicknessRatio != 0 && !(patch.thicknessRatio > 1))
+			return QStringLiteral("Boundary layers of %1: the thickness ratio must be larger than 1.").arg(patch.patch);
+		if (patch.maxFirstLayerThickness < 0)
+			return QStringLiteral("Boundary layers of %1: the first layer's thickness cannot be negative.").arg(patch.patch);
+	}
+	return {};
+}
+
+} // namespace
+
+QJsonObject CfMeshSettings::toJson() const {
+	QJsonObject obj{{QStringLiteral("method"), method},
+	                {QStringLiteral("maxCellSize"), maxCellSize},
+	                {QStringLiteral("boundaryCellSize"), boundaryCellSize},
+	                {QStringLiteral("boundaryCellSizeRefinementThickness"), boundaryCellSizeRefinementThickness},
+	                {QStringLiteral("minCellSize"), minCellSize},
+	                {QStringLiteral("keepCellsIntersectingBoundary"), keepCellsIntersectingBoundary},
+	                {QStringLiteral("checkForGluedMesh"), checkForGluedMesh},
+	                {QStringLiteral("enforceGeometryConstraints"), enforceGeometryConstraints},
+	                {QStringLiteral("decomposePolyhedra"), decomposePolyhedra},
+	                {QStringLiteral("localRefinement"), arrayOf(localRefinement, refinementJson)},
+	                {QStringLiteral("patchCellSize"), arrayOf(patchCellSize, refinementJson)},
+	                {QStringLiteral("subsetCellSize"), arrayOf(subsetCellSize, refinementJson)},
+	                {QStringLiteral("objectRefinements"), arrayOf(objectRefinements, objectJson)},
+	                {QStringLiteral("surfaceRefinements"), arrayOf(surfaceRefinements, refinementJson)},
+	                {QStringLiteral("edgeRefinements"), arrayOf(edgeRefinements, refinementJson)},
+	                {QStringLiteral("anisotropicSources"), arrayOf(anisotropicSources, anisotropicJson)},
+	                {QStringLiteral("keepCellsIntersectingPatches"), stringsOf(keepCellsIntersectingPatches)},
+	                {QStringLiteral("removeCellsIntersectingPatches"), stringsOf(removeCellsIntersectingPatches)},
+	                {QStringLiteral("stopAfter"), stopAfter},
+	                {QStringLiteral("restartFromLatestStep"), restartFromLatestStep},
+	                {QStringLiteral("featureAngle"), featureAngle}};
+
+	QJsonObject layersObj{{QStringLiteral("nLayers"), layers.nLayers},
+	                      {QStringLiteral("thicknessRatio"), layers.thicknessRatio},
+	                      {QStringLiteral("maxFirstLayerThickness"), layers.maxFirstLayerThickness},
+	                      {QStringLiteral("patches"), arrayOf(layers.patches, patchLayersJson)},
+	                      {QStringLiteral("optimise"), layers.optimise},
+	                      {QStringLiteral("untangle"), layers.untangle},
+	                      {QStringLiteral("reCalculateNormals"), layers.reCalculateNormals},
+	                      {QStringLiteral("nSmoothNormals"), layers.nSmoothNormals},
+	                      {QStringLiteral("maxNumIterations"), layers.maxNumIterations},
+	                      {QStringLiteral("featureSizeFactor"), layers.featureSizeFactor},
+	                      {QStringLiteral("relThicknessTol"), layers.relThicknessTol}};
+	obj[QStringLiteral("boundaryLayers")] = layersObj;
+
+	QJsonObject renameObj{{QStringLiteral("defaultName"), renaming.defaultName},
+	                      {QStringLiteral("defaultType"), renaming.defaultType}};
+	renameObj[QStringLiteral("patches")] = arrayOf(renaming.patches, [](const CfMeshRename &rename) {
+		return QJsonObject{{QStringLiteral("patch"), rename.patch},
+		                   {QStringLiteral("newName"), rename.newName},
+		                   {QStringLiteral("type"), rename.type}};
+	});
+	obj[QStringLiteral("renameBoundary")] = renameObj;
+
+	QJsonObject quality;
+	for (auto it = qualityLimits.cbegin(); it != qualityLimits.cend(); ++it)
+		quality.insert(it.key(), it.value());
+	obj[QStringLiteral("qualityLimits")] = quality;
+
+	obj[QStringLiteral("improve")] = QJsonObject{{QStringLiteral("nLoops"), improveLoops},
+	                                             {QStringLiteral("nIterations"), improveIterations},
+	                                             {QStringLiteral("nSurfaceIterations"), improveSurfaceIterations},
+	                                             {QStringLiteral("qualityThreshold"), improveQualityThreshold},
+	                                             {QStringLiteral("constrainedCellsSet"), constrainedCellsSet}};
+	return obj;
+}
+
+CfMeshSettings CfMeshSettings::fromJson(const QJsonObject &obj) {
+	CfMeshSettings settings;
+	settings.method = obj[QStringLiteral("method")].toString(settings.method);
+	settings.maxCellSize = obj[QStringLiteral("maxCellSize")].toDouble(settings.maxCellSize);
+	settings.boundaryCellSize = obj[QStringLiteral("boundaryCellSize")].toDouble(settings.boundaryCellSize);
+	settings.boundaryCellSizeRefinementThickness = obj[QStringLiteral("boundaryCellSizeRefinementThickness")].toDouble();
+	settings.minCellSize = obj[QStringLiteral("minCellSize")].toDouble();
+	settings.keepCellsIntersectingBoundary = obj[QStringLiteral("keepCellsIntersectingBoundary")].toBool();
+	settings.checkForGluedMesh = obj[QStringLiteral("checkForGluedMesh")].toBool();
+	settings.enforceGeometryConstraints = obj[QStringLiteral("enforceGeometryConstraints")].toBool();
+	settings.decomposePolyhedra = obj[QStringLiteral("decomposePolyhedra")].toBool();
+	settings.localRefinement = vectorOf<CfMeshRefinement>(obj[QStringLiteral("localRefinement")], refinementFrom);
+	settings.patchCellSize = vectorOf<CfMeshRefinement>(obj[QStringLiteral("patchCellSize")], refinementFrom);
+	settings.subsetCellSize = vectorOf<CfMeshRefinement>(obj[QStringLiteral("subsetCellSize")], refinementFrom);
+	settings.objectRefinements = vectorOf<CfMeshObject>(obj[QStringLiteral("objectRefinements")], objectFrom);
+	settings.surfaceRefinements = vectorOf<CfMeshRefinement>(obj[QStringLiteral("surfaceRefinements")], refinementFrom);
+	settings.edgeRefinements = vectorOf<CfMeshRefinement>(obj[QStringLiteral("edgeRefinements")], refinementFrom);
+	settings.anisotropicSources = vectorOf<CfMeshAnisotropic>(obj[QStringLiteral("anisotropicSources")], anisotropicFrom);
+	settings.keepCellsIntersectingPatches = stringsFrom(obj[QStringLiteral("keepCellsIntersectingPatches")]);
+	settings.removeCellsIntersectingPatches = stringsFrom(obj[QStringLiteral("removeCellsIntersectingPatches")]);
+	settings.stopAfter = obj[QStringLiteral("stopAfter")].toString();
+	settings.restartFromLatestStep = obj[QStringLiteral("restartFromLatestStep")].toBool();
+	settings.featureAngle = obj[QStringLiteral("featureAngle")].toDouble(settings.featureAngle);
+
+	const QJsonObject layersObj = obj[QStringLiteral("boundaryLayers")].toObject();
+	CfMeshLayers &layers = settings.layers;
+	layers.nLayers = layersObj[QStringLiteral("nLayers")].toInt(layers.nLayers);
+	layers.thicknessRatio = layersObj[QStringLiteral("thicknessRatio")].toDouble();
+	layers.maxFirstLayerThickness = layersObj[QStringLiteral("maxFirstLayerThickness")].toDouble();
+	layers.patches = vectorOf<CfMeshPatchLayers>(layersObj[QStringLiteral("patches")], patchLayersFrom);
+	layers.optimise = layersObj[QStringLiteral("optimise")].toBool();
+	layers.untangle = layersObj[QStringLiteral("untangle")].toBool(layers.untangle);
+	layers.reCalculateNormals = layersObj[QStringLiteral("reCalculateNormals")].toBool(layers.reCalculateNormals);
+	layers.nSmoothNormals = layersObj[QStringLiteral("nSmoothNormals")].toInt();
+	layers.maxNumIterations = layersObj[QStringLiteral("maxNumIterations")].toInt();
+	layers.featureSizeFactor = layersObj[QStringLiteral("featureSizeFactor")].toDouble();
+	layers.relThicknessTol = layersObj[QStringLiteral("relThicknessTol")].toDouble();
+
+	const QJsonObject renameObj = obj[QStringLiteral("renameBoundary")].toObject();
+	settings.renaming.defaultName = renameObj[QStringLiteral("defaultName")].toString();
+	settings.renaming.defaultType = renameObj[QStringLiteral("defaultType")].toString();
+	settings.renaming.patches = vectorOf<CfMeshRename>(renameObj[QStringLiteral("patches")], [](const QJsonObject &item) {
+		return CfMeshRename{item[QStringLiteral("patch")].toString(), item[QStringLiteral("newName")].toString(),
+		                    item[QStringLiteral("type")].toString()};
+	});
+
+	const QJsonObject quality = obj[QStringLiteral("qualityLimits")].toObject();
+	for (auto it = quality.constBegin(); it != quality.constEnd(); ++it)
+		settings.qualityLimits.insert(it.key(), it.value().toDouble());
+
+	const QJsonObject improve = obj[QStringLiteral("improve")].toObject();
+	settings.improveLoops = improve[QStringLiteral("nLoops")].toInt(settings.improveLoops);
+	settings.improveIterations = improve[QStringLiteral("nIterations")].toInt(settings.improveIterations);
+	settings.improveSurfaceIterations = improve[QStringLiteral("nSurfaceIterations")].toInt(settings.improveSurfaceIterations);
+	settings.improveQualityThreshold = improve[QStringLiteral("qualityThreshold")].toDouble(settings.improveQualityThreshold);
+	settings.constrainedCellsSet = improve[QStringLiteral("constrainedCellsSet")].toString();
+	return settings;
+}
+
+QStringList CfMeshSettings::methods() {
+	return {QStringLiteral("cartesianMesh"), QStringLiteral("tetMesh"), QStringLiteral("pMesh")};
+}
+
+QStringList CfMeshSettings::stopPoints() {
+	return {QStringLiteral("templateGeneration"),       QStringLiteral("surfaceTopology"),
+	        QStringLiteral("surfaceProjection"),        QStringLiteral("patchAssignment"),
+	        QStringLiteral("edgeExtraction"),           QStringLiteral("boundaryLayerGeneration"),
+	        QStringLiteral("meshOptimisation"),         QStringLiteral("boundaryLayerRefinement")};
+}
+
+QStringList CfMeshSettings::objectTypes() {
+	return {QStringLiteral("box"), QStringLiteral("sphere"), QStringLiteral("cone"), QStringLiteral("hollowCone"),
+	        QStringLiteral("line")};
+}
+
+QStringList CfMeshSettings::anisotropicTypes() { return {QStringLiteral("box"), QStringLiteral("plane")}; }
+
+QStringList CfMeshSettings::renameTypes() {
+	return {QStringLiteral("patch"), QStringLiteral("wall"), QStringLiteral("symmetryPlane"), QStringLiteral("empty")};
+}
+
+QStringList CfMeshSettings::qualityKeywords() {
+	return {QStringLiteral("maxNonOrthogonality"), QStringLiteral("maxSkewness"),
+	        QStringLiteral("minPyramidVolume"),    QStringLiteral("faceFlatness"),
+	        QStringLiteral("minCellPartTetrahedra"), QStringLiteral("minimumFaceArea")};
+}
+
+QString CfMeshSettings::validationError() const {
+	if (!methods().contains(method))
+		return QStringLiteral("Unknown cfMesh method: %1.").arg(method);
+	if (maxCellSize < 0 || boundaryCellSize < 0 || boundaryCellSizeRefinementThickness < 0 || minCellSize < 0)
+		return QStringLiteral("Cell sizes cannot be negative.");
+	if (!(featureAngle > 0 && featureAngle < 180))
+		return QStringLiteral("The feature angle must be between 0 and 180 degrees.");
+
+	for (const CfMeshRefinement &zone : localRefinement) {
+		if (!isWord(zone.name))
+			return QStringLiteral("Local refinement: %1 is not a valid patch or subset name.").arg(zone.name);
+		if (const QString problem = sizeProblem(QStringLiteral("Local refinement %1").arg(zone.name), zone.cellSize, zone.additionalLevels); !problem.isEmpty())
+			return problem;
+		if (zone.refinementThickness < 0)
+			return QStringLiteral("Local refinement %1: the thickness cannot be negative.").arg(zone.name);
+	}
+	for (const QVector<CfMeshRefinement> *sizes : {&patchCellSize, &subsetCellSize}) {
+		for (const CfMeshRefinement &size : *sizes) {
+			if (!isWord(size.name) || !(size.cellSize > 0))
+				return QStringLiteral("Cell size of %1: a valid name, and a cell size above zero.").arg(size.name);
+		}
+	}
+	for (const CfMeshObject &object : objectRefinements) {
+		if (!isWord(object.name))
+			return QStringLiteral("Object refinement: %1 is not a valid name.").arg(object.name);
+		const QString zone = QStringLiteral("Object refinement %1").arg(object.name);
+		if (!objectTypes().contains(object.type))
+			return zone + QStringLiteral(": unknown type %1.").arg(object.type);
+		if (const QString problem = sizeProblem(zone, object.cellSize, object.additionalLevels); !problem.isEmpty())
+			return problem;
+		if (object.refinementThickness < 0)
+			return zone + QStringLiteral(": the thickness cannot be negative.");
+		const bool sameEnds = object.p0 == object.p1;
+		if (object.type == QLatin1String("box") && (object.lengths[0] <= 0 || object.lengths[1] <= 0 || object.lengths[2] <= 0))
+			return zone + QStringLiteral(": the box lengths must be above zero.");
+		if (object.type == QLatin1String("sphere") && !(object.radius > 0))
+			return zone + QStringLiteral(": the radius must be above zero.");
+		if ((object.type == QLatin1String("cone") || object.type == QLatin1String("line")) && sameEnds)
+			return zone + QStringLiteral(": the two points must differ.");
+		if (object.type == QLatin1String("cone") && (object.radius0 < 0 || object.radius1 < 0 || object.radius0 + object.radius1 <= 0))
+			return zone + QStringLiteral(": the radii cannot be negative, and one must be above zero.");
+		if (object.type == QLatin1String("hollowCone")) {
+			if (sameEnds)
+				return zone + QStringLiteral(": the two points must differ.");
+			if (object.radius0Inner < 0 || object.radius1Inner < 0 || object.radius0Inner >= object.radius0Outer ||
+			    object.radius1Inner >= object.radius1Outer)
+				return zone + QStringLiteral(": each inner radius must be below its outer one.");
+		}
+	}
+	for (const CfMeshRefinement &zone : surfaceRefinements) {
+		if (zone.file.isEmpty() || zone.name.isEmpty())
+			return QStringLiteral("Surface refinement needs a name and a surface file.");
+		if (const QString problem = sizeProblem(QStringLiteral("Surface refinement %1").arg(zone.name), zone.cellSize, zone.additionalLevels); !problem.isEmpty())
+			return problem;
+	}
+	for (const CfMeshRefinement &zone : edgeRefinements) {
+		if (zone.file.isEmpty() || zone.name.isEmpty())
+			return QStringLiteral("Edge refinement needs a name and an edge file.");
+		if (const QString problem = sizeProblem(QStringLiteral("Edge refinement %1").arg(zone.name), zone.cellSize, zone.additionalLevels); !problem.isEmpty())
+			return problem;
+	}
+	if (const QString problem = layersProblem(layers); !problem.isEmpty())
+		return problem;
+	for (const CfMeshAnisotropic &source : anisotropicSources) {
+		if (!isWord(source.name) || !anisotropicTypes().contains(source.type))
+			return QStringLiteral("Anisotropic source %1: a box or a plane, with a valid name.").arg(source.name);
+		if (source.type == QLatin1String("box") &&
+		    (source.lengths[0] <= 0 || source.lengths[1] <= 0 || source.lengths[2] <= 0 || source.scales[0] <= 0 ||
+		     source.scales[1] <= 0 || source.scales[2] <= 0))
+			return QStringLiteral("Anisotropic box %1: lengths and scales must be above zero.").arg(source.name);
+		if (source.type == QLatin1String("plane") &&
+		    (source.normal[0] == 0 && source.normal[1] == 0 && source.normal[2] == 0))
+			return QStringLiteral("Anisotropic plane %1 needs a normal.").arg(source.name);
+		if (source.type == QLatin1String("plane") && (source.scalingFactor <= 0 || source.scalingDistance <= 0))
+			return QStringLiteral("Anisotropic plane %1: the scaling distance and factor must be above zero.").arg(source.name);
+	}
+	for (const QString &patch : keepCellsIntersectingPatches) {
+		if (!isWord(patch))
+			return QStringLiteral("Keep cells: %1 is not a valid patch name.").arg(patch);
+	}
+	for (const QString &patch : removeCellsIntersectingPatches) {
+		if (!isWord(patch))
+			return QStringLiteral("Remove cells: %1 is not a valid patch name.").arg(patch);
+	}
+	if (!renaming.defaultName.isEmpty() && !isWord(renaming.defaultName))
+		return QStringLiteral("Renaming: %1 is not a valid patch name.").arg(renaming.defaultName);
+	for (const CfMeshRename &rename : renaming.patches) {
+		if (!isWord(rename.patch) || (!rename.newName.isEmpty() && !isWord(rename.newName)))
+			return QStringLiteral("Renaming: %1 is not a valid patch name.").arg(rename.newName.isEmpty() ? rename.patch : rename.newName);
+	}
+	if (!stopAfter.isEmpty() && !stopPoints().contains(stopAfter))
+		return QStringLiteral("Unknown workflow step to stop after: %1.").arg(stopAfter);
+	for (auto it = qualityLimits.cbegin(); it != qualityLimits.cend(); ++it) {
+		if (!qualityKeywords().contains(it.key()) || it.value() < 0)
+			return QStringLiteral("Mesh quality: %1 is not a limit cfMesh reads.").arg(it.key());
+	}
+	if (improveLoops < 0 || improveIterations < 0 || improveSurfaceIterations < 0 || improveQualityThreshold < 0)
+		return QStringLiteral("Mesh quality: the improvement counts and threshold cannot be negative.");
+	if (!constrainedCellsSet.isEmpty() && !isWord(constrainedCellsSet))
+		return QStringLiteral("Mesh quality: %1 is not a valid cell set name.").arg(constrainedCellsSet);
+	return {};
+}
+
 QJsonObject SnappySettings::toJson() const {
 	QJsonObject obj{{QStringLiteral("surfaceLevelMin"), surfaceLevelMin},
 	                {QStringLiteral("surfaceLevelMax"), surfaceLevelMax},
@@ -284,6 +707,7 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 	if (blockMesh.hasDomain)
 		obj[QStringLiteral("blockMesh")] = blockMesh.toJson();
 	obj[QStringLiteral("snappyHexMesh")] = snappy.toJson();
+	obj[QStringLiteral("cfMesh")] = cfMesh.toJson();
 	if (!meshMethod.isEmpty())
 		obj[QStringLiteral("meshMethod")] = meshMethod;
 	else
@@ -333,6 +757,7 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 	if (obj.contains(QStringLiteral("blockMesh")))
 		model.blockMesh = BlockMeshSettings::fromJson(obj[QStringLiteral("blockMesh")].toObject());
 	model.snappy = SnappySettings::fromJson(obj[QStringLiteral("snappyHexMesh")].toObject());
+	model.cfMesh = CfMeshSettings::fromJson(obj[QStringLiteral("cfMesh")].toObject());
 	model.meshMethod = obj[QStringLiteral("meshMethod")].toString();
 	const QJsonObject imported = obj[QStringLiteral("importedMesh")].toObject();
 	model.importedMesh.file = imported[QStringLiteral("file")].toString();

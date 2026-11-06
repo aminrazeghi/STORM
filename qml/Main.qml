@@ -67,8 +67,8 @@ ApplicationWindow {
     }
 
     // Each tab comes back to the section last shown in it
-    property var lastTools: ({ "geometry": "surfaces", "hexmesh": "domain", "mesh": "surface", "physics": "solver",
-                               "boundaries": "fields", "numerics": "algorithm", "run": "steps" })
+    property var lastTools: ({ "geometry": "surfaces", "hexmesh": "domain", "mesh": "surface", "cfmesh": "cf-mesh",
+                               "physics": "solver", "boundaries": "fields", "numerics": "algorithm", "run": "steps" })
     function showTool(tab, tool) {
         lastTools[tab] = tool
         propertiesPanel.currentTab = tab
@@ -95,6 +95,7 @@ ApplicationWindow {
             break
         case "generate-block": MeshWorkflow.generateMesh(); break
         case "generate-snappy": MeshWorkflow.generateSnappyMesh(); break
+        case "generate-cfmesh": MeshWorkflow.generateCfMesh(); break
         case "check-mesh":
             MeshWorkflow.checkMesh()
             showTool(propertiesPanel.currentTab === "geometry" ? "mesh" : propertiesPanel.currentTab, "quality")
@@ -119,7 +120,8 @@ ApplicationWindow {
                 showTool("hexmesh", "sides")
             break
         case "mesh":
-            showTool(propertiesPanel.currentTab === "hexmesh" ? "hexmesh" : "mesh", "quality")
+            showTool(propertiesPanel.currentTab === "hexmesh" || propertiesPanel.currentTab === "cfmesh"
+                     ? propertiesPanel.currentTab : "mesh", "quality")
             break
         }
     }
@@ -328,6 +330,7 @@ ApplicationWindow {
 
     StlUnitDialog {
         id: stlUnitDialog
+        onClosed: mainWindow.showPendingClosureNotice()
     }
 
     OverwriteDialog {
@@ -369,13 +372,22 @@ ApplicationWindow {
         }
     }
 
+    // The report of an imported STL's surface, from MeshWorkflow.reportStlClosure
+    property var pendingClosureNotice: null
+    function showPendingClosureNotice() {
+        if (!pendingClosureNotice)
+            return
+        errorDialog.notify(pendingClosureNotice.heading, pendingClosureNotice.message)
+        pendingClosureNotice = null
+    }
+
     // A tab or input the new solver lacks goes back to choosing one
     Connections {
         target: PhysicsSetup
         function onSolverChanged() {
             Qt.callLater(function() {
                 const tab = propertiesPanel.currentTab
-                if (tab === "geometry" || tab === "hexmesh" || tab === "mesh")
+                if (tab === "geometry" || tab === "hexmesh" || tab === "mesh" || tab === "cfmesh")
                     return
                 const tool = (ribbon.tools[tab] || []).find(function(entry) { return entry.id === propertiesPanel.currentTool })
                 if (!PhysicsSetup.hasSolver || (tool && !tool.enabled))
@@ -389,6 +401,10 @@ ApplicationWindow {
         function onOpenFoamPathValidationFailed(error) {
             errorDialog.text = error;
             errorDialog.open();
+        }
+        function onActiveOpenFoamPathChanged() {
+            if (propertiesPanel.currentTab === "cfmesh" && !ConfigManager.cfMeshAvailable)
+                mainWindow.showTool("geometry", "surfaces")
         }
     }
 
@@ -417,6 +433,7 @@ ApplicationWindow {
             if (ProjectManager.hasProject) {
                 const id = path.split("/").pop().replace(/\.[^.]*$/, "")
                 stlUnitDialog.start(id, mainWindow.stlBounds[id])
+                MeshWorkflow.reportStlClosure(id)
             }
         }
         function onMeshLoaded(mesh) {
@@ -461,15 +478,27 @@ ApplicationWindow {
         function onMeshReady(caseDirectory) {
             mainWindow.updatePatchTypes()
             workspaceArea.vtkViewport.loadMesh(caseDirectory)
+            // Feature edges of the geometry, not of this mesh
+            workspaceArea.vtkViewport.clearFeatureEdges()
         }
-        // A finished check shows its report, from either mesh tab
+        // The feature edges of each STL, once extracted
+        function onFeatureEdgesReady(caseDirectory, vtmFiles) {
+            workspaceArea.vtkViewport.showFeatureEdges(caseDirectory, vtmFiles)
+        }
+        // A finished check shows its report, from any mesh tab
         function onCheckReportChanged() {
             const tab = propertiesPanel.currentTab
-            if (MeshWorkflow.checkReport.complete === true && (tab === "hexmesh" || tab === "mesh"))
+            if (MeshWorkflow.checkReport.complete === true && (tab === "hexmesh" || tab === "mesh" || tab === "cfmesh"))
                 mainWindow.showTool(tab, "quality")
         }
         function onStlPatchesChanged() {
             mainWindow.showPatchGroups()
+        }
+        // Shown after the unit question, which is what came first
+        function onStlClosureReported(id, message, closed) {
+            mainWindow.pendingClosureNotice = { heading: closed ? qsTr("STL checked") : qsTr("STL is not closed"), message: message }
+            if (!stlUnitDialog.visible)
+                mainWindow.showPendingClosureNotice()
         }
         function onStlEdited(path) {
             workspaceArea.vtkViewport.showProjectStl(path)

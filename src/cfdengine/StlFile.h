@@ -26,6 +26,18 @@ QStringList stlPartNames(const QString &path);
 // triangles in the file.
 bool writeStlWithPatches(const QString &source, const QString &target, const QVector<StlPatch> &patches, QString *error);
 
+// Whether the whole file, every solid together, is a closed surface: each edge shared
+// by exactly two triangles, which run opposite ways along it. Zero triangles, or a
+// file that cannot be read, is not closed.
+struct StlClosure {
+  int solids = 0;           // parts, as stlPartNames counts them
+  int triangles = 0;
+  int openEdges = 0;        // used by one triangle
+  int nonManifoldEdges = 0; // used by three or more
+  int misorientedEdges = 0; // used twice in the same direction, so one face is turned
+  bool closed() const { return triangles > 0 && openEdges == 0 && nonManifoldEdges == 0 && misorientedEdges == 0; }
+};
+StlClosure stlClosure(const QString &path);
 // Rewrites an ASCII file without its solids that have no triangles, which
 // surfaceSubset leaves for each part it removed. A binary file is left as it is.
 // Returns false and sets error if the file cannot be read or written.

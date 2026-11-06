@@ -89,6 +89,10 @@ public:
   // is only in processor* is read from there.
   Q_INVOKABLE void loadMesh(const QString &caseDirectory);
   Q_INVOKABLE void clearMesh();
+  // Shows the feature edges and surfaces of .vtm files from FMSToVTK, which names its
+  // files relative to caseDirectory; replaces any shown
+  Q_INVOKABLE void showFeatureEdges(const QString &caseDirectory, const QStringList &vtmFiles);
+  Q_INVOKABLE void clearFeatureEdges();
   Q_INVOKABLE void setMeshPatchVisible(const QString &patch, bool visible);
   // Draws a block before it is meshed, replacing the mesh on display: its six
   // named boundaries and cell divisions, from {x: [...], y: [...], z: [...]}. An

@@ -249,6 +249,11 @@ void ProjectManager::setSnappy(const SnappySettings &settings) {
     markModified();
 }
 
+void ProjectManager::setCfMesh(const CfMeshSettings &settings) {
+    m_case.cfMesh = settings;
+    markModified();
+}
+
 void ProjectManager::setMeshMethod(const QString &method) {
     m_case.meshMethod = method;
     markModified();

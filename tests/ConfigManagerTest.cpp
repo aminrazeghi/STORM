@@ -222,3 +222,22 @@ TEST_F(ConfigManagerTest, DescribesInstallWithProgramPaths) {
   EXPECT_TRUE(description.contains("OpenFOAM v2306")) << description.toStdString();
   EXPECT_TRUE(description.contains(install.root() + "/bin/snappyHexMesh"));
 }
+
+TEST_F(ConfigManagerTest, CfMeshIsAvailableOnlyWhereTheInstallationShipsCartesianMesh) {
+  FakeFoamInstall install;
+  install.addPrograms({"blockMesh", "snappyHexMesh", "surfaceFeatureExtract", "surfaceCheck", "surfaceTransformPoints", "surfacePatch", "surfaceClean", "surfaceSubset", "decomposePar", "reconstructParMesh", "checkMesh", "simpleFoam"});
+
+  ConfigManager config;
+  config.setOpenFoamPath(install.root());
+  EXPECT_FALSE(config.cfMeshAvailable());
+
+  // Built as a real installation is: its programs are under platforms/<build>/bin
+  const QString bin = install.root() + "/platforms/linux64GccDPInt32Opt/bin";
+  ASSERT_TRUE(QDir().mkpath(bin));
+  QFile program(bin + "/cartesianMesh");
+  ASSERT_TRUE(program.open(QIODevice::WriteOnly));
+  program.write("#!/bin/sh\n");
+  program.close();
+  ASSERT_TRUE(QFile::setPermissions(program.fileName(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+  EXPECT_TRUE(config.cfMeshAvailable());
+}

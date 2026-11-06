@@ -29,6 +29,8 @@ class ConfigManager : public QObject
     Q_PROPERTY(bool useShippedOpenFoam READ useShippedOpenFoam WRITE setUseShippedOpenFoam NOTIFY activeOpenFoamPathChanged)
     // The one in use: the shipped one if chosen and present, else openFoamPath
     Q_PROPERTY(QString activeOpenFoamPath READ activeOpenFoamPath NOTIFY activeOpenFoamPathChanged)
+    // Whether the one in use has cfMesh, so the cfMesh tab can be used
+    Q_PROPERTY(bool cfMeshAvailable READ cfMeshAvailable NOTIFY activeOpenFoamPathChanged)
     Q_PROPERTY(QString paraviewPath READ paraviewPath WRITE setParaviewPath NOTIFY paraviewPathChanged)
     // Where new projects go. An empty value goes back to the default, ~/Ryujin-Projects
     Q_PROPERTY(QString projectsDirectory READ projectsDirectory WRITE setProjectsDirectory NOTIFY projectsDirectoryChanged)
@@ -51,6 +53,11 @@ public:
     bool useShippedOpenFoam() const;
     void setUseShippedOpenFoam(bool useShipped);
     QString activeOpenFoamPath() const;
+    // Whether the active installation ships cartesianMesh. Looked for on disk, so it is
+    // cheap to ask and does not source the installation
+    bool cfMeshAvailable() const;
+    // Whether the active installation has this program, found on disk without sourcing it
+    Q_INVOKABLE bool hasOpenFoamProgram(const QString &program) const;
 
     QString paraviewPath() const;
     void setParaviewPath(const QString &paraviewPath);

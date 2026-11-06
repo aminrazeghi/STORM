@@ -182,6 +182,26 @@ QString ConfigManager::activeOpenFoamPath() const
     return useShippedOpenFoam() ? m_shippedOpenFoamPath : m_openFoamPath;
 }
 
+bool ConfigManager::cfMeshAvailable() const { return hasOpenFoamProgram(QStringLiteral("cartesianMesh")); }
+
+bool ConfigManager::hasOpenFoamProgram(const QString &program) const
+{
+    // The root from either form: a shipped directory, or an installed etc/bashrc
+    const QString path = activeOpenFoamPath();
+    if (path.isEmpty() || program.isEmpty())
+        return false;
+    const QFileInfo info(path);
+    const QString root = info.isDir() ? info.absoluteFilePath() : QDir::cleanPath(info.absolutePath() + QStringLiteral("/.."));
+    // Each platform directory holds the programs of one build, as platforms/<WM_OPTIONS>/bin
+    const QDir platforms(root + QStringLiteral("/platforms"));
+    for (const QFileInfo &platform : platforms.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QFileInfo found(platform.filePath() + QStringLiteral("/bin/") + program);
+        if (found.isFile() && found.isExecutable())
+            return true;
+    }
+    return false;
+}
+
 QString ConfigManager::validateOpenFoamPath(const QString &path) const
 {
     return foamInstallationProblem(FoamEnvironment(path));

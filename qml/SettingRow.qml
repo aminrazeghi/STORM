@@ -12,6 +12,7 @@ RowLayout {
     property alias value: field.value
     property alias integer: field.integer
     property alias minimum: field.minimum
+    property alias blankIfNegative: field.blankIfNegative
     signal edited(double value)
 
     spacing: 4

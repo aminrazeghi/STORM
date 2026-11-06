@@ -23,6 +23,10 @@ FloatingPanel {
         { id: "geometry", label: qsTr("Geometry"), enabled: true },
         { id: "hexmesh", label: qsTr("Background Mesh"), enabled: !root.meshImported },
         { id: "mesh", label: qsTr("Meshing"), enabled: true },
+        // Only for an OpenFOAM installation that ships cartesianMesh
+        { id: "cfmesh", label: qsTr("cfMesh"), enabled: ConfigManager.cfMeshAvailable && ProjectManager.hasCase,
+          why: ConfigManager.cfMeshAvailable ? qsTr("Open a project first")
+                                             : qsTr("The OpenFOAM in use has no cfMesh. Choose one that has it in Preferences") },
         { id: "physics", label: qsTr("Physics"), enabled: ProjectManager.hasCase, why: qsTr("Open a project first") },
         // The solver decides what these hold
         { id: "boundaries", label: qsTr("Boundary Conditions"), enabled: PhysicsSetup.hasSolver, why: qsTr("Choose a solver in the Physics tab first") },
@@ -88,7 +92,18 @@ FloatingPanel {
                 { id: "run", label: qsTr("Processes"), icon: icon("tool-run"), enabled: snappy },
                 { id: "import", label: qsTr("Import Mesh"), icon: icon("tool-fluent"), enabled: true },
                 { id: "quality", label: qsTr("Mesh Quality"), icon: icon("tool-quality"), enabled: true }
-            ].concat(meshActions("generate-snappy", MeshWorkflow.snappyBlockedReason))
+            ].concat(meshActions("generate-snappy", MeshWorkflow.snappyBlockedReason)),
+            "cfmesh": [
+                { id: "cf-mesh", label: qsTr("Mesh"), icon: icon("tool-domain"), enabled: true },
+                { id: "cf-refine", label: qsTr("Refinement"), icon: icon("patch-refinement"), enabled: true },
+                { id: "cf-layers", label: qsTr("Boundary Layers"), icon: icon("patch-layers"), enabled: true },
+                { id: "cf-anisotropic", label: qsTr("Anisotropic"), icon: icon("tool-box"), enabled: true },
+                { id: "cf-cells", label: qsTr("Cell Retention"), icon: icon("tool-cells"), enabled: true },
+                { id: "cf-patches", label: qsTr("Patches"), icon: icon("tool-sides"), enabled: true },
+                { id: "cf-surfaces", label: qsTr("Surfaces"), icon: icon("tool-list"), enabled: true },
+                { id: "cf-improve", label: qsTr("Improve"), icon: icon("tool-quality"), enabled: true },
+                { id: "quality", label: qsTr("Mesh Quality"), icon: icon("tool-quality"), enabled: true }
+            ].concat(meshActions("generate-cfmesh", MeshWorkflow.cfMeshBlockedReason))
         }
     }
     readonly property var allCommands: {

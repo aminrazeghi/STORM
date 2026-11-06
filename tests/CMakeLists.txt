@@ -31,6 +31,7 @@ qt_add_executable(ryujinTests
     MeshWorkflowTest.cpp
     SolverRegistryTest.cpp
     PhysicsSetupTest.cpp
+    CfMeshTest.cpp
     JsonSchemaCheck.h
     FakeFoamInstall.h
     ${CMAKE_SOURCE_DIR}/src/ShellRunner.h
@@ -53,6 +54,8 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/SurfaceCheckReport.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/StlFile.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/StlFile.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/VtmReader.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/VtmReader.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/MeshWorkflow.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/MeshWorkflow.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/PhysicsSetup.h

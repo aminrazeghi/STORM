@@ -7,6 +7,13 @@ Dialog {
     id: errorDialog
     property alias text: errorLabel.text
     title: qsTr("Error")
+    // The same popup shows a notice under its own heading; errors go back to Error
+    function notify(heading, message) {
+        title = heading
+        text = message
+        open()
+    }
+    onClosed: title = qsTr("Error")
     modal: true
     anchors.centerIn: parent
 
