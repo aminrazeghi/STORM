@@ -473,6 +473,54 @@ TEST(CfMeshInstallTest, RealCartesianMeshMakesACheckedMeshFromAClosedStl) {
   EXPECT_TRUE(readFile(project.caseDirectory() + "/system/meshDict").contains("maxCellSize"));
 }
 
+// Layers on one patch alone add cells, and more than with no layers at all, while layers
+// on every wall (the global count) add more again
+TEST(CfMeshInstallTest, PatchLayersAloneGrowLayersOnlyOnThatPatch) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  MeshWorkflow workflow(&project, &runner);
+  QStringList errors;
+  QObject::connect(&workflow, &MeshWorkflow::errorOccurred, [&](const QString &message) { errors << message; });
+
+  ASSERT_TRUE(project.newProject(dir.path(), "box", "simpleFoam"));
+  const QString stl = dir.filePath("box.stl");
+  writeFile(stl, threePatchBox());
+  ASSERT_TRUE(project.addGeometry(stl));
+  workflow.setStlBounds({{"box", QVariantList{0.0, 1.0, 0.0, 1.0, 0.0, 1.0}}});
+  workflow.setCfMeshField("maxCellSize", 0.25);
+  workflow.setCfMeshField("boundaryCellSize", 0.125);
+
+  // Mesh with the current settings and return its cell count
+  auto cellsNow = [&]() -> qlonglong {
+    workflow.generateCfMesh();
+    if (!pumpUntil([&] { return !workflow.isBusy(); }, 120000) || !errors.isEmpty()) {
+      ADD_FAILURE() << errors.join('\n').toStdString();
+      return -1;
+    }
+    return workflow.checkReport()["cells"].toLongLong();
+  };
+
+  workflow.setCfMeshField("boundaryLayers.patchesOnly", true);
+  const qlonglong none = cellsNow();
+
+  workflow.setCfMeshJson("boundaryLayers.patches", QStringLiteral("[{\"patch\":\"walls\",\"nLayers\":3,"
+      "\"thicknessRatio\":0,\"maxFirstLayerThickness\":0,\"allowDiscontinuity\":false}]"));
+  const qlonglong onePatch = cellsNow();
+
+  workflow.setCfMeshField("boundaryLayers.patchesOnly", false);
+  const qlonglong everywhere = cellsNow();
+
+  ASSERT_GT(none, 0);
+  EXPECT_GT(onePatch, none);
+  EXPECT_GT(everywhere, onePatch);
+}
+
 // ── The whole configuration ─────────────────────────────────────────────────────
 
 namespace {
@@ -542,6 +590,7 @@ CfMeshSettings fullSettings() {
   walls.nLayers = 0;
   walls.allowDiscontinuity = true;
   settings.layers.patches.append(walls);
+  settings.layers.patchesOnly = true;
 
   CfMeshAnisotropic box2;
   box2.name = QStringLiteral("wakeStretch");
@@ -639,7 +688,8 @@ TEST(CfMeshDictTest, WritesEverySectionInOpenFoamsLayout) {
   has(R"(surfaceMeshRefinement\s*\{[^}]*surfaceFile\s+"shell.stl";)");
   has(R"(edgeMeshRefinement\s*\{[^}]*edgeFile\s+"edges.fms";)");
   has(R"(boundaryLayers\s*\{)");
-  has(R"(nLayers\s+3;)");
+  // Chosen patches only: the global count is written as 0, and the patch's own count follows
+  has(R"(boundaryLayers\s*\{\s*nLayers\s+0;)");
   has(R"(patchBoundaryLayers\s*\{[^}]*walls\s*\{[^}]*nLayers\s+0;)");
   has(R"(optimiseLayer\s+yes;)");
   has(R"(untangleLayers\s+no;)");
@@ -658,10 +708,12 @@ TEST(CfMeshDictTest, WritesEverySectionInOpenFoamsLayout) {
   EXPECT_EQ(text.indexOf("minimumFaceArea"), -1);
 }
 
-TEST(CfMeshDictTest, DefaultSettingsWriteTheSurfaceAndTheSizesOnly) {
+TEST(CfMeshDictTest, DefaultSettingsWriteTheSurfaceSizesAndTheLayers) {
   const QString text = QString::fromUtf8(renderCfMeshDict(CfMeshSettings{}, "constant/triSurface/x.stl", 1, 0.5));
-  EXPECT_EQ(text.indexOf("boundaryLayers"), -1) << text.toStdString();
-  EXPECT_EQ(text.indexOf("keepCellsIntersectingBoundary"), -1);
+  // The default layers: five, growing by 1.1, the first at half the surface size
+  EXPECT_NE(text.indexOf(QRegularExpression(R"(boundaryLayers\s*\{[^}]*nLayers\s+5;)")), -1) << text.toStdString();
+  EXPECT_NE(text.indexOf(QRegularExpression(R"(thicknessRatio\s+1\.1;)")), -1) << text.toStdString();
+  EXPECT_NE(text.indexOf(QRegularExpression(R"(maxFirstLayerThickness\s+0\.25;)")), -1) << text.toStdString();
   EXPECT_EQ(text.indexOf("localRefinement"), -1);
   EXPECT_NE(text.indexOf("workflowControls"), -1);
 }
@@ -691,9 +743,9 @@ TEST_F(CfMeshWorkflowTest, SettingAFieldReachesTheSavedSettingsAndBadPathsAreRep
   EXPECT_EQ(m_project.caseModel().cfMesh.toJson(), before);
   EXPECT_EQ(m_errors.size(), 2);
 
-  // A cleared count goes back to cfMesh's default
+  // A cleared count goes back to cfMesh's default, five
   m_workflow.setCfMeshField("boundaryLayers.nLayers", QVariant());
-  EXPECT_EQ(m_project.caseModel().cfMesh.layers.nLayers, -1);
+  EXPECT_EQ(m_project.caseModel().cfMesh.layers.nLayers, 5);
 }
 
 TEST(VtmReaderTest, ReadsPointsWrittenAsOpenFoamListsAndTheRegions) {
@@ -909,4 +961,96 @@ TEST(CfMeshInstallTest, EverySectionOfTheSettingsIsAcceptedByCfMesh) {
   EXPECT_TRUE(boundary.contains("in\n") || boundary.contains(" in\n")) << boundary.toStdString();
   EXPECT_FALSE(boundary.contains("inlet")) << boundary.toStdString();
   EXPECT_TRUE(boundary.contains("outlet"));
+}
+
+TEST_F(CfMeshWorkflowTest, ListsAndObjectsSetAsJsonKeepTheirItems) {
+  addStl(threePatchBox());
+  m_workflow.setCfMeshJson("localRefinement",
+                           QStringLiteral(R"([{"name":"inlet","cellSize":0,"additionalLevels":1,"refinementThickness":0}])"));
+  ASSERT_EQ(m_project.caseModel().cfMesh.localRefinement.size(), 1);
+  EXPECT_EQ(m_project.caseModel().cfMesh.localRefinement[0].name, QStringLiteral("inlet"));
+  EXPECT_EQ(m_project.caseModel().cfMesh.localRefinement[0].additionalLevels, 1);
+
+  m_workflow.setCfMeshJson("objectRefinements", QStringLiteral(R"([{"name":"box1","type":"box","additionalLevels":1}])"));
+  m_workflow.setCfMeshJson("objectRefinements.0.lengths", QStringLiteral("[1,2,3]"));
+  ASSERT_EQ(m_project.caseModel().cfMesh.objectRefinements.size(), 1);
+  EXPECT_DOUBLE_EQ(m_project.caseModel().cfMesh.objectRefinements[0].lengths[1], 2);
+  m_workflow.setCfMeshJson("anisotropicSources", QStringLiteral("[]"));
+  EXPECT_TRUE(m_project.caseModel().cfMesh.anisotropicSources.isEmpty());
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+
+  // Not JSON: refused, and the settings stay as they were
+  m_workflow.setCfMeshJson("localRefinement", QStringLiteral("[1,"));
+  EXPECT_EQ(m_errors.size(), 1);
+  EXPECT_EQ(m_project.caseModel().cfMesh.localRefinement.size(), 1);
+}
+
+TEST_F(CfMeshWorkflowTest, LayersStartAtTheirDefaultsAndTheFirstLayerIsAutomatic) {
+  addStl(threePatchBox());
+  const CfMeshLayers layers = m_project.caseModel().cfMesh.layers;
+  EXPECT_EQ(layers.nLayers, 5);
+  EXPECT_DOUBLE_EQ(layers.thicknessRatio, 1.1);
+  EXPECT_DOUBLE_EQ(layers.maxFirstLayerThickness, 0);
+  // Shown in the panel: half the size at the surface, which is 0.025 for this STL
+  const QVariantMap sizes = m_workflow.cfMesh();
+  EXPECT_NEAR(sizes["boundaryLayers"].toMap()["maxFirstLayerThickness"].toDouble(), 0.0125, 1e-9);
+}
+
+// Projects saved before the defaults were set hold -1 for the count and 0 for the ratio
+TEST_F(CfMeshWorkflowTest, UnsetGlobalLayersBecomeTheirDefaults) {
+  addStl(threePatchBox());
+  m_workflow.setCfMeshField("boundaryLayers.nLayers", -1);
+  m_workflow.setCfMeshField("boundaryLayers.thicknessRatio", 0);
+  EXPECT_EQ(m_project.caseModel().cfMesh.layers.nLayers, 5);
+  EXPECT_DOUBLE_EQ(m_project.caseModel().cfMesh.layers.thicknessRatio, 1.1);
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+}
+
+// Global layers off (0), and a chosen patch with its own count: only that patch gets layers
+TEST(CfMeshDictTest, PatchLayersWorkWithTheGlobalLayersOff) {
+  CfMeshSettings settings;
+  settings.layers.patchesOnly = true;
+  CfMeshPatchLayers walls;
+  walls.patch = "walls";
+  walls.nLayers = 3;
+  settings.layers.patches = {walls};
+  const QString text = QString::fromUtf8(renderCfMeshDict(settings, "constant/triSurface/x.stl", 1, 0.5));
+  EXPECT_NE(text.indexOf(QRegularExpression(R"(boundaryLayers\s*\{\s*nLayers\s+0;)")), -1) << text.toStdString();
+  EXPECT_NE(text.indexOf(QRegularExpression(R"(patchBoundaryLayers\s*\{[^}]*walls\s*\{\s*nLayers\s+3;)")), -1)
+      << text.toStdString();
+}
+
+// Layers on every wall: the chosen patches are kept in the settings but not written
+TEST(CfMeshDictTest, ChosenPatchesAreNotWrittenWithLayersOnEveryWall) {
+  CfMeshSettings settings;
+  settings.layers.nLayers = 5;
+  CfMeshPatchLayers walls;
+  walls.patch = "walls";
+  walls.nLayers = 3;
+  settings.layers.patches = {walls};
+  const QString text = QString::fromUtf8(renderCfMeshDict(settings, "constant/triSurface/x.stl", 1, 0.5));
+  EXPECT_NE(text.indexOf(QRegularExpression(R"(boundaryLayers\s*\{\s*nLayers\s+5;)")), -1) << text.toStdString();
+  EXPECT_EQ(text.indexOf("patchBoundaryLayers"), -1) << text.toStdString();
+  // The choice survives a save
+  EXPECT_EQ(CfMeshSettings::fromJson(settings.toJson()).layers.patches.size(), 1);
+}
+
+TEST_F(CfMeshWorkflowTest, APartPickedInTheViewIsItsPatch) {
+  addStl(threePatchBox());
+  QStringList picked;
+  QObject::connect(&m_workflow, &MeshWorkflow::cfMeshPatchPicked,
+                   [&](const QString &target, const QString &patch) { picked << target + "=" + patch; });
+
+  // Nothing is picked until a list asks for it
+  m_workflow.pickCfMeshPart("box", "inlet");
+  EXPECT_TRUE(picked.isEmpty());
+
+  m_workflow.setCfMeshPickTarget("localRefinement");
+  m_workflow.pickCfMeshPart("box", "inlet");
+  EXPECT_EQ(picked, QStringList{"localRefinement=inlet"});
+
+  // A part of an STL with patches made with Create Patch is in that patch
+  m_project.setStlPatches("box", {StlPatch{"walls", "wall", {"outlet", "walls"}, false}});
+  EXPECT_EQ(m_workflow.cfMeshPatchOf("box", "outlet"), QStringLiteral("walls"));
+  EXPECT_EQ(m_workflow.cfMeshPatchOf("box", "inlet"), QStringLiteral("inlet"));
 }

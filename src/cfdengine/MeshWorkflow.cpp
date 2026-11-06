@@ -11,6 +11,7 @@
 
 #include <QCoreApplication>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QDir>
@@ -2097,6 +2098,11 @@ QVariantMap MeshWorkflow::cfMesh() const {
   map[QStringLiteral("boundaryCellSize")] = boundaryCell;
   map[QStringLiteral("maxAutomatic")] = settings.maxCellSize <= 0;
   map[QStringLiteral("boundaryAutomatic")] = settings.boundaryCellSize <= 0;
+  // Zero is automatic: half the size at the surface
+  QVariantMap layers = map[QStringLiteral("boundaryLayers")].toMap();
+  if (settings.layers.maxFirstLayerThickness <= 0)
+    layers[QStringLiteral("maxFirstLayerThickness")] = boundaryCell / 2;
+  map[QStringLiteral("boundaryLayers")] = layers;
   // What the settings can take, so the panels offer only those
   map[QStringLiteral("options")] = QVariantMap{
       {QStringLiteral("methods"), CfMeshSettings::methods()},
@@ -2273,13 +2279,52 @@ bool setJsonPath(QJsonValue &node, const QStringList &keys, const QJsonValue &va
 } // namespace
 
 void MeshWorkflow::setCfMeshField(const QString &path, const QVariant &value) {
+  applyCfMeshValue(path, QJsonValue::fromVariant(value));
+}
+
+// Lists and objects come as JSON text: a QVariant made from a script's array loses
+// its items when it reaches here
+void MeshWorkflow::setCfMeshJson(const QString &path, const QString &json) {
+  const QJsonDocument document = QJsonDocument::fromJson((QStringLiteral("{\"value\":") + json + QLatin1Char('}')).toUtf8());
+  if (document.isNull() || !document.object().contains(QStringLiteral("value"))) {
+    emit errorOccurred(tr("Cannot read the value of %1").arg(path));
+    return;
+  }
+  applyCfMeshValue(path, document.object().value(QStringLiteral("value")));
+}
+
+void MeshWorkflow::applyCfMeshValue(const QString &path, const QJsonValue &value) {
   QJsonValue root = m_project->caseModel().cfMesh.toJson();
-  if (!setJsonPath(root, path.split(QLatin1Char('.')), QJsonValue::fromVariant(value))) {
+  if (!setJsonPath(root, path.split(QLatin1Char('.')), value)) {
     emit errorOccurred(tr("Unknown cfMesh setting: %1").arg(path));
     return;
   }
   m_project->setCfMesh(CfMeshSettings::fromJson(root.toObject()));
   emit cfMeshChanged();
+}
+
+// Which cfMesh patch a part of an STL is in: the patch made with Create Patch that
+// holds it, or else the part itself, as each solid is a patch of its name
+QString MeshWorkflow::cfMeshPatchOf(const QString &stl, const QString &part) const {
+  const auto &patches = m_project->caseModel().stlPatches;
+  for (const StlPatch &patch : patches.value(stl)) {
+    if (patch.parts.contains(part))
+      return patch.name;
+  }
+  return part;
+}
+
+void MeshWorkflow::setCfMeshPickTarget(const QString &target) {
+  if (m_cfMeshPickTarget == target)
+    return;
+  m_cfMeshPickTarget = target;
+  emit cfMeshPickChanged();
+}
+
+void MeshWorkflow::pickCfMeshPart(const QString &stl, const QString &part) {
+  if (m_cfMeshPickTarget.isEmpty())
+    return;
+  emit cfMeshPatchPicked(m_cfMeshPickTarget, cfMeshPatchOf(stl, part));
 }
 
 // The surfaces of every STL, written as ASCII with each patch as one solid, in a file

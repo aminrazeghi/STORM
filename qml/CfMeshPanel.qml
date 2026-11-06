@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import MeshWorkflow
 import "."
 
 // cfMesh's sections in the right panel, one at a time: the ribbon's tool chooses it
@@ -11,6 +12,9 @@ ColumnLayout {
     property string section: "cf-mesh"
 
     spacing: 6
+
+    // Patches picked in the view are for the section that asked, so none is left open
+    onSectionChanged: MeshWorkflow.setCfMeshPickTarget("")
 
     CfMeshBasics {
         Layout.fillWidth: true

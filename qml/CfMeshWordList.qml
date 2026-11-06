@@ -5,7 +5,7 @@ import MeshWorkflow
 import "."
 
 // A list of patch or subset names, such as the patches whose cells are kept. Each
-// change saves the whole list at path.
+// change saves the whole list at path. Adding is not implemented yet.
 ColumnLayout {
     id: root
 
@@ -16,7 +16,7 @@ ColumnLayout {
 
     spacing: 4
 
-    function save(list) { MeshWorkflow.setCfMeshField(path, list) }
+    function save(list) { MeshWorkflow.setCfMeshJson(path, JSON.stringify(list)) }
 
     Label {
         visible: root.title !== ""
@@ -66,22 +66,14 @@ ColumnLayout {
             selectByMouse: true
             placeholderText: root.placeholder
             background: Rectangle { radius: 4; color: Style.fieldColor; border.color: newWord.activeFocus ? Style.highlightColor : Style.handleColor }
-            onAccepted: {
-                if (newWord.text.trim() !== "")
-                    addButton.clicked()
-            }
         }
         AppButton {
-            id: addButton
             text: qsTr("Add")
             implicitHeight: 26
-            enabled: newWord.text.trim() !== ""
-            onClicked: {
-                const list = root.words.slice()
-                list.push(newWord.text.trim())
-                root.save(list)
-                newWord.text = ""
-            }
+            ToolTip.text: qsTr("Not implemented yet")
+            ToolTip.visible: hovered
+            ToolTip.delay: 200
+            onClicked: {}
         }
     }
 }

@@ -25,9 +25,10 @@ ColumnLayout {
         Layout.fillWidth: true
         path: "localRefinement"
         items: root.settings.localRefinement
-        nameLabel: qsTr("Patch or subset")
-        nameHint: qsTr("A name, or a regular expression of patch names")
+        nameLabel: qsTr("Patch")
+        nameHint: qsTr("The patch to refine, as the mesh names it")
         addLabel: qsTr("Add local refinement")
+        addMode: "pick"
         defaults: ({ cellSize: 0, additionalLevels: 1, refinementThickness: 0 })
         fields: [
             { key: "cellSize", label: qsTr("Cell size"), kind: "number", hint: qsTr("In metres. Give this or additional levels, not both") },

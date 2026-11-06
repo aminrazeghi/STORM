@@ -430,14 +430,18 @@ void setAnisotropic(DictNode &node, const CfMeshAnisotropic &source) {
   }
 }
 
-void setLayers(DictNode &node, const CfMeshLayers &layers) {
-  if (layers.nLayers >= 0)
+void setLayers(DictNode &node, const CfMeshLayers &layers, double boundaryCellSize) {
+  // On the chosen patches only, no wall gets the global count
+  if (layers.patchesOnly)
+    node.set(QStringLiteral("nLayers"), QStringLiteral("0"));
+  else if (layers.nLayers >= 0)
     node.set(QStringLiteral("nLayers"), QString::number(layers.nLayers));
   if (layers.thicknessRatio > 0)
     node.set(QStringLiteral("thicknessRatio"), layers.thicknessRatio);
-  if (layers.maxFirstLayerThickness > 0)
-    node.set(QStringLiteral("maxFirstLayerThickness"), layers.maxFirstLayerThickness);
-  if (!layers.patches.isEmpty()) {
+  // Automatic: half the size at the surface
+  node.set(QStringLiteral("maxFirstLayerThickness"),
+           layers.maxFirstLayerThickness > 0 ? layers.maxFirstLayerThickness : boundaryCellSize / 2);
+  if (layers.patchesOnly && !layers.patches.isEmpty()) {
     DictNode &patches = node.sub(QStringLiteral("patchBoundaryLayers"));
     for (const CfMeshPatchLayers &patch : layers.patches) {
       DictNode &entry = patches.sub(patch.patch);
@@ -543,7 +547,7 @@ QByteArray renderCfMeshDict(const CfMeshSettings &settings, const QString &surfa
   }
   // Without any layer setting, cfMesh's default: no boundaryLayers at all
   if (layersSet(settings.layers))
-    setLayers(root.sub(QStringLiteral("boundaryLayers")), settings.layers);
+    setLayers(root.sub(QStringLiteral("boundaryLayers")), settings.layers, boundaryCellSize);
   if (!settings.anisotropicSources.isEmpty()) {
     DictNode &sources = root.sub(QStringLiteral("anisotropicSources"));
     for (const CfMeshAnisotropic &source : settings.anisotropicSources)

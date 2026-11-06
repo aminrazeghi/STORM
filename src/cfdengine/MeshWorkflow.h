@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QVector>
 #include <QDateTime>
+#include <QJsonValue>
 #include <QVariantMap>
 
 class FoamJobRunner;
@@ -148,6 +149,16 @@ public:
    *  "localRefinement.0.cellSize", or "boundaryLayers.nLayers". A null value removes the
    *  key, which is the default. Bad paths are reported, and the settings are kept. */
   Q_INVOKABLE void setCfMeshField(const QString &path, const QVariant &value);
+  /** The same for a list or an object, given as JSON text. */
+  Q_INVOKABLE void setCfMeshJson(const QString &path, const QString &json);
+  /** The cfMesh patch a part of an STL belongs to. */
+  Q_INVOKABLE QString cfMeshPatchOf(const QString &stl, const QString &part) const;
+  /** Which settings list is taking patches picked in the view, or empty for none. */
+  Q_PROPERTY(QString cfMeshPickTarget READ cfMeshPickTarget NOTIFY cfMeshPickChanged)
+  QString cfMeshPickTarget() const { return m_cfMeshPickTarget; }
+  Q_INVOKABLE void setCfMeshPickTarget(const QString &target);
+  /** A part clicked in the view: its patch goes to the list being picked for. */
+  Q_INVOKABLE void pickCfMeshPart(const QString &stl, const QString &part);
   /** Runs improveMeshQuality on the mesh in the case, with the options in the settings,
    *  then checkMesh. */
   Q_INVOKABLE void improveCfMesh();
@@ -296,6 +307,9 @@ signals:
   /** The .vtm files of the feature edges made by extractFeatureEdges, for the view,
    *  and the case directory they were made in: FMSToVTK names its files from there. */
   void featureEdgesReady(const QString &caseDirectory, const QStringList &vtmFiles);
+  void cfMeshPickChanged();
+  /** A patch picked for the list at target, a settings path such as "localRefinement". */
+  void cfMeshPatchPicked(const QString &target, const QString &patch);
 
 private:
   enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlCheck, StlSplit, StlClean, StlSubset };
@@ -333,6 +347,7 @@ private:
   };
 
   void applySelectedBounds();
+  void applyCfMeshValue(const QString &path, const QJsonValue &value);
   void onProjectOpened();
   void onJobStateChanged();
   bool writeDictionaries(bool overwrite);
@@ -384,6 +399,7 @@ private:
   QStringList m_meshWarnings;
   bool m_pendingSnappy = false;
   bool m_pendingCfMesh = false;
+  QString m_cfMeshPickTarget;
   // The .vtm files of the feature edges being extracted, once each has been converted
   QStringList m_featureEdgeFiles;
   mutable QMap<QString, ClosureEntry> m_closureCache;

@@ -187,13 +187,17 @@ struct CfMeshPatchLayers {
 };
 
 /**
- * CfMeshLayers — cfMesh's boundaryLayers. Each value is written only when set: 0
- * (or -1 for nLayers) is cfMesh's default.
+ * CfMeshLayers — cfMesh's boundaryLayers. The global layers are 5, growing by 1.1 each,
+ * and the first is at most half the size at the surface unless set; 0 for the
+ * first layer is that automatic size, not no limit.
  */
 struct CfMeshLayers {
-	int nLayers = -1;
-	double thicknessRatio = 0;
+	int nLayers = 5;
+	double thicknessRatio = 1.1;
 	double maxFirstLayerThickness = 0;
+	// Layers only on the patches below: the global count is written as 0, and the patches
+	// are written. Otherwise the global count is on every wall and the patches are not used.
+	bool patchesOnly = false;
 	QVector<CfMeshPatchLayers> patches;
 	bool optimise = false;
 	bool untangle = true;

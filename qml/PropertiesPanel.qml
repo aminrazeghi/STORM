@@ -104,9 +104,12 @@ FloatingPanel {
     function updatePartSelection() {
         if (!root.vtkViewport)
             return
-        root.vtkViewport.setPartSelectionEnabled(showsGeometry)
-        // Its surfaces are what this tab selects, and a snappy mesh hides them
-        if (showsGeometry) {
+        // Also while a cfMesh patch is picked in the view
+        const picking = MeshWorkflow.cfMeshPickTarget !== ""
+        root.vtkViewport.setPartSelectionEnabled(showsGeometry || picking)
+        // Its surfaces are what this tab selects, and a snappy mesh hides them; a picked
+        // cfMesh patch needs them shown too
+        if (showsGeometry || picking) {
             root.vtkViewport.setGeometryVisible(true)
             // A solid mesh's outer patches would cover them
             if (root.vtkViewport.meshStyle === "solid" || root.vtkViewport.meshStyle === "shaded")
@@ -114,6 +117,12 @@ FloatingPanel {
         }
     }
     onShowsGeometryChanged: updatePartSelection()
+    Connections {
+        target: MeshWorkflow
+        function onCfMeshPickChanged() { root.updatePartSelection() }
+    }
+    // A pick belongs to the section that asked for it: leaving the tab ends it
+    onCurrentTabChanged: MeshWorkflow.setCfMeshPickTarget("")
     onVtkViewportChanged: {
         updatePartSelection()
         if (root.vtkViewport)

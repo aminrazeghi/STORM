@@ -374,6 +374,7 @@ QJsonObject CfMeshSettings::toJson() const {
 	QJsonObject layersObj{{QStringLiteral("nLayers"), layers.nLayers},
 	                      {QStringLiteral("thicknessRatio"), layers.thicknessRatio},
 	                      {QStringLiteral("maxFirstLayerThickness"), layers.maxFirstLayerThickness},
+	                      {QStringLiteral("patchesOnly"), layers.patchesOnly},
 	                      {QStringLiteral("patches"), arrayOf(layers.patches, patchLayersJson)},
 	                      {QStringLiteral("optimise"), layers.optimise},
 	                      {QStringLiteral("untangle"), layers.untangle},
@@ -432,9 +433,17 @@ CfMeshSettings CfMeshSettings::fromJson(const QJsonObject &obj) {
 
 	const QJsonObject layersObj = obj[QStringLiteral("boundaryLayers")].toObject();
 	CfMeshLayers &layers = settings.layers;
-	layers.nLayers = layersObj[QStringLiteral("nLayers")].toInt(layers.nLayers);
-	layers.thicknessRatio = layersObj[QStringLiteral("thicknessRatio")].toDouble();
-	layers.maxFirstLayerThickness = layersObj[QStringLiteral("maxFirstLayerThickness")].toDouble();
+	// Projects saved by earlier builds stored -1 for the count and 0 for the ratio when
+	// they were unset; the global values are never unset, so those become the defaults
+	const CfMeshLayers defaults;
+	layers.nLayers = layersObj[QStringLiteral("nLayers")].toInt(defaults.nLayers);
+	if (layers.nLayers < 0)
+		layers.nLayers = defaults.nLayers;
+	layers.thicknessRatio = layersObj[QStringLiteral("thicknessRatio")].toDouble(defaults.thicknessRatio);
+	if (!(layers.thicknessRatio > 1))
+		layers.thicknessRatio = defaults.thicknessRatio;
+	layers.maxFirstLayerThickness = layersObj[QStringLiteral("maxFirstLayerThickness")].toDouble(layers.maxFirstLayerThickness);
+	layers.patchesOnly = layersObj[QStringLiteral("patchesOnly")].toBool();
 	layers.patches = vectorOf<CfMeshPatchLayers>(layersObj[QStringLiteral("patches")], patchLayersFrom);
 	layers.optimise = layersObj[QStringLiteral("optimise")].toBool();
 	layers.untangle = layersObj[QStringLiteral("untangle")].toBool(layers.untangle);

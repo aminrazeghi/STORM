@@ -415,6 +415,14 @@ ApplicationWindow {
         }
         // A click on nothing clears the selection, and with it a patch chosen in the tree
         function onPartSelectionChanged() {
+            // While a cfMesh patch is picked, a click in the view adds its patch
+            if (MeshWorkflow.cfMeshPickTarget !== "" && workspaceArea.vtkViewport.selectedParts.length > 0) {
+                const stl = workspaceArea.vtkViewport.selectedStl
+                for (const part of workspaceArea.vtkViewport.selectedParts)
+                    MeshWorkflow.pickCfMeshPart(stl, part)
+                workspaceArea.vtkViewport.clearPartSelection()
+                return
+            }
             if (workspaceArea.vtkViewport.selectedParts.length === 0 && mainWindow.chosenItem.kind === "patch")
                 mainWindow.chosenItem = ({})
         }

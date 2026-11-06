@@ -11,6 +11,8 @@ ColumnLayout {
 
     readonly property var settings: MeshWorkflow.cfMesh
     readonly property var layers: settings.boundaryLayers
+    readonly property string everyWallChoice: qsTr("Every wall")
+    readonly property string patchesOnlyChoice: qsTr("Chosen patches only")
 
     spacing: 6
 
@@ -22,18 +24,30 @@ ColumnLayout {
         color: Style.textColor
         text: qsTr("Layers grow from the boundary faces into the mesh, and their thickness follows the cells at the surface.")
     }
+    // Exactly one of the two is set: layers on every wall, or on the chosen patches only
+    ChoiceSettingRow {
+        Layout.fillWidth: true
+        label: qsTr("Layers on")
+        hint: qsTr("Every wall uses the count below. Chosen patches only puts layers on the patches picked below, and no other wall")
+        value: root.layers.patchesOnly ? root.patchesOnlyChoice : root.everyWallChoice
+        choices: [root.everyWallChoice, root.patchesOnlyChoice]
+        onEdited: function(text) { MeshWorkflow.setCfMeshField("boundaryLayers.patchesOnly", text === root.patchesOnlyChoice) }
+    }
     CfMeshField {
         Layout.fillWidth: true
+        // With chosen patches only, the count of every wall is 0 in the meshDict
+        enabled: !root.layers.patchesOnly
+        opacity: enabled ? 1 : 0.5
         label: qsTr("Layers")
-        hint: qsTr("Number of layers. Blank: cfMesh's default, one or none")
-        kind: "count"
+        hint: qsTr("Layers on every wall. Not used with chosen patches only")
+        kind: "integer"
         value: root.layers.nLayers
         onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryLayers.nLayers", number) }
     }
     CfMeshField {
         Layout.fillWidth: true
         label: qsTr("Thickness ratio")
-        hint: qsTr("Ratio between successive layers, above 1. 0 is the default, 1")
+        hint: qsTr("Ratio between the thicknesses of successive layers, above 1")
         kind: "number"
         value: root.layers.thicknessRatio
         onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryLayers.thicknessRatio", number) }
@@ -41,7 +55,7 @@ ColumnLayout {
     CfMeshField {
         Layout.fillWidth: true
         label: qsTr("First layer's maximum thickness")
-        hint: qsTr("In metres. 0 is off")
+        hint: qsTr("In metres. 0 is automatic: half the size at the surface")
         kind: "number"
         value: root.layers.maxFirstLayerThickness
         onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryLayers.maxFirstLayerThickness", number) }
@@ -108,20 +122,50 @@ ColumnLayout {
     }
 
     SectionTitle { title: qsTr("Patches") }
+    Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        font.pixelSize: 11
+        color: Style.textColor
+        text: root.layers.patchesOnly
+              ? qsTr("Layers grow from the chosen patches only, each with the count shown under it.")
+              : qsTr("Layers are on every wall. Add patch layers switches to chosen patches only, so the wall count above no longer applies.")
+    }
+    Label {
+        Layout.fillWidth: true
+        visible: !root.layers.patchesOnly && root.layers.patches.length > 0
+        wrapMode: Text.Wrap
+        font.pixelSize: 11
+        color: Style.mutedText
+        text: qsTr("The patches below are kept, but not used until chosen patches only is set.")
+    }
     CfMeshEntryList {
         Layout.fillWidth: true
         path: "boundaryLayers.patches"
         items: root.layers.patches
         nameKey: "patch"
         nameLabel: qsTr("Patch")
-        nameHint: qsTr("A patch name, or a regular expression of patch names")
+        nameHint: qsTr("The patch the layers grow from, as the mesh names it")
         addLabel: qsTr("Add patch layers")
-        defaults: ({ nLayers: -1, thicknessRatio: 0, maxFirstLayerThickness: 0, allowDiscontinuity: false })
+        addMode: "pick"
+        // A new patch starts with the global values, shown explicitly; with the global
+        // count at 0 the patch's count starts at cfMesh's five
+        defaults: ({
+            nLayers: root.layers.nLayers > 0 ? root.layers.nLayers : 5,
+            thicknessRatio: root.layers.thicknessRatio,
+            maxFirstLayerThickness: root.layers.maxFirstLayerThickness,
+            allowDiscontinuity: false
+        })
         fields: [
-            { key: "nLayers", label: qsTr("Layers"), kind: "count", hint: qsTr("Blank: the global count") },
-            { key: "thicknessRatio", label: qsTr("Thickness ratio"), kind: "number", hint: qsTr("0 is the global ratio") },
-            { key: "maxFirstLayerThickness", label: qsTr("First layer's maximum thickness"), kind: "number", hint: qsTr("0 is the global value") },
+            { key: "nLayers", label: qsTr("Layers"), kind: "integer", hint: qsTr("Layers on this patch. 0 for none") },
+            { key: "thicknessRatio", label: qsTr("Thickness ratio"), kind: "number", hint: qsTr("Ratio between successive layers. 0 follows the global ratio") },
+            { key: "maxFirstLayerThickness", label: qsTr("First layer's maximum thickness"), kind: "number", hint: qsTr("In metres. 0 follows the global value") },
             { key: "allowDiscontinuity", label: qsTr("Keep layers to this patch"), kind: "bool", hint: qsTr("The number of layers does not spread to the patches sharing them") }
         ]
+        // Opening the choice means layers on the chosen patches, so the switch follows it
+        onPickOpened: {
+            if (!root.layers.patchesOnly)
+                MeshWorkflow.setCfMeshField("boundaryLayers.patchesOnly", true)
+        }
     }
 }
