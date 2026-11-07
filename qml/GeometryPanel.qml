@@ -5,7 +5,8 @@ import MeshWorkflow
 import "."
 
 // The Geometry tab: what is selected in the view and the STL or patch chosen in the
-// tree, or a section acting on one STL: splitting it by angle, or a repair
+// tree, or a section acting on one STL: extracting its fluid domain, splitting it by
+// angle, or a repair
 ColumnLayout {
     id: root
 
@@ -13,7 +14,7 @@ ColumnLayout {
     required property var actorModel
     property var viewport: null
     property var bounds: ({})
-    // "surfaces", "split", "check", "clean", or "subset"
+    // "surfaces", "fluid-domain", "split", "check", "clean", or "subset"
     property string tool: "surfaces"
     signal createPatchRequested()
     signal stlEditRequested(string kind, string id)
@@ -21,8 +22,9 @@ ColumnLayout {
     readonly property int selectedCount: viewport ? viewport.selectedParts.length : 0
     readonly property bool showsSplit: tool === "split"
     readonly property bool showsRepair: ["check", "clean", "subset"].indexOf(tool) >= 0
+    readonly property bool showsFluid: tool === "fluid-domain"
     // Sections that act on one STL, chosen at their top
-    readonly property bool showsTarget: showsSplit || showsRepair
+    readonly property bool showsTarget: showsSplit || showsRepair || showsFluid
     readonly property bool showsStl: !showsTarget && chosen.kind === "stl"
     readonly property bool showsPatch: !showsTarget && chosen.kind === "patch"
     readonly property var stlBounds: showsStl ? bounds[chosen.id] : undefined
@@ -115,6 +117,7 @@ ColumnLayout {
                                 { kind: "scale", label: qsTr("Scale…") },
                                 { kind: "translate", label: qsTr("Translate…") },
                                 { kind: "rotate", label: qsTr("Rotate…") },
+                                { kind: "fluid-domain", label: qsTr("Extract Fluid Domain…") },
                                 { kind: "split", label: qsTr("Split by Angle…") },
                                 { kind: "check", label: qsTr("Check…") },
                                 { kind: "clean", label: qsTr("Clean…") },
@@ -228,6 +231,16 @@ ColumnLayout {
                     }
                 }
 
+                FluidDomainPanel {
+                    id: fluidPanel
+                    Layout.fillWidth: true
+                    visible: root.showsFluid
+                    active: root.visible && root.showsFluid
+                    stl: root.splitStl
+                    stlBounds: root.bounds[root.splitStl]
+                    viewport: root.viewport
+                }
+
                 StlRepairPanel {
                     id: repairPanel
                     Layout.fillWidth: true
@@ -262,6 +275,15 @@ ColumnLayout {
         text: qsTr("Split")
         enabled: root.splitStl !== "" && root.splitAngle > 0 && !MeshWorkflow.busy
         onClicked: MeshWorkflow.splitStl(root.splitStl, root.splitAngle)
+    }
+    AppButton {
+        Layout.fillWidth: true
+        Layout.margins: 10
+        primary: true
+        visible: root.showsFluid
+        text: MeshWorkflow.busy && fluidPanel.active ? qsTr("Extracting…") : qsTr("Extract Fluid Domain")
+        enabled: fluidPanel.ready
+        onClicked: fluidPanel.run()
     }
     AppButton {
         Layout.fillWidth: true

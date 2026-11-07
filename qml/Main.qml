@@ -78,7 +78,7 @@ ApplicationWindow {
         showTool(tab, tab === "mesh" && meshImported ? "import" : lastTools[tab])
     }
     // The Geometry tab's sections that act on one STL, which follows what is chosen
-    readonly property var stlTools: ["split", "check", "clean", "subset"]
+    readonly property var stlTools: ["fluid-domain", "split", "check", "clean", "subset"]
     function showStlTool(tool, id) {
         if (id)
             chosenItem = { kind: "stl", id: id }
@@ -510,6 +510,15 @@ ApplicationWindow {
         }
         function onStlEdited(path) {
             workspaceArea.vtkViewport.showProjectStl(path)
+        }
+        // The new STL in the view, chosen, without the part it came from if that went
+        function onFluidDomainExtracted(id, newId, path, removed, result) {
+            if (newId === "")
+                return
+            if (removed)
+                workspaceArea.vtkViewport.removeActor(id)
+            workspaceArea.vtkViewport.showProjectStl(path)
+            mainWindow.chosenItem = { kind: "stl", id: newId }
         }
         function onSnappyFinished() {
             mainWindow.hideGeometryWithMesh = true

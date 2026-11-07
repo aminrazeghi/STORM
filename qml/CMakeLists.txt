@@ -66,6 +66,10 @@ set(APP_QML_SOURCES
     qml/TrayMenuRow.qml
     qml/StlMenu.qml
     qml/StlRepairPanel.qml
+    qml/FluidDomainPanel.qml
+    qml/FluidDomainResult.qml
+    qml/FluidOpeningRow.qml
+    qml/PointFields.qml
     qml/StlEditDialog.qml
     qml/StlUnitDialog.qml
     qml/LocationKeys.qml

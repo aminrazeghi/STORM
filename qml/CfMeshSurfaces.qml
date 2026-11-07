@@ -41,7 +41,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 font.pixelSize: 11
-                color: modelData.closed ? Style.textColor : Style.errorColor
+                color: modelData.closed || modelData.checking ? Style.textColor : Style.errorColor
                 text: modelData.message
             }
             Label {

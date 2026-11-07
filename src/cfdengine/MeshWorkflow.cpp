@@ -2,6 +2,7 @@
 
 #include "CaseWriter.h"
 #include "DictRenderer.h"
+#include "FluidDomain.h"
 #include "FoamJobRunner.h"
 #include "../Logger.h"
 #include "solvers/ForkAdapter.h"
@@ -20,10 +21,13 @@
 #include <QMetaObject>
 #include <QRegularExpression>
 #include <QSet>
+#include <QTemporaryDir>
+#include <QThread>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <utility>
 
 namespace {
@@ -219,6 +223,14 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   connect(this, &MeshWorkflow::stlChanged, this, &MeshWorkflow::cfMeshChanged);
   connect(this, &MeshWorkflow::stlPatchesChanged, this, &MeshWorkflow::cfMeshChanged);
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::cfMeshChanged);
+}
+
+MeshWorkflow::~MeshWorkflow() {
+  // The extraction's thread writes into its result and directory until it ends
+  if (m_fluidThread)
+    m_fluidThread->wait();
+  // Each check posts its result to this object
+  m_closurePool.waitForDone();
 }
 
 QVariantMap MeshWorkflow::domain() const {
@@ -1030,6 +1042,19 @@ void MeshWorkflow::setRefinementBox(const QString &kind, int axis, double value)
 void MeshWorkflow::setStlBounds(const QVariantMap &bounds) {
   const QVariant previous = m_stlBounds.value(m_selectedStl);
   m_stlBounds = bounds;
+  // A new fluid domain is what the domain should fit
+  if (!m_pendingSelection.isEmpty() && bounds.contains(m_pendingSelection)) {
+    m_selectedStl = std::exchange(m_pendingSelection, QString());
+    emit stlChanged();
+    applySelectedBounds();
+    // Off the new block's cell faces, at every level, which a symmetric part's middle
+    // often is on: by less than a sixteenth of a block cell
+    const QVariantList location = std::exchange(m_pendingLocation, QVariantList());
+    for (int axis = 0; axis < location.size(); ++axis)
+      moveLocation(axis, location[axis].toDouble());
+    emit availabilityChanged();
+    return;
+  }
   if (!bounds.contains(m_selectedStl))
     m_selectedStl = bounds.isEmpty() ? QString() : bounds.firstKey();
   emit stlChanged();
@@ -1801,6 +1826,140 @@ void MeshWorkflow::subsetStl(const QString &id, const QVariantList &min, const Q
     QDir(m_project->caseDirectory()).remove(kStlSubsetDict);
 }
 
+bool MeshWorkflow::fluidDomainAvailable() const { return ::fluidDomainAvailable(); }
+
+namespace {
+
+bool toPoint(const QVariant &value, std::array<double, 3> *point) {
+  const QVariantList list = value.toList();
+  if (list.size() != 3)
+    return false;
+  for (int axis = 0; axis < 3; ++axis) {
+    bool ok = false;
+    (*point)[axis] = list[axis].toDouble(&ok);
+    if (!ok || !std::isfinite((*point)[axis]))
+      return false;
+  }
+  return true;
+}
+
+} // namespace
+
+void MeshWorkflow::extractFluidDomain(const QString &id, const QVariantMap &settings) {
+  if (isBusy())
+    return;
+  const auto refuse = [this](const QString &message) { emit errorOccurred(message); };
+  if (!m_project->hasProject())
+    return refuse(tr("Create or open a project first."));
+  const QString file = stlFile(id);
+  if (file.isEmpty())
+    return refuse(tr("The project has no STL named %1.").arg(id));
+  // As project names: the file is named after it
+  static const QRegularExpression fileName(QStringLiteral("^[A-Za-z0-9_][A-Za-z0-9_.-]*$"));
+  const QString name = settings.value(QStringLiteral("name")).toString().trimmed();
+  if (!fileName.match(name).hasMatch())
+    return refuse(tr("\"%1\" cannot name an STL: use letters, digits, _, -, and .").arg(name));
+  if (name == id)
+    return refuse(tr("Give the fluid domain a name other than the part's, %1.").arg(id));
+
+  FluidDomainRequest request;
+  request.input = file;
+  if (!toPoint(settings.value(QStringLiteral("seed")), &request.seed))
+    return refuse(tr("Choose a point on a wall the fluid wets first."));
+  for (const QVariant &entry : settings.value(QStringLiteral("openings")).toList()) {
+    const QVariantMap opening = entry.toMap();
+    FluidOpening rim;
+    rim.name = opening.value(QStringLiteral("name")).toString().trimmed();
+    if (!toPoint(opening.value(QStringLiteral("point")), &rim.point))
+      return refuse(tr("The rim point of %1 is not set.").arg(rim.name));
+    request.openings.append(rim);
+  }
+  request.cap = settings.value(QStringLiteral("cap"), QStringLiteral("auto")).toString();
+  request.mode = settings.value(QStringLiteral("mode"), QStringLiteral("exact")).toString();
+  request.featureAngle = settings.value(QStringLiteral("featureAngle"), 30.0).toDouble();
+  request.planarTolerance = settings.value(QStringLiteral("planarTolerance"), 0.0).toDouble();
+  request.autoOpenings = settings.value(QStringLiteral("autoOpenings"), false).toBool();
+  if (const QString problem = fluidDomainRequestProblem(request); !problem.isEmpty())
+    return refuse(problem);
+
+  auto directory = std::make_unique<QTemporaryDir>();
+  if (!directory->isValid())
+    return refuse(tr("Cannot create a temporary directory for the fluid domain: %1").arg(directory->errorString()));
+  request.outputDir = directory->path();
+  m_fluidDirectory = std::move(directory);
+  m_fluidSettings = settings;
+  m_fluidSettings.insert(QStringLiteral("id"), id);
+  m_fluidSettings.insert(QStringLiteral("name"), name);
+  m_fluidProject = m_project->filePath();
+
+  auto result = std::make_shared<FluidDomainResult>();
+  m_fluidThread = QThread::create([request, result] { *result = ::extractFluidDomain(request); });
+  connect(m_fluidThread, &QThread::finished, this, [this, result] {
+    m_fluidThread->deleteLater();
+    m_fluidThread = nullptr;
+    finishFluidDomain(*result);
+  });
+  m_step = Step::FluidDomain;
+  if (request.openings.isEmpty())
+    Logger::info(tr("Extracting the fluid domain of %1, finding its openings").arg(id));
+  else
+    Logger::info(tr("Extracting the fluid domain of %1 with %n opening(s)", nullptr, int(request.openings.size())).arg(id));
+  emit availabilityChanged();
+  m_fluidThread->start();
+}
+
+void MeshWorkflow::finishFluidDomain(const FluidDomainResult &result) {
+  m_step = Step::None;
+  const std::unique_ptr<QTemporaryDir> directory = std::move(m_fluidDirectory);
+  const QString id = m_fluidSettings.value(QStringLiteral("id")).toString();
+  const QString name = m_fluidSettings.value(QStringLiteral("name")).toString();
+  QVariantMap report = result.toVariant();
+  const auto fail = [&](const QString &message) {
+    if (!message.isEmpty()) {
+      report.insert(QStringLiteral("ok"), false);
+      report.insert(QStringLiteral("errors"), report.value(QStringLiteral("errors")).toStringList() << message);
+    }
+    Logger::warning(tr("The fluid domain of %1 was not extracted: %2")
+                        .arg(id, report.value(QStringLiteral("errors")).toStringList().join(QStringLiteral("; "))));
+    emit availabilityChanged();
+    emit fluidDomainExtracted(id, {}, {}, false, report);
+  };
+  // The project closed or changed while it ran
+  if (m_project->filePath() != m_fluidProject) {
+    emit availabilityChanged();
+    return;
+  }
+  if (!result.ok)
+    return fail({});
+
+  // ProjectManager names the copy after the file it is given
+  const QString named = QDir(directory->path()).filePath(name + QStringLiteral(".stl"));
+  if (!QFile::rename(result.stlFile, named))
+    return fail(tr("Cannot rename %1 to %2.").arg(result.stlFile, named));
+  if (!m_project->addGeometry(named))
+    return fail(tr("Cannot add %1 to the project.").arg(name));
+  const QString path = stlFile(name);
+
+  const bool removePart = m_fluidSettings.value(QStringLiteral("removePart"), true).toBool();
+  if (removePart)
+    m_project->removeGeometry(id);
+  if (m_fluidSettings.value(QStringLiteral("useLocation"), true).toBool() && result.hasLocation &&
+      !m_project->caseModel().importedMesh.exists()) {
+    SnappySettings settings = m_project->caseModel().snappy;
+    settings.location = result.location;
+    settings.hasLocation = true;
+    setSnappySettings(settings);
+    m_pendingLocation = {result.location[0], result.location[1], result.location[2]};
+  }
+  m_pendingSelection = name;
+  Logger::info(tr("Fluid domain of %1 extracted as %2: %3 m³, %n opening(s)", nullptr, int(result.openings.size()))
+                   .arg(id, name, QString::number(result.volume, 'g', 4)));
+  for (const QString &warning : result.warnings)
+    Logger::warning(warning);
+  emit availabilityChanged();
+  emit fluidDomainExtracted(id, name, path, removePart, report);
+}
+
 void MeshWorkflow::finishStlRepair(Step step, QString *error) {
   // Both tools write their statistics before and after: surfaceClean as
   // "Triangles : N in M region(s)", surfaceSubset as "faces : N (tri:N ...)"
@@ -2159,6 +2318,57 @@ StlClosure MeshWorkflow::closureOf(const QString &file) const {
   return entry.closure;
 }
 
+// The check reads the whole file and every edge, most of a second for a 13 MB STL,
+// so the properties QML binds to leave it to a worker
+std::optional<StlClosure> MeshWorkflow::knownClosure(const QString &file) const {
+  const QFileInfo info(file);
+  const auto found = m_closureCache.constFind(file);
+  if (found != m_closureCache.constEnd() && found->size == info.size() && found->modified == info.lastModified())
+    return found->closure;
+  if (!m_closureChecks.contains(file)) {
+    m_closureChecks.insert(file);
+    auto *self = const_cast<MeshWorkflow *>(this);
+    const qint64 size = info.size();
+    const QDateTime modified = info.lastModified();
+    m_closurePool.start([self, file, size, modified] {
+      const ClosureEntry entry{size, modified, stlClosure(file)};
+      QMetaObject::invokeMethod(self, [self, file, entry] { self->finishClosureCheck(file, entry); },
+                                Qt::QueuedConnection);
+    });
+  }
+  return std::nullopt;
+}
+
+void MeshWorkflow::finishClosureCheck(const QString &file, const ClosureEntry &entry) {
+  m_closureChecks.remove(file);
+  // A file changed since is checked again when next asked for
+  m_closureCache.insert(file, entry);
+  reportDueClosures();
+  emit cfMeshChanged();
+}
+
+void MeshWorkflow::reportDueClosures() {
+  for (const QString &id : QStringList(m_closureReportsDue)) {
+    const QString file = stlFile(id);
+    if (file.isEmpty()) {
+      m_closureReportsDue.removeAll(id);
+      continue;
+    }
+    const std::optional<StlClosure> closure = knownClosure(file);
+    if (!closure)
+      continue;
+    m_closureReportsDue.removeAll(id);
+    const QVariantMap report = closureReport(CfMeshInput{file, id, {}}, *closure);
+    const QString message = report[QStringLiteral("message")].toString();
+    const bool closed = report[QStringLiteral("closed")].toBool();
+    if (closed)
+      Logger::info(id + QStringLiteral(": ") + message);
+    else
+      Logger::warning(id + QStringLiteral(": ") + message);
+    emit stlClosureReported(id, message, closed);
+  }
+}
+
 QVariantMap MeshWorkflow::closureReport(const CfMeshInput &input, const StlClosure &closure) const {
   QVariantMap report{{QStringLiteral("id"), QFileInfo(input.file).completeBaseName()},
                      {QStringLiteral("closed"), closure.closed()},
@@ -2184,14 +2394,22 @@ QVariantMap MeshWorkflow::closureReport(const CfMeshInput &input, const StlClosu
 
 QVariantList MeshWorkflow::cfMeshSurfaces() const {
   QVariantList surfaces;
-  for (const CfMeshInput &input : cfMeshInputs())
-    surfaces << closureReport(input, closureOf(input.file));
+  for (const CfMeshInput &input : cfMeshInputs()) {
+    if (const std::optional<StlClosure> closure = knownClosure(input.file)) {
+      surfaces << closureReport(input, *closure);
+      continue;
+    }
+    QVariantMap report = closureReport(input, StlClosure{});
+    report[QStringLiteral("checking")] = true;
+    report[QStringLiteral("message")] = tr("Checking whether it is closed…");
+    surfaces << report;
+  }
   return surfaces;
 }
 
 QString MeshWorkflow::cfMeshBlockedReason() const { return cfMeshProblem(); }
 
-QString MeshWorkflow::cfMeshProblem() const {
+QString MeshWorkflow::cfMeshProblem(bool wait) const {
   if (!m_project->hasCase())
     return tr("Open a project with a case first.");
   const QStringList files = m_project->geometryFiles();
@@ -2209,7 +2427,10 @@ QString MeshWorkflow::cfMeshProblem() const {
     return tr("The boundary cell size cannot be larger than the largest cell.");
   const QVector<CfMeshInput> inputs = cfMeshInputs();
   for (const CfMeshInput &input : inputs) {
-    const StlClosure closure = closureOf(input.file);
+    const std::optional<StlClosure> known = wait ? closureOf(input.file) : knownClosure(input.file);
+    if (!known)
+      return tr("Checking whether %1 is closed…").arg(QFileInfo(input.file).completeBaseName());
+    const StlClosure &closure = *known;
     if (!closure.closed())
       return tr("%1 is not closed (%2). cfMesh needs a closed surface: repair it in the Geometry tab.")
           .arg(QFileInfo(input.file).completeBaseName(), closureProblem(closure));
@@ -2380,7 +2601,7 @@ bool MeshWorkflow::writeCfMeshFiles(bool overwrite) {
 void MeshWorkflow::generateCfMesh(bool overwrite) {
   if (isBusy())
     return;
-  if (const QString reason = cfMeshProblem(); !reason.isEmpty()) {
+  if (const QString reason = cfMeshProblem(true); !reason.isEmpty()) {
     emit errorOccurred(reason);
     return;
   }
@@ -2508,13 +2729,7 @@ void MeshWorkflow::reportStlClosure(const QString &id) {
   const QString file = stlFile(id);
   if (file.isEmpty())
     return;
-  const CfMeshInput input{file, id, {}};
-  const QVariantMap report = closureReport(input, closureOf(file));
-  const QString message = report[QStringLiteral("message")].toString();
-  const bool closed = report[QStringLiteral("closed")].toBool();
-  if (closed)
-    Logger::info(id + QStringLiteral(": ") + message);
-  else
-    Logger::warning(id + QStringLiteral(": ") + message);
-  emit stlClosureReported(id, message, closed);
+  if (!m_closureReportsDue.contains(id))
+    m_closureReportsDue << id;
+  reportDueClosures();
 }

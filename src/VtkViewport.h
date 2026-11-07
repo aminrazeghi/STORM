@@ -2,13 +2,20 @@
 #define VTKVIEWPORT_H
 
 #include <QQuickVTKItem.h>
+#include <QHash>
+#include <QMutex>
 #include <QStringList>
+#include <QThreadPool>
 #include <QTimer>
 #include <QVector3D>
 #include <QVariantMap>
 
 #include <vtkActor.h>
 #include <vtkSmartPointer.h>
+
+#include <memory>
+
+struct LoadedStl;
 
 class VtkViewport : public QQuickVTKItem {
   Q_OBJECT
@@ -29,10 +36,12 @@ class VtkViewport : public QQuickVTKItem {
 
 public:
   explicit VtkViewport(QQuickItem *parent = nullptr);
+  ~VtkViewport() override;
 
   vtkUserData initializeVTK(vtkRenderWindow *renderWindow) override;
 
-  // A new import, which is reported through stlImported if the file can be read
+  // A new import, which is reported through stlImported if the file can be read. Both
+  // read the file on a worker thread, and it appears once read.
   Q_INVOKABLE void importStl(const QString &id, const QString &path);
   // A file the project has already
   Q_INVOKABLE void showProjectStl(const QString &path);
@@ -107,6 +116,13 @@ public:
   Q_INVOKABLE void setGeometryFaded(bool faded);
   // The location in mesh's arrows; hidden ones cannot be dragged. Its sphere stays.
   Q_INVOKABLE void setLocationArrowsVisible(bool visible);
+  // While id is set, a click picks a point on that STL and reports it through
+  // pointPicked, instead of selecting parts: the depth-th surface along the click,
+  // 1 being the nearest, so a wall behind another can be reached. Empty turns it off.
+  Q_INVOKABLE void setPointPicking(const QString &id, int depth);
+  // Spheres of this radius at [{point: [x, y, z], kind}], kind being "seed", "rim", or
+  // "location"; an empty list removes them
+  Q_INVOKABLE void setPickMarkers(const QVariantList &markers, double radius);
 
 signals:
   void cameraChanged();
@@ -125,12 +141,38 @@ signals:
   void blockFaceDragged(int side, double position);
   // An arrow on the location in mesh is being dragged, along axis 0, 1, or 2
   void locationDragged(int axis, double position);
+  // A point picked on an STL, with the picked triangle's normal (out of the part) and
+  // the STL's diagonal
+  void pointPicked(QString id, QVector3D point, QVector3D normal, double diagonal);
 
 private slots:
   void onCameraTimerTick();
 
 private:
   void loadStl(const QString &id, const QString &filePath, bool newImport);
+  // On the GUI thread, once a worker has read the file
+  void finishStlLoad(quint64 ticket, const QString &filePath, bool newImport,
+                     const std::shared_ptr<LoadedStl> &loaded);
+  // From the render thread: tells the GUI of a drag's newest position, once
+  void queueDrag(bool location, int index, double position);
+
+  QThreadPool m_loadPool;
+  // Each id's newest load; a load whose ticket is no longer here is dropped
+  QHash<QString, quint64> m_loading;
+  quint64 m_nextLoad = 0;
+
+  struct PendingDrag {
+    int index = -1;
+    double position = 0;
+    bool queued = false;
+  };
+  QMutex m_dragMutex;
+  PendingDrag m_faceDrag;
+  PendingDrag m_locationDrag;
+
+  // The newest block preview asked for, and whether drawing it is dispatched
+  QVariantMap m_previewDivisions;
+  bool m_previewQueued = false;
 
   void setCameraOrientation(const QVector3D &direction, const QVector3D &up);
 

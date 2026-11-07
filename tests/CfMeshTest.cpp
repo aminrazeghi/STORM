@@ -238,6 +238,12 @@ TEST(CfMeshSettingsTest, RoundTripsAndOldProjectsAreAutomatic) {
   EXPECT_DOUBLE_EQ(old.boundaryCellSize, 0);
 }
 
+// The closure of an STL is checked on a worker once asked for; this asks, and waits
+bool waitForChecks(MeshWorkflow &workflow) {
+  workflow.cfMeshSurfaces();
+  return pumpUntil([&] { return !workflow.isCheckingStls(); }, 10000);
+}
+
 // ── MeshWorkflow with a fake cartesianMesh ───────────────────────────────────────
 
 class CfMeshWorkflowTest : public ::testing::Test {
@@ -261,6 +267,7 @@ protected:
     writeFile(path, contents);
     ASSERT_TRUE(m_project.addGeometry(path));
     m_workflow.setStlBounds({{name, QVariantList{0.0, 1.0, 0.0, 1.0, 0.0, 1.0}}});
+    ASSERT_TRUE(waitForChecks(m_workflow));
   }
 
   bool waitForJob() { return pumpUntil([&] { return !m_workflow.isBusy(); }, 10000); }
@@ -413,14 +420,14 @@ TEST_F(CfMeshWorkflowTest, FailedCartesianMeshIsReportedAndNoMeshIsKept) {
 TEST_F(CfMeshWorkflowTest, ImportReportSaysWhetherTheSurfaceIsClosed) {
   addStl(threePatchBox(), "closed");
   m_workflow.reportStlClosure("closed");
-  ASSERT_EQ(m_reports.size(), 1);
+  ASSERT_TRUE(pumpUntil([&] { return m_reports.size() == 1; }, 10000));
   EXPECT_EQ(m_reports[0][0], "closed");
   EXPECT_EQ(m_reports[0][2], "closed");
   EXPECT_TRUE(m_reports[0][1].contains("3 solids")) << m_reports[0][1].toStdString();
 
   addStl(boxStl({{QStringLiteral("part"), {0, 1, 2, 3, 4, 5}}}, /*skip*/ 0), "open");
   m_workflow.reportStlClosure("open");
-  ASSERT_EQ(m_reports.size(), 2);
+  ASSERT_TRUE(pumpUntil([&] { return m_reports.size() == 2; }, 10000));
   EXPECT_EQ(m_reports[1][2], "open");
   EXPECT_TRUE(m_reports[1][1].contains("Not closed")) << m_reports[1][1].toStdString();
 }
@@ -455,6 +462,7 @@ TEST(CfMeshInstallTest, RealCartesianMeshMakesACheckedMeshFromAClosedStl) {
   writeFile(stl, threePatchBox());
   ASSERT_TRUE(project.addGeometry(stl));
   workflow.setStlBounds({{"box", QVariantList{0.0, 1.0, 0.0, 1.0, 0.0, 1.0}}});
+  ASSERT_TRUE(waitForChecks(workflow));
   ASSERT_EQ(workflow.cfMeshBlockedReason(), QString());
 
   workflow.generateCfMesh();
@@ -949,6 +957,7 @@ TEST(CfMeshInstallTest, EverySectionOfTheSettingsIsAcceptedByCfMesh) {
   workflow.setCfMeshField("renameBoundary.patches", QVariantList{QVariantMap{
       {"patch", "inlet"}, {"newName", "in"}, {"type", "patch"}}});
   workflow.setCfMeshField("qualityLimits.maxSkewness", 4);
+  ASSERT_TRUE(waitForChecks(workflow));
   ASSERT_EQ(workflow.cfMeshBlockedReason(), QString()) << workflow.cfMeshBlockedReason().toStdString();
 
   workflow.generateCfMesh();

@@ -34,6 +34,8 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/StlFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/VtmReader.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/VtmReader.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FluidDomain.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FluidDomain.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetup.h

@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <vector>
 #include <vtkActor.h>
 #include <vtkAlgorithm.h>
@@ -17,7 +18,9 @@
 #include <vtkCallbackCommand.h>
 #include <vtkCamera.h>
 #include <vtkCellArray.h>
+#include <vtkCellLocator.h>
 #include <vtkCellPicker.h>
+#include <vtkIdList.h>
 #include <vtkCellData.h>
 #include <vtkCameraOrientationRepresentation.h>
 #include <vtkCameraOrientationWidget.h>
@@ -62,11 +65,98 @@
 #include <QDir>
 #include <QMap>
 #include <QHash>
+#include <QMutexLocker>
 #include <QSet>
 #include <QStringList>
 #include <QVector>
 
+// What a worker thread makes of an STL file, ready to be put in the scene: nothing in
+// it is shared with the scene until then
+struct LoadedStl {
+  QString error;
+  QStringList partNames;
+  std::vector<int> cellPart;
+  vtkSmartPointer<vtkPolyData> surface;
+  vtkSmartPointer<vtkUnsignedCharArray> colors;
+  vtkSmartPointer<vtkPolyData> edges;
+  vtkSmartPointer<vtkCellLocator> locator;
+  vtkIdType points = 0;
+  vtkIdType triangles = 0;
+  double bounds[6] = {};
+};
+
 namespace {
+
+// Reads an STL off the render and GUI threads. Its parts come from the file, as the
+// reader labels each solid block and one part can have several, under one name. Each
+// triangle gets its own three points, as colours by cell do not show on a lit surface
+// here, so parts are coloured by vertex.
+std::shared_ptr<LoadedStl> readStlForScene(const QString &filePath) {
+  auto loaded = std::make_shared<LoadedStl>();
+  vtkNew<vtkSTLReader> reader;
+  reader->SetFileName(filePath.toStdString().c_str());
+  // Labels each cell with the solid it is in
+  reader->SetScalarTags(true);
+  reader->Update();
+  vtkPolyData *polyData = reader->GetOutput();
+  if (reader->GetErrorCode() != 0 || !polyData || polyData->GetNumberOfPoints() == 0) {
+    loaded->error = QStringLiteral("could not read ") + filePath;
+    return loaded;
+  }
+  loaded->points = polyData->GetNumberOfPoints();
+  loaded->triangles = polyData->GetNumberOfCells();
+  polyData->GetBounds(loaded->bounds);
+
+  QVector<int> partOfBlock;
+  for (const QString &name : stlBlockNames(filePath)) {
+    if (!loaded->partNames.contains(name))
+      loaded->partNames << name;
+    partOfBlock << loaded->partNames.indexOf(name);
+  }
+  if (loaded->partNames.isEmpty())
+    loaded->partNames << kUnnamedStlPart;
+  vtkDataArray *labels = polyData->GetCellData()->GetScalars();
+
+  vtkNew<vtkPoints> points;
+  vtkNew<vtkCellArray> triangles;
+  const vtkIdType cells = polyData->GetNumberOfCells();
+  loaded->cellPart.resize(cells);
+  points->Allocate(cells * 3);
+  vtkNew<vtkIdList> corners;
+  for (vtkIdType cell = 0; cell < cells; ++cell) {
+    const int block = labels ? static_cast<int>(labels->GetTuple1(cell)) : 0;
+    loaded->cellPart[cell] = block < partOfBlock.size() ? partOfBlock[block] : 0;
+    polyData->GetCellPoints(cell, corners);
+    triangles->InsertNextCell(corners->GetNumberOfIds());
+    for (vtkIdType corner = 0; corner < corners->GetNumberOfIds(); ++corner)
+      triangles->InsertCellPoint(points->InsertNextPoint(polyData->GetPoint(corners->GetId(corner))));
+  }
+  loaded->colors = vtkSmartPointer<vtkUnsignedCharArray>::New();
+  loaded->colors->SetNumberOfComponents(3);
+  loaded->colors->SetNumberOfTuples(points->GetNumberOfPoints());
+  loaded->surface = vtkSmartPointer<vtkPolyData>::New();
+  loaded->surface->SetPoints(points);
+  loaded->surface->SetPolys(triangles);
+  loaded->surface->GetPointData()->SetScalars(loaded->colors);
+
+  vtkNew<vtkFeatureEdges> sharp;
+  sharp->SetInputData(polyData);
+  sharp->SetFeatureAngle(30);
+  sharp->FeatureEdgesOn();
+  sharp->BoundaryEdgesOn();
+  sharp->NonManifoldEdgesOn();
+  sharp->ManifoldEdgesOff();
+  sharp->ColoringOff();
+  sharp->Update();
+  loaded->edges = vtkSmartPointer<vtkPolyData>::New();
+  loaded->edges->ShallowCopy(sharp->GetOutput());
+
+  loaded->locator = vtkSmartPointer<vtkCellLocator>::New();
+  loaded->locator->SetDataSet(loaded->surface);
+  loaded->locator->BuildLocator();
+  return loaded;
+}
+
 
 struct ActorEntry {
   vtkSmartPointer<vtkActor> actor;
@@ -80,6 +170,8 @@ struct ActorEntry {
   std::vector<int> cellPart;
   vtkSmartPointer<vtkPolyData> surface;
   vtkSmartPointer<vtkUnsignedCharArray> colors;
+  // Over surface, for picking points and parts without testing every triangle
+  vtkSmartPointer<vtkCellLocator> locator;
 };
 
 struct MyVtkData : vtkObject {
@@ -112,6 +204,8 @@ struct MyVtkData : vtkObject {
 
   QMap<QString, ActorEntry> actors;
   QMap<vtkActor *, QString> actorToId;
+  // Visibility and opacity asked for an STL still being read: {id: {visible, opacity}}
+  QHash<QString, std::pair<bool, double>> laterDisplay;
   QMap<QString, vtkSmartPointer<vtkActor>> meshPatches;
   // The surfaces and feature edges shown by showFeatureEdges
   std::vector<vtkSmartPointer<vtkActor>> featureEdgeActors;
@@ -125,6 +219,11 @@ struct MyVtkData : vtkObject {
   int draggedLocationAxis = -1;
   bool locationArrowsVisible = true;
   bool previewVisible = false;
+  // While set, a click picks a point on this STL instead of selecting its parts: the
+  // pickDepth-th surface along the click, 1 being the nearest
+  QString pointPickStl;
+  int pickDepth = 1;
+  std::vector<vtkSmartPointer<vtkActor>> pickMarkers;
 };
 
 vtkStandardNewMacro(MyVtkData);
@@ -228,7 +327,7 @@ public:
     if (startFaceDrag(picker->GetActor(), clickPos) || startLocationDrag(picker->GetActor(), clickPos))
       return;
 
-    if (Data && Data->partSelection) {
+    if (Data && (Data->partSelection || !Data->pointPickStl.isEmpty())) {
       SelectionPress[0] = clickPos[0];
       SelectionPress[1] = clickPos[1];
       SelectionPressed = true;
@@ -270,9 +369,13 @@ public:
       vtkInteractorStyleTrackballCamera::OnLeftButtonUp();
       // A drag turns the camera; only a click selects
       const int *position = this->GetInteractor()->GetEventPosition();
-      if (Data && Data->partSelection && SelectionPressed && std::abs(position[0] - SelectionPress[0]) <= 3 &&
-          std::abs(position[1] - SelectionPress[1]) <= 3)
-        selectAt(position);
+      if (Data && SelectionPressed && std::abs(position[0] - SelectionPress[0]) <= 3 &&
+          std::abs(position[1] - SelectionPress[1]) <= 3) {
+        if (!Data->pointPickStl.isEmpty())
+          pickPointAt(position);
+        else if (Data->partSelection)
+          selectAt(position);
+      }
       SelectionPressed = false;
       return;
     }
@@ -289,8 +392,105 @@ public:
   std::function<void(int side, double position)> FaceDragged;
   std::function<void(int axis, double position)> LocationDragged;
   std::function<void(const QString &id, const QStringList &parts)> PartsSelected;
+  std::function<void(const QString &id, const QVector3D &point, const QVector3D &normal, double diagonal)> PointPicked;
 
 private:
+  // Every crossing of the click's ray with the STL, nearest first, so a wall behind
+  // another can be reached. The normal is the triangle's own, out of the part.
+  void pickPointAt(const int *position) {
+    const QString id = Data->pointPickStl;
+    if (!Data->actors.contains(id) || !PointPicked)
+      return;
+    vtkPolyData *surface = Data->actors[id].surface;
+    vtkRenderer *renderer = this->GetDefaultRenderer();
+    if (!surface || !renderer || surface->GetNumberOfCells() == 0)
+      return;
+    // The click's ray, from the camera through the clicked pixel, long enough to cross
+    // the whole STL. Hits are then ordered by how far along it they are, nearest the
+    // viewer first, whatever the projection or clipping range.
+    vtkCamera *camera = renderer->GetActiveCamera();
+    double focal[3], cameraPosition[3];
+    camera->GetFocalPoint(focal);
+    camera->GetPosition(cameraPosition);
+    renderer->SetWorldPoint(focal[0], focal[1], focal[2], 1.0);
+    renderer->WorldToDisplay();
+    const double focalDepth = renderer->GetDisplayPoint()[2];
+    renderer->SetDisplayPoint(position[0], position[1], focalDepth);
+    renderer->DisplayToWorld();
+    const double *world = renderer->GetWorldPoint();
+    const double w = world[3] != 0 ? world[3] : 1;
+    const double under[3] = {world[0] / w, world[1] / w, world[2] / w};
+    double direction[3];
+    if (camera->GetParallelProjection()) {
+      camera->GetDirectionOfProjection(direction);
+    } else {
+      for (int axis = 0; axis < 3; ++axis)
+        direction[axis] = under[axis] - cameraPosition[axis];
+      if (vtkMath::Normalize(direction) == 0)
+        return;
+    }
+    double bounds[6], center[3];
+    surface->GetBounds(bounds);
+    for (int axis = 0; axis < 3; ++axis)
+      center[axis] = 0.5 * (bounds[2 * axis] + bounds[2 * axis + 1]);
+    // From where the camera's plane meets the ray, which is in front of all a view shows
+    const double reach = surface->GetLength() + std::sqrt(vtkMath::Distance2BetweenPoints(under, center));
+    const double back = vtkMath::Dot(direction, under) - vtkMath::Dot(direction, cameraPosition);
+    double nearPoint[3], farPoint[3];
+    for (int axis = 0; axis < 3; ++axis) {
+      nearPoint[axis] = under[axis] - direction[axis] * back;
+      farPoint[axis] = under[axis] + direction[axis] * reach;
+    }
+    vtkSmartPointer<vtkCellLocator> locator = Data->actors[id].locator;
+    if (!locator) {
+      locator = vtkSmartPointer<vtkCellLocator>::New();
+      locator->SetDataSet(surface);
+      locator->BuildLocator();
+      Data->actors[id].locator = locator;
+    }
+    vtkNew<vtkPoints> hitPoints;
+    vtkNew<vtkIdList> hitCells;
+    locator->IntersectWithLine(nearPoint, farPoint, 0.0, hitPoints, hitCells);
+
+    struct Hit {
+      double distance;
+      double point[3];
+      vtkIdType cell;
+    };
+    std::vector<Hit> hits;
+    for (vtkIdType i = 0; i < hitPoints->GetNumberOfPoints(); ++i) {
+      Hit hit{};
+      hitPoints->GetPoint(i, hit.point);
+      hit.cell = hitCells->GetId(i);
+      const double along[3] = {hit.point[0] - nearPoint[0], hit.point[1] - nearPoint[1], hit.point[2] - nearPoint[2]};
+      hit.distance = vtkMath::Dot(along, direction);
+      hits.push_back(hit);
+    }
+    if (hits.empty())
+      return;
+    std::sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) { return a.distance < b.distance; });
+    // A ray through an edge crosses both its triangles at one point
+    const double diagonal = surface->GetLength();
+    std::vector<Hit> surfaces;
+    for (const Hit &hit : hits) {
+      if (surfaces.empty() || hit.distance - surfaces.back().distance > 1e-6 * diagonal)
+        surfaces.push_back(hit);
+    }
+    const Hit &chosen = surfaces[std::min<size_t>(std::max(1, Data->pickDepth) - 1, surfaces.size() - 1)];
+    vtkCell *cell = surface->GetCell(chosen.cell);
+    if (!cell || cell->GetNumberOfPoints() < 3)
+      return;
+    double a[3], b[3], c[3];
+    cell->GetPoints()->GetPoint(0, a);
+    cell->GetPoints()->GetPoint(1, b);
+    cell->GetPoints()->GetPoint(2, c);
+    const QVector3D normal = QVector3D::crossProduct(QVector3D(b[0] - a[0], b[1] - a[1], b[2] - a[2]),
+                                                     QVector3D(c[0] - a[0], c[1] - a[1], c[2] - a[2]));
+    if (normal.isNull())
+      return;
+    PointPicked(id, QVector3D(chosen.point[0], chosen.point[1], chosen.point[2]), normal.normalized(), diagonal);
+  }
+
   void startLeftDrag() {
     const QString mode = Data ? Data->mouseMode : QString();
     if (mode != QLatin1String("pan") && mode != QLatin1String("zoom")) {
@@ -314,6 +514,11 @@ private:
 
     vtkNew<vtkCellPicker> picker;
     picker->SetTolerance(0.0005);
+    // Without these it tests every triangle of every STL
+    for (const ActorEntry &entry : Data->actors) {
+      if (entry.locator)
+        picker->AddLocator(entry.locator);
+    }
     picker->Pick(position[0], position[1], 0, this->GetDefaultRenderer());
     const QString id = Data->actorToId.value(picker->GetActor());
     QString name;
@@ -471,43 +676,13 @@ QVariantMap actorBounds(const MyVtkData *vtk) {
   return all;
 }
 
-// Gives an STL's actor its parts, read from the file as the reader labels each solid
-// block and one part can have several, under one name. By vertex, with each triangle
-// having its own, as colours by cell do not show on a lit surface here.
-void setUpParts(MyVtkData *vtk, const QString &id, ActorEntry &entry, vtkPolyData *polyData, const QString &filePath) {
-  entry.partNames.clear();
-  QVector<int> partOfBlock;
-  for (const QString &name : stlBlockNames(filePath)) {
-    if (!entry.partNames.contains(name))
-      entry.partNames << name;
-    partOfBlock << entry.partNames.indexOf(name);
-  }
-  if (entry.partNames.isEmpty())
-    entry.partNames << kUnnamedStlPart;
-  vtkDataArray *labels = polyData->GetCellData()->GetScalars();
-
-  vtkNew<vtkPoints> points;
-  vtkNew<vtkCellArray> triangles;
-  const vtkIdType cells = polyData->GetNumberOfCells();
-  entry.cellPart.resize(cells);
-  points->Allocate(cells * 3);
-  for (vtkIdType cell = 0; cell < cells; ++cell) {
-    const int block = labels ? static_cast<int>(labels->GetTuple1(cell)) : 0;
-    entry.cellPart[cell] = block < partOfBlock.size() ? partOfBlock[block] : 0;
-    vtkNew<vtkIdList> corners;
-    polyData->GetCellPoints(cell, corners);
-    triangles->InsertNextCell(corners->GetNumberOfIds());
-    for (vtkIdType corner = 0; corner < corners->GetNumberOfIds(); ++corner)
-      triangles->InsertCellPoint(points->InsertNextPoint(polyData->GetPoint(corners->GetId(corner))));
-  }
-  entry.colors = vtkSmartPointer<vtkUnsignedCharArray>::New();
-  entry.colors->SetNumberOfComponents(3);
-  entry.colors->SetNumberOfTuples(points->GetNumberOfPoints());
-  entry.surface = vtkSmartPointer<vtkPolyData>::New();
-  entry.surface->SetPoints(points);
-  entry.surface->SetPolys(triangles);
-  entry.surface->GetPointData()->SetScalars(entry.colors);
-
+// Gives an STL's actor what the reader made of it: its surface, parts, and colours
+void setUpParts(MyVtkData *vtk, const QString &id, ActorEntry &entry, const LoadedStl &loaded) {
+  entry.partNames = loaded.partNames;
+  entry.cellPart = loaded.cellPart;
+  entry.surface = loaded.surface;
+  entry.colors = loaded.colors;
+  entry.locator = loaded.locator;
   auto *mapper = vtkPolyDataMapper::SafeDownCast(entry.actor->GetMapper());
   mapper->SetInputData(entry.surface);
   mapper->SetColorModeToDirectScalars();
@@ -860,19 +1035,58 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   vtkNew<MouseInteractorHighLightActor> style;
   style->SetDefaultRenderer(renderer);
   style->Data = vtk.GetPointer();
-  style->FaceDragged = [this](int side, double position) { emit blockFaceDragged(side, position); };
-  style->LocationDragged = [this](int axis, double position) { emit locationDragged(axis, position); };
+  style->FaceDragged = [this](int side, double position) { queueDrag(false, side, position); };
+  style->LocationDragged = [this](int axis, double position) { queueDrag(true, axis, position); };
   style->PartsSelected = [this](const QString &id, const QStringList &parts) { reportPartSelection(id, parts); };
+  style->PointPicked = [this](const QString &id, const QVector3D &point, const QVector3D &normal, double diagonal) {
+    // Through the timer: queued calls to a QQuickVTKItem are not delivered
+    QMetaObject::invokeMethod(m_cameraTimer, [this, id, point, normal, diagonal] {
+      emit pointPicked(id, point, normal, diagonal);
+    }, Qt::QueuedConnection);
+  };
   renderWindow->GetInteractor()->SetInteractorStyle(style);
 
   return vtk;
 }
 
 VtkViewport::VtkViewport(QQuickItem *parent) : QQuickVTKItem(parent) {
+  // One file at a time is enough to keep the GUI free, and keeps memory down
+  m_loadPool.setMaxThreadCount(2);
   m_cameraTimer = new QTimer(this);
   m_cameraTimer->setInterval(16);
   connect(m_cameraTimer, &QTimer::timeout, this,
           &VtkViewport::onCameraTimerTick);
+}
+
+VtkViewport::~VtkViewport() {
+  // Each load ends by posting to m_cameraTimer, which must outlive it
+  m_loadPool.waitForDone();
+}
+
+// Called on the render thread for every mouse move of a drag. Qt delivers moves
+// faster than a large scene renders, and each move would rebuild the preview and
+// render again, so the GUI hears of the newest position once per batch of moves.
+void VtkViewport::queueDrag(bool location, int index, double position) {
+  QMutexLocker lock(&m_dragMutex);
+  PendingDrag &drag = location ? m_locationDrag : m_faceDrag;
+  const bool queued = drag.queued;
+  drag = {index, position, true};
+  if (queued)
+    return;
+  // Through the timer: queued calls to a QQuickVTKItem are not delivered
+  QMetaObject::invokeMethod(m_cameraTimer, [this, location] {
+    PendingDrag latest;
+    {
+      QMutexLocker lock(&m_dragMutex);
+      PendingDrag &pending = location ? m_locationDrag : m_faceDrag;
+      latest = pending;
+      pending.queued = false;
+    }
+    if (location)
+      emit locationDragged(latest.index, latest.position);
+    else
+      emit blockFaceDragged(latest.index, latest.position);
+  }, Qt::QueuedConnection);
 }
 
 void VtkViewport::reportPartSelection(const QString &id, const QStringList &parts) {
@@ -994,6 +1208,7 @@ void VtkViewport::showProjectStl(const QString &path) {
 }
 
 void VtkViewport::clearActors() {
+  m_loading.clear();
   dispatch_async([this](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
@@ -1001,6 +1216,7 @@ void VtkViewport::clearActors() {
     for (const auto &entry : vtk->actors)
       removeGeometry(vtk, entry);
     vtk->actors.clear();
+    vtk->laterDisplay.clear();
     vtk->actorToId.clear();
     vtk->selectedStl.clear();
     vtk->selectedParts.clear();
@@ -1011,13 +1227,41 @@ void VtkViewport::clearActors() {
   });
 }
 
+// Reading a large STL takes a while, so a worker reads it, and only putting it in the
+// scene is left for the render thread, which blocks the GUI thread while it runs.
+// Loads finish in any order: each id's newest load wins, and clearing, removing, or
+// renaming forgets the loads under way (see m_loading).
 void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newImport) {
-  dispatch_async([this, id, filePath, newImport](vtkRenderWindow *renderWindow, vtkUserData userData) {
+  const quint64 ticket = ++m_nextLoad;
+  m_loading[id] = ticket;
+  QTimer *receiver = m_cameraTimer;
+  m_loadPool.start([this, receiver, filePath, newImport, ticket] {
+    std::shared_ptr<LoadedStl> loaded = readStlForScene(filePath);
+    // Through the timer: queued calls to a QQuickVTKItem are not delivered. The
+    // destructor waits for this pool, so the timer is still there.
+    QMetaObject::invokeMethod(receiver, [this, filePath, newImport, ticket, loaded] {
+      finishStlLoad(ticket, filePath, newImport, loaded);
+    }, Qt::QueuedConnection);
+  });
+}
+
+void VtkViewport::finishStlLoad(quint64 ticket, const QString &filePath, bool newImport,
+                                const std::shared_ptr<LoadedStl> &loaded) {
+  const QString id = m_loading.key(ticket);
+  if (id.isEmpty())
+    return;
+  m_loading.remove(id);
+  if (!loaded->error.isEmpty()) {
+    Logger::error(QStringLiteral("STL import failed: ") + loaded->error);
+    return;
+  }
+  dispatch_async([this, id, filePath, newImport, loaded](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
 
-    // Editing a file keeps how it was being shown
+    // Editing a file keeps how it was being shown, as does what was asked for it
+    // while it was being read
     ActorEntry shown;
     if (vtk->actors.contains(id)) {
       shown = vtk->actors[id];
@@ -1025,7 +1269,11 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
       removeGeometry(vtk, shown);
       vtk->actorToId.remove(old);
       vtk->actors.remove(id);
+    } else if (vtk->laterDisplay.contains(id)) {
+      shown.visible = vtk->laterDisplay[id].first;
+      shown.opacity = vtk->laterDisplay[id].second;
     }
+    vtk->laterDisplay.remove(id);
     // Its parts may not be the same now
     if (vtk->selectedStl == id) {
       vtk->selectedStl.clear();
@@ -1033,41 +1281,15 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
       reportPartSelection({}, {});
     }
 
-    vtkNew<vtkSTLReader> reader;
-    reader->SetFileName(filePath.toStdString().c_str());
-    // Labels each cell with the solid it is in
-    reader->SetScalarTags(true);
-    reader->Update();
-
-    vtkPolyData *polyData = reader->GetOutput();
-    if (reader->GetErrorCode() != 0 || !polyData ||
-        polyData->GetNumberOfPoints() == 0) {
-      Logger::error(QStringLiteral("STL import failed: could not read ") + filePath);
-      renderWindow->Render();
-      emit actorListChanged(vtk->actors.keys());
-      emit actorBoundsChanged(actorBounds(vtk));
-      return;
-    }
-
     vtkNew<vtkPolyDataMapper> mapper;
-
     vtkNew<vtkActor> actor;
     actor->SetMapper(mapper);
     actor->GetProperty()->SetColor(kGeometryColor[0], kGeometryColor[1], kGeometryColor[2]);
     shown.actor = actor.GetPointer();
-    setUpParts(vtk, id, shown, polyData, filePath);
+    setUpParts(vtk, id, shown, *loaded);
 
-    vtkNew<vtkFeatureEdges> sharp;
-    sharp->SetInputData(polyData);
-    sharp->SetFeatureAngle(30);
-    sharp->FeatureEdgesOn();
-    sharp->BoundaryEdgesOn();
-    sharp->NonManifoldEdgesOn();
-    sharp->ManifoldEdgesOff();
-    sharp->ColoringOff();
-    sharp->Update();
     vtkNew<vtkPolyDataMapper> edgesMapper;
-    edgesMapper->SetInputConnection(sharp->GetOutputPort());
+    edgesMapper->SetInputData(loaded->edges);
     edgesMapper->ScalarVisibilityOff();
     edgesMapper->SetRelativeCoincidentTopologyLineOffsetParameters(-1, -4);
     shown.edges = vtkSmartPointer<vtkActor>::New();
@@ -1082,15 +1304,14 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
     vtk->renderer->AddActor(shown.edges);
     vtk->renderer->ResetCamera();
     vtk->actorToId[actor.GetPointer()] = id;
-    renderWindow->Render();
+    // No Render() here: the frame after this one draws it, without the GUI waiting
 
-    double b[6];
-    polyData->GetBounds(b);
+    const double *b = loaded->bounds;
     Logger::info(QStringLiteral("STL '%1' imported: %2 points, %3 triangles, "
                                 "bounds [%4, %5] x [%6, %7] x [%8, %9]")
                      .arg(id)
-                     .arg(polyData->GetNumberOfPoints())
-                     .arg(polyData->GetNumberOfCells())
+                     .arg(loaded->points)
+                     .arg(loaded->triangles)
                      .arg(b[0]).arg(b[1]).arg(b[2]).arg(b[3]).arg(b[4]).arg(b[5]));
 
     emit actorListChanged(vtk->actors.keys());
@@ -1101,8 +1322,11 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
 }
 
 void VtkViewport::removeActor(const QString &id) {
+  m_loading.remove(id);
   dispatch_async([this, id](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (vtk)
+      vtk->laterDisplay.remove(id);
     if (!vtk || !vtk->renderer || !vtk->actors.contains(id))
       return;
     vtkActor *actor = vtk->actors[id].actor;
@@ -1123,8 +1347,13 @@ void VtkViewport::removeActor(const QString &id) {
 void VtkViewport::setActorVisible(const QString &id, bool visible) {
   dispatch_async([id, visible](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
-    if (!vtk || !vtk->actors.contains(id))
+    if (!vtk)
       return;
+    if (!vtk->actors.contains(id)) {
+      // It may still be being read
+      vtk->laterDisplay.insert(id, {visible, vtk->laterDisplay.value(id, {true, 1.0}).second});
+      return;
+    }
     vtk->actors[id].visible = visible;
     applyGeometryDisplay(vtk, vtk->actors[id]);
     renderWindow->Render();
@@ -1134,8 +1363,13 @@ void VtkViewport::setActorVisible(const QString &id, bool visible) {
 void VtkViewport::setActorOpacity(const QString &id, double opacity) {
   dispatch_async([id, opacity](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
-    if (!vtk || !vtk->actors.contains(id))
+    if (!vtk)
       return;
+    if (!vtk->actors.contains(id)) {
+      // It may still be being read
+      vtk->laterDisplay.insert(id, {vtk->laterDisplay.value(id, {true, 1.0}).first, opacity});
+      return;
+    }
     vtk->actors[id].opacity = opacity;
     applyGeometryDisplay(vtk, vtk->actors[id]);
     renderWindow->Render();
@@ -1143,8 +1377,13 @@ void VtkViewport::setActorOpacity(const QString &id, double opacity) {
 }
 
 void VtkViewport::renameActor(const QString &id, const QString &newId) {
+  // A load under way lands under the new name
+  if (m_loading.contains(id))
+    m_loading.insert(newId, m_loading.take(id));
   dispatch_async([this, id, newId](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (vtk && vtk->laterDisplay.contains(id))
+      vtk->laterDisplay.insert(newId, vtk->laterDisplay.take(id));
     if (!vtk || !vtk->actors.contains(id))
       return;
     vtk->actors[newId] = vtk->actors.take(id);
@@ -1342,7 +1581,15 @@ void VtkViewport::clearMesh() {
 }
 
 void VtkViewport::setBlockPreview(const QVariantMap &divisions) {
-  dispatch_async([this, divisions](vtkRenderWindow *renderWindow, vtkUserData userData) {
+  // Only the newest is drawn: a drag asks for one per move. The GUI thread waits
+  // while dispatched work runs, so the lambda can read these.
+  m_previewDivisions = divisions;
+  if (m_previewQueued)
+    return;
+  m_previewQueued = true;
+  dispatch_async([this](vtkRenderWindow *, vtkUserData userData) {
+    m_previewQueued = false;
+    const QVariantMap divisions = m_previewDivisions;
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
@@ -1362,7 +1609,7 @@ void VtkViewport::setBlockPreview(const QVariantMap &divisions) {
       else
         vtk->renderer->ResetCamera();
     }
-    renderWindow->Render();
+    // Dispatching schedules the next frame, which renders it
     if (hadMesh)
       emit meshUnloaded();
   });
@@ -1382,7 +1629,7 @@ void VtkViewport::setBlockPreviewVisible(bool visible) {
 }
 
 void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
-  dispatch_async([markers](vtkRenderWindow *renderWindow, vtkUserData userData) {
+  dispatch_async([markers](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
@@ -1439,6 +1686,55 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
       box->SetBounds(low[0], high[0], low[1], high[1], low[2], high[2]);
       box->Update();
       addMarker(box->GetOutputPort(), 0.9, 0.75, 0.2)->GetProperty()->SetLineWidth(2);
+    }
+    vtk->renderer->ResetCameraClippingRange();
+    // Dispatching schedules the next frame, which renders it
+  });
+}
+
+void VtkViewport::setPointPicking(const QString &id, int depth) {
+  dispatch_async([id, depth](vtkRenderWindow *, vtkUserData userData) {
+    if (auto *vtk = MyVtkData::SafeDownCast(userData)) {
+      vtk->pointPickStl = id;
+      vtk->pickDepth = std::max(1, depth);
+    }
+  });
+}
+
+void VtkViewport::setPickMarkers(const QVariantList &markers, double radius) {
+  dispatch_async([markers, radius](vtkRenderWindow *renderWindow, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    for (const auto &marker : vtk->pickMarkers)
+      vtk->renderer->RemoveActor(marker);
+    vtk->pickMarkers.clear();
+    for (const QVariant &entry : markers) {
+      const QVariantMap marker = entry.toMap();
+      const std::vector<double> point = doubles(marker.value(QStringLiteral("point")));
+      if (point.size() != 3 || !(radius > 0))
+        continue;
+      vtkNew<vtkSphereSource> sphere;
+      sphere->SetCenter(point[0], point[1], point[2]);
+      sphere->SetRadius(radius);
+      sphere->SetThetaResolution(16);
+      sphere->SetPhiResolution(12);
+      vtkNew<vtkPolyDataMapper> mapper;
+      mapper->SetInputConnection(sphere->GetOutputPort());
+      vtkNew<vtkActor> actor;
+      actor->SetMapper(mapper);
+      actor->SetPickable(false);
+      // The seed in green, rims in red, and the point inside the fluid in yellow
+      const QString kind = marker.value(QStringLiteral("kind")).toString();
+      if (kind == QLatin1String("seed"))
+        actor->GetProperty()->SetColor(0.2, 0.85, 0.3);
+      else if (kind == QLatin1String("location"))
+        actor->GetProperty()->SetColor(0.9, 0.75, 0.2);
+      else
+        actor->GetProperty()->SetColor(0.95, 0.25, 0.2);
+      actor->GetProperty()->SetLighting(false);
+      vtk->renderer->AddActor(actor);
+      vtk->pickMarkers.emplace_back(actor.GetPointer());
     }
     vtk->renderer->ResetCameraClippingRange();
     renderWindow->Render();

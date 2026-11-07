@@ -7,6 +7,8 @@
 #include "SurfaceCheckReport.h"
 
 #include <QObject>
+#include <QSet>
+#include <QThreadPool>
 #include <QMap>
 #include <QStringList>
 #include <QVector>
@@ -14,7 +16,13 @@
 #include <QJsonValue>
 #include <QVariantMap>
 
+#include <memory>
+#include <optional>
+
 class FoamJobRunner;
+class QTemporaryDir;
+class QThread;
+struct FluidDomainResult;
 class ProjectManager;
 
 /**
@@ -56,9 +64,11 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QVariantMap cfMesh READ cfMesh NOTIFY cfMeshChanged)
   Q_PROPERTY(QVariantList cfMeshSurfaces READ cfMeshSurfaces NOTIFY cfMeshChanged)
   Q_PROPERTY(QString cfMeshBlockedReason READ cfMeshBlockedReason NOTIFY cfMeshChanged)
+  Q_PROPERTY(bool fluidDomainAvailable READ fluidDomainAvailable CONSTANT)
 
 public:
   MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObject *parent = nullptr);
+  ~MeshWorkflow() override;
 
   QStringList stlNames() const { return m_stlBounds.keys(); }
   QString selectedStl() const { return m_selectedStl; }
@@ -169,8 +179,12 @@ public:
   /** Writes system/meshDict and the surfaces, runs cartesianMesh in serial, then
    *  checkMesh. Files changed outside Ryujin are handled as in generateMesh. */
   Q_INVOKABLE void generateCfMesh(bool overwrite = false);
-  /** Checks an imported STL's surface and reports it through stlClosureReported. */
+  /** Checks an imported STL's surface and reports it through stlClosureReported:
+   *  later if it is not checked yet, as a worker thread reads the file. */
   Q_INVOKABLE void reportStlClosure(const QString &id);
+  /** Whether a worker is checking an STL's closure, which cfMeshSurfaces and
+   *  cfMeshBlockedReason then say; cfMeshChanged follows each check. */
+  bool isCheckingStls() const { return !m_closureChecks.isEmpty(); }
   /** Runs surfaceCheck on each STL, blockMesh, the feature utility, snappyHexMesh,
    *  and checkMesh, stopping at the first failure. Files changed outside Ryujin
    *  are handled as in generateMesh. */
@@ -244,6 +258,17 @@ public:
    *  from min to max, or with keepInside false those outside it. Reports through
    *  stlRepaired; refuses to remove every triangle. */
   Q_INVOKABLE void subsetStl(const QString &id, const QVariantList &min, const QVariantList &max, bool keepInside);
+  /** Whether this build has fluidx, which extractFluidDomain needs. */
+  bool fluidDomainAvailable() const;
+  /** Extracts the fluid domain inside a solid part on a worker thread, and adds it to
+   *  the project as its own STL: a solid of walls and one per opening, closed by caps.
+   *  settings: {seed: [x, y, z] on a wetted wall, openings: [{name, point: [x, y, z]}]
+   *  on their rims, autoOpenings (find the openings when none are given), name (of
+   *  the new STL), mode ("exact" or "snappy"), cap ("auto", "planar", "fill", or
+   *  "disc", which needs snappy), featureAngle, planarTolerance (0 is automatic), removePart (unlist the part afterwards), useLocation (make the point
+   *  inside the fluid snappyHexMesh's location in mesh)}. Reports through
+   *  fluidDomainExtracted. Needs no OpenFOAM. */
+  Q_INVOKABLE void extractFluidDomain(const QString &id, const QVariantMap &settings);
   /** Renames the project's copy of an STL; its bounds and selection go with it.
    *  The caller renames the viewport's actor. */
   Q_INVOKABLE bool renameStl(const QString &id, const QString &newId);
@@ -298,6 +323,11 @@ signals:
   /** surfaceClean ("clean") or surfaceSubset ("subset") finished; the STL was
    *  replaced unless the triangle count is the same. */
   void stlRepaired(const QString &id, const QString &tool, int trianglesBefore, int trianglesAfter);
+  /** extractFluidDomain finished. On success newId is the new STL, at path in the
+   *  project, and removedPart is the part if it was unlisted; result is
+   *  FluidDomainResult::toVariant. */
+  void fluidDomainExtracted(const QString &id, const QString &newId, const QString &path,
+                            bool removedPart, const QVariantMap &result);
   void snappyChanged();
   void snappySurfacesChanged();
   void snappyPatchesChanged();
@@ -312,7 +342,7 @@ signals:
   void cfMeshPatchPicked(const QString &target, const QString &patch);
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlCheck, StlSplit, StlClean, StlSubset };
+  enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlCheck, StlSplit, StlClean, StlSubset, FluidDomain };
   // What cfMesh reads from one STL: its file, the name of its surface, and its patches
   struct CfMeshInput {
     QString file;
@@ -326,10 +356,16 @@ private:
     StlClosure closure;
   };
   QVector<CfMeshInput> cfMeshInputs() const;
+  // Waits for the check if the file has not been checked as it is now
   StlClosure closureOf(const QString &file) const;
+  // Without waiting: nothing if not checked yet, and a worker then checks it
+  std::optional<StlClosure> knownClosure(const QString &file) const;
+  void finishClosureCheck(const QString &file, const ClosureEntry &entry);
+  void reportDueClosures();
   QVariantMap closureReport(const CfMeshInput &input, const StlClosure &closure) const;
-  // Why cfMesh cannot mesh; empty if it can
-  QString cfMeshProblem() const;
+  // Why cfMesh cannot mesh; empty if it can. Without wait, an STL not checked yet
+  // blocks until a worker has checked it.
+  QString cfMeshProblem(bool wait = false) const;
   bool writeCfMeshFiles(bool overwrite);
   // The largest extent of the imported STLs, in metres; 0 if there are none
   double largestStlExtent() const;
@@ -362,6 +398,7 @@ private:
   void replaceStl(const QString &output, QString *error);
   void finishStlJob(Step step);
   void finishStlRepair(Step step, QString *error);
+  void finishFluidDomain(const FluidDomainResult &result);
   /** Writes an STL into constant/triSurface under its surface name, with its patches. */
   bool writeTriSurface(const QString &file, const QString &surface, const QVector<StlPatch> &patches, QString *error);
   bool replaceStlPatches(const QString &id, const QVector<StlPatch> &patches);
@@ -403,10 +440,24 @@ private:
   // The .vtm files of the feature edges being extracted, once each has been converted
   QStringList m_featureEdgeFiles;
   mutable QMap<QString, ClosureEntry> m_closureCache;
+  // The files workers are checking, and the STLs whose report waits for one
+  mutable QThreadPool m_closurePool;
+  mutable QSet<QString> m_closureChecks;
+  QStringList m_closureReportsDue;
   QString m_pendingStep;
   Job m_currentJob;
   QString m_stlJobId;
   QString m_shownMeshView = QStringLiteral("current");
+  // The extraction running, if any: its output directory, and what to do with its STL
+  QThread *m_fluidThread = nullptr;
+  std::unique_ptr<QTemporaryDir> m_fluidDirectory;
+  QVariantMap m_fluidSettings;
+  QString m_fluidProject;
+  // An STL to select once the view reports its bounds, which autosizes the domain
+  QString m_pendingSelection;
+  // The extracted fluid's location in mesh, to keep off the cell faces of the domain
+  // fitted to it
+  QVariantList m_pendingLocation;
 };
 
 #endif // !MESHWORKFLOW_H

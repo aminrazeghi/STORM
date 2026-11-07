@@ -1,7 +1,12 @@
 #include "StlFile.h"
 
+#include <QDateTime>
 #include <QFile>
+#include <QFileInfo>
+#include <QHash>
 #include <QMap>
+#include <QMutex>
+#include <QMutexLocker>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -56,12 +61,27 @@ QByteArray binaryFacets(const QByteArray &contents) {
 
 } // namespace
 
-QStringList stlBlockNames(const QString &path) {
-	QFile file(path);
-	if (!file.open(QIODevice::ReadOnly))
-		return {};
-	if (isBinary(file.readAll()))
-		return {kUnnamedStlPart};
+namespace {
+
+// The names read from each file as it was, as QML asks for them on every change and
+// a large file takes a while to read. Workers read STLs too, hence the lock.
+struct NamesEntry {
+	qint64 size = -1;
+	QDateTime modified;
+	QStringList names;
+};
+QMutex namesLock;
+QHash<QString, NamesEntry> namesCache;
+
+QStringList readBlockNames(QFile &file) {
+	// A binary file is told by its header and size, without reading it all
+	const QByteArray header = file.read(kBinaryHeader);
+	if (header.size() == kBinaryHeader) {
+		quint32 triangles = 0;
+		std::memcpy(&triangles, header.constData() + 80, sizeof(triangles));
+		if (file.size() == kBinaryHeader + qint64(triangles) * kBinaryTriangle)
+			return {kUnnamedStlPart};
+	}
 	file.seek(0);
 	QStringList names;
 	while (!file.atEnd()) {
@@ -69,6 +89,27 @@ QStringList stlBlockNames(const QString &path) {
 		if (isSolidLine(line))
 			names << solidName(line);
 	}
+	return names;
+}
+
+} // namespace
+
+QStringList stlBlockNames(const QString &path) {
+	const QFileInfo info(path);
+	const qint64 size = info.size();
+	const QDateTime modified = info.lastModified();
+	{
+		QMutexLocker lock(&namesLock);
+		const auto found = namesCache.constFind(path);
+		if (found != namesCache.constEnd() && found->size == size && found->modified == modified)
+			return found->names;
+	}
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly))
+		return {};
+	const QStringList names = readBlockNames(file);
+	QMutexLocker lock(&namesLock);
+	namesCache.insert(path, NamesEntry{size, modified, names});
 	return names;
 }
 

@@ -15,7 +15,7 @@ Item {
     readonly property string stlId: row >= 0 && row < actorModel.count ? actorModel.get(row).actorId : ""
     property bool stlVisible: true
     // Splitting and the repairs have their own sections in the Geometry tab:
-    // "split", "check", "clean", or "subset"
+    // "fluid-domain", "split", "check", "clean", or "subset"
     signal sectionRequested(string tool, string id)
 
     function openFor(index, button) {
@@ -52,6 +52,7 @@ Item {
         MenuItem { text: qsTr("Scale…"); onTriggered: editDialog.start("scale", root.stlId) }
         MenuItem { text: qsTr("Translate…"); onTriggered: editDialog.start("translate", root.stlId) }
         MenuItem { text: qsTr("Rotate…"); onTriggered: editDialog.start("rotate", root.stlId) }
+        MenuItem { text: qsTr("Extract Fluid Domain…"); onTriggered: root.sectionRequested("fluid-domain", root.stlId) }
         MenuItem { text: qsTr("Split by Angle…"); onTriggered: root.sectionRequested("split", root.stlId) }
         MenuItem { text: qsTr("Rename…"); onTriggered: editDialog.start("rename", root.stlId) }
         MenuItem { text: qsTr("Check…"); onTriggered: root.sectionRequested("check", root.stlId) }

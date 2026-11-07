@@ -43,6 +43,7 @@ option(RYUJIN_BUILD_TESTS "Build the tests" ON)
 
 
 add_subdirectory(third-party)
+include(cmake/Fluidx.cmake)
 
 if(RYUJIN_BUILD_TESTS)
     enable_testing()
@@ -101,6 +102,7 @@ qt_add_qml_module(appRyujin
         icons/tool-domain.svg
         icons/tool-cells.svg
         icons/tool-sides.svg
+        icons/tool-extract.svg
         icons/tool-split.svg
         icons/tool-subset.svg
         icons/tool-solver.svg
@@ -166,6 +168,9 @@ target_link_libraries(appRyujin
     PRIVATE ${VTK_LIBRARIES}
     PRIVATE pantor::inja
 )
+if(RYUJIN_HAS_FLUIDX)
+    target_link_libraries(appRyujin PRIVATE ryujin_fluidx)
+endif()
 
 vtk_module_autoinit(
     TARGETS appRyujin

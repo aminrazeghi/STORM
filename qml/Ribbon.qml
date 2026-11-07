@@ -70,6 +70,7 @@ FloatingPanel {
             "geometry": [
                 { id: "import-stl", label: qsTr("Import STL"), icon: icon("tool-import"), action: true, enabled: true },
                 { id: "surfaces", label: qsTr("Surfaces"), icon: icon("tool-list"), enabled: true },
+                { id: "fluid-domain", label: qsTr("Fluid Domain"), icon: icon("tool-extract"), enabled: true },
                 { id: "split", label: qsTr("Split by Angle"), icon: icon("tool-split"), enabled: true },
                 // Without a selection it shows where to make one
                 { id: "create-patch", label: qsTr("Create Patch"), icon: icon("tool-patch"), action: true, enabled: !MeshWorkflow.busy },
