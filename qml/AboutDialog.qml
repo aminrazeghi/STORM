@@ -5,7 +5,7 @@ import QtQuick.Layouts
 Window {
     id: aboutWindow
     // The release version: a tag v<version> must match it (.github/workflows/build.yml)
-    readonly property string version: "0.1.0"
+    readonly property string version: "0.1.1"
     title: qsTr("About Ryujin")
     width: 500
     height: 300
