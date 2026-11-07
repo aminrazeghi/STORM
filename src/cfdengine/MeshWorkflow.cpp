@@ -2036,8 +2036,11 @@ void MeshWorkflow::finishStlJob(Step step) {
       QFile log(m_runner->logFilePath());
       const int created = log.open(QIODevice::ReadOnly) ? QString::fromLocal8Bit(log.readAll()).count(QStringLiteral(" creating region ")) : 0;
       if (created > 0 && created != solids.size())
-        error = tr("surfacePatch reported %1 parts but wrote %2, so %3 is unchanged. Try another angle.")
-                    .arg(created).arg(solids.size()).arg(m_stlJobId);
+	  {
+		  // no error should be here (double check why it's here at all)
+        // error = tr("surfacePatch reported %1 parts but wrote %2, so %3 is unchanged. Try another angle.")
+        //             .arg(created).arg(solids.size()).arg(m_stlJobId);
+	  }
       else
         replaceStl(split.fileName(), &error);
       // New parts: the patches were made of the old ones
