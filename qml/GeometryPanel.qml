@@ -47,7 +47,7 @@ ColumnLayout {
         if (id && stlIds.indexOf(id) >= 0)
             splitStl = id
     }
-    onChosenChanged: followStl(chosen.kind === "patch" ? chosen.stl : chosen.id)
+    onChosenChanged: followStl(chosen.kind === "patch" || chosen.kind === "part" ? chosen.stl : chosen.id)
     onStlIdsChanged: {
         if (stlIds.indexOf(splitStl) < 0)
             splitStl = stlIds.length > 0 ? stlIds[0] : ""

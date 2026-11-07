@@ -390,6 +390,98 @@ TEST_F(CfMeshWorkflowTest, SizesAreSavedWithTheProjectAndOldFilesStillOpen) {
   EXPECT_EQ(reopened.caseModel().meshMethod, QString());
 }
 
+namespace {
+QStringList toolIds(const QVariantList &tools) {
+  QStringList ids;
+  for (const QVariant &tool : tools)
+    ids << tool.toMap()["id"].toString();
+  return ids;
+}
+} // namespace
+
+TEST_F(CfMeshWorkflowTest, MeshingMethodIsSavedAndOlderProjectsStartWithTheMethodOfTheirMesh) {
+  EXPECT_EQ(m_workflow.meshingMethod(), MeshingMethod::SnappyHexMesh);
+  int changes = 0;
+  QObject::connect(&m_workflow, &MeshWorkflow::meshingMethodChanged, [&] { ++changes; });
+  ASSERT_TRUE(m_workflow.setMeshingMethod("cfMesh"));
+  EXPECT_EQ(m_workflow.meshingMethodName(), QStringLiteral("cfMesh"));
+  EXPECT_GE(changes, 1);
+  ASSERT_TRUE(m_project.saveProject());
+
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(m_project.filePath()));
+  EXPECT_EQ(reopened.caseModel().meshingMethod, MeshingMethod::CfMesh);
+
+  // Before the method was saved, the mesh's maker stands for it
+  EXPECT_EQ(CaseModel::fromJson(QJsonObject{{"meshMethod", "cfMesh"}}).meshingMethod, MeshingMethod::CfMesh);
+  EXPECT_EQ(CaseModel::fromJson(QJsonObject{{"meshMethod", "blockMesh"}}).meshingMethod, MeshingMethod::SnappyHexMesh);
+  EXPECT_EQ(CaseModel::fromJson(QJsonObject{}).meshingMethod, MeshingMethod::SnappyHexMesh);
+  EXPECT_EQ(CaseModel::fromJson(QJsonObject{{"meshingMethod", "netgen"}}).meshingMethod, MeshingMethod::SnappyHexMesh);
+
+  EXPECT_FALSE(m_workflow.setMeshingMethod("netgen"));
+  EXPECT_FALSE(m_workflow.setMeshingMethod(""));
+  EXPECT_EQ(m_workflow.meshingMethod(), MeshingMethod::CfMesh);
+}
+
+TEST_F(CfMeshWorkflowTest, EachMethodHasItsOwnToolsAndNoProjectHasNone) {
+  EXPECT_EQ(toolIds(m_workflow.meshingTools()),
+            (QStringList{"background", "surface", "features", "location", "box", "layers", "patches", "run", "quality"}));
+  ASSERT_TRUE(m_workflow.setMeshingMethod("cfMesh"));
+  EXPECT_EQ(toolIds(m_workflow.meshingTools()),
+            (QStringList{"cf-mesh", "cf-refine", "cf-layers", "cf-anisotropic", "cf-cells", "cf-patches", "cf-surfaces",
+                         "cf-improve", "quality"}));
+
+  ProjectManager none;
+  FoamJobRunner runner;
+  MeshWorkflow workflow(&none, &runner);
+  EXPECT_EQ(workflow.meshingMethod(), MeshingMethod::None);
+  EXPECT_TRUE(workflow.meshingTools().isEmpty());
+  EXPECT_FALSE(workflow.meshingBlockedReason().isEmpty());
+  EXPECT_FALSE(workflow.setMeshingMethod("cfMesh"));
+}
+
+TEST_F(CfMeshWorkflowTest, GenerateUsesTheMethodAndSwitchingKeepsTheMeshAndSettings) {
+  addStl(threePatchBox());
+  m_workflow.setCfMeshField("maxCellSize", 0.2);
+  ASSERT_TRUE(m_workflow.setMeshingMethod("cfMesh"));
+  EXPECT_EQ(m_workflow.meshingBlockedReason(), QString());
+  m_workflow.generateWithMethod();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran(), QStringList{"cartesianMesh"});
+  EXPECT_EQ(m_workflow.meshMethod(), QStringLiteral("cfMesh"));
+
+  // Only leaving the method that made the mesh asks first
+  EXPECT_EQ(m_workflow.methodSwitchWarning("cfMesh"), QString());
+  EXPECT_TRUE(m_workflow.methodSwitchWarning("snappyHexMesh").contains("cfMesh"));
+  ASSERT_TRUE(m_workflow.setMeshingMethod("snappyHexMesh"));
+  EXPECT_TRUE(m_workflow.hasMesh());
+  EXPECT_DOUBLE_EQ(m_project.caseModel().cfMesh.maxCellSize, 0.2);
+  // Going back to the method that made it needs no warning
+  EXPECT_EQ(m_workflow.methodSwitchWarning("cfMesh"), QString());
+  EXPECT_EQ(m_workflow.meshingBlockedReason(), m_workflow.snappyBlockedReason());
+}
+
+TEST_F(CfMeshWorkflowTest, CfMeshCannotBeChosenOrRunWhereItIsMissing) {
+  addStl(threePatchBox());
+  ASSERT_TRUE(m_workflow.setMeshingMethod("cfMesh"));
+  m_workflow.setCfMeshAvailable(false);
+  const QVariantMap cfMesh = m_workflow.meshingMethods().at(1).toMap();
+  EXPECT_EQ(cfMesh["id"].toString(), QStringLiteral("cfMesh"));
+  EXPECT_FALSE(cfMesh["available"].toBool());
+  EXPECT_FALSE(cfMesh["why"].toString().isEmpty());
+
+  // A project set to it keeps it, and says why it cannot generate
+  EXPECT_EQ(m_workflow.meshingMethod(), MeshingMethod::CfMesh);
+  EXPECT_TRUE(m_workflow.meshingBlockedReason().contains("no cfMesh"));
+  m_workflow.generateWithMethod();
+  EXPECT_FALSE(m_workflow.isBusy());
+  EXPECT_EQ(m_errors.size(), 1);
+
+  ASSERT_TRUE(m_workflow.setMeshingMethod("snappyHexMesh"));
+  EXPECT_FALSE(m_workflow.setMeshingMethod("cfMesh"));
+}
+
 TEST_F(CfMeshWorkflowTest, EditedMeshDictIsKeptUntilOverwriteIsConfirmed) {
   addStl(threePatchBox());
   m_workflow.generateCfMesh();

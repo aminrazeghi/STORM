@@ -11,6 +11,7 @@ set(APP_QML_SOURCES
     qml/TitleBarButton.qml
     qml/Ribbon.qml
     qml/RibbonTool.qml
+    qml/MeshMethodButton.qml
     qml/RibbonSearch.qml
     qml/ProjectTree.qml
     qml/TreeHeader.qml

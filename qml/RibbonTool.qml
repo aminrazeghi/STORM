@@ -10,7 +10,8 @@ ToolButton {
     required property url iconSource
     property bool active: false
 
-    implicitWidth: 76
+    // Wider for a long label, which would otherwise run into the next tool
+    implicitWidth: Math.max(76, labelText.implicitWidth + 12)
     implicitHeight: 58
     padding: 0
     opacity: enabled ? 1 : 0.4
@@ -24,6 +25,7 @@ ToolButton {
             color: root.active ? Style.accentText : Style.highlightColor
         }
         Text {
+            id: labelText
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.label
             color: Style.white

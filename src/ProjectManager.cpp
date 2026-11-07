@@ -259,6 +259,11 @@ void ProjectManager::setMeshMethod(const QString &method) {
     markModified();
 }
 
+void ProjectManager::setMeshingMethod(MeshingMethod method) {
+    m_case.meshingMethod = method;
+    markModified();
+}
+
 void ProjectManager::recordGeneratedFile(const QString &relativePath, const QString &hash) {
     m_case.generatedFiles[relativePath] = hash;
     markModified();

@@ -321,6 +321,15 @@ struct StlPatch {
 	QString foamType() const;
 };
 
+/** The way the Meshing tab makes a mesh, which decides the tools it shows. None is
+ *  for no project; a project always has one of the others. */
+enum class MeshingMethod { None, SnappyHexMesh, CfMesh };
+
+/** "snappyHexMesh", "cfMesh", or "" for None, as saved in the .foam file. */
+QString meshingMethodId(MeshingMethod method);
+/** None for anything it does not know. */
+MeshingMethod meshingMethodFromId(const QString &id);
+
 /**
  * CaseModel — typed simulation settings saved in the .foam project file.
  * Later phases add the mesh, physics, and boundary settings here.
@@ -336,6 +345,9 @@ struct CaseModel {
 	CfMeshSettings cfMesh;
 	// How the mesh in the case was last generated: "blockMesh", "snappyHexMesh", or "cfMesh"
 	QString meshMethod;
+	// The method the Meshing tab is set to, whatever made the mesh in the case. A
+	// project from before it was saved starts with the one that made its mesh.
+	MeshingMethod meshingMethod = MeshingMethod::SnappyHexMesh;
 	// Hash of each file Ryujin generated, by path relative to the case
 	QMap<QString, QString> generatedFiles;
 	// Imported STL files, relative to the .foam file

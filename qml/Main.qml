@@ -67,15 +67,41 @@ ApplicationWindow {
     }
 
     // Each tab comes back to the section last shown in it
-    property var lastTools: ({ "geometry": "surfaces", "hexmesh": "domain", "mesh": "surface", "cfmesh": "cf-mesh",
-                               "physics": "solver", "boundaries": "fields", "numerics": "algorithm", "run": "steps" })
+    property var lastTools: ({ "geometry": "surfaces", "mesh": "", "physics": "solver", "boundaries": "fields",
+                               "numerics": "algorithm", "run": "steps" })
     function showTool(tab, tool) {
-        lastTools[tab] = tool
+        lastTools[tab] = tab === "mesh" ? meshTool(tool) : tool
         propertiesPanel.currentTab = tab
-        propertiesPanel.currentTool = tool
+        propertiesPanel.currentTool = lastTools[tab]
     }
     function showTab(tab) {
         showTool(tab, tab === "mesh" && meshImported ? "import" : lastTools[tab])
+    }
+    // A Meshing section the method in use has: the shared ones, or the method's own;
+    // another method's goes to this one's first
+    function meshTool(tool) {
+        const tools = MeshWorkflow.meshingTools
+        const own = tools.find(function(entry) { return entry.id === tool })
+        if (tool === "import" || tool === "quality" || (own && own.enabled))
+            return tool
+        const first = tools.find(function(entry) { return entry.enabled && entry.id !== "quality" })
+        return first ? first.id : meshImported ? "import" : "quality"
+    }
+    // Asks first when the mesh in the case came from the other method
+    property string pendingMethod: ""
+    function chooseMethod(method) {
+        const warning = MeshWorkflow.methodSwitchWarning(method)
+        if (warning !== "") {
+            pendingMethod = method
+            methodSwitchDialog.message = warning
+            methodSwitchDialog.open()
+        } else {
+            switchMethod(method)
+        }
+    }
+    function switchMethod(method) {
+        if (MeshWorkflow.setMeshingMethod(method))
+            showTool("mesh", propertiesPanel.currentTab === "mesh" ? propertiesPanel.currentTool : lastTools["mesh"])
     }
     // The Geometry tab's sections that act on one STL, which follows what is chosen
     readonly property var stlTools: ["fluid-domain", "split", "check", "clean", "subset"]
@@ -93,12 +119,10 @@ ApplicationWindow {
             else
                 showTool("geometry", "surfaces")
             break
-        case "generate-block": MeshWorkflow.generateMesh(); break
-        case "generate-snappy": MeshWorkflow.generateSnappyMesh(); break
-        case "generate-cfmesh": MeshWorkflow.generateCfMesh(); break
+        case "generate": MeshWorkflow.generateWithMethod(); break
         case "check-mesh":
             MeshWorkflow.checkMesh()
-            showTool(propertiesPanel.currentTab === "geometry" ? "mesh" : propertiesPanel.currentTab, "quality")
+            showTool("mesh", "quality")
             break
         case "delete-mesh": propertiesPanel.requestDeleteMesh(); break
         }
@@ -106,22 +130,13 @@ ApplicationWindow {
     function chooseItem(item) {
         chosenItem = item
         switch (item.kind) {
-        case "geometry": case "stl": case "patch":
+        case "geometry": case "stl": case "patch": case "part":
             // A section acting on one STL stays open, to act on what was chosen
             if (propertiesPanel.currentTab !== "geometry" || stlTools.indexOf(propertiesPanel.currentTool) < 0)
                 showTool("geometry", "surfaces")
             break
-        case "domain":
-            if (!meshImported)
-                showTool("hexmesh", "domain")
-            break
-        case "side":
-            if (!meshImported)
-                showTool("hexmesh", "sides")
-            break
         case "mesh":
-            showTool(propertiesPanel.currentTab === "hexmesh" || propertiesPanel.currentTab === "cfmesh"
-                     ? propertiesPanel.currentTab : "mesh", "quality")
+            showTool("mesh", "quality")
             break
         }
     }
@@ -131,7 +146,7 @@ ApplicationWindow {
         if (meshImported && propertiesPanel.currentTab !== "geometry")
             showTool("mesh", "import")
         else if (!meshImported && propertiesPanel.currentTool === "import")
-            lastTools["mesh"] = "surface"
+            lastTools["mesh"] = ""
     }
 
     // A panel's edge goes no further than this leaves room for the view
@@ -193,6 +208,7 @@ ApplicationWindow {
             onTabSelected: function(tab) { mainWindow.showTab(tab) }
             onToolSelected: function(tab, tool) { mainWindow.showTool(tab, tool) }
             onActionTriggered: function(action) { mainWindow.runAction(action) }
+            onMethodChosen: function(method) { mainWindow.chooseMethod(method) }
         }
 
         ProjectTree {
@@ -333,6 +349,13 @@ ApplicationWindow {
         onClosed: mainWindow.showPendingClosureNotice()
     }
 
+    ConfirmDialog {
+        id: methodSwitchDialog
+        title: qsTr("Switch the meshing method?")
+        confirmText: qsTr("Switch")
+        onAccepted: mainWindow.switchMethod(mainWindow.pendingMethod)
+    }
+
     OverwriteDialog {
         id: overwriteDialog
         onAccepted: MeshWorkflow.confirmOverwrite()
@@ -362,13 +385,15 @@ ApplicationWindow {
                 else
                     mainWindow.showTool("geometry", "surfaces")
             })
+            propertiesPanel.hiddenByMesh = []
+            propertiesPanel.hideOnArrival = []
             workspaceArea.vtkViewport.clearActors()
             mainWindow.showPatchGroups()
             for (const path of ProjectManager.geometryFiles())
                 workspaceArea.vtkViewport.showProjectStl(path)
             workspaceArea.vtkViewport.setGeometryVisible(true)
             workspaceArea.vtkViewport.setMeshStyle("transparent")
-            mainWindow.hideGeometryWithMesh = MeshWorkflow.hasSnappyMesh
+            mainWindow.hideGeometryWithMesh = MeshWorkflow.hasMesh
         }
     }
 
@@ -387,7 +412,7 @@ ApplicationWindow {
         function onSolverChanged() {
             Qt.callLater(function() {
                 const tab = propertiesPanel.currentTab
-                if (tab === "geometry" || tab === "hexmesh" || tab === "mesh" || tab === "cfmesh")
+                if (tab === "geometry" || tab === "mesh")
                     return
                 const tool = (ribbon.tools[tab] || []).find(function(entry) { return entry.id === propertiesPanel.currentTool })
                 if (!PhysicsSetup.hasSolver || (tool && !tool.enabled))
@@ -401,10 +426,6 @@ ApplicationWindow {
         function onOpenFoamPathValidationFailed(error) {
             errorDialog.text = error;
             errorDialog.open();
-        }
-        function onActiveOpenFoamPathChanged() {
-            if (propertiesPanel.currentTab === "cfmesh" && !ConfigManager.cfMeshAvailable)
-                mainWindow.showTool("geometry", "surfaces")
         }
     }
 
@@ -423,7 +444,7 @@ ApplicationWindow {
                 workspaceArea.vtkViewport.clearPartSelection()
                 return
             }
-            if (workspaceArea.vtkViewport.selectedParts.length === 0 && mainWindow.chosenItem.kind === "patch")
+            if (workspaceArea.vtkViewport.selectedParts.length === 0 && (mainWindow.chosenItem.kind === "patch" || mainWindow.chosenItem.kind === "part"))
                 mainWindow.chosenItem = ({})
         }
         function onActorBoundsChanged(bounds) {
@@ -447,7 +468,10 @@ ApplicationWindow {
         function onMeshLoaded(mesh) {
             mainWindow.meshInfo = mesh
             if (mainWindow.hideGeometryWithMesh) {
-                workspaceArea.vtkViewport.setGeometryVisible(false)
+                // Unticked in the tree, so its boxes say what is shown
+                propertiesPanel.hideStlsForMesh(ProjectManager.geometryFiles().map(function(path) {
+                    return path.split("/").pop().replace(/\.[^.]*$/, "")
+                }))
                 workspaceArea.vtkViewport.setMeshStyle("shaded")
             }
             mainWindow.hideGeometryWithMesh = false
@@ -459,6 +483,7 @@ ApplicationWindow {
             mainWindow.meshInfo = null
             // Nothing else shows what the settings apply to
             workspaceArea.vtkViewport.setGeometryVisible(true)
+            propertiesPanel.showStlsHiddenByMesh()
         }
         function onMeshLoadFailed(message) {
             mainWindow.meshInfo = null
@@ -493,11 +518,16 @@ ApplicationWindow {
         function onFeatureEdgesReady(caseDirectory, vtmFiles) {
             workspaceArea.vtkViewport.showFeatureEdges(caseDirectory, vtmFiles)
         }
-        // A finished check shows its report, from any mesh tab
+        // A finished check shows its report, from any Meshing section
         function onCheckReportChanged() {
-            const tab = propertiesPanel.currentTab
-            if (MeshWorkflow.checkReport.complete === true && (tab === "hexmesh" || tab === "mesh" || tab === "cfmesh"))
-                mainWindow.showTool(tab, "quality")
+            if (MeshWorkflow.checkReport.complete === true && propertiesPanel.currentTab === "mesh")
+                mainWindow.showTool("mesh", "quality")
+        }
+        // Another method's sections go; an imported mesh's arrival or removal changes
+        // which can open
+        function onMeshingMethodChanged() {
+            if (propertiesPanel.currentTab === "mesh" && mainWindow.meshTool(propertiesPanel.currentTool) !== propertiesPanel.currentTool)
+                mainWindow.showTool("mesh", propertiesPanel.currentTool)
         }
         function onStlPatchesChanged() {
             mainWindow.showPatchGroups()
@@ -520,7 +550,8 @@ ApplicationWindow {
             workspaceArea.vtkViewport.showProjectStl(path)
             mainWindow.chosenItem = { kind: "stl", id: newId }
         }
-        function onSnappyFinished() {
+        // Any new mesh stands in for the geometry, solid
+        function onMeshGenerated() {
             mainWindow.hideGeometryWithMesh = true
         }
         function onMeshCleared() {

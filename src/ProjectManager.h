@@ -40,6 +40,7 @@ public:
     void setSnappy(const SnappySettings &settings);
     void setCfMesh(const CfMeshSettings &settings);
     void setMeshMethod(const QString &method);
+    void setMeshingMethod(MeshingMethod method);
     // The patches of an STL, by its base name. An empty list removes them.
     void setStlPatches(const QString &id, const QVector<StlPatch> &patches);
     // The case's regions and their physics settings; there is always at least one

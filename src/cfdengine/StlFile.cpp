@@ -297,3 +297,51 @@ bool removeEmptyStlSolids(const QString &path, QString *error) {
 	}
 	return true;
 }
+
+bool renameStlSolid(const QString &path, const QString &from, const QString &to, QString *error) {
+	QFile input(path);
+	if (!input.open(QIODevice::ReadOnly)) {
+		*error = QStringLiteral("Cannot read %1.").arg(path);
+		return false;
+	}
+	const QByteArray contents = input.readAll();
+	input.close();
+	if (isBinary(contents)) {
+		*error = QStringLiteral("A binary STL has one part, with no name to change.");
+		return false;
+	}
+
+	QByteArray output;
+	bool renamed = false;
+	QByteArrayList lines = contents.split('\n');
+	// split leaves an empty last item for a file ending in a newline
+	if (!lines.isEmpty() && lines.last().isEmpty())
+		lines.removeLast();
+	// The endsolid that closes a renamed block, whatever name it repeats
+	bool inside = false;
+	for (const QByteArray &line : lines) {
+		const QByteArray trimmed = line.trimmed();
+		if (isSolidLine(trimmed) && solidName(trimmed) == from) {
+			output += line.left(line.indexOf("solid")) + "solid " + to.toUtf8() + '\n';
+			renamed = inside = true;
+		} else if (inside && trimmed.startsWith("endsolid")) {
+			output += line.left(line.indexOf("endsolid")) + "endsolid " + to.toUtf8() + '\n';
+			inside = false;
+		} else {
+			output += line + '\n';
+		}
+	}
+	if (!renamed) {
+		*error = QStringLiteral("%1 has no part named %2.").arg(QFileInfo(path).fileName(), from);
+		return false;
+	}
+	QSaveFile file(path);
+	if (!file.open(QIODevice::WriteOnly) || file.write(output) != output.size() || !file.commit()) {
+		*error = QStringLiteral("Cannot write %1.").arg(path);
+		return false;
+	}
+	// A name of the same length may leave the size and time as they were
+	QMutexLocker lock(&namesLock);
+	namesCache.remove(path);
+	return true;
+}

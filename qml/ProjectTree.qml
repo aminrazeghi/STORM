@@ -14,7 +14,7 @@ FloatingPanel {
     property var meshInfo: null
     // {patch name: type}, for the mesh's patches
     property var patchTypes: ({})
-    // { kind: "stl" | "patch" | "domain" | "side" | "mesh", ... } of what was chosen
+    // { kind: "stl" | "patch" | "part" | "mesh", ... } of what was chosen
     property var chosen: ({})
     signal itemChosen(var item)
     signal importRequested()
@@ -26,12 +26,10 @@ FloatingPanel {
     function setStlVisible(id, visible) { stlMenu.setVisibleById(id, visible) }
 
     property bool geometryOpen: true
-    property bool domainOpen: false
     property bool meshOpen: true
     // Which of the shown mesh's patches are hidden
     property var hiddenPatches: ({})
     onMeshInfoChanged: hiddenPatches = ({})
-    readonly property var domain: MeshWorkflow.domain
 
     StlMenu {
         id: stlMenu
@@ -152,50 +150,9 @@ FloatingPanel {
                                 viewport: root.viewport
                                 chosen: root.chosen
                                 onChosenPatch: function(patch) { root.itemChosen({ kind: "patch", stl: patch.stl, name: patch.name }) }
+                                onChosenPart: function(part) { root.itemChosen({ kind: "part", stl: stlEntry.model.actorId, name: part }) }
                                 onMenuRequested: function(patch, button) { patchMenu.openFor(patch, button) }
                             }
-                        }
-                    }
-                }
-
-                TreeHeader {
-                    Layout.fillWidth: true
-                    label: qsTr("Background Mesh")
-                    summary: {
-                        const d = root.domain
-                        return d.min === undefined ? qsTr("No domain yet")
-                                                   : qsTr("%1 × %2 × %3 cells").arg(d.cells[0]).arg(d.cells[1]).arg(d.cells[2])
-                    }
-                    iconSource: "../icons/tool-domain.svg"
-                    expanded: root.domainOpen
-                    expandable: root.domain.min !== undefined
-                    selected: root.chosen.kind === "domain"
-                    onToggled: root.domainOpen = !root.domainOpen
-                    onTapped: root.itemChosen({ kind: "domain" })
-                }
-                Column {
-                    Layout.fillWidth: true
-                    visible: root.domainOpen && root.domain.patches !== undefined
-                    Repeater {
-                        model: {
-                            // Sides with one name are one patch
-                            const seen = []
-                            for (const name of root.domain.patches || []) {
-                                if (seen.indexOf(name) < 0)
-                                    seen.push(name)
-                            }
-                            return seen
-                        }
-                        PatchTableRow {
-                            required property string modelData
-                            width: parent.width
-                            indent: 10
-                            badge: "BOX"
-                            swatch: Style.patchColor(MeshWorkflow.stlPatchType(modelData))
-                            name: modelData
-                            active: root.chosen.kind === "side" && root.chosen.name === modelData
-                            onTapped: root.itemChosen({ kind: "side", name: modelData })
-                            onRenamed: function(newName) { MeshWorkflow.renameBlockPatch(modelData, newName) }
                         }
                     }
                 }
@@ -224,7 +181,9 @@ FloatingPanel {
                             indent: 10
                             badge: "FOAM"
                             swatch: Style.patchColor(root.patchTypes[modelData.name])
-                            editable: false
+                            // In the case's mesh only: generating again brings back the names it is made with
+                            editable: !MeshWorkflow.busy
+                            onRenamed: function(newName) { MeshWorkflow.renameMeshPatch(meshRow.modelData.name, newName) }
                             name: modelData.name
                             onTapped: root.itemChosen({ kind: "mesh" })
 

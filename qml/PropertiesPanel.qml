@@ -21,10 +21,9 @@ FloatingPanel {
     readonly property alias showLocationArrows: meshPanel.showLocationArrows
     function requestDeleteMesh() { meshPanel.requestDelete() }
 
-    // The three mesh tabs share one panel, as the mesh they make is the same one
-    readonly property bool showsMesh: currentTab === "mesh" || currentTab === "hexmesh" || currentTab === "cfmesh"
-    // Only the block's tabs draw the block: cfMesh has none
-    readonly property bool showsBlock: currentTab === "mesh" || currentTab === "hexmesh"
+    readonly property bool showsMesh: currentTab === "mesh"
+    // Only snappyHexMesh has the block: cfMesh's cells fill the surfaces' bounds
+    readonly property bool showsBlock: showsMesh && MeshWorkflow.meshingMethod === "snappyHexMesh"
 
     readonly property var toolTitles: ({
         "surfaces": qsTr("Geometry"),
@@ -33,8 +32,7 @@ FloatingPanel {
         "check": qsTr("Check STL"),
         "clean": qsTr("Clean STL"),
         "subset": qsTr("Subset STL"),
-        "domain": qsTr("Box Domain"),
-        "sides": qsTr("Domain Patches"),
+        "background": qsTr("Background Mesh"),
         "quality": qsTr("Mesh Quality"),
         "surface": qsTr("Surface Refinement"),
         "features": qsTr("Feature Edges"),
@@ -79,6 +77,47 @@ FloatingPanel {
             root.vtkViewport.renameActor(id, newId)
     }
 
+    // STLs a mesh hid by unticking them, ticked again when the geometry is wanted back;
+    // and those it hid before the view had read them
+    property var hiddenByMesh: []
+    property var hideOnArrival: []
+    function rowOfStl(id) {
+        for (var i = 0; i < actorModel.count; i++) {
+            if (actorModel.get(i).actorId === id)
+                return i
+        }
+        return -1
+    }
+    function setStlShown(row, shown) {
+        actorModel.setProperty(row, "visible", shown)
+        if (root.vtkViewport)
+            root.vtkViewport.setActorVisible(actorModel.get(row).actorId, shown)
+    }
+    function hideStlsForMesh(ids) {
+        const hidden = hiddenByMesh.slice()
+        const later = []
+        for (const id of ids) {
+            const row = rowOfStl(id)
+            if (row < 0) {
+                later.push(id)
+            } else if (actorModel.get(row).visible) {
+                setStlShown(row, false)
+                hidden.push(id)
+            }
+        }
+        hiddenByMesh = hidden
+        hideOnArrival = later
+    }
+    function showStlsHiddenByMesh() {
+        for (const id of hiddenByMesh) {
+            const row = rowOfStl(id)
+            if (row >= 0)
+                setStlShown(row, true)
+        }
+        hiddenByMesh = []
+        hideOnArrival = []
+    }
+
     function updateActorList(ids) {
         var vis = {}
         var opacities = {}
@@ -87,12 +126,20 @@ FloatingPanel {
             opacities[actorModel.get(i).actorId] = actorModel.get(i).actorOpacity
         }
         actorModel.clear()
-        for (var j = 0; j < ids.length; j++)
+        for (var j = 0; j < ids.length; j++) {
+            const later = !vis.hasOwnProperty(ids[j]) && hideOnArrival.indexOf(ids[j]) >= 0
             actorModel.append({
                 actorId: ids[j],
-                visible: vis.hasOwnProperty(ids[j]) ? vis[ids[j]] : true,
+                visible: later ? false : vis.hasOwnProperty(ids[j]) ? vis[ids[j]] : true,
                 actorOpacity: opacities.hasOwnProperty(ids[j]) ? opacities[ids[j]] : 1
             })
+            if (later) {
+                if (root.vtkViewport)
+                    root.vtkViewport.setActorVisible(ids[j], false)
+                hideOnArrival = hideOnArrival.filter(function(id) { return id !== ids[j] })
+                hiddenByMesh = hiddenByMesh.concat([ids[j]])
+            }
+        }
     }
 
     // Not in onCurrentTabChanged, which runs before this has followed the tab
@@ -112,6 +159,7 @@ FloatingPanel {
         // cfMesh patch needs them shown too
         if (showsGeometry || picking) {
             root.vtkViewport.setGeometryVisible(true)
+            root.showStlsHiddenByMesh()
             // A solid mesh's outer patches would cover them
             if (root.vtkViewport.meshStyle === "solid" || root.vtkViewport.meshStyle === "shaded")
                 root.vtkViewport.setMeshStyle("transparent")
@@ -188,7 +236,6 @@ FloatingPanel {
             onRenameStlRequested: function(id, newId) { root.renameStl(id, newId) }
             vtkViewport: root.vtkViewport
             active: root.showsMesh
-            section: root.currentTab === "hexmesh" ? "hexmesh" : root.currentTab === "cfmesh" ? "cfmesh" : "mesh"
             tool: root.currentTool
         }
     }

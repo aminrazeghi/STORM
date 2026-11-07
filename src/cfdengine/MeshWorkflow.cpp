@@ -223,6 +223,14 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   connect(this, &MeshWorkflow::stlChanged, this, &MeshWorkflow::cfMeshChanged);
   connect(this, &MeshWorkflow::stlPatchesChanged, this, &MeshWorkflow::cfMeshChanged);
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::cfMeshChanged);
+  // An imported mesh turns off each method's tools
+  connect(this, &MeshWorkflow::availabilityChanged, this, &MeshWorkflow::meshingMethodChanged);
+  connect(this, &MeshWorkflow::meshingMethodChanged, this, &MeshWorkflow::meshingBlockedReasonChanged);
+  connect(this, &MeshWorkflow::stlChanged, this, &MeshWorkflow::stlPartsChanged);
+  connect(this, &MeshWorkflow::stlEdited, this, &MeshWorkflow::stlPartsChanged);
+  connect(this, &MeshWorkflow::stlPatchesChanged, this, &MeshWorkflow::stlPartsChanged);
+  connect(this, &MeshWorkflow::snappyChanged, this, &MeshWorkflow::meshingBlockedReasonChanged);
+  connect(this, &MeshWorkflow::cfMeshChanged, this, &MeshWorkflow::meshingBlockedReasonChanged);
 }
 
 MeshWorkflow::~MeshWorkflow() {
@@ -648,6 +656,112 @@ bool MeshWorkflow::createStlPatch(const QString &id, const QString &name, const 
   return replaceStlPatches(id, patches);
 }
 
+QVariantMap MeshWorkflow::stlParts() const {
+  QVariantMap parts;
+  // stlBlockNames keeps what it read while a file is unchanged
+  for (const QString &file : m_project->geometryFiles())
+    parts.insert(QFileInfo(file).completeBaseName(), stlPartNames(file));
+  return parts;
+}
+
+bool MeshWorkflow::renameStlPart(const QString &id, const QString &part, const QString &newName) {
+  if (isBusy() || !m_project->hasCase())
+    return false;
+  if (part == newName)
+    return true;
+  static const QRegularExpression valid(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+  if (!valid.match(newName).hasMatch()) {
+    emit errorOccurred(tr("\"%1\" cannot name a part: use letters, digits, and _, starting with a letter or _.").arg(newName));
+    return false;
+  }
+  const QString file = stlFile(id);
+  if (file.isEmpty())
+    return false;
+  if (stlPartNames(file).contains(newName)) {
+    emit errorOccurred(tr("%1 already has a part named %2.").arg(id, newName));
+    return false;
+  }
+  QString error;
+  if (!renameStlSolid(file, part, newName, &error)) {
+    emit errorOccurred(error);
+    return false;
+  }
+  // Its patches name parts, and a part renamed stays in its patch
+  QVector<StlPatch> patches = m_project->caseModel().stlPatches.value(id);
+  bool inPatch = false;
+  for (StlPatch &patch : patches) {
+    for (QString &name : patch.parts) {
+      if (name == part) {
+        name = newName;
+        inPatch = true;
+      }
+    }
+  }
+  if (inPatch)
+    replaceStlPatches(id, patches);
+  Logger::info(QStringLiteral("Part %1 of %2 renamed to %3").arg(part, id, newName));
+  emit stlEdited(file);
+  emit cfMeshChanged();
+  return true;
+}
+
+bool MeshWorkflow::renameMeshPatch(const QString &name, const QString &newName) {
+  if (isBusy() || !m_project->hasCase() || !hasMesh())
+    return false;
+  if (name == newName)
+    return true;
+  static const QRegularExpression valid(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+  if (!valid.match(newName).hasMatch()) {
+    emit errorOccurred(tr("\"%1\" cannot name a patch: use letters, digits, and _, starting with a letter or _.").arg(newName));
+    return false;
+  }
+  const QString caseDirectory = m_project->caseDirectory();
+  const QMap<QString, qint64> existing = meshPatches(caseDirectory);
+  if (!existing.contains(name))
+    return false;
+  if (existing.contains(newName)) {
+    emit errorOccurred(tr("The mesh already has a patch named %1.").arg(newName));
+    return false;
+  }
+  // A patch's name is the word before its dictionary
+  const QRegularExpression entry(QStringLiteral("^(\\s*)") + QRegularExpression::escape(name) + QStringLiteral("(\\s*\\{)"),
+                                 QRegularExpression::MultilineOption);
+  QMap<QString, QString> rewritten;
+  for (const QString &directory : meshDirectories(caseDirectory)) {
+    const QString relative = directory + QStringLiteral("/boundary");
+    const QString path = QDir(caseDirectory).filePath(relative);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+      emit errorOccurred(tr("Cannot read %1.").arg(path));
+      return false;
+    }
+    QString text = QString::fromLatin1(file.readAll());
+    int count = 0;
+    for (auto it = entry.globalMatch(text); it.hasNext(); it.next())
+      ++count;
+    // A processor's file may lack a patch with no faces there; more than one is not a boundary file
+    if (count > 1) {
+      emit errorOccurred(tr("%1 names %2 more than once, so it was left alone.").arg(path, name));
+      return false;
+    }
+    if (count == 1)
+      rewritten.insert(relative, text.replace(entry, QStringLiteral("\\1") + newName + QStringLiteral("\\2")));
+  }
+  if (rewritten.isEmpty())
+    return false;
+  // Read all first, so a file that cannot be read leaves every one as it was
+  for (auto it = rewritten.cbegin(); it != rewritten.cend(); ++it) {
+    QString error;
+    if (!writeCaseFile(caseDirectory, it.key(), it.value().toLatin1(), &error)) {
+      emit errorOccurred(error);
+      return false;
+    }
+  }
+  Logger::info(QStringLiteral("Mesh patch %1 renamed to %2").arg(name, newName));
+  announceMesh(kViewCurrent);
+  return true;
+}
+
 bool MeshWorkflow::renameStlPatch(const QString &id, const QString &name, const QString &newName) {
   if (isBusy() || !m_project->hasCase())
     return false;
@@ -844,6 +958,134 @@ void MeshWorkflow::movePatchSettings(const QString &from, const QString &to) {
     return;
   settings.patchMesh[to] = settings.patchMesh.take(from);
   setSnappySettings(settings);
+}
+
+MeshingMethod MeshWorkflow::meshingMethod() const {
+  return m_project->hasCase() ? m_project->caseModel().meshingMethod : MeshingMethod::None;
+}
+
+QVariantList MeshWorkflow::meshingMethods() const {
+  const auto entry = [](MeshingMethod method, const QString &label, bool available, const QString &why) {
+    return QVariantMap{{QStringLiteral("id"), meshingMethodId(method)},
+                       {QStringLiteral("label"), label},
+                       {QStringLiteral("available"), available},
+                       {QStringLiteral("why"), available ? QString() : why}};
+  };
+  return {entry(MeshingMethod::SnappyHexMesh, QStringLiteral("snappyHexMesh"), true, {}),
+          entry(MeshingMethod::CfMesh, QStringLiteral("cfMesh"), m_cfMeshAvailable,
+                tr("The OpenFOAM in use has no cfMesh. Choose one that has it in Preferences."))};
+}
+
+QVariantList MeshWorkflow::meshingTools() const {
+  struct Tool {
+    const char *id;
+    QString label;
+    const char *icon;
+  };
+  QVector<Tool> tools;
+  switch (meshingMethod()) {
+  case MeshingMethod::SnappyHexMesh:
+    tools = {{"background", tr("Background Mesh"), "tool-domain"},
+             {"surface", tr("Surface"), "tool-surface"},
+             {"features", tr("Features"), "tool-features"},
+             {"location", tr("Location"), "tool-location"},
+             {"box", tr("Refine Box"), "tool-box"},
+             {"layers", tr("Layers"), "patch-layers"},
+             {"patches", tr("Patches"), "patch-refinement"},
+             {"run", tr("Processes"), "tool-run"}};
+    break;
+  case MeshingMethod::CfMesh:
+    tools = {{"cf-mesh", tr("Mesh"), "tool-domain"},
+             {"cf-refine", tr("Refinement"), "patch-refinement"},
+             {"cf-layers", tr("Boundary Layers"), "patch-layers"},
+             {"cf-anisotropic", tr("Anisotropic"), "tool-box"},
+             {"cf-cells", tr("Cell Retention"), "tool-cells"},
+             {"cf-patches", tr("Patches"), "tool-sides"},
+             {"cf-surfaces", tr("Surfaces"), "tool-list"},
+             {"cf-improve", tr("Improve"), "tool-quality"}};
+    break;
+  case MeshingMethod::None:
+    return {};
+  }
+  // An imported mesh is no method's: its settings would make nothing
+  const bool imported = m_project->caseModel().importedMesh.exists();
+  QVariantList list;
+  for (const Tool &tool : tools)
+    list.append(QVariantMap{{QStringLiteral("id"), QLatin1String(tool.id)},
+                            {QStringLiteral("label"), tool.label},
+                            {QStringLiteral("icon"), QLatin1String(tool.icon)},
+                            {QStringLiteral("enabled"), !imported}});
+  list.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("quality")},
+                          {QStringLiteral("label"), tr("Mesh Quality")},
+                          {QStringLiteral("icon"), QStringLiteral("tool-quality")},
+                          {QStringLiteral("enabled"), true}});
+  return list;
+}
+
+QString MeshWorkflow::meshingBlockedReason() const {
+  switch (meshingMethod()) {
+  case MeshingMethod::SnappyHexMesh:
+    return snappyBlockedReason();
+  case MeshingMethod::CfMesh:
+    return m_cfMeshAvailable ? cfMeshBlockedReason()
+                             : tr("The OpenFOAM in use has no cfMesh. Choose one that has it in Preferences, or mesh with snappyHexMesh.");
+  case MeshingMethod::None:
+    break;
+  }
+  return tr("Create or open a project with an OpenFOAM case.");
+}
+
+void MeshWorkflow::setCfMeshAvailable(bool available) {
+  if (available == m_cfMeshAvailable)
+    return;
+  m_cfMeshAvailable = available;
+  emit meshingMethodChanged();
+}
+
+bool MeshWorkflow::setMeshingMethod(const QString &id) {
+  const MeshingMethod method = meshingMethodFromId(id);
+  if (!m_project->hasCase() || method == MeshingMethod::None
+      || (method == MeshingMethod::CfMesh && !m_cfMeshAvailable))
+    return false;
+  if (method == meshingMethod())
+    return true;
+  m_project->setMeshingMethod(method);
+  Logger::info(tr("Meshing with %1").arg(id));
+  emit meshingMethodChanged();
+  return true;
+}
+
+QString MeshWorkflow::methodSwitchWarning(const QString &id) const {
+  const MeshingMethod method = meshingMethodFromId(id);
+  if (method == MeshingMethod::None || method == meshingMethod() || !hasMesh()
+      || m_project->caseModel().importedMesh.exists())
+    return {};
+  // A block alone is snappyHexMesh's background mesh
+  const QString made = meshMethod();
+  const MeshingMethod maker = made == kMethodCfMesh ? MeshingMethod::CfMesh : MeshingMethod::SnappyHexMesh;
+  if (maker == method)
+    return {};
+  return tr("The mesh in the case was made with %1. It stays, and so do the settings of both methods, "
+            "until Generate with %2 replaces it.").arg(made, id);
+}
+
+void MeshWorkflow::generateWithMethod() {
+  // Each method checks its own settings: cfMesh waits for a closure check under way,
+  // which its blocked reason only reports
+  switch (meshingMethod()) {
+  case MeshingMethod::SnappyHexMesh:
+    generateSnappyMesh();
+    return;
+  case MeshingMethod::CfMesh:
+    if (m_cfMeshAvailable)
+      generateCfMesh();
+    else
+      emit errorOccurred(meshingBlockedReason());
+    return;
+  case MeshingMethod::None:
+    break;
+  }
+  emit errorOccurred(meshingBlockedReason());
 }
 
 QString MeshWorkflow::snappyBlockedReason() const {
@@ -1391,6 +1633,7 @@ void MeshWorkflow::mergeSnappySteps() {
   }
   // The case's mesh is already the last step's; the block's copy stays on display
   removeMeshCopies(kSteps.mid(1));
+  emit meshGenerated();
   announceMesh(kViewCurrent);
   emit snappyFinished();
   checkMesh();
@@ -1640,6 +1883,7 @@ void MeshWorkflow::finishImport() {
   m_project->setImportedMesh(m_importing);
   m_project->saveProject();
   emit domainChanged();
+  emit meshGenerated();
   announceMesh(kViewCurrent);
 }
 
@@ -2130,6 +2374,7 @@ void MeshWorkflow::onProjectOpened() {
   emit availabilityChanged();
   emit snappySurfacesChanged();
   emit cfMeshChanged();
+  emit meshingMethodChanged();
   // A project from before the rest was kept
   const auto &patchesByStl = m_project->caseModel().stlPatches;
   for (const QString &id : patchesByStl.keys()) {
@@ -2171,8 +2416,10 @@ bool MeshWorkflow::finishJob(const Job &job) {
   }
   if (!job.copyTo.isEmpty() && !keepMeshCopy(job.copyTo))
     return false;
-  if (!job.showView.isEmpty())
+  if (!job.showView.isEmpty()) {
+    emit meshGenerated();
     announceMesh(job.showView);
+  }
   if (job.step == Step::FeatureView) {
     m_featureEdgeFiles.append(QDir(m_jobCase).filePath(job.viewFile));
     if (m_jobs.isEmpty()) {

@@ -18,15 +18,11 @@ FloatingPanel {
     signal tabSelected(string tab)
     signal toolSelected(string tab, string tool)
     signal actionTriggered(string action)
+    signal methodChosen(string method)
 
     readonly property var tabs: [
         { id: "geometry", label: qsTr("Geometry"), enabled: true },
-        { id: "hexmesh", label: qsTr("Background Mesh"), enabled: !root.meshImported },
         { id: "mesh", label: qsTr("Meshing"), enabled: true },
-        // Only for an OpenFOAM installation that ships cartesianMesh
-        { id: "cfmesh", label: qsTr("cfMesh"), enabled: ConfigManager.cfMeshAvailable && ProjectManager.hasCase,
-          why: ConfigManager.cfMeshAvailable ? qsTr("Open a project first")
-                                             : qsTr("The OpenFOAM in use has no cfMesh. Choose one that has it in Preferences") },
         { id: "physics", label: qsTr("Physics"), enabled: ProjectManager.hasCase, why: qsTr("Open a project first") },
         // The solver decides what these hold
         { id: "boundaries", label: qsTr("Boundary Conditions"), enabled: PhysicsSetup.hasSolver, why: qsTr("Choose a solver in the Physics tab first") },
@@ -36,14 +32,6 @@ FloatingPanel {
     ]
     readonly property var tools: {
         const icon = function(name) { return "../icons/" + name + ".svg" }
-        const meshActions = function(generate, blocked) {
-            return [
-                { id: generate, label: qsTr("Generate"), icon: icon("tool-generate"), action: true, enabled: blocked === "" && !MeshWorkflow.busy && !root.meshImported },
-                { id: "check-mesh", label: qsTr("Check"), icon: icon("tool-inspect"), action: true, enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy },
-                { id: "delete-mesh", label: qsTr("Delete Mesh"), icon: icon("tool-delete"), action: true, enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy }
-            ]
-        }
-        const snappy = !root.meshImported
         // An input is there when the chosen solver has a module for it
         const modules = PhysicsSetup.solverInfo.modules || []
         const uses = function(ids) { return ids.some(function(id) { return modules.indexOf(id) >= 0 }) }
@@ -78,45 +66,40 @@ FloatingPanel {
                 { id: "clean", label: qsTr("Clean"), icon: icon("tool-clean"), enabled: true },
                 { id: "subset", label: qsTr("Subset"), icon: icon("tool-subset"), enabled: true }
             ],
-            "hexmesh": [
-                { id: "domain", label: qsTr("Box Domain"), icon: icon("tool-domain"), enabled: true },
-                { id: "sides", label: qsTr("Patches"), icon: icon("tool-sides"), enabled: true },
-                { id: "quality", label: qsTr("Mesh Quality"), icon: icon("tool-quality"), enabled: true }
-            ].concat(meshActions("generate-block", MeshWorkflow.blockedReason)),
+            // The method, the actions every method shares, then the method's own sections
             "mesh": [
-                { id: "surface", label: qsTr("Surface"), icon: icon("tool-surface"), enabled: snappy },
-                { id: "features", label: qsTr("Features"), icon: icon("tool-features"), enabled: snappy },
-                { id: "location", label: qsTr("Location"), icon: icon("tool-location"), enabled: snappy },
-                { id: "box", label: qsTr("Refine Box"), icon: icon("tool-box"), enabled: snappy },
-                { id: "layers", label: qsTr("Layers"), icon: icon("patch-layers"), enabled: snappy },
-                { id: "patches", label: qsTr("Patches"), icon: icon("patch-refinement"), enabled: snappy },
-                { id: "run", label: qsTr("Processes"), icon: icon("tool-run"), enabled: snappy },
-                { id: "import", label: qsTr("Import Mesh"), icon: icon("tool-fluent"), enabled: true },
-                { id: "quality", label: qsTr("Mesh Quality"), icon: icon("tool-quality"), enabled: true }
-            ].concat(meshActions("generate-snappy", MeshWorkflow.snappyBlockedReason)),
-            "cfmesh": [
-                { id: "cf-mesh", label: qsTr("Mesh"), icon: icon("tool-domain"), enabled: true },
-                { id: "cf-refine", label: qsTr("Refinement"), icon: icon("patch-refinement"), enabled: true },
-                { id: "cf-layers", label: qsTr("Boundary Layers"), icon: icon("patch-layers"), enabled: true },
-                { id: "cf-anisotropic", label: qsTr("Anisotropic"), icon: icon("tool-box"), enabled: true },
-                { id: "cf-cells", label: qsTr("Cell Retention"), icon: icon("tool-cells"), enabled: true },
-                { id: "cf-patches", label: qsTr("Patches"), icon: icon("tool-sides"), enabled: true },
-                { id: "cf-surfaces", label: qsTr("Surfaces"), icon: icon("tool-list"), enabled: true },
-                { id: "cf-improve", label: qsTr("Improve"), icon: icon("tool-quality"), enabled: true },
-                { id: "quality", label: qsTr("Mesh Quality"), icon: icon("tool-quality"), enabled: true }
-            ].concat(meshActions("generate-cfmesh", MeshWorkflow.cfMeshBlockedReason))
+                { id: "method", kind: "method", label: qsTr("Method"), enabled: ProjectManager.hasCase },
+                { id: "import", label: qsTr("Import Mesh"), icon: icon("tool-fluent"), enabled: true, separatorBefore: true },
+                { id: "generate", label: qsTr("Generate"), icon: icon("tool-generate"), action: true,
+                  enabled: MeshWorkflow.meshingBlockedReason === "" && !MeshWorkflow.busy && !root.meshImported },
+                { id: "check-mesh", label: qsTr("Check"), icon: icon("tool-inspect"), action: true, enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy },
+                { id: "delete-mesh", label: qsTr("Delete Mesh"), icon: icon("tool-delete"), action: true, enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy }
+            ].concat(MeshWorkflow.meshingTools.map(function(tool, index) {
+                return Object.assign({}, tool, { icon: icon(tool.icon), separatorBefore: index === 0 })
+            }))
         }
     }
     readonly property var allCommands: {
         var all = []
         for (const tab of tabs) {
-            for (const tool of tools[tab.id] || [])
-                all.push(Object.assign({ tab: tab.id, tabLabel: tab.label }, tool))
+            for (const tool of tools[tab.id] || []) {
+                if (tool.kind === "method") {
+                    // One command per other method
+                    for (const method of MeshWorkflow.meshingMethods)
+                        all.push({ tab: tab.id, tabLabel: tab.label, kind: "method", method: method.id,
+                                   label: qsTr("Method: %1").arg(method.label),
+                                   enabled: tool.enabled && method.available && method.id !== MeshWorkflow.meshingMethod })
+                } else {
+                    all.push(Object.assign({ tab: tab.id, tabLabel: tab.label }, tool))
+                }
+            }
         }
         return all
     }
     function trigger(tab, tool) {
-        if (tool.action)
+        if (tool.kind === "method")
+            methodChosen(tool.method)
+        else if (tool.action)
             actionTriggered(tool.id)
         else
             toolSelected(tab, tool.id)
@@ -180,37 +163,67 @@ FloatingPanel {
 
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
 
-        RowLayout {
+        // Scrolls sideways when the window is too narrow for the tab's tools
+        Flickable {
+            id: toolStrip
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 4
-            Repeater {
-                model: root.tools[root.currentTab] || []
-                RowLayout {
-                    id: toolCell
-                    required property var modelData
-                    required property int index
-                    readonly property var list: root.tools[root.currentTab] || []
-                    // Sections come before the actions on the mesh tabs
-                    readonly property bool firstAction: modelData.action === true && root.currentTab !== "geometry"
-                                                        && index > 0 && list[index - 1].action !== true
-                    spacing: 4
-                    Rectangle {
-                        visible: toolCell.firstAction
-                        implicitWidth: 1
-                        implicitHeight: 48
-                        color: Style.handleColor
-                    }
-                    RibbonTool {
-                        label: toolCell.modelData.label
-                        iconSource: toolCell.modelData.icon
-                        enabled: toolCell.modelData.enabled
-                        active: toolCell.modelData.action !== true && root.currentTool === toolCell.modelData.id
-                        onClicked: root.trigger(root.currentTab, toolCell.modelData)
+            clip: true
+            contentWidth: toolRow.implicitWidth
+            contentHeight: height
+            interactive: contentWidth > width
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.horizontal: ScrollBar {
+                policy: toolStrip.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+            }
+            WheelHandler {
+                enabled: toolStrip.interactive
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: function(event) {
+                    const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                    toolStrip.contentX = Math.max(0, Math.min(toolStrip.contentWidth - toolStrip.width, toolStrip.contentX - delta / 2))
+                }
+            }
+            Connections {
+                target: root
+                function onCurrentTabChanged() { toolStrip.contentX = 0 }
+            }
+
+            RowLayout {
+                id: toolRow
+                height: toolStrip.height
+                spacing: 4
+                Repeater {
+                    model: root.tools[root.currentTab] || []
+                    RowLayout {
+                        id: toolCell
+                        required property var modelData
+                        spacing: 4
+                        Rectangle {
+                            visible: toolCell.modelData.separatorBefore === true
+                            implicitWidth: 1
+                            implicitHeight: 48
+                            color: Style.handleColor
+                        }
+                        MeshMethodButton {
+                            visible: toolCell.modelData.kind === "method"
+                            enabled: toolCell.modelData.enabled
+                            method: MeshWorkflow.meshingMethod
+                            methods: MeshWorkflow.meshingMethods
+                            onChosen: function(method) { root.methodChosen(method) }
+                        }
+                        RibbonTool {
+                            visible: toolCell.modelData.kind !== "method"
+                            label: toolCell.modelData.label
+                            iconSource: toolCell.modelData.icon || ""
+                            enabled: toolCell.modelData.enabled
+                            active: toolCell.modelData.action !== true && root.currentTool === toolCell.modelData.id
+                            onClicked: root.trigger(root.currentTab, toolCell.modelData)
+                        }
                     }
                 }
             }
-            Item { Layout.fillWidth: true }
         }
     }
 }

@@ -38,6 +38,7 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QStringList stlNames READ stlNames NOTIFY stlChanged)
   Q_PROPERTY(QString selectedStl READ selectedStl WRITE selectStl NOTIFY stlChanged)
   Q_PROPERTY(QVariantList stlPatches READ stlPatches NOTIFY stlPatchesChanged)
+  Q_PROPERTY(QVariantMap stlParts READ stlParts NOTIFY stlPartsChanged)
   Q_PROPERTY(QVariantMap domain READ domain NOTIFY domainChanged)
   Q_PROPERTY(int autosizePercent READ autosizePercent WRITE setAutosizePercent NOTIFY autosizePercentChanged)
   Q_PROPERTY(QString domainError READ domainError NOTIFY domainChanged)
@@ -65,6 +66,11 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QVariantList cfMeshSurfaces READ cfMeshSurfaces NOTIFY cfMeshChanged)
   Q_PROPERTY(QString cfMeshBlockedReason READ cfMeshBlockedReason NOTIFY cfMeshChanged)
   Q_PROPERTY(bool fluidDomainAvailable READ fluidDomainAvailable CONSTANT)
+  // The Meshing tab's method: "snappyHexMesh", "cfMesh", or "" without a project
+  Q_PROPERTY(QString meshingMethod READ meshingMethodName NOTIFY meshingMethodChanged)
+  Q_PROPERTY(QVariantList meshingMethods READ meshingMethods NOTIFY meshingMethodChanged)
+  Q_PROPERTY(QVariantList meshingTools READ meshingTools NOTIFY meshingMethodChanged)
+  Q_PROPERTY(QString meshingBlockedReason READ meshingBlockedReason NOTIFY meshingBlockedReasonChanged)
 
 public:
   MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObject *parent = nullptr);
@@ -132,6 +138,27 @@ public:
    *  OpenFOAM, unique, and different from every block patch, as each becomes a
    *  patch. */
   static QStringList surfaceNames(const QStringList &stlFiles, const BlockMeshSettings &domain);
+
+  /** The project's meshing method; None without a case. */
+  MeshingMethod meshingMethod() const;
+  QString meshingMethodName() const { return meshingMethodId(meshingMethod()); }
+  /** Every method as {id, label, available, why}: why says what an unavailable one needs. */
+  QVariantList meshingMethods() const;
+  /** The current method's own sections, in the ribbon's order, as {id, label, icon,
+   *  enabled}; the actions every method shares are not among them. */
+  QVariantList meshingTools() const;
+  /** Why the current method cannot generate now; empty if it can. */
+  QString meshingBlockedReason() const;
+  /** Whether cfMesh's programs are in the OpenFOAM in use; true until told. */
+  void setCfMeshAvailable(bool available);
+  /** Sets the project's method, keeping every method's settings and the mesh in the
+   *  case. Refused for an unknown or unavailable method, or without a case. */
+  Q_INVOKABLE bool setMeshingMethod(const QString &method);
+  /** What switching to method means for the mesh in the case, to confirm first; empty
+   *  when nothing (no mesh, an imported one, or one this method made). */
+  Q_INVOKABLE QString methodSwitchWarning(const QString &method) const;
+  /** Generates with the current method: snappyHexMesh's whole run, or cfMesh. */
+  Q_INVOKABLE void generateWithMethod();
 
   /** All imported STLs as {name: [xMin, xMax, yMin, yMax, zMin, zMax]}. */
   Q_INVOKABLE void setStlBounds(const QVariantMap &bounds);
@@ -286,6 +313,15 @@ public:
    *  a name the STL already has as a patch gains them. False, with errorOccurred, if
    *  the name or parts cannot be used. */
   Q_INVOKABLE bool createStlPatch(const QString &id, const QString &name, const QStringList &parts);
+  /** Each STL's parts by its id, in the file's order. */
+  QVariantMap stlParts() const;
+  /** Renames a part of an STL in the project's copy, and in its patches. False, with
+   *  errorOccurred, for a name OpenFOAM cannot read or the STL already has, or a
+   *  binary STL. */
+  Q_INVOKABLE bool renameStlPart(const QString &id, const QString &part, const QString &newName);
+  /** Renames a patch of the mesh in the case, in each of its boundary files, and shows
+   *  the mesh again. Generating again brings back the names it is made with. */
+  Q_INVOKABLE bool renameMeshPatch(const QString &name, const QString &newName);
   /** A name with a type in it sets that type too; any other keeps the patch's. */
   Q_INVOKABLE bool renameStlPatch(const QString &id, const QString &name, const QString &newName);
   /** type is one of "wall", "inlet", "outlet", "symmetry", or "patch". */
@@ -305,6 +341,7 @@ public:
 signals:
   void stlChanged();
   void stlPatchesChanged();
+  void stlPartsChanged();
   void domainChanged();
   void autosizePercentChanged();
   void availabilityChanged();
@@ -315,6 +352,8 @@ signals:
   void meshCleared();
   /** A snappyHexMesh mesh now stands where the geometry was. */
   void snappyFinished();
+  /** A job or an import made the mesh about to be shown, by any method. */
+  void meshGenerated();
   /** The file at this path has new contents. */
   void stlEdited(const QString &path);
   void stlChecked(const QString &id, const QVariantMap &report);
@@ -332,6 +371,8 @@ signals:
   void snappySurfacesChanged();
   void snappyPatchesChanged();
   void cfMeshChanged();
+  void meshingMethodChanged();
+  void meshingBlockedReasonChanged();
   /** The result of checking an STL's surface, with the sentence to show about it. */
   void stlClosureReported(const QString &id, const QString &message, bool closed);
   /** The .vtm files of the feature edges made by extractFeatureEdges, for the view,
@@ -424,6 +465,7 @@ private:
 
   ProjectManager *m_project;
   FoamJobRunner *m_runner;
+  bool m_cfMeshAvailable = true;
   QVariantMap m_stlBounds;
   QString m_selectedStl;
   QVariantMap m_report;

@@ -852,11 +852,15 @@ TEST_F(MeshWorkflowTest, SnappyTellsTheViewToHideGeometryAndKeepsTheBlockToShow)
   createProject();
   addStl();
   int finished = 0;
+  int generated = 0;
   QObject::connect(&m_workflow, &MeshWorkflow::snappyFinished, [&] { ++finished; });
+  QObject::connect(&m_workflow, &MeshWorkflow::meshGenerated, [&] { ++generated; });
   m_workflow.generateSnappyMesh();
   ASSERT_TRUE(waitForJob());
 
   EXPECT_EQ(finished, 1);
+  // The block's copy and the snappy mesh each arrive as made
+  EXPECT_GE(generated, 1);
   EXPECT_TRUE(m_workflow.hasSnappyMesh());
   const QVariantList views = m_workflow.meshViews();
   ASSERT_EQ(views.size(), 2);
@@ -870,8 +874,11 @@ TEST_F(MeshWorkflowTest, SnappyTellsTheViewToHideGeometryAndKeepsTheBlockToShow)
   EXPECT_TRUE(QFile::exists(copy + "/system/controlDict"));
 
   m_meshReady.clear();
+  generated = 0;
   m_workflow.showMeshView("block");
   EXPECT_EQ(m_meshReady, QStringList{copy});
+  // Choosing a view to show makes nothing
+  EXPECT_EQ(generated, 0);
   EXPECT_EQ(m_workflow.shownMeshView(), QStringLiteral("block"));
   m_workflow.showMeshView("castellated");
   EXPECT_EQ(m_meshReady.size(), 1);
@@ -2948,4 +2955,60 @@ TEST(MeshWorkflowInstallTest, PatchesOfAnStlAreRealPatchesInTheMeshAndTheSurface
   ProjectManager reopened;
   ASSERT_TRUE(reopened.openProject(project.filePath()));
   EXPECT_EQ(reopened.caseModel().stlPatches["box"].size(), 5);
+}
+
+TEST_F(MeshWorkflowTest, PartsOfAnStlCanBeRenamedAndTheirPatchesFollow) {
+  createProject();
+  addStl("solid inlet\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\n"
+         "endsolid inlet\nsolid walls\nfacet normal 0 0 1\nouter loop\nvertex 1 0 0\nvertex 1 1 0\nvertex 0 1 0\n"
+         "endloop\nendfacet\nendsolid walls\n");
+  int edited = 0;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlEdited, [&] { ++edited; });
+  EXPECT_EQ(m_workflow.stlParts()["part"].toStringList(), (QStringList{"inlet", "walls"}));
+
+  EXPECT_TRUE(m_workflow.renameStlPart("part", "inlet", "mainInlet"));
+  EXPECT_EQ(edited, 1);
+  EXPECT_EQ(m_workflow.stlParts()["part"].toStringList(), (QStringList{"mainInlet", "walls"}));
+  const QByteArray contents = readFile(m_project.geometryFiles()[0]);
+  EXPECT_TRUE(contents.contains("solid mainInlet\n"));
+  EXPECT_TRUE(contents.contains("endsolid mainInlet\n"));
+  EXPECT_FALSE(contents.contains("inlet\n"));
+
+  // Names OpenFOAM cannot read, or the STL already has, are refused
+  EXPECT_FALSE(m_workflow.renameStlPart("part", "walls", "main inlet"));
+  EXPECT_FALSE(m_workflow.renameStlPart("part", "walls", "mainInlet"));
+  EXPECT_EQ(m_errors.size(), 2);
+
+  // A patch keeps a part that is renamed
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "intake", {"mainInlet"}));
+  EXPECT_TRUE(m_workflow.renameStlPart("part", "mainInlet", "port"));
+  const QVariantMap intake = m_workflow.stlPatches()[0].toMap();
+  EXPECT_EQ(intake["name"].toString(), QStringLiteral("intake"));
+  EXPECT_EQ(intake["parts"].toStringList(), QStringList{"port"});
+}
+
+TEST_F(MeshWorkflowTest, PatchesOfTheMeshCanBeRenamedInTheCase) {
+  createProject();
+  addStl();
+  QDir().mkpath(polyMesh());
+  writeFile(polyMesh() + "/boundary",
+            "FoamFile\n{\n    class       polyBoundaryMesh;\n    object      boundary;\n}\n\n2\n(\n"
+            "    inlet\n    {\n        type            patch;\n        nFaces          4;\n        startFace       10;\n    }\n"
+            "    inletWall\n    {\n        type            wall;\n        inGroups        1(wall);\n        nFaces          6;\n"
+            "        startFace       14;\n    }\n)\n");
+  ASSERT_TRUE(m_workflow.hasMesh());
+  m_meshReady.clear();
+
+  EXPECT_TRUE(m_workflow.renameMeshPatch("inlet", "intake"));
+  const QByteArray boundary = readFile(polyMesh() + "/boundary");
+  EXPECT_TRUE(boundary.contains("    intake\n    {\n        type            patch;\n        nFaces          4;"));
+  EXPECT_TRUE(boundary.contains("    inletWall\n"));
+  EXPECT_FALSE(boundary.contains("    inlet\n"));
+  // Shown again with its new name
+  EXPECT_EQ(m_meshReady, QStringList{m_project.caseDirectory()});
+
+  EXPECT_FALSE(m_workflow.renameMeshPatch("intake", "inletWall"));
+  EXPECT_FALSE(m_workflow.renameMeshPatch("intake", "2bad"));
+  EXPECT_EQ(m_errors.size(), 2);
+  EXPECT_FALSE(m_workflow.renameMeshPatch("missing", "other"));
 }

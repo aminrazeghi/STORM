@@ -6,8 +6,9 @@ import AppConfig
 import MeshWorkflow
 import "."
 
-// The ways to get a mesh, then checking it, one section at a time. The Background Mesh tab
-// is blockMesh alone, and the Meshing tab is snappyHexMesh and importing.
+// The Meshing tab's sections, one at a time: importing and checking for every method,
+// then the method's own. Background Mesh is snappyHexMesh's block, which blockMesh makes
+// alone too.
 ColumnLayout {
     id: root
     spacing: 0
@@ -16,8 +17,6 @@ ColumnLayout {
     signal renameStlRequested(string id, string newId)
     // Whether this panel is the one on display
     property bool active: false
-    // "hexmesh" or "mesh"
-    property string section: "mesh"
     // Which of the tab's sections shows
     property string tool: ""
 
@@ -31,11 +30,14 @@ ColumnLayout {
     property double importScale: 1
     property string pendingImport: ""
 
-    readonly property bool showsHex: section === "hexmesh"
-    readonly property bool showsCfMesh: section === "cfmesh"
-    readonly property bool showsImport: !showsHex && !showsCfMesh && tool === "import"
+    readonly property bool showsHex: tool === "background"
+    readonly property bool showsCfMesh: tool.indexOf("cf-") === 0
+    readonly property bool showsImport: tool === "import"
     readonly property bool showsQuality: tool === "quality"
-    readonly property bool snappyShowing: active && !showsHex && !showsCfMesh && !showsImport
+    readonly property bool showsSnappy: !showsHex && !showsCfMesh && !showsImport && !showsQuality
+    // Its markers, and the faded geometry, while the location can be moved
+    readonly property bool snappyShowing: active && MeshWorkflow.meshingMethod === "snappyHexMesh"
+                                          && !showsHex && !showsCfMesh && !showsImport
     // Off once a snappy mesh exists, as the point has done its job
     property bool showLocationArrows: true
     onShowLocationArrowsChanged: updateMarkers()
@@ -89,8 +91,7 @@ ColumnLayout {
                 Label {
                     Layout.fillWidth: true
                     visible: text !== "" && !root.showsImport && !root.showsQuality
-                    text: root.showsHex ? MeshWorkflow.blockedReason
-                          : root.showsCfMesh ? MeshWorkflow.cfMeshBlockedReason : MeshWorkflow.snappyBlockedReason
+                    text: root.showsHex ? MeshWorkflow.blockedReason : MeshWorkflow.meshingBlockedReason
                     wrapMode: Text.Wrap
                     font.pixelSize: 11
                     color: Style.errorColor
@@ -122,7 +123,7 @@ ColumnLayout {
                 // ── The block ──
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: root.showsHex && root.tool === "domain"
+                    visible: root.showsHex
                     spacing: 6
                     SectionTitle { title: qsTr("Around geometry") }
                     ComboBox {
@@ -186,9 +187,9 @@ ColumnLayout {
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: root.showsHex && root.tool === "sides"
+                    visible: root.showsHex
                     spacing: 6
-                    SectionTitle { title: qsTr("Patch of each side") }
+                    SectionTitle { title: qsTr("Patch of each side"); Layout.topMargin: 6 }
                     PatchNames {
                         Layout.fillWidth: true
                         enabled: root.hasDomain
@@ -205,7 +206,7 @@ ColumnLayout {
 
                 SnappyPanel {
                     Layout.fillWidth: true
-                    visible: !root.showsHex && !root.showsCfMesh && !root.showsImport && !root.showsQuality
+                    visible: root.showsSnappy
                     domain: root.domain
                     section: root.tool
                     arrowsShown: root.showLocationArrows
@@ -273,30 +274,33 @@ ColumnLayout {
         AppButton {
             Layout.fillWidth: true
             primary: true
-            visible: root.showsHex && !root.showsQuality
-            text: qsTr("Generate")
+            visible: root.showsHex
+            text: qsTr("Generate Background Mesh")
             enabled: MeshWorkflow.blockedReason === "" && !MeshWorkflow.busy
+            ToolTip.text: qsTr("blockMesh alone. Generate in the ribbon makes this block before snappyHexMesh.")
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
             onClicked: MeshWorkflow.generateMesh()
         }
         AppButton {
             Layout.fillWidth: true
             primary: true
-            visible: root.showsCfMesh && !root.showsQuality
+            visible: root.showsCfMesh
             text: qsTr("Generate")
-            enabled: MeshWorkflow.cfMeshBlockedReason === "" && !MeshWorkflow.busy
-            onClicked: MeshWorkflow.generateCfMesh()
+            enabled: MeshWorkflow.meshingBlockedReason === "" && !MeshWorkflow.busy
+            onClicked: MeshWorkflow.generateWithMethod()
         }
         AppButton {
             Layout.fillWidth: true
             primary: true
-            visible: !root.showsHex && !root.showsCfMesh && !root.showsImport && !root.showsQuality && !MeshWorkflow.snappy.separateSteps
+            visible: root.showsSnappy && !MeshWorkflow.snappy.separateSteps
             text: qsTr("Generate")
-            enabled: MeshWorkflow.snappyBlockedReason === "" && !MeshWorkflow.busy
-            onClicked: MeshWorkflow.generateSnappyMesh()
+            enabled: MeshWorkflow.meshingBlockedReason === "" && !MeshWorkflow.busy
+            onClicked: MeshWorkflow.generateWithMethod()
         }
         Label {
             Layout.fillWidth: true
-            visible: !root.showsHex && !root.showsCfMesh && !root.showsImport && !root.showsQuality && MeshWorkflow.snappy.separateSteps
+            visible: root.showsSnappy && MeshWorkflow.snappy.separateSteps
             wrapMode: Text.Wrap
             font.pixelSize: 11
             color: Style.textColor

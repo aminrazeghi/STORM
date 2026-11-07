@@ -103,7 +103,16 @@ void Application::registerQmlTypes() {
       [](QQmlEngine *engine, QJSEngine *) -> QObject * {
         auto *runner =
             engine->singletonInstance<FoamJobRunner *>("FoamJobRunner", "FoamJobRunner");
-        return new MeshWorkflow(&ProjectManager::instance(), runner, engine);
+        auto *workflow = new MeshWorkflow(&ProjectManager::instance(), runner, engine);
+        // Whether cfMesh can be the meshing method follows the OpenFOAM in use
+        auto *config =
+            engine->singletonInstance<ConfigManager *>("AppConfig", "ConfigManager");
+        workflow->setCfMeshAvailable(config->cfMeshAvailable());
+        QObject::connect(config, &ConfigManager::activeOpenFoamPathChanged, workflow,
+                         [workflow, config] {
+                           workflow->setCfMeshAvailable(config->cfMeshAvailable());
+                         });
+        return workflow;
       });
 
   qmlRegisterSingletonType<PhysicsSetup>(

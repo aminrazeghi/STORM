@@ -6,7 +6,7 @@ import MeshWorkflow
 import "."
 
 // snappyHexMesh around the project's STLs, one section at a time. The Background Mesh
-// tab's block is its background mesh.
+// section's block is its background mesh.
 ColumnLayout {
     id: root
 
@@ -341,7 +341,7 @@ ColumnLayout {
             wrapMode: Text.Wrap
             font.pixelSize: 11
             color: Style.textColor
-            text: qsTr("Double-click a name to rename it. Sides of the domain appear once renamed in the Background Mesh tab.")
+            text: qsTr("Double-click a name to rename it. Sides of the domain appear once renamed in the Background Mesh section.")
         }
         ColumnLayout {
             Layout.fillWidth: true

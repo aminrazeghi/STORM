@@ -29,7 +29,7 @@ class ConfigManager : public QObject
     Q_PROPERTY(bool useShippedOpenFoam READ useShippedOpenFoam WRITE setUseShippedOpenFoam NOTIFY activeOpenFoamPathChanged)
     // The one in use: the shipped one if chosen and present, else openFoamPath
     Q_PROPERTY(QString activeOpenFoamPath READ activeOpenFoamPath NOTIFY activeOpenFoamPathChanged)
-    // Whether the one in use has cfMesh, so the cfMesh tab can be used
+    // Whether the one in use has cfMesh, so cfMesh can be the meshing method
     Q_PROPERTY(bool cfMeshAvailable READ cfMeshAvailable NOTIFY activeOpenFoamPathChanged)
     Q_PROPERTY(QString paraviewPath READ paraviewPath WRITE setParaviewPath NOTIFY paraviewPathChanged)
     // Where new projects go. An empty value goes back to the default, ~/Ryujin-Projects

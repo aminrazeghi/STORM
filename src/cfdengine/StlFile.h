@@ -42,5 +42,9 @@ StlClosure stlClosure(const QString &path);
 // surfaceSubset leaves for each part it removed. A binary file is left as it is.
 // Returns false and sets error if the file cannot be read or written.
 bool removeEmptyStlSolids(const QString &path, QString *error);
+// Renames every block of the part from in an ASCII file, on its solid and endsolid
+// lines. Returns false and sets error if the file is binary, has no such part, or
+// cannot be read or written.
+bool renameStlSolid(const QString &path, const QString &from, const QString &to, QString *error);
 
 #endif // !STLFILE_H

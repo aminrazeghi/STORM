@@ -4,7 +4,8 @@ import QtQuick.Layouts
 import MeshWorkflow
 import "."
 
-// The patches of one STL, under its row in the project tree
+// The patches of one STL, under its row in the project tree, or its parts while it has
+// none: double-clicking either renames it
 Column {
     id: root
 
@@ -12,10 +13,38 @@ Column {
     property var viewport: null
     property var chosen: ({})
     signal chosenPatch(var patch)
+    signal chosenPart(string part)
     signal menuRequested(var patch, var button)
 
+    readonly property var patches: MeshWorkflow.stlPatches.filter(function(patch) { return patch.stl === root.stlId })
+    // A file with no names (every binary one) has one part, with none to change
+    readonly property var parts: {
+        const parts = MeshWorkflow.stlParts[root.stlId] || []
+        return patches.length > 0 || (parts.length === 1 && parts[0] === "whole") ? [] : parts
+    }
+
     Repeater {
-        model: MeshWorkflow.stlPatches.filter(function(patch) { return patch.stl === root.stlId })
+        model: root.parts
+
+        PatchTableRow {
+            required property string modelData
+            width: root.width
+            name: modelData
+            badge: "PART"
+            indent: 22
+            editable: !MeshWorkflow.busy
+            active: root.chosen.kind === "part" && root.chosen.stl === root.stlId && root.chosen.name === modelData
+            onRenamed: function(newName) { MeshWorkflow.renameStlPart(root.stlId, modelData, newName) }
+            onTapped: {
+                if (root.viewport)
+                    root.viewport.selectParts(root.stlId, [modelData])
+                root.chosenPart(modelData)
+            }
+        }
+    }
+
+    Repeater {
+        model: root.patches
 
         PatchTableRow {
             id: row

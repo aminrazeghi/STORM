@@ -707,6 +707,23 @@ QString StlPatch::foamType() const {
 	return type == QLatin1String("wall") || type == QLatin1String("symmetry") ? type : QStringLiteral("patch");
 }
 
+QString meshingMethodId(MeshingMethod method) {
+	switch (method) {
+	case MeshingMethod::SnappyHexMesh: return QStringLiteral("snappyHexMesh");
+	case MeshingMethod::CfMesh: return QStringLiteral("cfMesh");
+	case MeshingMethod::None: break;
+	}
+	return {};
+}
+
+MeshingMethod meshingMethodFromId(const QString &id) {
+	for (MeshingMethod method : {MeshingMethod::SnappyHexMesh, MeshingMethod::CfMesh}) {
+		if (meshingMethodId(method) == id)
+			return method;
+	}
+	return MeshingMethod::None;
+}
+
 void CaseModel::writeTo(QJsonObject &obj) const {
 	obj[QStringLiteral("solver")] = solver;
 	if (caseDirectory.isEmpty())
@@ -721,6 +738,7 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 		obj[QStringLiteral("meshMethod")] = meshMethod;
 	else
 		obj.remove(QStringLiteral("meshMethod"));
+	obj[QStringLiteral("meshingMethod")] = meshingMethodId(meshingMethod);
 	if (importedMesh.exists())
 		obj[QStringLiteral("importedMesh")] = QJsonObject{{QStringLiteral("file"), importedMesh.file},
 		                                                  {QStringLiteral("scale"), importedMesh.scale}};
@@ -768,6 +786,10 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 	model.snappy = SnappySettings::fromJson(obj[QStringLiteral("snappyHexMesh")].toObject());
 	model.cfMesh = CfMeshSettings::fromJson(obj[QStringLiteral("cfMesh")].toObject());
 	model.meshMethod = obj[QStringLiteral("meshMethod")].toString();
+	model.meshingMethod = meshingMethodFromId(obj[QStringLiteral("meshingMethod")].toString());
+	if (model.meshingMethod == MeshingMethod::None)
+		model.meshingMethod = model.meshMethod == meshingMethodId(MeshingMethod::CfMesh) ? MeshingMethod::CfMesh
+		                                                                                : MeshingMethod::SnappyHexMesh;
 	const QJsonObject imported = obj[QStringLiteral("importedMesh")].toObject();
 	model.importedMesh.file = imported[QStringLiteral("file")].toString();
 	model.importedMesh.scale = imported[QStringLiteral("scale")].toDouble(1);
