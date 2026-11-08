@@ -1,9 +1,11 @@
 # fluidx extracts the fluid domain of a solid part: Geometry's Fluid Domain section.
 #
-# Built from a checkout of fluidx with its submodules (nlohmann_json, eigen, pmp-library),
-# set by RYUJIN_FLUIDX_DIR, or third-party/fluidx when that exists. Only its mesh backend,
-# which reads STL with VTK and fills holes with PMP, is built: OpenCASCADE is not needed.
-# Without a checkout the section says the feature is not in this build.
+# Built from third-party/fluidx, a copy of fluidx's library whose dependencies (nlohmann_json,
+# eigen, pmp-library) are Ryujin's submodules, so `git submodule update --init` is all a build
+# needs. RYUJIN_FLUIDX_DIR can name another checkout with the same layout, such as fluidx's
+# own repository; empty builds without it. Only its mesh backend, which reads STL with VTK
+# and fills holes with PMP, is built: OpenCASCADE is not needed. Without fluidx the section
+# says the feature is not in this build.
 #
 # Defines the static library ryujin_fluidx and sets RYUJIN_HAS_FLUIDX.
 
@@ -23,7 +25,8 @@ function(ryujin_add_fluidx dir)
                   third_party/pmp-library/CMakeLists.txt)
         if(NOT EXISTS "${dir}/${probe}")
             message(FATAL_ERROR "RYUJIN_FLUIDX_DIR (${dir}) has no ${probe}. "
-                                "Run git submodule update --init --recursive there, or set it empty.")
+                                "Run git submodule update --init --recursive (in Ryujin for "
+                                "third-party/fluidx, else in that checkout), or set it empty.")
         endif()
     endforeach()
 

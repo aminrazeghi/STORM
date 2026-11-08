@@ -1,3 +1,12 @@
 [submodule "third-party/inja"]
 	path = third-party/inja
 	url = https://github.com/pantor/inja
+[submodule "third-party/fluidx/third_party/nlohmann_json"]
+	path = third-party/fluidx/third_party/nlohmann_json
+	url = https://github.com/nlohmann/json.git
+[submodule "third-party/fluidx/third_party/eigen"]
+	path = third-party/fluidx/third_party/eigen
+	url = https://gitlab.com/libeigen/eigen.git
+[submodule "third-party/fluidx/third_party/pmp-library"]
+	path = third-party/fluidx/third_party/pmp-library
+	url = https://github.com/pmp-library/pmp-library.git

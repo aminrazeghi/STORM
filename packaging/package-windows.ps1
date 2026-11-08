@@ -137,7 +137,7 @@ Copy-Item "$MsMpiDir\mpiexec.exe", "$MsMpiDir\smpd.exe" $OfBin
 # 4. Licenses
 Log 'Writing licenses'
 $Licenses = Join-Path $Stage 'licenses'
-foreach ($dir in 'OpenFOAM', 'MS-MPI', 'Qt', 'VTK', 'inja', 'nlohmann-json') { New-Item -ItemType Directory -Force -Path "$Licenses\$dir" | Out-Null }
+foreach ($dir in 'OpenFOAM', 'MS-MPI', 'Qt', 'VTK', 'inja', 'nlohmann-json', 'PMP', 'Eigen') { New-Item -ItemType Directory -Force -Path "$Licenses\$dir" | Out-Null }
 $ofLicense = Join-Path (Split-Path -Parent $OpenFoamDir) 'License.txt'
 if (Test-Path $ofLicense) { Copy-Item $ofLicense "$Licenses\OpenFOAM\" }
 Copy-Item "$MsMpiDir\MicrosoftMPI_Redistributable_EULA.rtf", "$MsMpiDir\MPI_Redistributables_TPN.txt" "$Licenses\MS-MPI\"
@@ -147,6 +147,9 @@ $vtkLicense = Get-ChildItem -Recurse "$VtkPrefix\share" -Filter 'Copyright.txt' 
 if ($vtkLicense) { Copy-Item $vtkLicense.FullName "$Licenses\VTK\" }
 Copy-Item "$Root\third-party\inja\LICENSE" "$Licenses\inja\"
 Copy-Item "$Root\third-party\inja\third_party\include\nlohmann\LICENSE.MIT" "$Licenses\nlohmann-json\"
+# fluidx's dependencies, compiled into the app (Geometry's Fluid Domain)
+Copy-Item "$Root\third-party\fluidx\third_party\pmp-library\LICENSE.txt" "$Licenses\PMP\"
+Copy-Item "$Root\third-party\fluidx\third_party\eigen\COPYING.MPL2" "$Licenses\Eigen\"
 $QtVersion = Split-Path -Leaf (Split-Path -Parent $QtDir)
 @"
 Ryujin $Version bundles third-party software under its own licenses:
@@ -159,6 +162,9 @@ Ryujin $Version bundles third-party software under its own licenses:
       Source: https://download.qt.io/official_releases/qt/
   VTK                       BSD-3-Clause
   inja, nlohmann/json       MIT
+  PMP-Library 3.0.0         MIT
+  Eigen 3.4.0 (headers, unmodified)   MPL-2.0
+      Source: https://gitlab.com/libeigen/eigen
   Microsoft Visual C++ runtime   Visual Studio redistributable files
 
 Each directory here holds the license of the corresponding component.

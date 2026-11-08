@@ -389,7 +389,7 @@ cp "$ROOT/linux_build/Ryujin.png" "$USR/share/icons/hicolor/256x256/apps/$PKG_NA
 ln -sf "$PKG_NAME.png" "$APPDIR/.DirIcon"
 
 licenses="$USR/share/licenses"
-mkdir -p "$licenses"/{OpenFOAM,OpenMPI,Qt,VTK,inja,nlohmann-json}
+mkdir -p "$licenses"/{OpenFOAM,OpenMPI,Qt,VTK,inja,nlohmann-json,PMP,Eigen}
 cp "$OPENMPI_DIR/share/licenses/openmpi/LICENSE" "$licenses/OpenMPI/"
 of_package="$(dpkg -S "$OPENFOAM_DIR/etc/bashrc" 2>/dev/null | cut -d: -f1 || true)"
 [ -n "$of_package" ] && cp "/usr/share/doc/$of_package/copyright" "$licenses/OpenFOAM/" 2>/dev/null || true
@@ -402,6 +402,9 @@ vtk_license="$(find "$vtk_prefix/share/licenses/VTK" /usr/share/doc -maxdepth 2 
 [ -n "$vtk_license" ] && cp "$vtk_license" "$licenses/VTK/"
 cp "$ROOT/third-party/inja/LICENSE" "$licenses/inja/"
 cp "$ROOT/third-party/inja/third_party/include/nlohmann/LICENSE.MIT" "$licenses/nlohmann-json/"
+# fluidx's dependencies, compiled into the app (Geometry's Fluid Domain)
+cp "$ROOT/third-party/fluidx/third_party/pmp-library/LICENSE.txt" "$licenses/PMP/"
+cp "$ROOT/third-party/fluidx/third_party/eigen/COPYING.MPL2" "$licenses/Eigen/"
 cat > "$licenses/README.txt" <<EOF
 $APP_NAME $VERSION bundles third-party software under its own licenses:
 
@@ -413,6 +416,9 @@ $APP_NAME $VERSION bundles third-party software under its own licenses:
       Source: https://www.open-mpi.org/software/ompi/
   VTK                                    BSD-3-Clause
   inja, nlohmann/json                    MIT
+  PMP-Library 3.0.0                      MIT
+  Eigen 3.4.0 (headers, unmodified)      MPL-2.0
+      Source: https://gitlab.com/libeigen/eigen
 
 Each directory here holds the license or copyright file of the corresponding component.
 Other libraries in usr/lib, usr/openfoam and usr/openmpi come from the build system's distribution packages.

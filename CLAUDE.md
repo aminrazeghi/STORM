@@ -26,14 +26,14 @@ This file separates three things, so keep them separate when you update it:
 | Build | CMake 3.16+ (CMake 3.21+ to use presets) |
 | Tests | GoogleTest 1.14 (via `FetchContent`) and CTest |
 | Templating | inja (git submodule in `third-party/inja`); used by `DictRenderer` |
-| Fluid domains | fluidx's STL backend, built from a checkout named by `RYUJIN_FLUIDX_DIR` (`cmake/Fluidx.cmake`); optional |
+| Fluid domains | fluidx's STL backend: a copy in `third-party/fluidx`, with nlohmann/json, Eigen, and PMP as submodules, built by `cmake/Fluidx.cmake` |
 | App settings | `~/.config/Ryujin/config.json` (`ConfigManager`) |
 | Project metadata | `.foam` JSON file (`ProjectManager`), separate from the OpenFOAM case directory |
 
 ## Building and testing
 
 ```bash
-git submodule update --init   # third-party/inja is required to configure
+git submodule update --init   # inja is required to configure; fluidx's three dependencies too, unless it is turned off
 
 cmake --preset localvtk
 cmake --build --preset localvtk
@@ -52,7 +52,7 @@ ctest --preset localvtk
 - Configuring also configures `tests/`, and the first configure downloads GoogleTest, so it needs network access.
 - `scripts/setup_dependencies.sh` builds VTK 9.4 into `~/.local`.
 - `-DRYUJIN_BUILD_TESTS=OFF` skips the tests and the GoogleTest download; the packaging scripts use it.
-- `-DRYUJIN_FLUIDX_DIR=<checkout>` builds fluidx (the user's project at `~/coding/cpp/experimentingWithsealingHoles`, which has no remote yet) into Ryujin for Geometry's Fluid Domain; `third-party/fluidx` is used if it exists. The checkout needs its submodules (`nlohmann_json`, `eigen`, `pmp-library`); only its mesh backend and PMP are compiled, not OpenCASCADE. `localvtk` sets it. Without it, the section says this build cannot extract fluid domains, and the fluid tests check only that.
+- fluidx (Geometry's Fluid Domain) is built from `third-party/fluidx` by default: a copy of the library part of the user's project at `~/coding/cpp/experimentingWithsealingHoles`, which has no remote yet (`third-party/fluidx/RYUJIN.md` says what was copied and from which commit; change fluidx there and copy again). Its dependencies `nlohmann_json`, `eigen`, and `pmp-library` are Ryujin submodules under `third-party/fluidx/third_party/`, at the versions fluidx pins. Only its mesh backend and PMP are compiled, not OpenCASCADE. `-DRYUJIN_FLUIDX_DIR=<checkout>` builds another checkout of the same layout, such as fluidx's own repository, and an empty value builds without it: the section then says this build cannot extract fluid domains, and the fluid tests check only that. `localvtk` names the copy.
 
 ## Repository layout
 
@@ -62,10 +62,10 @@ src/            C++ backend; sources listed in src/CMakeLists.txt (Application a
 src/cfdengine/  FoamEnvironment, FoamJobRunner, CaseModel, DictRenderer, CaseWriter, CheckMeshReport, SurfaceCheckReport, StlFile, VtmReader, FluidDomain, MeshWorkflow
 src/cfdengine/solvers/  Fork adapters, solver registry (solvers.json), solver families, and physics modules (modules/)
 tests/          One *Test.cpp per class, plus FakeFoamInstall.h, compiled against the src/ classes directly
-third-party/    inja submodule
+third-party/    inja submodule; fluidx (a copy) with its dependencies as submodules
 icons/          Assets bundled through qt_add_qml_module
 scripts/        Dependency script
-cmake/          Fluidx.cmake: builds fluidx from RYUJIN_FLUIDX_DIR
+cmake/          Fluidx.cmake: builds fluidx from RYUJIN_FLUIDX_DIR (default third-party/fluidx)
 packaging/      Linux and Windows packages that ship OpenFOAM; see Packaging below
 .github/        Workflow that builds packages and publishes a release on a tag
 linux_build/    .desktop file and icon
@@ -253,7 +253,7 @@ Geometry's Fluid Domain section (also in an STL's ⋮ menu and its Advanced list
 - **Picking**: `VtkViewport::setPointPicking(id, depth)` makes a click report `pointPicked(id, point, normal, diagonal)` instead of selecting parts: every crossing of the click's ray with that STL (`vtkCellLocator::IntersectWithLine`), ordered along the view direction from the camera's plane, so the clipping range plays no part, the `depth`-th one (the farthest if there are fewer), with the triangle's own normal, out of the part. The seed defaults to depth 2, as a wetted wall is usually behind the outside, and rims to 1; each has its own, and the panel's box follows the mode by hand, as turning it replaces its binding. The seed is put 0.5% of the diagonal off the wall along that normal, into the fluid. `setPickMarkers` draws the seed (green), rims (red), and the location (yellow). The part is see-through (opacity 0.35) while the section shows, and solid again after.
 - **Result**: `<name>.stl` (default `<part>_fluid`) joins the project through `addGeometry`, replacing one of that name: one solid `walls` and one per opening, by its name. By default the part is unlisted (its file stays in `geometry/`), as every listed STL is meshed. No `StlPatch`es are made: the solids are parts, for Split by Angle and Create Patch, and Split by Angle renames the openings too. `fluidDomainExtracted` reports it; `Main.qml` loads it, removes the part's actor, and chooses it. Once the view reports its bounds it becomes the selected STL, so the domain autosizes around it.
 - **Location in mesh** (on by default): fluidx's own point lies just inside a cap, in a cell the cap cuts, and snappyHexMesh then kept the outside (seen on v2606 with a valve). So `deepLocation` goes from each cap inward along its normal to the wall opposite, takes the middle (on the bore's axis), checks it is inside the closed surface, and keeps the one with the most room; fluidx's is the fallback. Once the domain fits the new STL the point goes through `moveLocation`, off every level's cell faces, as a symmetric part's middle is often on one.
-- **Not yet**: STEP input (fluidx's OpenCASCADE backend), showing found openings before extracting (fluidx's `detectOpenings`), patches made from the openings, and fluidx in the packages, which do not set `RYUJIN_FLUIDX_DIR`; shipping it would add PMP (MIT), Eigen (MPL-2.0), and nlohmann/json (MIT) to the licenses.
+- **Not yet**: STEP input (fluidx's OpenCASCADE backend), showing found openings before extracting (fluidx's `detectOpenings`), and patches made from the openings. Packages now build fluidx, as CI checks out submodules, and ship PMP's (MIT) and Eigen's (MPL-2.0) licenses beside nlohmann/json's (MIT); no package with it has been built yet.
 
 ### Units of an imported STL (`qml/StlUnitDialog.qml`, `MeshWorkflow::setStlUnit`)
 
@@ -348,7 +348,7 @@ cfMesh meshes the closed surface of the project's STLs with `cartesianMesh`, `te
 
 ### Packaging (`packaging/`, `.github/workflows/build.yml`)
 
-Packages ship Qt, VTK, the OpenFOAM programs in `OPENFOAM_PROGRAMS` / `$OpenFoamPrograms` with all of OpenFOAM's libraries, and MPI. The scripts follow the sibling project `tunneltest1`. **Add a program to both lists when the app starts running it.**
+Packages ship Qt, VTK, the OpenFOAM programs in `OPENFOAM_PROGRAMS` / `$OpenFoamPrograms` with all of OpenFOAM's libraries, and MPI, and fluidx is compiled in. The scripts follow the sibling project `tunneltest1`. **Add a program to both lists when the app starts running it.**
 
 - **Linux** (`package-linux.sh`, Open MPI from `build-openmpi.sh`): an AppImage and a tar.gz. The bundled OpenFOAM is the newest in `/usr/lib/openfoam`, which is v2606, so it includes cfMesh's programs (`cartesianMesh`, `tetMesh`, `pMesh`, `improveMeshQuality`, `surfaceFeatureEdges`, `checkSurfaceMesh`, `FMSToVTK`), whose library is in `libmeshLibrary.so`. OpenFOAM is in `usr/openfoam`; its `etc/bashrc` is edited to find its own directory, and `prefs.sys-openmpi` points at `usr/openmpi`. The script checks that libraries resolve inside the bundle or to host libraries, then meshes a test case and checks it on 2 MPI processes. Packages need a glibc at least as new as the build machine's.
 - **Windows** (`package-windows.ps1`, `windows/ryujin.iss`): an Inno Setup installer with OpenCFD's MinGW build and MS-MPI, unpacked from OpenCFD's installer by `ci/install-deps-windows.ps1`. **Nothing for Windows has been built or run yet**: not the app, these scripts, or the installer.
@@ -373,7 +373,7 @@ Tests run against real processes. `tests/FakeFoamInstall.h` builds a temporary i
 - A right-click menu in the viewport: geometry and mesh visibility and style, which mesh to show, and camera views.
 - Rectangular meshing: domain autosized around an STL, editable bounds, divisions, grading, and patch names, a live preview of boundaries and divisions, `blockMesh`, `checkMesh` diagnostics, mesh display with per-patch visibility, and a prompt before replacing an edited `blockMeshDict`.
 - Scaling, translating, rotating, splitting by angle, renaming, checking, cleaning (`surfaceClean`), and subsetting by a box (`surfaceSubset`) an STL with OpenFOAM's tools, and hiding it or making it transparent, from a menu on its row in the Geometry tab.
-- Extracting the fluid domain of a solid part STL with fluidx (when built with it): seed and rims picked through the part, a closed STL of walls and capped openings added to the project in place of the part, and snappyHexMesh's location set inside it. A valve meshed inside with snappyHexMesh on v2606 from the GUI.
+- Extracting the fluid domain of a solid part STL with fluidx: seed and rims picked through the part, a closed STL of walls and capped openings added to the project in place of the part, and snappyHexMesh's location set inside it. A valve meshed inside with snappyHexMesh on v2606 from the GUI.
 - Refinement levels and boundary layers for each patch, from Meshing's Patches section.
 - Selecting an STL's surfaces in the viewport and naming them as a patch, with a type from the name, written to `constant/triSurface`, saved in the project, and used by `snappyHexMesh`.
 - Importing an ASCII Fluent mesh in the Meshing tab, which disables the other mesh methods until it is removed.
