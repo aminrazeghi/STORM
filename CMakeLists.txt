@@ -67,6 +67,15 @@ qt_add_qml_module(appRyujin
         ${APP_SOURCES}
     RESOURCES
         linux_build/Ryujin.png
+        icons/icons/ryujin_icon.svg
+        icons/icons/ryujin_emblem.svg
+        icons/icons/ryujin_png_icons/ryujin_icon_16.png
+        icons/icons/ryujin_png_icons/ryujin_icon_24.png
+        icons/icons/ryujin_png_icons/ryujin_icon_32.png
+        icons/icons/ryujin_png_icons/ryujin_icon_48.png
+        icons/icons/ryujin_png_icons/ryujin_icon_64.png
+        icons/icons/ryujin_png_icons/ryujin_icon_128.png
+        icons/icons/ryujin_png_icons/ryujin_icon_256.png
         icons/setup.png
         icons/gear.png
         icons/tech.png

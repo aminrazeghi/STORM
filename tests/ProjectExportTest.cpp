@@ -51,6 +51,17 @@ TEST_F(ProjectExportTest, AllrunRunsTheMeshCommandsButNotTheGeometryTabs) {
   EXPECT_FALSE(QFile::exists(root + "/.ryujin"));
   EXPECT_TRUE(readFile(root + "/geometry/part.stl").contains("transformed"));
   EXPECT_TRUE(QFile::exists(root + "/README.txt"));
+  // The wordmark heads each, after the shebang and as comments in the scripts
+  const QStringList lines = allrun.split('\n');
+  EXPECT_EQ(lines[0], QStringLiteral("#!/bin/bash"));
+  EXPECT_TRUE(lines[1].startsWith(QString::fromUtf8("#  ██████╗")));
+  for (const char *script : {"/Allrun", "/Allclean"}) {
+    for (const QString &line : QString::fromUtf8(readFile(root + script)).split('\n')) {
+      if (line.contains(QString::fromUtf8("█")))
+        EXPECT_TRUE(line.startsWith("# ")) << line.toStdString();
+    }
+  }
+  EXPECT_TRUE(QString::fromUtf8(readFile(root + "/README.txt")).startsWith(QString::fromUtf8(" ██████╗")));
 
   QProcess bash;
   bash.start("bash", {"-n", root + "/Allrun"});

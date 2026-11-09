@@ -1,5 +1,6 @@
 #include "Application.h"
 
+#include <QIcon>
 #include <QQmlContext>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
@@ -34,6 +35,11 @@ Application::Application(int argc, char *argv[])
   m_app = new QGuiApplication(argc, argv);
 
   m_app->setDesktopFileName("Ryujin");
+  // The compact icon, drawn for small sizes, at each size it was made in
+  QIcon icon;
+  for (const int size : {16, 24, 32, 48, 64, 128, 256})
+    icon.addFile(QStringLiteral(":/qt/qml/Ryujin/icons/icons/ryujin_png_icons/ryujin_icon_%1.png").arg(size), QSize(size, size));
+  m_app->setWindowIcon(icon);
 
   m_engine = new QQmlApplicationEngine();
 

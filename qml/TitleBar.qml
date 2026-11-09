@@ -48,7 +48,7 @@ Rectangle {
         spacing: 6
 
         Image {
-            source: "../linux_build/Ryujin.png"
+            source: "../icons/icons/ryujin_icon.svg"
             visible: status === Image.Ready
             sourceSize: Qt.size(18, 18)
             Layout.preferredWidth: 18

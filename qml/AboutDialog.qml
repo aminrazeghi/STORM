@@ -23,7 +23,8 @@ Window {
 
         Image {
             id: logo
-            source: "../icons/tech.png"
+            source: "../icons/icons/ryujin_emblem.svg"
+            sourceSize: Qt.size(128, 128)
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 64
             Layout.preferredHeight: 64

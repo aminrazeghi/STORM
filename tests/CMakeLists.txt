@@ -124,6 +124,7 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/history/History.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/history/ProjectExport.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/history/ProjectExport.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/RyujinBanner.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/Catalog.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/Catalog.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/CompressibleFlowModule.h

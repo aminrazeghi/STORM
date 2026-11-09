@@ -93,6 +93,7 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/History.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ProjectExport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ProjectExport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/RyujinBanner.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/catalog/Catalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/catalog/Catalog.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/CompressibleFlowModule.h

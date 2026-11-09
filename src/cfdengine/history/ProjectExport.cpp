@@ -1,6 +1,7 @@
 #include "ProjectExport.h"
 
 #include "ProjectManager.h"
+#include "cfdengine/RyujinBanner.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -105,7 +106,7 @@ QString buildScript(const History &history, const ProjectManager &project, bool 
   const MeshState mesh = meshState(effective, project);
 
   QStringList lines;
-  lines << QStringLiteral("#!/bin/bash")
+  lines << QStringLiteral("#!/bin/bash") << ryujinBanner(QStringLiteral("# ")) << QStringLiteral("#")
         << QStringLiteral("# Allrun: the OpenFOAM commands Ryujin ran on project %1, in order.").arg(project.projectName())
         << QStringLiteral("# Written %1%2.")
                .arg(QDateTime::currentDateTime().toString(Qt::ISODate),
@@ -315,14 +316,16 @@ bool write(const History &history, const ProjectManager &project, const QString 
       return fail(tr("Cannot copy a recorded dictionary: %1").arg(history.storedFile(hash)));
   }
 
-  QStringList clean{QStringLiteral("#!/bin/bash"), QStringLiteral("# Allclean: removes what Allrun makes"),
-                    QStringLiteral("cd \"${0%/*}/case\" || exit 1"), QStringLiteral("rm -rf logs")};
+  QStringList clean{QStringLiteral("#!/bin/bash")};
+  clean << ryujinBanner(QStringLiteral("# ")) << QStringLiteral("#") << QStringLiteral("# Allclean: removes what Allrun makes")
+        << QStringLiteral("cd \"${0%/*}/case\" || exit 1") << QStringLiteral("rm -rf logs");
   if (!includeMesh)
     clean << QStringLiteral("rm -rf constant/polyMesh processor*");
   clean << QString();
 
   const QVariantMap info = summary(history, project, includeMesh);
-  QStringList readme{
+  QStringList readme = ryujinBanner();
+  readme << QString() << QStringList{
       tr("%1, exported by Ryujin on %2.").arg(project.projectName(), QDateTime::currentDateTime().toString(Qt::ISODate)), QString(),
       tr("Allrun     the OpenFOAM commands Ryujin ran, in order; each logs to case/logs/."),
       tr("           Load OpenFOAM first. Parallel steps use $MPIRUN (default: mpirun -np)."),
