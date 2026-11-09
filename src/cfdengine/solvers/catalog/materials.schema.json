@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "materials.schema.json",
+  "title": "Materials",
+  "description": "The kinds of material a blueprint's materialKind names, with the properties each has, and the starter set. A name is unique within its kind. Users' own materials are kept in the project.",
+  "type": "object",
+  "required": ["kinds", "materials"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "kinds": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["label", "properties"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string" },
+          "properties": { "$ref": "common.schema.json#/$defs/parameters" }
+        }
+      }
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "properties"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "kind": { "type": "string" },
+          "source": { "type": "string" },
+          "properties": { "type": "object", "additionalProperties": { "type": "number" } }
+        }
+      }
+    }
+  }
+}

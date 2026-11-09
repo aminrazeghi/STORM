@@ -1,0 +1,77 @@
+{
+  "$schema": "./bcPresets.schema.json",
+  "presets": {
+    "velocityInlet": {
+      "label": "Velocity inlet",
+      "role": "inlet",
+      "inputs": [
+        { "key": "mode", "type": "enum", "label": "Given as", "default": "velocity", "level": "basic",
+          "enum": [ { "value": "velocity", "label": "Velocity" }, { "value": "normalSpeed", "label": "Normal speed" },
+                    { "value": "flowRate", "label": "Flow rate" } ] },
+        { "key": "velocity", "type": "vector", "label": "Velocity", "unit": "m/s", "default": [10, 0, 0], "level": "basic", "visibleIf": { "mode": "velocity" } },
+        { "key": "amount", "type": "number", "label": "Speed (m/s) or flow rate (m³/s)", "default": 10, "min": 0, "level": "basic",
+          "visibleIf": { "mode": ["normalSpeed", "flowRate"] } }
+      ],
+      "fields": {
+        "U": [
+          { "when": { "mode": "velocity" }, "bc": "fixedValue", "params": { "value": "${velocity}" } },
+          { "when": { "mode": "normalSpeed" }, "bc": "surfaceNormalFixedValue", "params": { "refValue": "-${amount}" } },
+          { "when": { "mode": "flowRate" }, "bc": "flowRateInletVelocity", "params": { "volumetricFlowRate": "${amount}" } }
+        ],
+        "p": { "bc": "zeroGradient" },
+        "p_rgh": { "bc": "fixedFluxPressure" },
+        "*": { "bc": "@roleDefault" }
+      }
+    },
+    "pressureInlet": {
+      "label": "Pressure inlet",
+      "role": "inlet",
+      "inputs": [ { "key": "pressure", "type": "number", "label": "Total pressure", "default": 0, "level": "basic" } ],
+      "fields": {
+        "U": { "bc": "pressureInletOutletVelocity" },
+        "p": { "bc": "totalPressure", "params": { "p0": "${pressure}" } },
+        "p_rgh": { "bc": "prghTotalPressure", "params": { "p0": "${pressure}" } },
+        "*": { "bc": "@roleDefault" }
+      }
+    },
+    "pressureOutlet": {
+      "label": "Pressure outlet",
+      "role": "outlet",
+      "inputs": [ { "key": "pressure", "type": "number", "label": "Static pressure", "default": 0, "level": "basic" } ],
+      "fields": {
+        "U": { "bc": "inletOutlet", "params": { "inletValue": [0, 0, 0], "value": [0, 0, 0] } },
+        "p": { "bc": "fixedValue", "params": { "value": "${pressure}" } },
+        "p_rgh": { "bc": "prghPressure", "params": { "p": "${pressure}" } },
+        "*": { "bc": "@roleDefault" }
+      }
+    },
+    "opening": {
+      "label": "Opening",
+      "role": "opening",
+      "inputs": [ { "key": "pressure", "type": "number", "label": "Total pressure", "default": 0, "level": "basic" } ],
+      "fields": {
+        "U": { "bc": "pressureInletOutletVelocity" },
+        "p": { "bc": "totalPressure", "params": { "p0": "${pressure}" } },
+        "p_rgh": { "bc": "prghTotalPressure", "params": { "p0": "${pressure}" } },
+        "*": { "bc": "@roleDefault" }
+      }
+    },
+    "wall": {
+      "label": "Wall",
+      "role": "wall",
+      "inputs": [
+        { "key": "mode", "type": "enum", "label": "Motion", "default": "noSlip", "level": "basic",
+          "enum": [ { "value": "noSlip", "label": "No slip" }, { "value": "moving", "label": "Moving" }, { "value": "slip", "label": "Slip" } ] },
+        { "key": "velocity", "type": "vector", "label": "Wall velocity", "unit": "m/s", "default": [1, 0, 0], "level": "basic", "visibleIf": { "mode": "moving" } }
+      ],
+      "fields": {
+        "U": [
+          { "when": { "mode": "noSlip" }, "bc": "noSlip" },
+          { "when": { "mode": "moving" }, "bc": "movingWallVelocity", "params": { "value": "${velocity}" } },
+          { "when": { "mode": "slip" }, "bc": "slip" }
+        ],
+        "*": { "bc": "@roleDefault" }
+      }
+    }
+  }
+}

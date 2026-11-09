@@ -1,67 +1,20 @@
 #include "FakeFoamInstall.h"
-#include "JsonSchemaCheck.h"
+#include "SolverCases.h"
 
 #include "cfdengine/CaseWriter.h"
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/solvers/ForkAdapter.h"
-#include "cfdengine/solvers/IPhysicsModule.h"
 #include "cfdengine/solvers/SolverRegistry.h"
 
 #include <QDir>
 #include <QFile>
-#include <QJsonDocument>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
 
+using namespace cases;
+
 namespace {
-
-QByteArray readFile(const QString &path) {
-  QFile file(path);
-  return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-}
-
-std::unique_ptr<IForkAdapter> esi() { return IForkAdapter::create(FoamEnvironment::Variant::Esi, QVersionNumber(2606)); }
-std::unique_ptr<IForkAdapter> foundation() {
-  return IForkAdapter::create(FoamEnvironment::Variant::Foundation, QVersionNumber(12));
-}
-
-// pitzDaily's patches
-Region pitzDailyRegion(const QString &turbulence) {
-  Region region;
-  region.values[QStringLiteral("turbulence.model")] = turbulence;
-  region.patches = {{QStringLiteral("inlet"), QStringLiteral("inlet")},
-                    {QStringLiteral("outlet"), QStringLiteral("outlet")},
-                    {QStringLiteral("upperWall"), QStringLiteral("wall")},
-                    {QStringLiteral("lowerWall"), QStringLiteral("wall")},
-                    {QStringLiteral("frontAndBack"), QStringLiteral("empty")}};
-  return region;
-}
-
-CaseModel pitzDailyCase(const QString &turbulence) {
-  CaseModel model;
-  model.solver = QStringLiteral("simpleFoam");
-  model.regions = {pitzDailyRegion(turbulence)};
-  return model;
-}
-
-const DictNode *node(const DictBuilder &builder, const QString &file, const QStringList &keys) {
-  const DictFile *found = builder.find(file);
-  const DictNode *current = found ? &found->root : nullptr;
-  for (const QString &key : keys)
-    current = current ? current->child(key) : nullptr;
-  return current;
-}
-
-QString entry(const DictBuilder &builder, const QString &file, const QStringList &keys, const QString &key) {
-  const DictNode *found = node(builder, file, keys);
-  return found ? found->value(key) : QString();
-}
-
-QStringList sorted(QStringList list) {
-  list.sort();
-  return list;
-}
 
 // From solver-tags.md §2.1 and §2.2: domain, compressibility, speed, time, phases,
 // energy, gravity, turbulence, rheology, regions; "" where the table has "—"
@@ -94,33 +47,6 @@ const char *const kFacetOrder[10] = {"domain", "compressibility", "speed", "time
 
 } // namespace
 
-TEST(SolverRegistryTest, SolversJsonMatchesItsSchemaAndLoadsWithoutErrors) {
-  const QString directory = QStringLiteral(RYUJIN_SOLVERS_DIR);
-  const QJsonDocument schema = QJsonDocument::fromJson(readFile(directory + QStringLiteral("/solvers.schema.json")));
-  const QJsonDocument solvers = QJsonDocument::fromJson(readFile(directory + QStringLiteral("/solvers.json")));
-  ASSERT_TRUE(schema.isObject());
-  ASSERT_TRUE(solvers.isObject());
-  const QStringList schemaErrors = JsonSchemaCheck(schema.object()).errors(solvers.object());
-  EXPECT_TRUE(schemaErrors.isEmpty()) << schemaErrors.join('\n').toStdString();
-
-  // The one bundled as a resource
-  SolverRegistry registry;
-  EXPECT_TRUE(registry.errors().isEmpty()) << registry.errors().join('\n').toStdString();
-  EXPECT_EQ(registry.definitions().size(), 18);
-}
-
-TEST(SolverRegistryTest, SchemaCheckCatchesWhatIsWrong) {
-  const QJsonDocument schema = QJsonDocument::fromJson(readFile(QStringLiteral(RYUJIN_SOLVERS_DIR "/solvers.schema.json")));
-  QJsonObject broken = QJsonDocument::fromJson(readFile(QStringLiteral(RYUJIN_SOLVERS_DIR "/solvers.json"))).object();
-  QJsonArray solvers = broken[QStringLiteral("solvers")].toArray();
-  QJsonObject first = solvers[0].toObject();
-  first[QStringLiteral("family")] = QStringLiteral("magic");
-  first.remove(QStringLiteral("tier"));
-  solvers[0] = first;
-  broken[QStringLiteral("solvers")] = solvers;
-  EXPECT_EQ(JsonSchemaCheck(schema.object()).errors(broken).size(), 2);
-}
-
 TEST(SolverRegistryTest, LoadingReportsEveryError) {
   SolverRegistry registry;
   const bool loaded = registry.load(R"({
@@ -128,10 +54,13 @@ TEST(SolverRegistryTest, LoadingReportsEveryError) {
     "facets": [ { "id": "time", "label": "Time", "type": "single", "values": ["steady", "transient"] },
                 { "id": "role", "label": "Role", "type": "single", "values": ["main", "init"] },
                 { "id": "tier", "label": "Tier", "type": "single", "values": ["tier-1", "tier-2"] } ],
+    "blueprints": { "flow": { "regions": [ { "type": "fluid", "min": 1, "max": 1, "modules": ["incompressibleFlow", "warpDrive"] } ],
+                              "layout": "singleRegion" } },
     "solvers": [
-      { "id": "a", "displayName": "A", "family": "segregated", "modules": ["incompressibleFlow", "warpDrive"],
+      { "id": "a", "displayName": "A", "family": "segregated", "blueprintRef": "flow",
         "tags": { "time": ["sometimes"] }, "executable": { "esi": { "cmd": "a" } }, "role": "main", "tier": 1, "hidden": false },
-      { "id": "b", "displayName": "B", "family": "segregated", "modules": ["turbulence"],
+      { "id": "b", "displayName": "B", "family": "segregated",
+        "blueprint": { "regions": [ { "type": "fluid", "min": 1, "max": 1, "modules": ["turbulence"] } ], "layout": "singleRegion" },
         "tags": { "colour": ["red"] }, "executable": { "esi": { "cmd": "b" }, "foundation": { "cmd": "foamRun" } },
         "role": "main", "tier": 1, "hidden": false }
     ] })");
@@ -237,29 +166,52 @@ TEST(SolverRegistryTest, EachForkRunsTheTierOneSolversItsWay) {
   EXPECT_EQ(tierOne, expected.size());
 }
 
+TEST(SolverRegistryTest, BlueprintsAreSharedAndOverridden) {
+  SolverRegistry registry;
+  ASSERT_TRUE(registry.errors().isEmpty()) << registry.errors().join('\n').toStdString();
+  // Four solvers share one blueprint; potentialFoam's override keeps only the flow
+  EXPECT_EQ(registry.definition("simpleFoam")->blueprintRef, QStringLiteral("incompressibleSinglePhase"));
+  EXPECT_EQ(registry.definition("simpleFoam")->modules(), (QStringList{"incompressibleFlow", "turbulence", "rheology"}));
+  EXPECT_EQ(registry.definition("potentialFoam")->modules(), QStringList{"incompressibleFlow"});
+  // multiphaseInterFoam takes any number of phases, and a fraction for each
+  const Blueprint::CollectionSpec *phases = registry.definition("multiphaseInterFoam")->blueprint.collection("phases");
+  ASSERT_NE(phases, nullptr);
+  EXPECT_EQ(phases->max, Blueprint::kUnlimited);
+  EXPECT_EQ(phases->fieldsFor, QStringLiteral("all"));
+  EXPECT_EQ(registry.definition("interFoam")->blueprint.collection("phases")->max, 2);
+  // A step named by id is the catalog's
+  const Blueprint &cht = registry.definition("chtMultiRegionSimpleFoam")->blueprint;
+  ASSERT_EQ(cht.steps.size(), 1);
+  EXPECT_EQ(cht.steps.first().stage, QStringLiteral("regions"));
+  EXPECT_EQ(cht.layout, QStringLiteral("multiRegion"));
+}
+
 TEST(SolverRegistryTest, SimpleFoamNeedsTheFieldsOfItsTurbulenceModel) {
   SolverRegistry registry;
   const auto adapter = esi();
   const auto solver = registry.createSolver("simpleFoam", *adapter);
   ASSERT_TRUE(solver);
-  EXPECT_EQ(solver->requiredFields(pitzDailyRegion("laminar")), (QStringList{"U", "p"}));
-  EXPECT_EQ(solver->requiredFields(pitzDailyRegion("kEpsilon")), (QStringList{"U", "p", "k", "epsilon", "nut"}));
-  EXPECT_EQ(solver->requiredFields(pitzDailyRegion("kOmegaSST")), (QStringList{"U", "p", "k", "omega", "nut"}));
-  EXPECT_EQ(solver->requiredFields(pitzDailyRegion("SpalartAllmaras")), (QStringList{"U", "p", "nuTilda", "nut"}));
-  EXPECT_TRUE(solver->validBcTypes("nut").contains("nutkWallFunction"));
-  EXPECT_TRUE(solver->validBcTypes("U").contains("noSlip"));
+  const auto fields = [&](const QString &model) { return solver->interpret(pitzDaily(model)).regions.first().fieldNames(); };
+  EXPECT_EQ(fields("laminar"), (QStringList{"U", "p"}));
+  EXPECT_EQ(fields("kEpsilon"), (QStringList{"U", "p", "k", "epsilon", "nut"}));
+  EXPECT_EQ(fields("kOmegaSST"), (QStringList{"U", "p", "k", "omega", "nut"}));
+  EXPECT_EQ(fields("SpalartAllmaras"), (QStringList{"U", "p", "nuTilda", "nut"}));
+  const EffectiveCase effective = solver->interpret(pitzDaily("kEpsilon"));
+  const EffectivePatch &wall = effective.regions.first().patches[2];
+  EXPECT_TRUE(wall.bcs.value("nut").allowed.contains("nutkWallFunction"));
+  EXPECT_TRUE(wall.bcs.value("U").allowed.contains("noSlip"));
 }
 
 TEST(SolverRegistryTest, VoFAndBuoyantSolversNeedTheFieldsOfTheirTables) {
   SolverRegistry registry;
   const auto adapter = esi();
-  Region laminar = pitzDailyRegion("laminar");
-  EXPECT_EQ(sorted(registry.createSolver("interFoam", *adapter)->requiredFields(laminar)),
+  EXPECT_EQ(sorted(registry.createSolver("interFoam", *adapter)->interpret(damBreak()).regions.first().fieldNames()),
             sorted({"U", "p_rgh", "alpha.water"}));
-  EXPECT_EQ(sorted(registry.createSolver("buoyantSimpleFoam", *adapter)->requiredFields(pitzDailyRegion("kEpsilon"))),
+  EXPECT_EQ(sorted(registry.createSolver("buoyantSimpleFoam", *adapter)->interpret(pitzDaily("kEpsilon")).regions.first().fieldNames()),
             sorted({"U", "p", "p_rgh", "T", "alphat", "k", "epsilon", "nut"}));
-  EXPECT_EQ(registry.createSolver("laplacianFoam", *adapter)->requiredFields(Region{QStringLiteral("region0"), QStringLiteral("solid"), {}, {}}),
-            QStringList{"T"});
+  CaseSetup solid;
+  solid.tree.regions.first().type = QStringLiteral("solid");
+  EXPECT_EQ(registry.createSolver("laplacianFoam", *adapter)->interpret(solid).regions.first().fieldNames(), QStringList{"T"});
 }
 
 TEST(SolverRegistryTest, SimpleFoamGeneratesPitzDailysFilesOnEsi) {
@@ -267,7 +219,7 @@ TEST(SolverRegistryTest, SimpleFoamGeneratesPitzDailysFilesOnEsi) {
   const auto adapter = esi();
   const auto solver = registry.createSolver("simpleFoam", *adapter);
   DictBuilder builder;
-  const QList<Issue> issues = solver->generate(pitzDailyCase("kEpsilon"), builder);
+  const QList<Issue> issues = solver->generate(solver->interpret(pitzDaily("kEpsilon")), builder);
   ASSERT_FALSE(hasErrors(issues));
   // As incompressible/simpleFoam/pitzDaily has them, less its streamlines
   EXPECT_EQ(builder.paths(), sorted({"0/U", "0/p", "0/k", "0/epsilon", "0/nut", "constant/transportProperties",
@@ -316,7 +268,8 @@ TEST(SolverRegistryTest, SimpleFoamGeneratesPitzDailySteadysFilesOnFoundation) {
   const auto adapter = foundation();
   const auto solver = registry.createSolver("simpleFoam", *adapter);
   DictBuilder builder;
-  ASSERT_FALSE(hasErrors(solver->generate(pitzDailyCase("kOmegaSST"), builder)));
+  const EffectiveCase effective = solver->interpret(pitzDaily("kOmegaSST"));
+  ASSERT_FALSE(hasErrors(solver->generate(effective, builder)));
   // As incompressibleFluid/pitzDailySteady has them, less its functions
   EXPECT_EQ(builder.paths(), sorted({"0/U", "0/p", "0/k", "0/omega", "0/nut", "constant/physicalProperties",
                                      "constant/momentumTransport", "system/controlDict", "system/fvSchemes",
@@ -330,86 +283,79 @@ TEST(SolverRegistryTest, SimpleFoamGeneratesPitzDailySteadysFilesOnFoundation) {
   EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE"}, "consistent"), QStringLiteral("yes"));
   EXPECT_EQ(entry(builder, "system/fvSchemes", {"wallDist"}, "method"), QStringLiteral("meshWave"));
   EXPECT_EQ(entry(builder, "0/omega", {"boundaryField", "upperWall"}, "type"), QStringLiteral("omegaWallFunction"));
-  EXPECT_EQ(solver->runSteps(pitzDailyCase("kOmegaSST")),
-            (QList<Command>{{"foamRun", {"-solver", "incompressibleFluid"}, {}, false}}));
+  EXPECT_EQ(solver->runSteps(effective), (QList<Command>{{"foamRun", {"-solver", "incompressibleFluid"}, {}, false}}));
 }
 
 TEST(SolverRegistryTest, TransientAndParallelCasesGetTheirBlocksAndSteps) {
   SolverRegistry registry;
   const auto adapter = esi();
-  CaseModel model = pitzDailyCase("kEpsilon");
-  model.runControls = {{"processors", 4}, {"initializeFlow", true}};
+  CaseSetup setup = pitzDaily("kEpsilon");
+  setup.values.set("case/run/processors", 4);
+  setup.values.set("case/run/initializeFlow", true);
   const auto pimple = registry.createSolver("pimpleFoam", *adapter);
+  const EffectiveCase effective = pimple->interpret(setup);
   DictBuilder builder;
-  ASSERT_FALSE(hasErrors(pimple->generate(model, builder)));
+  ASSERT_FALSE(hasErrors(pimple->generate(effective, builder)));
   EXPECT_EQ(entry(builder, "system/fvSolution", {"PIMPLE"}, "nOuterCorrectors"), QStringLiteral("1"));
   EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "pFinal"}, "relTol"), QStringLiteral("0"));
   EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "\"(k|epsilon)Final\""}, "solver"), QStringLiteral("smoothSolver"));
   EXPECT_EQ(entry(builder, "system/controlDict", {}, "adjustTimeStep"), QStringLiteral("yes"));
   EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,U)"), QStringLiteral("Gauss linearUpwind grad(U)"));
   EXPECT_EQ(entry(builder, "system/decomposeParDict", {}, "numberOfSubdomains"), QStringLiteral("4"));
-  EXPECT_EQ(pimple->runSteps(model), (QList<Command>{{"potentialFoam", {}, {}, false},
-                                                     {"decomposePar", {"-force"}, {}, false},
-                                                     {"pimpleFoam", {"-parallel"}, {}, true},
-                                                     {"reconstructPar", {}, {}, false}}));
+  EXPECT_EQ(pimple->runSteps(effective), (QList<Command>{{"potentialFoam", {}, {}, false},
+                                                         {"decomposePar", {"-force"}, {}, false},
+                                                         {"pimpleFoam", {"-parallel"}, {}, true},
+                                                         {"reconstructPar", {}, {}, false}}));
   // ESI's pisoFoam reads PISO; Foundation runs it as PIMPLE
-  DictBuilder piso;
-  ASSERT_FALSE(hasErrors(registry.createSolver("pisoFoam", *adapter)->generate(pitzDailyCase("kEpsilon"), piso)));
-  EXPECT_EQ(entry(piso, "system/fvSolution", {"PISO"}, "nOuterCorrectors"), QStringLiteral("1"));
+  const auto piso = registry.createSolver("pisoFoam", *adapter);
+  DictBuilder pisoFiles;
+  ASSERT_FALSE(hasErrors(piso->generate(piso->interpret(pitzDaily("kEpsilon")), pisoFiles)));
+  EXPECT_EQ(entry(pisoFiles, "system/fvSolution", {"PISO"}, "nOuterCorrectors"), QStringLiteral("1"));
   const auto foundationAdapter = foundation();
-  DictBuilder foundationPiso;
-  ASSERT_FALSE(hasErrors(registry.createSolver("pisoFoam", *foundationAdapter)->generate(pitzDailyCase("kEpsilon"), foundationPiso)));
-  EXPECT_NE(node(foundationPiso, "system/fvSolution", {"PIMPLE"}), nullptr);
+  const auto foundationPiso = registry.createSolver("pisoFoam", *foundationAdapter);
+  DictBuilder foundationFiles;
+  ASSERT_FALSE(hasErrors(foundationPiso->generate(foundationPiso->interpret(pitzDaily("kEpsilon")), foundationFiles)));
+  EXPECT_NE(node(foundationFiles, "system/fvSolution", {"PIMPLE"}), nullptr);
 }
 
 TEST(SolverRegistryTest, UnfinishedPhysicsWritesNothing) {
   SolverRegistry registry;
   const auto adapter = esi();
-  for (const QString &id : {QStringLiteral("buoyantSimpleFoam"), QStringLiteral("interFoam"), QStringLiteral("rhoCentralFoam")}) {
+  for (const QString &id : {QStringLiteral("buoyantSimpleFoam"), QStringLiteral("rhoCentralFoam")}) {
+    CaseSetup setup = pitzDaily("kEpsilon");
+    setup.values.set("regions/fluid/material", "Air");
+    const auto solver = registry.createSolver(id, *adapter);
     DictBuilder builder;
-    const QList<Issue> issues = registry.createSolver(id, *adapter)->generate(pitzDailyCase("kEpsilon"), builder);
+    const QList<Issue> issues = solver->generate(solver->interpret(setup), builder);
     EXPECT_TRUE(hasErrors(issues)) << id.toStdString();
     EXPECT_TRUE(std::any_of(issues.cbegin(), issues.cend(),
-                            [](const Issue &issue) { return issue.message.startsWith("not implemented yet: "); }));
+                            [](const Issue &issue) { return issue.message.startsWith("not implemented yet: "); }))
+        << id.toStdString();
     EXPECT_TRUE(builder.isEmpty()) << id.toStdString();
   }
-  // A multi-region solver still knows how its case is run
-  CaseModel cht = pitzDailyCase("kEpsilon");
-  cht.regions.append(Region{QStringLiteral("heater"), QStringLiteral("solid"), {}, {}});
-  const auto multiRegion = registry.createSolver("chtMultiRegionSimpleFoam", *adapter);
-  EXPECT_EQ(multiRegion->runSteps(cht).first().program, QStringLiteral("splitMeshRegions"));
-  EXPECT_EQ(multiRegion->requiredFields(cht.regions[1]), QStringList{"T"});
 }
 
-TEST(SolverRegistryTest, SettingsTheSolverDoesNotSupportAreErrors) {
+TEST(SolverRegistryTest, SettingsTheSolverCannotTakeAreDormantNotErrors) {
   SolverRegistry registry;
   const auto adapter = esi();
-  DictBuilder builder;
-  // simpleFoam has no LES, and icoFoam no turbulence at all
-  QList<Issue> issues = registry.createSolver("simpleFoam", *adapter)->validate(pitzDailyCase("Smagorinsky"));
-  EXPECT_TRUE(hasErrors(issues));
-  issues = registry.createSolver("icoFoam", *adapter)->validate(pitzDailyCase("kEpsilon"));
-  EXPECT_TRUE(hasErrors(issues));
-  EXPECT_FALSE(hasErrors(registry.createSolver("icoFoam", *adapter)->validate(pitzDailyCase("laminar"))));
+  // simpleFoam has no LES, and icoFoam no turbulence: each uses what it has
+  const auto simple = registry.createSolver("simpleFoam", *adapter);
+  const EffectiveCase les = simple->interpret(pitzDaily("Smagorinsky"));
+  EXPECT_FALSE(hasErrors(simple->validate(les)));
+  EXPECT_EQ(les.regions.first().option("turbulence", "model").toString(), QStringLiteral("kOmegaSST"));
+  EXPECT_FALSE(les.applies("regions/fluid/modules/turbulence/model"));
+  const auto ico = registry.createSolver("icoFoam", *adapter);
+  EXPECT_EQ(ico->interpret(pitzDaily("kEpsilon")).regions.first().option("turbulence", "model").toString(),
+            QStringLiteral("laminar"));
   // A closed box needs a pressure reference
-  CaseModel closed = pitzDailyCase("laminar");
-  closed.regions[0].patches[1].type = QStringLiteral("wall");
-  ASSERT_FALSE(hasErrors(registry.createSolver("simpleFoam", *adapter)->generate(closed, builder)));
+  CaseSetup closed = pitzDaily("laminar");
+  setRole(closed, "fluid", "outlet", "wall");
+  DictBuilder builder;
+  const EffectiveCase effective = simple->interpret(closed);
+  ASSERT_FALSE(hasErrors(simple->generate(effective, builder)));
   EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE"}, "pRefCell"), QStringLiteral("0"));
-}
-
-TEST(SolverRegistryTest, RegionsAreSavedWithTheProject) {
-  CaseModel model = pitzDailyCase("kOmegaSST");
-  model.runControls = {{"endTime", 500}};
-  QJsonObject obj;
-  model.writeTo(obj);
-  const CaseModel loaded = CaseModel::fromJson(obj);
-  EXPECT_EQ(loaded.regions, model.regions);
-  EXPECT_EQ(loaded.runControls.value("endTime").toInt(), 500);
-  // A project from before has the one fluid region
-  const CaseModel old = CaseModel::fromJson(QJsonObject{{"solver", "simpleFoam"}});
-  ASSERT_EQ(old.regions.size(), 1);
-  EXPECT_EQ(old.regions[0].type, QStringLiteral("fluid"));
+  EXPECT_TRUE(std::any_of(effective.issues.cbegin(), effective.issues.cend(),
+                          [](const Issue &issue) { return issue.message.contains("pRefCell"); }));
 }
 
 namespace {
@@ -426,11 +372,12 @@ void runPitzDaily(const QString &bashrc, FoamEnvironment::Variant variant, const
   const auto solver = registry.createSolver("simpleFoam", *adapter);
 
   QTemporaryDir dir;
-  CaseModel model = pitzDailyCase(turbulence);
-  model.runControls = {{"endTime", 5}, {"writeInterval", 5}};
+  CaseSetup setup = pitzDaily(turbulence);
+  setup.values.set("case/time/endTime", 5);
+  setup.values.set("case/time/writeInterval", 5);
+  const EffectiveCase effective = solver->interpret(setup);
   DictBuilder builder;
-  const QList<Issue> issues = solver->generate(model, builder);
-  ASSERT_FALSE(hasErrors(issues));
+  ASSERT_FALSE(hasErrors(solver->generate(effective, builder)));
   QString error;
   ASSERT_TRUE(writeDictionaries(dir.path(), builder, &error)) << error.toStdString();
   const QString blockMeshDict = QDir(environment.root()).filePath("tutorials/" + tutorial + "/system/blockMeshDict");
@@ -439,7 +386,7 @@ void runPitzDaily(const QString &bashrc, FoamEnvironment::Variant variant, const
   FoamJobRunner runner;
   runner.setFoamBashrc(bashrc);
   QList<Command> steps = {{"blockMesh", {}, {}, false}};
-  steps += solver->runSteps(model);
+  steps += solver->runSteps(effective);
   for (const Command &step : steps) {
     ASSERT_TRUE(runner.run(step.program, step.arguments, dir.path()));
     ASSERT_TRUE(pumpUntil([&] { return !runner.isRunning(); }, 120000));

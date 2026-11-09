@@ -1,7 +1,7 @@
 #ifndef CASEMODEL_H
 #define CASEMODEL_H
 
-#include "solvers/Region.h"
+#include "solvers/scope/CaseSetup.h"
 
 #include <QJsonObject>
 #include <QMap>
@@ -104,6 +104,10 @@ struct SnappySettings {
 	std::array<double, 3> effectiveLocation(const BlockMeshSettings &domain) const;
 	// Empty if a valid snappyHexMeshDict can be generated
 	QString validationError(const BlockMeshSettings &domain) const;
+	// The refinement box as a Selector of the shared type (selectors.schema.json), or
+	// an empty object without one; setting a box selector turns the region on
+	QJsonObject regionSelector() const;
+	bool setRegionSelector(const QJsonObject &selector);
 
 	QJsonObject toJson() const;
 	static SnappySettings fromJson(const QJsonObject &obj);
@@ -354,12 +358,10 @@ struct CaseModel {
 	QStringList geometry;
 	// By STL, under the file's base name
 	QMap<QString, QVector<StlPatch>> stlPatches;
-	// Always at least one: a normal case is one fluid region; conjugate heat transfer
-	// has fluid and solid ones. Saved under "physics".
-	QVector<Region> regions{Region()};
-	// The run's settings, each optional: "endTime", "deltaT", "writeInterval",
-	// "processors" (above 1 decomposes the case), and "initializeFlow" (potentialFoam first)
-	QVariantMap runControls;
+	// The physics: the scope tree (always at least one region; a normal case is one
+	// fluid region), every setting by its scope path, dormant ones included, the user's
+	// materials, and the run steps' state. Saved as "physics", format 2.
+	CaseSetup setup;
 
 	// Only writes this model's keys, so obj keeps anything else it holds
 	void writeTo(QJsonObject &obj) const;

@@ -4,19 +4,13 @@
 #include "../IPhysicsModule.h"
 
 /**
- * Buoyancy: g in constant/g, and p_rgh. Setting g to zero turns it off without changing the solver.
- * Its fields and boundary conditions are known; generating its files is not
- * implemented yet, so contribute() reports that.
+ * Gravity: constant/g from the option "g" (z is up in Ryujin, so (0 0 -9.81) by
+ * default), and p_rgh in place of kinematic p.
  */
 class GravityModule : public IPhysicsModule {
 public:
   QString id() const override { return QStringLiteral("gravity"); }
-  QVector<FieldSpec> fields(const Region &region) const override;
-  QStringList uiSections() const override;
-  QStringList bcTypes(const QString &field) const override;
-  QList<Issue> validate(const CaseModel &) const override { return {}; }
-  QList<Issue> contribute(const CaseModel &model, const Region &region, DictBuilder &builder,
-                          const IForkAdapter &adapter) const override;
+  QList<Issue> contribute(const ModuleContext &context) const override;
 };
 
 #endif // !GRAVITYMODULE_H

@@ -1,124 +1,69 @@
 #include "SolverBase.h"
 
+#include "BlueprintInterpreter.h"
+#include "DictTemplate.h"
+#include "FieldWriter.h"
 #include "ForkAdapter.h"
-#include "modules/FieldFile.h"
+#include "ICaseLayout.h"
+#include "InitializationWriter.h"
+#include "catalog/Catalog.h"
 
-SolverBase::SolverBase(SolverDefinition definition, Modules modules, std::map<QString, Modules> regionModules,
-                       const IForkAdapter &adapter, const SolverDefinition *initDefinition)
-    : m_definition(std::move(definition)), m_modules(std::move(modules)), m_regionModules(std::move(regionModules)),
-      m_adapter(adapter), m_initDefinition(initDefinition) {}
+#include <QJsonArray>
 
-QVector<const IPhysicsModule *> SolverBase::modules() const {
-  QVector<const IPhysicsModule *> list;
-  for (const auto &module : m_modules)
-    list << module.get();
-  for (const auto &[type, modules] : m_regionModules) {
-    for (const auto &module : modules)
-      list << module.get();
-  }
-  return list;
+SolverBase::SolverBase(SolverDefinition definition, std::map<QString, std::unique_ptr<IPhysicsModule>> modules,
+                       const IForkAdapter &adapter, const Catalog &catalog, const SolverDefinition *initDefinition)
+    : m_definition(std::move(definition)), m_modules(std::move(modules)), m_adapter(adapter), m_catalog(catalog),
+      m_initDefinition(initDefinition) {}
+
+EffectiveCase SolverBase::interpret(const CaseSetup &setup) const {
+  return BlueprintInterpreter(m_catalog, &m_adapter).interpret(m_definition, setup);
 }
 
-QVector<const IPhysicsModule *> SolverBase::modulesFor(const Region &region) const {
-  const auto it = m_regionModules.find(region.type);
-  if (it == m_regionModules.end()) {
-    QVector<const IPhysicsModule *> list;
-    for (const auto &module : m_modules)
-      list << module.get();
-    return list;
-  }
-  QVector<const IPhysicsModule *> list;
-  for (const auto &module : it->second)
-    list << module.get();
-  return list;
-}
-
-QStringList SolverBase::requiredFields(const Region &region) const {
-  QStringList fields, replaced;
-  for (const IPhysicsModule *module : modulesFor(region)) {
-    replaced += module->replacedFields(region);
-    for (const FieldSpec &field : module->fields(region)) {
-      if (!fields.contains(field.name))
-        fields << field.name;
-    }
-  }
-  for (const QString &field : replaced)
-    fields.removeAll(field);
-  return fields;
-}
-
-QStringList SolverBase::validBcTypes(const QString &field) const {
-  QStringList types;
-  for (const IPhysicsModule *module : modules()) {
-    for (const QString &type : module->bcTypes(field)) {
-      if (!types.contains(type))
-        types << type;
-    }
-  }
-  return types;
-}
-
-QStringList SolverBase::uiSections() const {
-  QStringList sections;
-  for (const IPhysicsModule *module : modules()) {
-    for (const QString &section : module->uiSections()) {
-      if (!sections.contains(section))
-        sections << section;
-    }
-  }
-  return sections + familySections() + QStringList{QStringLiteral("run")};
-}
-
-QList<Issue> SolverBase::validateFamily(const CaseModel &model) const {
-  QList<Issue> issues;
-  if (model.regions.size() != 1)
-    issues << Issue::error(QStringLiteral("%1 solves one region; this case has %2.")
-                               .arg(m_definition.id)
-                               .arg(model.regions.size()));
-  return issues;
-}
-
-QList<Issue> SolverBase::validate(const CaseModel &model) const {
-  QList<Issue> issues = validateFamily(model);
+QList<Issue> SolverBase::validate(const EffectiveCase &effective) const {
+  QList<Issue> issues = effective.issues;
   if (m_adapter.solverCommand(m_definition).program.isEmpty())
     issues << Issue::error(QStringLiteral("%1 has no executable for this OpenFOAM distribution.").arg(m_definition.id));
-  for (const IPhysicsModule *module : modules())
-    issues += module->validate(model);
-  // What the settings choose must be something the solver supports here
-  for (const Region &region : model.regions) {
-    for (const IPhysicsModule *module : modulesFor(region)) {
-      const QMap<QString, QString> chosen = module->facetTags(region);
-      for (auto it = chosen.cbegin(); it != chosen.cend(); ++it) {
-        if (m_definition.tags.value(it.key()).contains(it.value()))
-          continue;
-        if (m_definition.limited.value(it.key()).contains(it.value()) &&
-            m_adapter.supports(m_definition.limitedFeature(it.key(), it.value())))
-          continue;
-        issues << Issue::error(QStringLiteral("%1 does not support %2 %3 here.").arg(m_definition.id, it.value(), it.key()),
-                               it.key());
-      }
+  issues += validateFamily(effective);
+  for (const EffectiveRegion &region : effective.regions) {
+    for (const QString &id : region.modules) {
+      const auto it = m_modules.find(id);
+      if (it == m_modules.end())
+        issues << Issue::error(QStringLiteral("No physics module %1.").arg(id));
+      else
+        issues += it->second->validate(region);
     }
   }
   return issues;
 }
 
-int SolverBase::processors(const CaseModel &model) {
-  return qMax(1, model.runControls.value(QStringLiteral("processors"), 1).toInt());
+int SolverBase::processors(const EffectiveCase &effective) {
+  return qMax(1, effective.caseValue(QStringLiteral("run/processors"), 1).toInt());
 }
 
-QList<Issue> SolverBase::generateCommon(const CaseModel &model, DictBuilder &builder) const {
+QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const ICaseLayout &layout, DictBuilder &builder) const {
   const bool isSteady = steady();
-  DictNode &control = builder.file(QStringLiteral("system/controlDict"), QStringLiteral("dictionary"), QStringLiteral("system")).root;
+  const auto timeValue = [&](const QString &key, double fallback) {
+    return effective.caseValue(QStringLiteral("time/") + key, fallback).toDouble();
+  };
+  DictNode &control = builder.file(layout.pathFor(CaseFile::controlDict()), QStringLiteral("dictionary"),
+                                   CaseFile::location(CaseFile::controlDict()))
+                          .root;
   for (const auto &[key, value] : m_adapter.applicationEntries(m_definition))
     control.set(key, value);
-  const QVariantMap &controls = model.runControls;
+  if (layout.multiRegion()) {
+    QList<QPair<QString, QString>> regions;
+    for (const EffectiveRegion &region : effective.regions)
+      regions.append({region.name, region.type});
+    for (const auto &[name, solver] : m_adapter.regionSolvers(regions))
+      control.sub(QStringLiteral("regionSolvers")).set(name, solver);
+  }
   control.set(QStringLiteral("startFrom"), QStringLiteral("startTime"))
       .set(QStringLiteral("startTime"), 0)
       .set(QStringLiteral("stopAt"), QStringLiteral("endTime"))
-      .set(QStringLiteral("endTime"), controls.value(QStringLiteral("endTime"), isSteady ? 2000 : 1).toDouble())
-      .set(QStringLiteral("deltaT"), controls.value(QStringLiteral("deltaT"), isSteady ? 1 : 1e-3).toDouble())
+      .set(QStringLiteral("endTime"), timeValue(QStringLiteral("endTime"), isSteady ? 2000 : 1))
+      .set(QStringLiteral("deltaT"), timeValue(QStringLiteral("deltaT"), isSteady ? 1 : 1e-3))
       .set(QStringLiteral("writeControl"), isSteady ? QStringLiteral("timeStep") : QStringLiteral("adjustableRunTime"))
-      .set(QStringLiteral("writeInterval"), controls.value(QStringLiteral("writeInterval"), isSteady ? 100 : 0.1).toDouble())
+      .set(QStringLiteral("writeInterval"), timeValue(QStringLiteral("writeInterval"), isSteady ? 100 : 0.1))
       .set(QStringLiteral("purgeWrite"), 0)
       .set(QStringLiteral("writeFormat"), QStringLiteral("ascii"))
       .set(QStringLiteral("writePrecision"), 6)
@@ -127,68 +72,198 @@ QList<Issue> SolverBase::generateCommon(const CaseModel &model, DictBuilder &bui
       .set(QStringLiteral("timePrecision"), 6)
       .set(QStringLiteral("runTimeModifiable"), QStringLiteral("true"));
 
-  const int count = processors(model);
+  const int count = processors(effective);
   if (count > 1) {
-    // Along x only: a mesh-aware split comes with parallel runs from the UI
-    DictNode &decompose = builder.file(QStringLiteral("system/decomposeParDict"), QStringLiteral("dictionary"), QStringLiteral("system")).root;
-    decompose.set(QStringLiteral("numberOfSubdomains"), count).set(QStringLiteral("method"), QStringLiteral("hierarchical"));
-    decompose.sub(QStringLiteral("coeffs")).set(QStringLiteral("n"), QStringLiteral("(%1 1 1)").arg(count));
+    // Along x only: a mesh-aware split comes with parallel runs from the UI. A
+    // multi-region case has one for the case and one for each region, as
+    // decomposePar -allRegions reads them (multiRegionHeaterRadiation)
+    QStringList regions = {QString()};
+    if (layout.multiRegion()) {
+      for (const EffectiveRegion &region : effective.regions)
+        regions << region.name;
+    }
+    for (const QString &region : regions) {
+      const QString path = layout.pathFor(CaseFile::decomposeParDict(), region);
+      DictNode &decompose = builder.file(path, QStringLiteral("dictionary"), CaseFile::location(path)).root;
+      decompose.set(QStringLiteral("numberOfSubdomains"), count).set(QStringLiteral("method"), QStringLiteral("hierarchical"));
+      decompose.sub(QStringLiteral("coeffs")).set(QStringLiteral("n"), QStringLiteral("(%1 1 1)").arg(count));
+    }
   }
 
-  for (const Region &region : model.regions) {
-    DictNode &schemes = builder.file(regionFile(model, region, QStringLiteral("system/fvSchemes")), QStringLiteral("dictionary"), QStringLiteral("system")).root;
+  // Which regions are fluid and which solid, where the fork reads it from a file
+  const QString regionProperties = m_adapter.name(ForkName::RegionPropertiesDict);
+  if (layout.multiRegion() && !regionProperties.isEmpty()) {
+    QStringList lines;
+    for (const QString &type : {QStringLiteral("fluid"), QStringLiteral("solid")}) {
+      QStringList names;
+      for (const EffectiveRegion &region : effective.regions) {
+        if (region.type == type)
+          names << region.name;
+      }
+      lines << QStringLiteral("%1 (%2)").arg(type, names.join(QLatin1Char(' ')));
+    }
+    builder.file(layout.pathFor(regionProperties), QStringLiteral("dictionary"), CaseFile::location(regionProperties))
+        .root.setList(QStringLiteral("regions"), lines);
+  }
+
+  for (const EffectiveRegion &region : effective.regions) {
+    const QString schemesPath = layout.pathFor(CaseFile::fvSchemes(), region.name);
+    DictNode &schemes = builder.file(schemesPath, QStringLiteral("dictionary"), CaseFile::location(schemesPath)).root;
     schemes.sub(QStringLiteral("ddtSchemes")).set(QStringLiteral("default"), isSteady ? QStringLiteral("steadyState") : QStringLiteral("Euler"));
     schemes.sub(QStringLiteral("gradSchemes")).set(QStringLiteral("default"), QStringLiteral("Gauss linear"));
     schemes.sub(QStringLiteral("divSchemes")).set(QStringLiteral("default"), QStringLiteral("none"));
     schemes.sub(QStringLiteral("laplacianSchemes")).set(QStringLiteral("default"), QStringLiteral("Gauss linear corrected"));
     schemes.sub(QStringLiteral("interpolationSchemes")).set(QStringLiteral("default"), QStringLiteral("linear"));
     schemes.sub(QStringLiteral("snGradSchemes")).set(QStringLiteral("default"), QStringLiteral("corrected"));
-    builder.file(regionFile(model, region, QStringLiteral("system/fvSolution")), QStringLiteral("dictionary"), QStringLiteral("system"))
-        .root.sub(QStringLiteral("solvers"));
+    const QString solutionPath = layout.pathFor(CaseFile::fvSolution(), region.name);
+    builder.file(solutionPath, QStringLiteral("dictionary"), CaseFile::location(solutionPath)).root.sub(QStringLiteral("solvers"));
   }
   return {};
 }
 
-QList<Issue> SolverBase::generate(const CaseModel &model, DictBuilder &builder) const {
-  QList<Issue> issues = validate(model);
-  if (!hasErrors(issues)) {
-    issues += generateCommon(model, builder);
-    for (const Region &region : model.regions) {
-      for (const IPhysicsModule *module : modulesFor(region))
-        issues += module->contribute(model, region, builder, m_adapter);
-      issues += generateAlgorithm(model, region, builder);
+QList<Issue> SolverBase::writeAddons(const EffectiveRegion &region, const ICaseLayout &layout, DictBuilder &builder) const {
+  QList<Issue> issues;
+  for (const EffectiveAddon &addon : region.addons) {
+    DictTemplate::Vars vars{{QStringLiteral("item"), addon.item}};
+    for (auto it = addon.params.begin(); it != addon.params.end(); ++it)
+      vars.insert(it.key(), DictTemplate::foamValue(it.value()));
+    for (const QJsonValue &contributionValue : m_catalog.addon(addon.addon).value(QStringLiteral("contributes")).toArray()) {
+      const QJsonObject contribution = contributionValue.toObject();
+      const QString target = contribution.value(QStringLiteral("target")).toString();
+      const QString logical = m_adapter.targetFile(target);
+      if (logical.isEmpty()) {
+        issues << Issue::error(QStringLiteral("%1: no file for %2 in this OpenFOAM.").arg(addon.item, target));
+        continue;
+      }
+      // controlDict is the case's; the others are the region's
+      const QString path = layout.pathFor(logical, target == QLatin1String("controlDict") ? QString() : region.name);
+      DictNode &root = builder.file(path, QStringLiteral("dictionary"), CaseFile::location(logical)).root;
+      DictNode &node = DictTemplate::nodeAt(root, DictTemplate::fill(contribution.value(QStringLiteral("path")).toString(), vars));
+      DictTemplate::render(contribution.value(QStringLiteral("entries")).toObject(), vars, node, m_adapter);
     }
   }
+  return issues;
+}
+
+QList<Issue> SolverBase::write(const EffectiveCase &effective, DictBuilder &builder) const {
+  QList<Issue> issues;
+  const auto layout = ICaseLayout::create(effective.layout);
+  issues += generateCommon(effective, *layout, builder);
+  for (const EffectiveRegion &region : effective.regions) {
+    const ModuleContext context{effective, region, *layout, m_adapter, builder, steady()};
+    for (const QString &id : region.modules) {
+      const auto it = m_modules.find(id);
+      if (it != m_modules.end())
+        issues += it->second->contribute(context);
+    }
+    issues += writeAddons(region, *layout, builder);
+    issues += FieldWriter::write(region, m_catalog, *layout, m_adapter, builder);
+    issues += InitializationWriter::writeSetFields(region, *layout, m_adapter, builder);
+  }
+  issues += InitializationWriter::writeTopoSet(effective, *layout, m_adapter, builder);
+  for (const EffectiveRegion &region : effective.regions)
+    issues += generateAlgorithm(effective, ModuleContext{effective, region, *layout, m_adapter, builder, steady()});
+  return issues;
+}
+
+QList<Issue> SolverBase::generate(const EffectiveCase &effective, DictBuilder &builder) const {
+  QList<Issue> issues = validate(effective);
+  if (!hasErrors(issues))
+    issues += write(effective, builder);
   // Nothing partial: a case with an error is not written at all
   if (hasErrors(issues))
     builder.clear();
   return issues;
 }
 
-QList<Command> SolverBase::runSteps(const CaseModel &model) const {
-  QList<Command> steps;
-  if (m_initDefinition && model.runControls.value(QStringLiteral("initializeFlow")).toBool())
-    steps << m_adapter.solverCommand(*m_initDefinition);
-  for (const Region &region : model.regions) {
-    for (const IPhysicsModule *module : modulesFor(region))
-      steps += module->preSteps(region);
-  }
-  steps += meshSteps(model);
-  // Pre-steps run on the whole case, before it is split
-  for (Command &step : steps)
-    step.parallelizable = false;
+QList<Issue> SolverBase::preview(const EffectiveCase &effective, DictBuilder &builder) const {
+  return validate(effective) + write(effective, builder);
+}
 
-  const int count = processors(model);
+StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Command> &meshCommands) const {
+  StepPipeline steps;
+  const auto layout = ICaseLayout::create(effective.layout);
+  // What the case's files would be, for each step's inputs
+  DictBuilder files;
+  preview(effective, files);
+
+  for (int i = 0; i < meshCommands.size(); ++i) {
+    Command command = meshCommands[i];
+    command.parallelizable = false;
+    steps.add({QStringLiteral("mesh:%1:%2").arg(i).arg(command.program), QStringLiteral("mesh"), command, {}, {}});
+  }
+
+  const auto catalogStep = [&](const QString &id, const QString &stepId, const QString &region, const QStringList &extraInputs) {
+    const QJsonObject step = m_catalog.step(id);
+    Command command{step.value(QStringLiteral("command")).toString(), {}, {}, false};
+    for (const QJsonValue &argument : step.value(QStringLiteral("args")).toArray())
+      command.arguments << argument.toString();
+    if (!region.isEmpty() && layout->multiRegion())
+      command.arguments << QStringLiteral("-region") << region;
+    QStringList inputs;
+    for (const QJsonValue &input : step.value(QStringLiteral("inputs")).toArray())
+      inputs << layout->pathFor(input.toString(), region);
+    steps.add({stepId, step.value(QStringLiteral("stage")).toString(), command, inputs + extraInputs, {}});
+  };
+
+  if (InitializationWriter::needsTopoSet(effective))
+    catalogStep(QStringLiteral("topoSet"), QStringLiteral("topoSet"), {}, {});
+  for (const Blueprint::StepSpec &spec : m_definition.blueprint.steps) {
+    if (spec.command.isEmpty()) {
+      catalogStep(spec.id, spec.id, {}, {});
+      continue;
+    }
+    QStringList inputs;
+    for (const QString &input : spec.inputs)
+      inputs << layout->pathFor(input);
+    steps.add({spec.id, spec.stage, Command{spec.command, spec.arguments, {}, false}, inputs, {}});
+  }
+
+  if (m_initDefinition && effective.caseValue(QStringLiteral("run/initializeFlow")).toBool()) {
+    Command command = m_adapter.solverCommand(*m_initDefinition);
+    command.parallelizable = false;
+    QStringList inputs;
+    if (!effective.regions.isEmpty()) {
+      const QString region = effective.regions.first().name;
+      inputs << layout->pathFor(CaseFile::fvSolution(), region) << layout->pathFor(CaseFile::field(QStringLiteral("U")), region);
+    }
+    steps.add({command.program, QStringLiteral("init"), command, inputs, {}});
+  }
+  if (effective.initializationTool == QLatin1String("setFields")) {
+    for (const EffectiveRegion &region : effective.regions) {
+      if (region.initialization.isEmpty())
+        continue;
+      // setFields changes the fields it sets, so their files are its inputs too
+      QStringList fields;
+      for (const InitializationItem &item : region.initialization) {
+        for (auto it = item.values.cbegin(); it != item.values.cend(); ++it) {
+          const QString path = layout->pathFor(CaseFile::field(it.key()), region.name);
+          if (!fields.contains(path))
+            fields << path;
+        }
+      }
+      catalogStep(QStringLiteral("setFields"),
+                  layout->multiRegion() ? QStringLiteral("setFields:") + region.name : QStringLiteral("setFields"),
+                  region.name, fields);
+    }
+  }
+
+  const int count = processors(effective);
+  const QStringList allRegions = layout->multiRegion() ? QStringList{QStringLiteral("-allRegions")} : QStringList();
   if (count > 1)
-    steps << Command{QStringLiteral("decomposePar"), {QStringLiteral("-force")}, {}, false};
+    steps.add({QStringLiteral("decomposePar"), QStringLiteral("decompose"),
+               Command{QStringLiteral("decomposePar"), QStringList{QStringLiteral("-force")} + allRegions, {}, false},
+               {layout->pathFor(CaseFile::decomposeParDict())}, {}});
   Command solver = m_adapter.solverCommand(m_definition);
   if (count > 1)
     solver.arguments << QStringLiteral("-parallel");
   else
     solver.parallelizable = false;
-  steps << solver;
+  steps.add({QStringLiteral("solve"), QStringLiteral("solve"), solver, files.paths(), {}});
   if (count > 1)
-    steps << Command{QStringLiteral("reconstructPar"), {}, {}, false};
+    steps.add({QStringLiteral("reconstructPar"), QStringLiteral("post"), Command{QStringLiteral("reconstructPar"), allRegions, {}, false},
+               {}, {}});
+  steps.hashInputs(files);
   return steps;
 }
 

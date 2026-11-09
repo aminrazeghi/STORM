@@ -1,0 +1,44 @@
+{
+  "$schema": "./materials.schema.json",
+  "kinds": {
+    "incompressibleFluid": {
+      "label": "Incompressible fluid",
+      "properties": [
+        { "key": "nu", "type": "number", "label": "Kinematic viscosity", "unit": "m²/s", "min": 0, "level": "basic" },
+        { "key": "rho", "type": "number", "label": "Density", "unit": "kg/m³", "min": 0, "level": "basic" }
+      ]
+    },
+    "thermoFluid": {
+      "label": "Fluid with heat transfer",
+      "properties": [
+        { "key": "molWeight", "type": "number", "label": "Molar mass", "unit": "g/mol", "min": 0, "level": "basic" },
+        { "key": "Cp", "type": "number", "label": "Specific heat", "unit": "J/kg/K", "min": 0, "level": "basic" },
+        { "key": "mu", "type": "number", "label": "Dynamic viscosity", "unit": "Pa s", "min": 0, "level": "basic" },
+        { "key": "Pr", "type": "number", "label": "Prandtl number", "min": 0, "level": "basic" },
+        { "key": "Hf", "type": "number", "label": "Heat of formation", "unit": "J/kg", "level": "expert" }
+      ]
+    },
+    "solid": {
+      "label": "Solid",
+      "properties": [
+        { "key": "rho", "type": "number", "label": "Density", "unit": "kg/m³", "min": 0, "level": "basic" },
+        { "key": "Cp", "type": "number", "label": "Specific heat", "unit": "J/kg/K", "min": 0, "level": "basic" },
+        { "key": "kappa", "type": "number", "label": "Thermal conductivity", "unit": "W/m/K", "min": 0, "level": "basic" }
+      ]
+    }
+  },
+  "materials": [
+    { "name": "Air", "kind": "incompressibleFluid", "properties": { "nu": 1.48e-05, "rho": 1 },
+      "source": "ESI v2606 multiphase/interFoam/laminar/damBreak (rho as there, not air's 1.2)" },
+    { "name": "Water", "kind": "incompressibleFluid", "properties": { "nu": 1e-06, "rho": 1000 },
+      "source": "ESI v2606 multiphase/interFoam/laminar/damBreak" },
+    { "name": "Air", "kind": "thermoFluid", "properties": { "molWeight": 28.9, "Cp": 1000, "mu": 1.8e-05, "Pr": 0.7, "Hf": 0 },
+      "source": "ESI v2606 heatTransfer/buoyantSimpleFoam/buoyantCavity", "_todo": "verify" },
+    { "name": "Water", "kind": "thermoFluid", "properties": { "molWeight": 18, "Cp": 4181, "mu": 0.000959, "Pr": 6.62, "Hf": 0 },
+      "_todo": "verify" },
+    { "name": "Aluminium", "kind": "solid", "properties": { "rho": 2700, "Cp": 900, "kappa": 200 }, "_todo": "verify" },
+    { "name": "Copper", "kind": "solid", "properties": { "rho": 8960, "Cp": 385, "kappa": 401 }, "_todo": "verify" },
+    { "name": "Steel", "kind": "solid", "properties": { "rho": 8000, "Cp": 450, "kappa": 80 },
+      "source": "ESI v2606 heatTransfer/chtMultiRegionSimpleFoam/multiRegionHeaterRadiation (heater)", "_todo": "verify" }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "addons.schema.json",
+  "title": "Addons",
+  "description": "Optional physics a region can add, each instance an item of the region's collection \"addons.<id>\". appliesTo lists the modules (any one of them) or solver tags a region needs for the addon. contributes holds dictionary entries: target is a symbolic file the fork adapter resolves (controlDict, fvSchemes, fvSolution, MRFProperties, fvModels), path the sub-dictionary inside it. ${item} is the instance's name and ${<param>} a parameter's value.",
+  "type": "object",
+  "required": ["addons"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "addons": { "type": "object", "additionalProperties": { "$ref": "#/$defs/addon" } }
+  },
+  "$defs": {
+    "addon": {
+      "type": "object",
+      "required": ["label", "appliesTo", "multiplicity", "params", "contributes"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string" },
+        "appliesTo": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "modules": { "$ref": "common.schema.json#/$defs/stringList" },
+            "tags": { "$ref": "common.schema.json#/$defs/condition" }
+          }
+        },
+        "multiplicity": { "enum": ["single", "list"] },
+        "requires": { "type": "array", "items": { "enum": ["cellZones"] } },
+        "params": { "$ref": "common.schema.json#/$defs/parameters" },
+        "addsFields": { "$ref": "common.schema.json#/$defs/stringList" },
+        "contributes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["target", "entries"],
+            "additionalProperties": false,
+            "properties": {
+              "target": { "enum": ["controlDict", "fvSchemes", "fvSolution", "MRFProperties", "fvModels"] },
+              "path": { "type": "string" },
+              "entries": { "$ref": "common.schema.json#/$defs/template" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

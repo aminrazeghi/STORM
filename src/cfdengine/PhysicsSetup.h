@@ -1,6 +1,7 @@
 #ifndef PHYSICSSETUP_H
 #define PHYSICSSETUP_H
 
+#include "solvers/EffectiveCase.h"
 #include "solvers/ForkAdapter.h"
 #include "solvers/SolverRegistry.h"
 
@@ -14,10 +15,18 @@ class ProjectManager;
 
 /**
  * PhysicsSetup — the Physics tab's view of the solver registry and the project's
- * physics: the facets to choose from, the solvers they leave, the chosen solver and
- * what it needs, and the settings of the case's region. Edits apply to the project at
- * once and save it.
+ * physics (its CaseSetup): the facets to choose from, the solvers they leave, the
+ * chosen solver and what it needs, and the case's scopes and values as the chosen
+ * solver sees them. Edits apply to the project at once and save it.
+ *
+ * Values are read and written by scope path (solvers/scope/ScopePath.h). A value the
+ * chosen solver has no place for is dormant: kept, hidden, and used again under a
+ * solver that has one. regionValues and setRegionValue are the first region's module
+ * settings as "<module>.<setting>", which the current panels use.
  */
+// TODO: the panels that use the scope facade (a scope bar, boundary conditions by patch
+// with presets, phases and materials, initialization items) are not built yet; the
+// current Physics panels use regionValues and setRegionValue.
 class PhysicsSetup : public QObject {
   Q_OBJECT
   // The facets that narrow the solvers, in order: {id, label, multi, values}
@@ -30,7 +39,7 @@ class PhysicsSetup : public QObject {
   // The chosen solver: its definition, modules, fields, run steps, the models it allows,
   // and "unfinished": what of its case Ryujin cannot generate yet. Empty with none.
   Q_PROPERTY(QVariantMap solverInfo READ solverInfo NOTIFY solverChanged)
-  // The first region's settings, "<module>.<setting>"
+  // The first region's module settings as the solver uses them, "<module>.<setting>"
   Q_PROPERTY(QVariantMap regionValues READ regionValues NOTIFY regionChanged)
 
 public:
@@ -47,11 +56,37 @@ public:
   Q_INVOKABLE QStringList availableTagValues(const QString &facet, const QVariantMap &selectedTags) const;
   Q_INVOKABLE QVariantMap resolveSolver(const QVariantMap &selectedTags) const;
   Q_INVOKABLE QStringList matchingSolvers(const QVariantMap &selectedTags) const;
-  // A main solver of the registry, or "" for none. Settings the solver cannot take,
-  // such as a turbulence model it lacks, change to ones it can.
+  // A main solver of the registry, or "" for none. Settings it cannot take stay, dormant.
   Q_INVOKABLE bool setSolver(const QString &id);
   Q_INVOKABLE void setRegionValue(const QString &key, const QVariant &value);
+  // The conditions a field can take on the first region's patches, any role
   Q_INVOKABLE QStringList bcTypes(const QString &field) const;
+
+  // ── The case by scope (for the panels to come) ──
+  // Every scope of the case as the solver sees it: {path, kind (region, patch, item,
+  // interface), name, type or role}
+  Q_INVOKABLE QVariantList scopes() const;
+  // The fields of a region, "regions/<name>"
+  Q_INVOKABLE QStringList fields(const QString &regionPath) const;
+  // The conditions a patch, "regions/<r>/patches/<p>", allows for a field
+  Q_INVOKABLE QStringList allowedBcs(const QString &patchPath, const QString &field) const;
+  // A value as the solver uses it: set, or its default; invalid for a path it has no place for
+  Q_INVOKABLE QVariant value(const QString &path) const;
+  Q_INVOKABLE bool setValue(const QString &path, const QVariant &value);
+  Q_INVOKABLE bool isDormant(const QString &path) const;
+  Q_INVOKABLE QStringList dormantPaths() const;
+  // Sets a patch, "regions/<r>/patches/<p>", from a preset of bcPresets.json
+  Q_INVOKABLE bool applyPreset(const QString &patchPath, const QString &preset, const QVariantMap &inputs = {});
+  // Adds or removes an item of a collection, "regions/<r>/<collection>"
+  Q_INVOKABLE bool addItem(const QString &collectionPath, const QString &name);
+  Q_INVOKABLE bool removeItem(const QString &collectionPath, const QString &name);
+  // {severity: "error"|"warning"|"info", message, target}
+  Q_INVOKABLE QVariantList issues() const;
+
+  // The first region's patches, from the mesh; each new one takes its role from its
+  // type ("inlet", "outlet", "wall", "symmetry", "empty"; "patch" has none). Values of
+  // patches that went stay, dormant.
+  void syncPatches(const QStringList &names, const QVariantMap &types);
 
 signals:
   void solverChanged();
@@ -59,8 +94,9 @@ signals:
 
 private:
   std::unique_ptr<ISolver> createSolver() const;
-  QStringList allowedTurbulenceModels(const SolverDefinition &definition) const;
-  QStringList allowedRheologyModels(const SolverDefinition &definition) const;
+  EffectiveCase effective() const;
+  QStringList allowedModels(const SolverDefinition &definition, const QString &module) const;
+  void store(const CaseSetup &setup, bool solverInfoChanged);
 
   ProjectManager *m_project;
   SolverRegistry m_registry;

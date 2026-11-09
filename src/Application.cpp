@@ -118,7 +118,18 @@ void Application::registerQmlTypes() {
   qmlRegisterSingletonType<PhysicsSetup>(
       "PhysicsSetup", 1, 0, "PhysicsSetup",
       [](QQmlEngine *engine, QJSEngine *) -> QObject * {
-        return new PhysicsSetup(&ProjectManager::instance(), engine);
+        auto *physics = new PhysicsSetup(&ProjectManager::instance(), engine);
+        // The case's patches follow the mesh: when one is made, and when a project opens
+        auto *workflow = engine->singletonInstance<MeshWorkflow *>("MeshWorkflow", "MeshWorkflow");
+        const auto sync = [physics, workflow] {
+          const QStringList names = workflow->meshPatchNames();
+          if (!names.isEmpty())
+            physics->syncPatches(names, workflow->patchTypes());
+        };
+        QObject::connect(workflow, &MeshWorkflow::meshReady, physics, sync);
+        QObject::connect(&ProjectManager::instance(), &ProjectManager::projectOpened, physics, sync);
+        sync();
+        return physics;
       });
 
   qmlRegisterSingletonType<ConfigManager>(

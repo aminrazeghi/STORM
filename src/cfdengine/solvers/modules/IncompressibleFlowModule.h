@@ -4,22 +4,14 @@
 #include "../IPhysicsModule.h"
 
 /**
- * Constant-density flow: U and kinematic p, and the kinematic viscosity nu in the
- * fork's transport or physical properties. Settings: "incompressibleFlow.nu" (m²/s)
- * and "incompressibleFlow.inletVelocity" ("(10 0 0)").
+ * Constant-density flow: U and kinematic p (fields.json), and the kinematic viscosity of the
+ * region's material in the fork's transport or physical properties. A region with phases
+ * has no material of its own: VoF writes each phase's.
  */
 class IncompressibleFlowModule : public IPhysicsModule {
 public:
   QString id() const override { return QStringLiteral("incompressibleFlow"); }
-  QVector<FieldSpec> fields(const Region &region) const override;
-  QStringList uiSections() const override;
-  QStringList bcTypes(const QString &field) const override;
-  QList<Issue> validate(const CaseModel &model) const override;
-  QList<Issue> contribute(const CaseModel &model, const Region &region, DictBuilder &builder,
-                          const IForkAdapter &adapter) const override;
-
-  static double nu(const Region &region);
-  static QString inletVelocity(const Region &region);
+  QList<Issue> contribute(const ModuleContext &context) const override;
 };
 
 #endif // !INCOMPRESSIBLEFLOWMODULE_H

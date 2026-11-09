@@ -1,8 +1,11 @@
 #include "SolverRegistry.h"
 
 #include "ForkAdapter.h"
+#include "JsonSchema.h"
 #include "ModuleFactory.h"
 #include "SolverFamilies.h"
+#include "StepPipeline.h"
+#include "catalog/Catalog.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -23,29 +26,67 @@ QStringList selection(const QVariant &value) {
   return value.toStringList();
 }
 
-SolverBase::Modules createModules(const QStringList &ids) {
-  SolverBase::Modules modules;
+std::map<QString, std::unique_ptr<IPhysicsModule>> createModules(const QStringList &ids) {
+  std::map<QString, std::unique_ptr<IPhysicsModule>> modules;
   for (const QString &id : ids) {
     if (auto module = createPhysicsModule(id))
-      modules.push_back(std::move(module));
+      modules.emplace(id, std::move(module));
   }
   return modules;
 }
 
+void collectTodos(const QJsonValue &value, const QString &path, QStringList &todos) {
+  if (value.isObject()) {
+    const QJsonObject obj = value.toObject();
+    for (auto it = obj.begin(); it != obj.end(); ++it) {
+      if (it.key() == QLatin1String("_todo"))
+        todos << QStringLiteral("solvers.json: %1: %2").arg(path, it.value().toString());
+      else
+        collectTodos(it.value(), path + QLatin1Char('.') + it.key(), todos);
+    }
+  } else if (value.isArray()) {
+    const QJsonArray array = value.toArray();
+    for (int i = 0; i < array.size(); ++i) {
+      const QString id = array[i].toObject().value(QStringLiteral("id")).toString();
+      collectTodos(array[i], path + (id.isEmpty() ? QStringLiteral("[%1]").arg(i) : QLatin1Char('.') + id), todos);
+    }
+  }
+}
+
+QByteArray readResource(const QString &path, QStringList &errors) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    errors << QStringLiteral("Cannot read %1").arg(path);
+    return {};
+  }
+  return file.readAll();
+}
+
 } // namespace
 
-SolverRegistry::SolverRegistry(QObject *parent) : QObject(parent) {
-  QFile file(QStringLiteral(":/ryujin/solvers/solvers.json"));
-  if (file.open(QIODevice::ReadOnly))
-    load(file.readAll());
-  else
-    m_errors << QStringLiteral("Cannot read %1").arg(file.fileName());
+SolverRegistry::SolverRegistry(QObject *parent) : SolverRegistry(Catalog::bundled(), parent) {
+  // The bundled file is held to its schema as well
+  QStringList problems;
+  const QByteArray json = readResource(QStringLiteral(":/ryujin/solvers/solvers.json"), problems);
+  const QByteArray schema = readResource(QStringLiteral(":/ryujin/solvers/solvers.schema.json"), problems);
+  for (const QString &error : JsonSchema(QJsonDocument::fromJson(schema).object()).errors(QJsonDocument::fromJson(json).object()))
+    problems << QStringLiteral("solvers.json: ") + error;
+  m_errors = problems + m_errors;
+}
+
+SolverRegistry::SolverRegistry(const Catalog &catalog, QObject *parent) : QObject(parent), m_catalog(catalog) {
+  QStringList problems;
+  const QByteArray json = readResource(QStringLiteral(":/ryujin/solvers/solvers.json"), problems);
+  if (problems.isEmpty())
+    load(json);
+  m_errors = problems + m_errors;
 }
 
 bool SolverRegistry::load(const QByteArray &json) {
   m_facets.clear();
   m_definitions.clear();
   m_errors.clear();
+  m_todos.clear();
   QJsonParseError parseError;
   const QJsonDocument document = QJsonDocument::fromJson(json, &parseError);
   if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
@@ -85,13 +126,15 @@ void SolverRegistry::check(const QJsonObject &root) {
     m_facets << facet;
   }
 
-  const QStringList moduleIds = physicsModuleIds();
+  const QJsonObject blueprints = root.value(QStringLiteral("blueprints")).toObject();
+  collectTodos(blueprints, QStringLiteral("blueprints"), m_todos);
   QSet<QString> ids;
   const QJsonArray solvers = root.value(QStringLiteral("solvers")).toArray();
+  collectTodos(solvers, QStringLiteral("solvers"), m_todos);
   if (solvers.isEmpty())
     m_errors << QStringLiteral("solvers: missing or empty");
   for (int i = 0; i < solvers.size(); ++i) {
-    const SolverDefinition definition = SolverDefinition::fromJson(solvers[i].toObject());
+    SolverDefinition definition = SolverDefinition::fromJson(solvers[i].toObject(), blueprints);
     const QString where = QStringLiteral("solvers[%1] (%2)").arg(i).arg(definition.id);
     QStringList problems;
     if (definition.id.isEmpty())
@@ -105,22 +148,7 @@ void SolverRegistry::check(const QJsonObject &root) {
       problems << QStringLiteral("unknown family \"%1\"").arg(definition.family);
     if (!definition.algorithm.isEmpty() && !allowed.value(QStringLiteral("algorithm")).contains(definition.algorithm))
       problems << QStringLiteral("unknown algorithm \"%1\"").arg(definition.algorithm);
-    for (const QString &module : definition.modules) {
-      if (!moduleIds.contains(module))
-        problems << QStringLiteral("unknown module \"%1\"").arg(module);
-    }
-    for (auto it = definition.regionModules.cbegin(); it != definition.regionModules.cend(); ++it) {
-      if (!kRegionTypes.contains(it.key()))
-        problems << QStringLiteral("unknown region type \"%1\"").arg(it.key());
-      for (const QString &module : it.value()) {
-        if (!moduleIds.contains(module))
-          problems << QStringLiteral("unknown module \"%1\" for %2 regions").arg(module, it.key());
-      }
-    }
-    if (definition.modules.isEmpty() && definition.regionModules.isEmpty())
-      problems << QStringLiteral("no modules");
-    if (definition.family == QLatin1String("multiRegion") && definition.regionModules.isEmpty())
-      problems << QStringLiteral("a multiRegion solver needs regionModules");
+    checkBlueprint(definition, problems);
     for (const auto *tags : {&definition.tags, &definition.limited}) {
       for (auto it = tags->cbegin(); it != tags->cend(); ++it) {
         if (!allowed.contains(it.key())) {
@@ -147,6 +175,66 @@ void SolverRegistry::check(const QJsonObject &root) {
   }
 }
 
+void SolverRegistry::checkBlueprint(SolverDefinition &definition, QStringList &problems) const {
+  const QStringList moduleIds = physicsModuleIds();
+  Blueprint &blueprint = definition.blueprint;
+  if (definition.blueprintJson.isEmpty()) {
+    problems << (definition.blueprintRef.isEmpty() ? QStringLiteral("no blueprint")
+                                                   : QStringLiteral("unknown blueprint \"%1\"").arg(definition.blueprintRef));
+    return;
+  }
+  if (blueprint.regions.isEmpty())
+    problems << QStringLiteral("no regions in its blueprint");
+  const auto checkKind = [&](const QString &kind) {
+    if (!kind.isEmpty() && m_catalog.materialKind(kind).isEmpty())
+      problems << QStringLiteral("unknown material kind \"%1\"").arg(kind);
+  };
+  for (const Blueprint::RegionSpec &region : blueprint.regions) {
+    if (!kRegionTypes.contains(region.type))
+      problems << QStringLiteral("unknown region type \"%1\"").arg(region.type);
+    if (region.modules.isEmpty())
+      problems << QStringLiteral("no modules for %1 regions").arg(region.type);
+    for (const QString &module : region.modules) {
+      // A module is data in the catalog and a class that writes its entries
+      if (m_catalog.module(module).isEmpty() || !moduleIds.contains(module))
+        problems << QStringLiteral("unknown module \"%1\"").arg(module);
+    }
+    checkKind(region.materialKind);
+  }
+  for (const Blueprint::CollectionSpec &collection : blueprint.collections) {
+    for (const QJsonValue &field : collection.fieldTemplates) {
+      if (field.isString() && m_catalog.fieldIdByName(field.toString()).isEmpty())
+        problems << QStringLiteral("%1: no field of the catalog is named %2").arg(collection.name, field.toString());
+    }
+    for (const QString &option : collection.pairOptions) {
+      if (m_catalog.pairOption(option).isEmpty())
+        problems << QStringLiteral("%1: unknown pair option \"%2\"").arg(collection.name, option);
+    }
+    if (!collection.itemSchemaRef.isEmpty() && m_catalog.itemSchema(collection.itemSchemaRef).isEmpty())
+      problems << QStringLiteral("%1: unknown item schema \"%2\"").arg(collection.name, collection.itemSchemaRef);
+    checkKind(collection.materialKind);
+  }
+  for (auto it = blueprint.interfaceBcs.cbegin(); it != blueprint.interfaceBcs.cend(); ++it) {
+    if (m_catalog.bcType(it.value()).isEmpty())
+      problems << QStringLiteral("unknown condition \"%1\" for %2 at interfaces").arg(it.value(), it.key());
+  }
+  for (Blueprint::StepSpec &step : blueprint.steps) {
+    // A step named by id is the catalog's
+    if (step.command.isEmpty()) {
+      const QJsonObject declared = m_catalog.step(step.id);
+      if (declared.isEmpty()) {
+        problems << QStringLiteral("unknown step \"%1\"").arg(step.id);
+        continue;
+      }
+      step.stage = declared.value(QStringLiteral("stage")).toString();
+    }
+    if (!StepPipeline::stages().contains(step.stage))
+      problems << QStringLiteral("step %1 has an unknown stage \"%2\"").arg(step.id, step.stage);
+  }
+  if ((definition.family == QLatin1String("multiRegion")) != (blueprint.layout == QLatin1String("multiRegion")))
+    problems << QStringLiteral("a multiRegion solver, and only one, has the multiRegion layout");
+}
+
 const SolverDefinition *SolverRegistry::definition(const QString &id) const {
   for (const SolverDefinition &definition : m_definitions) {
     if (definition.id == id)
@@ -159,10 +247,7 @@ std::unique_ptr<ISolver> SolverRegistry::createSolver(const QString &id, const I
   const SolverDefinition *found = definition(id);
   if (!found)
     return nullptr;
-  std::map<QString, SolverBase::Modules> regionModules;
-  for (auto it = found->regionModules.cbegin(); it != found->regionModules.cend(); ++it)
-    regionModules[it.key()] = createModules(it.value());
-  SolverBase::Modules modules = createModules(found->modules);
+  auto modules = createModules(found->modules());
 
   // An incompressible main solver can start from potential flow
   const SolverDefinition *init = nullptr;
@@ -177,15 +262,15 @@ std::unique_ptr<ISolver> SolverRegistry::createSolver(const QString &id, const I
 
   const QString &family = found->family;
   if (family == QLatin1String("segregated"))
-    return std::make_unique<SegregatedSolver>(*found, std::move(modules), std::move(regionModules), adapter, init);
+    return std::make_unique<SegregatedSolver>(*found, std::move(modules), adapter, m_catalog, init);
   if (family == QLatin1String("densityBased"))
-    return std::make_unique<DensityBasedSolver>(*found, std::move(modules), std::move(regionModules), adapter, init);
+    return std::make_unique<DensityBasedSolver>(*found, std::move(modules), adapter, m_catalog, init);
   if (family == QLatin1String("multiRegion"))
-    return std::make_unique<MultiRegionSolver>(*found, std::move(modules), std::move(regionModules), adapter, nullptr);
+    return std::make_unique<MultiRegionSolver>(*found, std::move(modules), adapter, m_catalog, nullptr);
   if (family == QLatin1String("solid"))
-    return std::make_unique<SolidSolver>(*found, std::move(modules), std::move(regionModules), adapter, nullptr);
+    return std::make_unique<SolidSolver>(*found, std::move(modules), adapter, m_catalog, nullptr);
   if (family == QLatin1String("init"))
-    return std::make_unique<InitSolver>(*found, std::move(modules), std::move(regionModules), adapter, nullptr);
+    return std::make_unique<InitSolver>(*found, std::move(modules), adapter, m_catalog, nullptr);
   return nullptr;
 }
 

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "modules.schema.json",
+  "title": "Physics modules, pair options, and run steps",
+  "description": "What a physics module declares as data: its scope, options, and fields. itemSchemas are the settings of a collection's items, which a blueprint names by itemSchemaRef. What it writes into a case's dictionaries is in its C++ class (IPhysicsModule). Steps are run steps blueprints name by id.",
+  "type": "object",
+  "required": ["modules", "pairOptions", "itemSchemas", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "modules": { "type": "object", "additionalProperties": { "$ref": "#/$defs/module" } },
+    "pairOptions": { "type": "object", "additionalProperties": { "$ref": "common.schema.json#/$defs/parameter" } },
+    "itemSchemas": { "type": "object", "additionalProperties": { "$ref": "common.schema.json#/$defs/parameters" } },
+    "steps": { "type": "object", "additionalProperties": { "$ref": "#/$defs/step" } }
+  },
+  "$defs": {
+    "module": {
+      "type": "object",
+      "required": ["label", "scope", "regionTypes", "fields", "options"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string" },
+        "scope": { "enum": ["case", "region", "phase"] },
+        "regionTypes": { "type": "array", "items": { "enum": ["fluid", "solid"] } },
+        "fields": { "$ref": "common.schema.json#/$defs/stringList" },
+        "conditionalFields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["when", "fields"],
+            "additionalProperties": false,
+            "properties": {
+              "when": { "$ref": "common.schema.json#/$defs/condition" },
+              "fields": { "$ref": "common.schema.json#/$defs/stringList" }
+            }
+          }
+        },
+        "replacesFields": { "type": "object", "additionalProperties": { "type": "string" } },
+        "options": { "$ref": "common.schema.json#/$defs/parameters" },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["when", "message"],
+            "additionalProperties": false,
+            "properties": {
+              "when": { "$ref": "common.schema.json#/$defs/condition" },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["stage", "command"],
+      "additionalProperties": false,
+      "properties": {
+        "stage": { "enum": ["mesh", "zones", "regions", "init", "decompose", "solve", "post"] },
+        "command": { "type": "string" },
+        "args": { "$ref": "common.schema.json#/$defs/stringList" },
+        "perRegion": { "type": "boolean", "description": "Runs once for each region, with -region, in a multi-region case" },
+        "inputs": { "$ref": "common.schema.json#/$defs/stringList", "description": "Case files whose contents the step reads, logical paths before the layout" }
+      }
+    }
+  }
+}

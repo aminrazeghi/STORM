@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "selectors.schema.json",
+  "title": "Selector",
+  "description": "A part of the mesh, shared by setFields initialization, topoSet zones, and (later) snappyHexMesh's refinement regions. Points are in metres. A surface is an STL of the project, by its name, with the cells on one side. Fork keywords (a sphere's origin or centre) are the fork adapter's.",
+  "oneOf": [
+    { "$ref": "#/$defs/box" },
+    { "$ref": "#/$defs/sphere" },
+    { "$ref": "#/$defs/cylinder" },
+    { "$ref": "#/$defs/surface" },
+    { "$ref": "#/$defs/cellZone" },
+    { "$ref": "#/$defs/everything" }
+  ],
+  "$defs": {
+    "point": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "box": {
+      "type": "object", "required": ["type", "min", "max"], "additionalProperties": false,
+      "properties": { "type": { "const": "box" }, "min": { "$ref": "#/$defs/point" }, "max": { "$ref": "#/$defs/point" } }
+    },
+    "sphere": {
+      "type": "object", "required": ["type", "centre", "radius"], "additionalProperties": false,
+      "properties": { "type": { "const": "sphere" }, "centre": { "$ref": "#/$defs/point" }, "radius": { "type": "number", "minimum": 0 } }
+    },
+    "cylinder": {
+      "type": "object", "required": ["type", "p1", "p2", "radius"], "additionalProperties": false,
+      "properties": { "type": { "const": "cylinder" }, "p1": { "$ref": "#/$defs/point" }, "p2": { "$ref": "#/$defs/point" },
+                      "radius": { "type": "number", "minimum": 0 } }
+    },
+    "surface": {
+      "type": "object", "required": ["type", "geometry", "side", "outsidePoint"], "additionalProperties": false,
+      "properties": { "type": { "const": "surface" }, "geometry": { "type": "string" }, "side": { "enum": ["inside", "outside"] },
+                      "outsidePoint": { "$ref": "#/$defs/point" } }
+    },
+    "cellZone": {
+      "type": "object", "required": ["type", "name"], "additionalProperties": false,
+      "properties": { "type": { "const": "cellZone" }, "name": { "type": "string" } }
+    },
+    "everything": {
+      "type": "object", "required": ["type"], "additionalProperties": false,
+      "properties": { "type": { "const": "everything" } }
+    }
+  }
+}

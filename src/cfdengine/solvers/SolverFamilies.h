@@ -16,8 +16,7 @@ public:
   using SolverBase::SolverBase;
 
 protected:
-  QStringList familySections() const override;
-  QList<Issue> generateAlgorithm(const CaseModel &model, const Region &region, DictBuilder &builder) const override;
+  QList<Issue> generateAlgorithm(const EffectiveCase &effective, const ModuleContext &context) const override;
 };
 
 /**
@@ -29,25 +28,21 @@ public:
   using SolverBase::SolverBase;
 
 protected:
-  QStringList familySections() const override { return {QStringLiteral("numerics.densityBased")}; }
-  QList<Issue> generateAlgorithm(const CaseModel &model, const Region &region, DictBuilder &builder) const override;
+  QList<Issue> generateAlgorithm(const EffectiveCase &effective, const ModuleContext &context) const override;
 };
 
 /**
- * MultiRegionSolver — coupled fluid and solid regions: regionProperties, system/ and
- * constant/ per region, coupled interfaces, and splitMeshRegions before the solver.
+ * MultiRegionSolver — coupled fluid and solid regions, each with its own files (the
+ * blueprint's multiRegion layout), regionProperties or controlDict's regionSolvers,
+ * coupled interfaces, and splitMeshRegions before the solver.
  */
 class MultiRegionSolver : public SolverBase {
 public:
   using SolverBase::SolverBase;
 
-  QStringList validBcTypes(const QString &field) const override;
-
 protected:
-  QStringList familySections() const override { return {QStringLiteral("regions"), QStringLiteral("numerics.pimple")}; }
-  QList<Issue> validateFamily(const CaseModel &model) const override;
-  QList<Issue> generateAlgorithm(const CaseModel &model, const Region &region, DictBuilder &builder) const override;
-  QList<Command> meshSteps(const CaseModel &model) const override;
+  QList<Issue> validateFamily(const EffectiveCase &effective) const override;
+  QList<Issue> generateAlgorithm(const EffectiveCase &effective, const ModuleContext &context) const override;
 };
 
 /**
@@ -58,9 +53,7 @@ public:
   using SolverBase::SolverBase;
 
 protected:
-  QStringList familySections() const override { return {QStringLiteral("numerics.conduction")}; }
-  QList<Issue> validateFamily(const CaseModel &model) const override;
-  QList<Issue> generateAlgorithm(const CaseModel &model, const Region &region, DictBuilder &builder) const override;
+  QList<Issue> generateAlgorithm(const EffectiveCase &effective, const ModuleContext &context) const override;
 };
 
 /**
@@ -73,7 +66,7 @@ public:
 
 protected:
   bool steady() const override { return true; }
-  QList<Issue> generateAlgorithm(const CaseModel &model, const Region &region, DictBuilder &builder) const override;
+  QList<Issue> generateAlgorithm(const EffectiveCase &effective, const ModuleContext &context) const override;
 };
 
 #endif // !SOLVERFAMILIES_H

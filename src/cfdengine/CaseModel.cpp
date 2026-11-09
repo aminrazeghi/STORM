@@ -1,5 +1,7 @@
 #include "CaseModel.h"
 
+#include "solvers/Selector.h"
+
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -770,11 +772,7 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 		obj.remove(QStringLiteral("stlPatches"));
 	else
 		obj[QStringLiteral("stlPatches")] = patchesByStl;
-	QJsonArray regionArray;
-	for (const Region &region : regions)
-		regionArray.append(region.toJson());
-	obj[QStringLiteral("physics")] = QJsonObject{{QStringLiteral("regions"), regionArray},
-	                                             {QStringLiteral("controls"), QJsonObject::fromVariantMap(runControls)}};
+	obj[QStringLiteral("physics")] = setup.toJson();
 }
 
 CaseModel CaseModel::fromJson(const QJsonObject &obj) {
@@ -811,16 +809,23 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 			model.stlPatches[it.key()].append(patch);
 		}
 	}
-	// Projects from before physics settings have the one fluid region
-	const QJsonObject physics = obj[QStringLiteral("physics")].toObject();
-	const QJsonArray regionArray = physics[QStringLiteral("regions")].toArray();
-	if (!regionArray.isEmpty()) {
-		model.regions.clear();
-		for (const QJsonValue &region : regionArray)
-			model.regions.append(Region::fromJson(region.toObject()));
-	}
-	model.runControls = physics[QStringLiteral("controls")].toObject().toVariantMap();
+	// Projects from before physics settings have the one fluid region; format 1 migrates
+	model.setup = CaseSetup::fromJson(obj[QStringLiteral("physics")].toObject());
 	return model;
+}
+
+QJsonObject SnappySettings::regionSelector() const {
+	return hasRegion ? Selector::box(regionMin, regionMax) : QJsonObject();
+}
+
+bool SnappySettings::setRegionSelector(const QJsonObject &selector) {
+	std::array<double, 3> min{}, max{};
+	if (!Selector::boxCorners(selector, min, max))
+		return false;
+	hasRegion = true;
+	regionMin = min;
+	regionMax = max;
+	return true;
 }
 
 bool createCaseSkeleton(const QString &caseDirectory, QString *error) {

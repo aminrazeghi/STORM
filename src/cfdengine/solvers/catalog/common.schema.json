@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "common.schema.json",
+  "title": "Definitions shared by Ryujin's catalogs",
+  "description": "Keys starting with an underscore (\"_todo\": \"verify\", \"_comment\") are notes and are not checked anywhere.",
+  "$defs": {
+    "word": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.:]*$" },
+    "stringList": { "type": "array", "items": { "type": "string" } },
+    "condition": {
+      "description": "Each key is a path relative to the scope (\"model\", \"../turbulence/model\") or a solver facet (\"turbulence\"); the value is what it must be, a list of what it may be, or {\"not\": value}.",
+      "type": "object"
+    },
+    "parameter": {
+      "type": "object",
+      "required": ["key", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string" },
+        "type": { "enum": ["number", "integer", "string", "word", "bool", "enum", "vector", "fieldValue", "function1", "material", "selector", "words"] },
+        "label": { "type": "string" },
+        "description": { "type": "string" },
+        "default": {},
+        "unit": { "type": "string" },
+        "level": { "enum": ["basic", "advanced", "expert"] },
+        "enum": { "type": "array", "items": { "$ref": "#/$defs/enumValue" } },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "visibleIf": { "$ref": "#/$defs/condition" },
+        "filterBySolverTag": { "type": "string", "description": "A facet of solvers.json: only values whose tag the solver supports there are offered" }
+      }
+    },
+    "enumValue": {
+      "oneOf": [
+        { "type": "string" },
+        {
+          "type": "object",
+          "required": ["value"],
+          "additionalProperties": false,
+          "properties": {
+            "value": { "type": "string" },
+            "label": { "type": "string" },
+            "tag": { "type": "string", "description": "The value's tag in the facet named by filterBySolverTag" },
+            "fields": { "$ref": "#/$defs/stringList", "description": "Fields of fields.json the value adds to the scope" }
+          }
+        }
+      ]
+    },
+    "parameters": { "type": "array", "items": { "$ref": "#/$defs/parameter" } },
+    "template": {
+      "description": "Dictionary entries: a key holds a value, written after ${var} substitution, or an object, written as a sub-dictionary. A key starting with @ is a fork keyword, resolved by the fork adapter.",
+      "type": "object"
+    }
+  }
+}

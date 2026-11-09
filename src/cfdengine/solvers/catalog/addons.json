@@ -1,0 +1,66 @@
+{
+  "$schema": "./addons.schema.json",
+  "addons": {
+    "passiveScalar": {
+      "label": "Passive scalar",
+      "appliesTo": { "modules": ["incompressibleFlow", "compressibleFlow"] },
+      "multiplicity": "list",
+      "params": [
+        { "key": "D", "type": "number", "label": "Diffusivity", "unit": "m²/s", "default": 1e-05, "min": 0, "level": "basic" }
+      ],
+      "addsFields": ["passiveScalar"],
+      "contributes": [
+        { "target": "controlDict", "path": "functions/${item}",
+          "entries": { "type": "scalarTransport", "@libs": "solverFunctionObjects", "field": "${item}", "@scalarTransport.D": "${D}" } },
+        { "target": "fvSchemes", "path": "divSchemes", "entries": { "div(phi,${item})": "Gauss limitedLinear 1" } },
+        { "target": "fvSolution", "path": "solvers/${item}",
+          "entries": { "solver": "smoothSolver", "smoother": "symGaussSeidel", "tolerance": 1e-06, "relTol": 0 } }
+      ]
+    },
+    "MRF": {
+      "label": "Rotating zone (MRF)",
+      "appliesTo": { "modules": ["incompressibleFlow", "compressibleFlow"] },
+      "multiplicity": "list",
+      "requires": ["cellZones"],
+      "params": [
+        { "key": "cellZone", "type": "word", "label": "Cell zone", "default": "", "level": "basic" },
+        { "key": "selector", "type": "selector", "label": "Or make the zone from", "default": null, "level": "advanced" },
+        { "key": "origin", "type": "vector", "label": "Axis origin", "unit": "m", "default": [0, 0, 0], "level": "basic" },
+        { "key": "axis", "type": "vector", "label": "Axis", "default": [0, 0, 1], "level": "basic" },
+        { "key": "omega", "type": "number", "label": "Angular speed", "unit": "rad/s", "default": 10, "level": "basic" }
+      ],
+      "contributes": [
+        { "target": "MRFProperties", "path": "${item}",
+          "entries": { "cellZone": "${cellZone}", "active": "yes", "nonRotatingPatches": "()", "origin": "${origin}", "axis": "${axis}", "omega": "${omega}" } }
+      ],
+      "_todo": "verify: Foundation 12 MRFProperties keywords"
+    },
+    "porosity": {
+      "label": "Porous zone",
+      "appliesTo": { "modules": ["incompressibleFlow"] },
+      "multiplicity": "list",
+      "requires": ["cellZones"],
+      "params": [
+        { "key": "cellZone", "type": "word", "label": "Cell zone", "default": "", "level": "basic" },
+        { "key": "selector", "type": "selector", "label": "Or make the zone from", "default": null, "level": "advanced" },
+        { "key": "d", "type": "vector", "label": "Darcy coefficients", "unit": "1/m²", "default": [5e7, 5e7, 5e7], "level": "basic" },
+        { "key": "f", "type": "vector", "label": "Forchheimer coefficients", "unit": "1/m", "default": [0, 0, 0], "level": "advanced" }
+      ],
+      "contributes": [
+        { "target": "fvModels", "path": "${item}",
+          "entries": {
+            "type": "explicitPorositySource",
+            "explicitPorositySourceCoeffs": {
+              "selectionMode": "cellZone",
+              "cellZone": "${cellZone}",
+              "type": "DarcyForchheimer",
+              "d": "${d}",
+              "f": "${f}",
+              "coordinateSystem": { "origin": "(0 0 0)", "e1": "(1 0 0)", "e2": "(0 1 0)" }
+            }
+          } }
+      ],
+      "_todo": "verify: both forks' explicitPorositySource keywords"
+    }
+  }
+}

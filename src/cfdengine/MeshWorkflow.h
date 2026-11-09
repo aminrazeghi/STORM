@@ -307,6 +307,8 @@ public:
    *  block's sides by name, and the rest of the mesh's by its boundary file, with
    *  "inlet" and "outlet" from the name where that says "patch". */
   Q_INVOKABLE QVariantMap patchTypes() const;
+  // The patches of the mesh in the case, from its boundary file; empty with none
+  QStringList meshPatchNames() const;
   /** Names parts of an STL as one patch, saves that in the project, and rewrites the
    *  STL in constant/triSurface. Everything no patch has becomes one more patch, the
    *  rest, so the surface stays closed. Parts in another patch move to this one, and

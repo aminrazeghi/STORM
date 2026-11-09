@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bcTypes.schema.json",
+  "title": "Boundary condition types",
+  "description": "By the name Ryujin uses; the fork adapter maps a name or fork keyword that differs. render.uniform is written when every fieldValue parameter is uniform, render.varying (if any) when one varies in time; ${param} is the parameter's value as written there. constrains says what the condition fixes, for the over-constrained and pressure-reference checks. requires holds solver facets the region's options must have, such as {\"turbulence\": [\"rans\"]}. A constraint type is the condition of a patch of that role, always, and cannot be edited.",
+  "type": "object",
+  "required": ["bcTypes"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "bcTypes": { "type": "object", "additionalProperties": { "$ref": "#/$defs/bcType" } }
+  },
+  "$defs": {
+    "bcType": {
+      "type": "object",
+      "required": ["fieldKinds", "constrains", "parameters", "render"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string" },
+        "fieldKinds": { "type": "array", "items": { "enum": ["scalar", "vector"] } },
+        "fields": { "$ref": "common.schema.json#/$defs/stringList", "description": "Only these fields, by name; any field of its kinds if missing" },
+        "roles": { "type": "array", "items": { "enum": ["inlet", "outlet", "opening", "wall", "interface"] } },
+        "constrains": { "enum": ["value", "gradient", "mixed", "none"] },
+        "constraint": { "type": "boolean" },
+        "requires": { "$ref": "common.schema.json#/$defs/condition" },
+        "parameters": { "$ref": "common.schema.json#/$defs/parameters" },
+        "render": {
+          "type": "object",
+          "required": ["uniform"],
+          "additionalProperties": false,
+          "properties": {
+            "uniform": { "$ref": "common.schema.json#/$defs/template" },
+            "varying": { "$ref": "common.schema.json#/$defs/template" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,108 @@
+#include "SolverCases.h"
+
+#include "cfdengine/solvers/SolverRegistry.h"
+
+#include <gtest/gtest.h>
+
+using namespace cases;
+
+namespace {
+
+QStringList ids(const StepPipeline &pipeline) {
+  QStringList list;
+  for (const PipelineStep &step : pipeline.steps())
+    list << step.id;
+  return list;
+}
+
+QStringList stages(const StepPipeline &pipeline) {
+  QStringList list;
+  for (const PipelineStep &step : pipeline.steps())
+    list << step.stage;
+  return list;
+}
+
+} // namespace
+
+TEST(StepPipelineTest, StepsRunInTheOrderOfTheirStages) {
+  StepPipeline pipeline;
+  // Added out of order
+  pipeline.add({"solve", "solve", {"pimpleFoam", {}, {}, false}, {}, {}});
+  pipeline.add({"setFields", "init", {"setFields", {}, {}, false}, {}, {}});
+  pipeline.add({"blockMesh", "mesh", {"blockMesh", {}, {}, false}, {}, {}});
+  pipeline.add({"reconstructPar", "post", {"reconstructPar", {}, {}, false}, {}, {}});
+  pipeline.add({"decomposePar", "decompose", {"decomposePar", {}, {}, false}, {}, {}});
+  pipeline.add({"split", "regions", {"splitMeshRegions", {}, {}, false}, {}, {}});
+  pipeline.add({"topoSet", "zones", {"topoSet", {}, {}, false}, {}, {}});
+  pipeline.add({"checkMesh", "mesh", {"checkMesh", {}, {}, false}, {}, {}});
+  EXPECT_EQ(ids(pipeline), (QStringList{"blockMesh", "checkMesh", "topoSet", "split", "setFields", "decomposePar", "solve",
+                                        "reconstructPar"}));
+  EXPECT_EQ(pipeline.commands().first().program, QStringLiteral("topoSet"));
+  EXPECT_EQ(pipeline.commands(true).first().program, QStringLiteral("blockMesh"));
+}
+
+TEST(StepPipelineTest, SetFieldsRunsOnlyWithInitializationItems) {
+  SolverRegistry registry;
+  const auto adapter = esi();
+  const auto inter = registry.createSolver("interFoam", *adapter);
+  const StepPipeline withItems = inter->pipeline(inter->interpret(damBreak()), {{"blockMesh", {}, {}, false}});
+  EXPECT_EQ(ids(withItems), (QStringList{"mesh:0:blockMesh", "setFields", "solve"}));
+  EXPECT_EQ(withItems.step("setFields")->inputFiles, (QStringList{"system/setFieldsDict", "0/alpha.water"}));
+
+  CaseSetup none = damBreak();
+  none.tree.regions.first().collections.remove("initialization");
+  EXPECT_EQ(ids(inter->pipeline(inter->interpret(none))), QStringList{"solve"});
+
+  // A multi-region case is split into its regions first, and decomposed whole
+  CaseSetup cht = heatedPipe();
+  cht.values.set("case/run/processors", 2);
+  const auto multiRegion = registry.createSolver("chtMultiRegionSimpleFoam", *adapter);
+  const StepPipeline split = multiRegion->pipeline(multiRegion->interpret(cht));
+  EXPECT_EQ(stages(split), (QStringList{"regions", "decompose", "solve", "post"}));
+  EXPECT_EQ(split.commands().first(), (Command{"splitMeshRegions", {"-cellZones", "-overwrite"}, {}, false}));
+  EXPECT_EQ(split.step("decomposePar")->command.arguments, (QStringList{"-force", "-allRegions"}));
+  EXPECT_EQ(split.step("reconstructPar")->command.arguments, QStringList{"-allRegions"});
+
+  // A zone made from a selector is made by topoSet, before anything else
+  CaseSetup mrf = pitzDaily("kOmegaSST");
+  mrf.tree.regions.first().collections["addons.MRF"] = {"rotor"};
+  mrf.values.set("regions/fluid/addons.MRF/rotor/selector",
+                 QJsonObject{{"type", "cylinder"}, {"p1", QJsonArray{0, 0, 0}}, {"p2", QJsonArray{0, 0, 1}}, {"radius", 0.1}});
+  const auto simple = registry.createSolver("simpleFoam", *adapter);
+  const EffectiveCase rotating = simple->interpret(mrf);
+  EXPECT_FALSE(hasErrors(rotating.issues));
+  EXPECT_EQ(ids(simple->pipeline(rotating)), (QStringList{"topoSet", "solve"}));
+  DictBuilder builder;
+  ASSERT_FALSE(hasErrors(simple->generate(rotating, builder)));
+  EXPECT_EQ(entry(builder, "constant/MRFProperties", {"rotor"}, "cellZone"), QStringLiteral("rotor"));
+  EXPECT_TRUE(builder.contains("system/topoSetDict"));
+}
+
+TEST(StepPipelineTest, AChangedInputMakesItsStepAndLaterOnesStale) {
+  SolverRegistry registry;
+  const auto adapter = esi();
+  const auto inter = registry.createSolver("interFoam", *adapter);
+  CaseSetup setup = damBreak();
+  const StepPipeline first = inter->pipeline(inter->interpret(setup), {{"blockMesh", {}, {}, false}});
+  QMap<QString, QString> recorded;
+  EXPECT_EQ(first.states(recorded).value("setFields"), StepState::Pending);
+  for (const PipelineStep &step : first.steps())
+    first.markDone(step.id, recorded);
+  for (const StepState state : first.states(recorded))
+    EXPECT_EQ(state, StepState::Done);
+
+  // The water column grows: setFields must run again, and the solver after it
+  setup.values.set("regions/fluid/initialization/damFill/selector",
+                   QJsonObject{{"type", "box"}, {"min", QJsonArray{0, 0, -1}}, {"max", QJsonArray{0.2, 0.3, 1}}});
+  const QMap<QString, StepState> changed = inter->pipeline(inter->interpret(setup), {{"blockMesh", {}, {}, false}}).states(recorded);
+  EXPECT_EQ(changed.value("mesh:0:blockMesh"), StepState::Done);
+  EXPECT_EQ(changed.value("setFields"), StepState::Stale);
+  EXPECT_EQ(changed.value("solve"), StepState::Stale);
+
+  // The end time is the solver's input alone
+  CaseSetup longer = damBreak();
+  longer.values.set("case/time/endTime", 2);
+  const QMap<QString, StepState> later = inter->pipeline(inter->interpret(longer), {{"blockMesh", {}, {}, false}}).states(recorded);
+  EXPECT_EQ(later.value("setFields"), StepState::Done);
+  EXPECT_EQ(later.value("solve"), StepState::Stale);
+}

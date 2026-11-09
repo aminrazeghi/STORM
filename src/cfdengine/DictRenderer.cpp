@@ -641,10 +641,24 @@ void renderNode(const DictNode &node, int depth, QString &out) {
   bool previousWasDict = false;
   bool first = true;
   for (const DictNode::Entry &entry : node.entries()) {
-    const bool isDict = entry.dict != nullptr;
+    const bool isDict = entry.dict != nullptr || entry.isList;
     if (depth == 0 && !first && (isDict || previousWasDict))
       out += QLatin1Char('\n');
-    if (isDict) {
+    if (entry.isList) {
+      const QString inner(depth * 4 + 4, QLatin1Char(' '));
+      out += indent + entry.key + QLatin1Char('\n') + indent + QStringLiteral("(\n");
+      for (const QString &line : entry.lines)
+        out += inner + line + QLatin1Char('\n');
+      for (const DictNode::ListItem &item : entry.items) {
+        // An item without a keyword is a bare dictionary, as topoSetDict's actions are
+        if (!item.keyword.isEmpty())
+          out += inner + item.keyword + QLatin1Char('\n');
+        out += inner + QStringLiteral("{\n");
+        renderNode(*item.dict, depth + 2, out);
+        out += inner + QStringLiteral("}\n");
+      }
+      out += indent + QStringLiteral(");\n");
+    } else if (isDict) {
       out += indent + entry.key + QLatin1Char('\n') + indent + QStringLiteral("{\n");
       renderNode(*entry.dict, depth + 1, out);
       out += indent + QStringLiteral("}\n");

@@ -1,0 +1,172 @@
+{
+  "$schema": "./bcTypes.schema.json",
+  "bcTypes": {
+    "fixedValue": {
+      "label": "Fixed value", "fieldKinds": ["scalar", "vector"], "roles": ["inlet", "outlet", "opening", "wall"], "constrains": "value",
+      "parameters": [ { "key": "value", "type": "fieldValue", "label": "Value", "default": "${default}", "level": "basic" } ],
+      "render": { "uniform": { "type": "fixedValue", "value": "${value}" },
+                  "varying": { "type": "uniformFixedValue", "uniformValue": "${value}" } }
+    },
+    "zeroGradient": {
+      "label": "Zero gradient", "fieldKinds": ["scalar", "vector"], "constrains": "gradient", "parameters": [],
+      "render": { "uniform": { "type": "zeroGradient" } }
+    },
+    "calculated": {
+      "label": "Calculated", "fieldKinds": ["scalar", "vector"], "constrains": "none",
+      "parameters": [ { "key": "value", "type": "fieldValue", "default": "${internal}", "level": "expert" } ],
+      "render": { "uniform": { "type": "calculated", "value": "${value}" } }
+    },
+    "noSlip": {
+      "label": "No slip", "fieldKinds": ["vector"], "roles": ["wall"], "constrains": "value", "parameters": [],
+      "render": { "uniform": { "type": "noSlip" } }
+    },
+    "slip": {
+      "label": "Slip", "fieldKinds": ["vector"], "roles": ["wall"], "constrains": "mixed", "parameters": [],
+      "render": { "uniform": { "type": "slip" } }
+    },
+    "movingWallVelocity": {
+      "label": "Moving wall", "fieldKinds": ["vector"], "fields": ["U"], "roles": ["wall"], "constrains": "value",
+      "parameters": [ { "key": "value", "type": "fieldValue", "label": "Wall velocity", "unit": "m/s", "default": [1, 0, 0], "level": "basic" } ],
+      "render": { "uniform": { "type": "movingWallVelocity", "value": "${value}" } }
+    },
+    "inletOutlet": {
+      "label": "Inlet-outlet", "fieldKinds": ["scalar", "vector"], "roles": ["outlet", "opening"], "constrains": "mixed",
+      "parameters": [
+        { "key": "inletValue", "type": "fieldValue", "label": "Value of backflow", "default": "${default}", "level": "basic" },
+        { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" }
+      ],
+      "render": { "uniform": { "type": "inletOutlet", "inletValue": "${inletValue}", "value": "${value}" } }
+    },
+    "pressureInletOutletVelocity": {
+      "label": "Pressure inlet-outlet velocity", "fieldKinds": ["vector"], "fields": ["U"], "roles": ["inlet", "outlet", "opening"], "constrains": "mixed",
+      "parameters": [ { "key": "value", "type": "fieldValue", "default": "${internal}", "level": "expert" } ],
+      "render": { "uniform": { "type": "pressureInletOutletVelocity", "value": "${value}" } }
+    },
+    "flowRateInletVelocity": {
+      "label": "Flow rate", "fieldKinds": ["vector"], "fields": ["U"], "roles": ["inlet"], "constrains": "value",
+      "parameters": [ { "key": "volumetricFlowRate", "type": "function1", "label": "Volumetric flow rate", "unit": "m³/s", "default": 0.01, "level": "basic" } ],
+      "render": { "uniform": { "type": "flowRateInletVelocity", "volumetricFlowRate": "${volumetricFlowRate}", "value": "uniform (0 0 0)" } }
+    },
+    "surfaceNormalFixedValue": {
+      "label": "Normal speed", "fieldKinds": ["vector"], "fields": ["U"], "roles": ["inlet"], "constrains": "value",
+      "parameters": [ { "key": "refValue", "type": "fieldValue", "label": "Speed along the normal (negative into the domain)", "unit": "m/s", "default": -10, "level": "basic" } ],
+      "render": { "uniform": { "type": "surfaceNormalFixedValue", "refValue": "${refValue}" } }
+    },
+    "totalPressure": {
+      "label": "Total pressure", "fieldKinds": ["scalar"], "fields": ["p", "p_rgh"], "roles": ["inlet", "outlet", "opening"], "constrains": "value",
+      "parameters": [ { "key": "p0", "type": "fieldValue", "label": "Total pressure", "default": "${default}", "level": "basic" } ],
+      "render": { "uniform": { "type": "totalPressure", "p0": "${p0}" } }
+    },
+    "prghTotalPressure": {
+      "label": "Total pressure (p_rgh)", "fieldKinds": ["scalar"], "fields": ["p_rgh"], "roles": ["inlet", "outlet", "opening"], "constrains": "value",
+      "parameters": [ { "key": "p0", "type": "fieldValue", "label": "Total pressure", "unit": "Pa", "default": "${default}", "level": "basic" } ],
+      "render": { "uniform": { "type": "prghTotalPressure", "p0": "${p0}" } }
+    },
+    "prghPressure": {
+      "label": "Static pressure (p_rgh)", "fieldKinds": ["scalar"], "fields": ["p_rgh"], "roles": ["outlet"], "constrains": "value",
+      "parameters": [ { "key": "p", "type": "fieldValue", "label": "Pressure", "unit": "Pa", "default": "${default}", "level": "basic" } ],
+      "render": { "uniform": { "type": "prghPressure", "p": "${p}", "value": "${p}" } }
+    },
+    "fixedFluxPressure": {
+      "label": "Fixed flux pressure", "fieldKinds": ["scalar"], "fields": ["p_rgh", "p"], "roles": ["inlet", "wall"], "constrains": "gradient",
+      "parameters": [ { "key": "value", "type": "fieldValue", "default": "${internal}", "level": "expert" } ],
+      "render": { "uniform": { "type": "fixedFluxPressure", "value": "${value}" } }
+    },
+    "fixedGradient": {
+      "label": "Fixed gradient", "fieldKinds": ["scalar"], "roles": ["wall"], "constrains": "gradient",
+      "parameters": [ { "key": "gradient", "type": "fieldValue", "label": "Gradient", "default": 0, "level": "basic" } ],
+      "render": { "uniform": { "type": "fixedGradient", "gradient": "${gradient}" } }
+    },
+    "kqRWallFunction": {
+      "label": "Wall function", "fieldKinds": ["scalar"], "fields": ["k"], "roles": ["wall"], "constrains": "gradient",
+      "requires": { "turbulence": ["rans"] },
+      "parameters": [ { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" } ],
+      "render": { "uniform": { "type": "kqRWallFunction", "value": "${value}" } }
+    },
+    "epsilonWallFunction": {
+      "label": "Wall function", "fieldKinds": ["scalar"], "fields": ["epsilon"], "roles": ["wall"], "constrains": "value",
+      "requires": { "turbulence": ["rans"] },
+      "parameters": [ { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" } ],
+      "render": { "uniform": { "type": "epsilonWallFunction", "value": "${value}" } }
+    },
+    "omegaWallFunction": {
+      "label": "Wall function", "fieldKinds": ["scalar"], "fields": ["omega"], "roles": ["wall"], "constrains": "value",
+      "requires": { "turbulence": ["rans"] },
+      "parameters": [ { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" } ],
+      "render": { "uniform": { "type": "omegaWallFunction", "value": "${value}" } }
+    },
+    "nutkWallFunction": {
+      "label": "Wall function (k)", "fieldKinds": ["scalar"], "fields": ["nut"], "roles": ["wall"], "constrains": "value",
+      "requires": { "turbulence": ["rans"] },
+      "parameters": [ { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" } ],
+      "render": { "uniform": { "type": "nutkWallFunction", "value": "${value}" } }
+    },
+    "nutUSpaldingWallFunction": {
+      "label": "Spalding wall function", "fieldKinds": ["scalar"], "fields": ["nut"], "roles": ["wall"], "constrains": "value",
+      "requires": { "turbulence": ["rans", "les"] },
+      "parameters": [ { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" } ],
+      "render": { "uniform": { "type": "nutUSpaldingWallFunction", "value": "${value}" } }
+    },
+    "nutLowReWallFunction": {
+      "label": "Low-Re wall function", "fieldKinds": ["scalar"], "fields": ["nut"], "roles": ["wall"], "constrains": "value",
+      "requires": { "turbulence": ["rans"] },
+      "parameters": [ { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" } ],
+      "render": { "uniform": { "type": "nutLowReWallFunction", "value": "${value}" } }
+    },
+    "turbulentIntensityKineticEnergyInlet": {
+      "label": "Turbulence intensity", "fieldKinds": ["scalar"], "fields": ["k"], "roles": ["inlet"], "constrains": "value",
+      "requires": { "turbulence": ["rans"] },
+      "parameters": [
+        { "key": "intensity", "type": "number", "label": "Intensity", "default": 0.05, "min": 0, "max": 1, "level": "basic" },
+        { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" }
+      ],
+      "render": { "uniform": { "type": "turbulentIntensityKineticEnergyInlet", "intensity": "${intensity}", "value": "${value}" } }
+    },
+    "turbulentMixingLengthDissipationRateInlet": {
+      "label": "Mixing length", "fieldKinds": ["scalar"], "fields": ["epsilon"], "roles": ["inlet"], "constrains": "value",
+      "requires": { "turbulence": ["rans"] },
+      "parameters": [
+        { "key": "mixingLength", "type": "number", "label": "Mixing length", "unit": "m", "default": 0.01, "min": 0, "level": "basic" },
+        { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" }
+      ],
+      "render": { "uniform": { "type": "turbulentMixingLengthDissipationRateInlet", "mixingLength": "${mixingLength}", "value": "${value}" } }
+    },
+    "turbulentMixingLengthFrequencyInlet": {
+      "label": "Mixing length", "fieldKinds": ["scalar"], "fields": ["omega"], "roles": ["inlet"], "constrains": "value",
+      "requires": { "turbulence": ["rans"] },
+      "parameters": [
+        { "key": "mixingLength", "type": "number", "label": "Mixing length", "unit": "m", "default": 0.01, "min": 0, "level": "basic" },
+        { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" }
+      ],
+      "render": { "uniform": { "type": "turbulentMixingLengthFrequencyInlet", "mixingLength": "${mixingLength}", "value": "${value}" } }
+    },
+    "compressible::alphatWallFunction": {
+      "label": "Wall function", "fieldKinds": ["scalar"], "fields": ["alphat"], "roles": ["wall"], "constrains": "value",
+      "requires": { "turbulence": ["rans", "les"] },
+      "parameters": [
+        { "key": "Prt", "type": "number", "label": "Turbulent Prandtl number", "default": 0.85, "level": "advanced" },
+        { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" }
+      ],
+      "render": { "uniform": { "type": "compressible::alphatWallFunction", "Prt": "${Prt}", "value": "${value}" } },
+      "_todo": "verify: Foundation 12 names it differently"
+    },
+    "constantAlphaContactAngle": {
+      "label": "Contact angle", "fieldKinds": ["scalar"], "roles": ["wall"], "constrains": "gradient",
+      "parameters": [ { "key": "theta0", "type": "number", "label": "Contact angle", "unit": "°", "default": 90, "min": 0, "max": 180, "level": "basic" } ],
+      "render": { "uniform": { "type": "constantAlphaContactAngle", "theta0": "${theta0}", "limit": "gradient", "value": "uniform 0" } }
+    },
+    "compressible::turbulentTemperatureCoupledBaffleMixed": {
+      "label": "Coupled temperature", "fieldKinds": ["scalar"], "fields": ["T"], "roles": ["interface"], "constrains": "mixed",
+      "parameters": [
+        { "key": "kappaMethod", "type": "word", "default": "${regionType}Thermo", "level": "expert" },
+        { "key": "value", "type": "fieldValue", "default": "${internal}", "level": "expert" }
+      ],
+      "render": { "uniform": { "@coupledTemperature": "${kappaMethod}", "value": "${value}" } }
+    },
+    "empty": { "label": "Empty", "fieldKinds": ["scalar", "vector"], "constrains": "none", "constraint": true, "parameters": [], "render": { "uniform": { "type": "empty" } } },
+    "symmetry": { "label": "Symmetry", "fieldKinds": ["scalar", "vector"], "constrains": "none", "constraint": true, "parameters": [], "render": { "uniform": { "type": "symmetry" } } },
+    "symmetryPlane": { "label": "Symmetry plane", "fieldKinds": ["scalar", "vector"], "constrains": "none", "constraint": true, "parameters": [], "render": { "uniform": { "type": "symmetryPlane" } } },
+    "wedge": { "label": "Wedge", "fieldKinds": ["scalar", "vector"], "constrains": "none", "constraint": true, "parameters": [], "render": { "uniform": { "type": "wedge" } } },
+    "cyclic": { "label": "Cyclic", "fieldKinds": ["scalar", "vector"], "constrains": "none", "constraint": true, "parameters": [], "render": { "uniform": { "type": "cyclic" } } }
+  }
+}

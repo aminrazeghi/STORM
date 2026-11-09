@@ -1,0 +1,140 @@
+{
+  "$schema": "./modules.schema.json",
+  "modules": {
+    "incompressibleFlow": {
+      "label": "Incompressible flow",
+      "scope": "region",
+      "regionTypes": ["fluid"],
+      "fields": ["U", "p_kinematic"],
+      "options": []
+    },
+    "compressibleFlow": {
+      "label": "Compressible flow",
+      "scope": "region",
+      "regionTypes": ["fluid"],
+      "fields": ["U", "p", "T"],
+      "options": [],
+      "_todo": "verify: thermophysical options (thermoType) are not modelled yet"
+    },
+    "energy": {
+      "label": "Energy",
+      "scope": "region",
+      "regionTypes": ["fluid"],
+      "fields": ["T"],
+      "conditionalFields": [
+        { "when": { "../turbulence/model": { "not": "laminar" } }, "fields": ["alphat"] }
+      ],
+      "options": []
+    },
+    "gravity": {
+      "label": "Gravity",
+      "scope": "region",
+      "regionTypes": ["fluid"],
+      "fields": ["p_rgh"],
+      "replacesFields": { "p_kinematic": "p_rgh" },
+      "options": [
+        { "key": "g", "type": "vector", "label": "Gravity", "unit": "m/s²", "default": [0, 0, -9.81], "level": "basic" }
+      ]
+    },
+    "turbulence": {
+      "label": "Turbulence",
+      "scope": "region",
+      "regionTypes": ["fluid"],
+      "fields": [],
+      "options": [
+        {
+          "key": "model",
+          "type": "enum",
+          "label": "Model",
+          "level": "basic",
+          "default": "kOmegaSST",
+          "filterBySolverTag": "turbulence",
+          "enum": [
+            { "value": "laminar", "tag": "laminar", "fields": [] },
+            { "value": "kEpsilon", "label": "k-epsilon", "tag": "rans", "fields": ["k", "epsilon", "nut"] },
+            { "value": "kOmegaSST", "label": "k-omega SST", "tag": "rans", "fields": ["k", "omega", "nut"] },
+            { "value": "SpalartAllmaras", "label": "Spalart-Allmaras", "tag": "rans", "fields": ["nuTilda", "nut"] },
+            { "value": "Smagorinsky", "tag": "les", "fields": ["nut"] }
+          ]
+        }
+      ],
+      "warnings": [
+        {
+          "when": { "model": { "not": "laminar" }, "../rheology/model": { "not": "Newtonian" } },
+          "message": "A non-Newtonian viscosity with a turbulence model is rarely validated: check the results against measurements."
+        }
+      ]
+    },
+    "rheology": {
+      "label": "Viscosity",
+      "scope": "region",
+      "regionTypes": ["fluid"],
+      "fields": [],
+      "options": [
+        {
+          "key": "model",
+          "type": "enum",
+          "label": "Model",
+          "level": "basic",
+          "default": "Newtonian",
+          "filterBySolverTag": "rheology",
+          "enum": [
+            { "value": "Newtonian", "tag": "newtonian" },
+            { "value": "powerLaw", "label": "Power law", "tag": "non-newtonian" },
+            { "value": "CrossPowerLaw", "label": "Cross power law", "tag": "non-newtonian" },
+            { "value": "BirdCarreau", "label": "Bird-Carreau", "tag": "non-newtonian" },
+            { "value": "HerschelBulkley", "label": "Herschel-Bulkley", "tag": "non-newtonian" },
+            { "value": "Casson", "tag": "non-newtonian" }
+          ]
+        }
+      ]
+    },
+    "vof": {
+      "label": "Volume of fluid",
+      "scope": "region",
+      "regionTypes": ["fluid"],
+      "fields": [],
+      "options": []
+    },
+    "solidEnergy": {
+      "label": "Heat conduction",
+      "scope": "region",
+      "regionTypes": ["solid"],
+      "fields": ["T_solid"],
+      "options": []
+    },
+    "driftFlux": {
+      "label": "Drift flux",
+      "scope": "region",
+      "regionTypes": ["fluid"],
+      "fields": [],
+      "options": [],
+      "_todo": "verify: relative velocity and mixture viscosity models are not modelled yet"
+    },
+    "multiphaseEuler": {
+      "label": "Euler-Euler phases",
+      "scope": "region",
+      "regionTypes": ["fluid"],
+      "fields": ["p"],
+      "options": [],
+      "_todo": "verify: per-phase physics and interphase models are not modelled yet"
+    }
+  },
+  "pairOptions": {
+    "surfaceTension": { "key": "sigma", "type": "number", "label": "Surface tension", "unit": "N/m", "default": 0.07, "min": 0, "level": "basic" },
+    "drag": { "key": "drag", "type": "word", "label": "Drag model", "default": "SchillerNaumann", "level": "basic", "_todo": "verify" },
+    "virtualMass": { "key": "virtualMass", "type": "number", "label": "Virtual mass coefficient", "default": 0.5, "level": "advanced", "_todo": "verify" },
+    "heatTransfer": { "key": "heatTransfer", "type": "word", "label": "Heat transfer model", "default": "RanzMarshall", "level": "advanced", "_todo": "verify" }
+  },
+  "itemSchemas": {
+    "phase": [
+      { "key": "material", "type": "material", "label": "Material", "level": "basic" }
+    ]
+  },
+  "steps": {
+    "splitMeshRegions": { "stage": "regions", "command": "splitMeshRegions", "args": ["-cellZones", "-overwrite"] },
+    "topoSet": { "stage": "zones", "command": "topoSet", "args": [], "inputs": ["system/topoSetDict"] },
+    "setFields": { "stage": "init", "command": "setFields", "args": [], "perRegion": true, "inputs": ["system/setFieldsDict"] },
+    "mapFields": { "stage": "init", "command": "mapFields", "args": [], "_todo": "verify: the source case is not modelled yet" }
+  }
+}

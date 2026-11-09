@@ -40,18 +40,39 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetup.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetup.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Blueprint.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Blueprint.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/BlueprintInterpreter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/BlueprintInterpreter.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/CaseLayouts.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/CaseLayouts.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Command.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Condition.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Condition.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/DictBuilder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/DictBuilder.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/DictTemplate.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/DictTemplate.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/EffectiveCase.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/EffectiveCase.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/FieldWriter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/FieldWriter.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ForkAdapter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ForkAdapter.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ICaseLayout.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/InitializationWriter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/InitializationWriter.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/IPhysicsModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ISolver.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Issue.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/JsonSchema.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/JsonSchema.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ModuleContext.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ModuleContext.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ModuleFactory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ModuleFactory.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Region.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Region.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Selector.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Selector.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverBase.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverBase.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverDefinition.cpp
@@ -60,27 +81,31 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverFamilies.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverRegistry.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverRegistry.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/CompressibleFlowModule.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/StepPipeline.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/StepPipeline.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/catalog/Catalog.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/catalog/Catalog.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/CompressibleFlowModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/DriftFluxModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/DriftFluxModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/EnergyModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/EnergyModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/FieldFile.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/FieldFile.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/GravityModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/GravityModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/IncompressibleFlowModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/IncompressibleFlowModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/MultiphaseEulerModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/MultiphaseEulerModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/RheologyModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/RheologyModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/SolidEnergyModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/SolidEnergyModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/TurbulenceModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/TurbulenceModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/VoFModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/VoFModule.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/CaseSetup.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/CaseSetup.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/ScopePath.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/ScopeTree.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/ScopeTree.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/ValueStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/ValueStore.h
 )
 set(APP_SOURCES ${APP_SOURCES} PARENT_SCOPE)

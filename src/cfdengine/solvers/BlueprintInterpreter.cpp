@@ -1,0 +1,785 @@
+#include "BlueprintInterpreter.h"
+
+#include "Condition.h"
+#include "DictBuilder.h"
+#include "ForkAdapter.h"
+#include "SolverDefinition.h"
+#include "catalog/Catalog.h"
+#include "scope/ScopePath.h"
+
+#include <QJsonArray>
+#include <QRegularExpression>
+
+namespace {
+
+const QStringList kRoles = {QStringLiteral("inlet"), QStringLiteral("outlet"), QStringLiteral("opening"), QStringLiteral("wall")};
+const QStringList kConstraintRoles = {QStringLiteral("empty"), QStringLiteral("symmetry"), QStringLiteral("symmetryPlane"),
+                                      QStringLiteral("wedge"), QStringLiteral("cyclic")};
+const QString kInterface = QStringLiteral("interface");
+const QString kInitialization = QStringLiteral("initialization");
+const QString kAddonPrefix = QStringLiteral("addons.");
+
+QStringList strings(const QJsonValue &value) {
+  QStringList list;
+  for (const QJsonValue &entry : value.toArray())
+    list << entry.toString();
+  return list;
+}
+
+// "alpha.${phase}" for the item water → "alpha.water"
+QString fillTemplate(const QString &text, const QString &item) {
+  static const QRegularExpression kPlaceholder(QStringLiteral(R"(\$\{[^}]*\})"));
+  QString filled = text;
+  return filled.replace(kPlaceholder, item);
+}
+
+// The names a template stands for: "alpha.${phase}" → ^alpha\.(.+)$
+QRegularExpression templatePattern(const QString &text) {
+  static const QRegularExpression kPlaceholder(QStringLiteral(R"(\$\{[^}]*\})"));
+  QStringList parts;
+  for (const QString &part : text.split(kPlaceholder))
+    parts << QRegularExpression::escape(part);
+  return QRegularExpression(QLatin1Char('^') + parts.join(QStringLiteral("(.+)")) + QLatin1Char('$'));
+}
+
+QString enumValue(const QJsonValue &entry) {
+  return entry.isString() ? entry.toString() : entry.toObject().value(QStringLiteral("value")).toString();
+}
+
+QJsonObject enumEntry(const QJsonArray &values, const QString &value) {
+  for (const QJsonValue &entry : values) {
+    if (enumValue(entry) == value)
+      return entry.isObject() ? entry.toObject() : QJsonObject{{QStringLiteral("value"), value}};
+  }
+  return {};
+}
+
+// A parameter's default, with the placeholders of bcTypes.json filled in: ${default} is
+// the field's value for the patch's role, ${internal} its internal value
+QJsonValue resolveDefault(const QJsonValue &given, const QJsonValue &roleDefault, const QJsonValue &internal,
+                          const QString &regionType) {
+  if (!given.isString())
+    return given;
+  const QString text = given.toString();
+  if (text == QLatin1String("${default}"))
+    return roleDefault.isUndefined() ? internal : roleDefault;
+  if (text == QLatin1String("${internal}"))
+    return internal;
+  QString filled = text;
+  return filled.replace(QStringLiteral("${regionType}"), regionType);
+}
+
+QString countText(int count) { return count == Blueprint::kUnlimited ? QStringLiteral("any number") : QString::number(count); }
+
+// One interpretation: the solver, the setup, and the result being built
+class Run {
+public:
+  Run(const SolverDefinition &solver, const CaseSetup &setup, const Catalog &catalog, const IForkAdapter *adapter,
+      EffectiveCase &result)
+      : m_solver(solver), m_setup(setup), m_catalog(catalog), m_adapter(adapter), m_result(result) {}
+
+  void interpret();
+
+private:
+  QJsonValue stored(const QString &path) const { return m_setup.values.value(path); }
+  void use(const QString &path) { m_result.applicablePaths.insert(path); }
+  void error(const QString &message, const QString &target = {}) { m_result.issues << Issue::error(message, target); }
+  void warning(const QString &message, const QString &target = {}) { m_result.issues << Issue::warning(message, target); }
+
+  QStringList supportedTags(const QString &facet) const;
+  QJsonObject resolveMaterial(const QString &name, const QString &kind) const;
+  // Settings from a parameter list: stored under prefix, or defaulted; each one used
+  QJsonObject parameters(const QJsonArray &params, const QString &prefix);
+
+  EffectiveRegion region(const RegionScope &scope, const Blueprint::RegionSpec &spec);
+  void options(const RegionScope &scope, EffectiveRegion &region);
+  void material(const RegionScope &scope, EffectiveRegion &region);
+  void collections(const RegionScope &scope, EffectiveRegion &region);
+  void addons(const RegionScope &scope, EffectiveRegion &region);
+  void fields(EffectiveRegion &region);
+  void initialization(const RegionScope &scope, EffectiveRegion &region);
+  void interfaces();
+  void patches(const RegionScope *scope, EffectiveRegion &region);
+  EffectiveBc condition(const EffectiveRegion &region, const EffectivePatch &patch, const EffectiveField &field);
+  void checks(const EffectiveRegion &region);
+
+  const SolverDefinition &m_solver;
+  const CaseSetup &m_setup;
+  const Catalog &m_catalog;
+  const IForkAdapter *m_adapter;
+  EffectiveCase &m_result;
+};
+
+QStringList Run::supportedTags(const QString &facet) const {
+  QStringList tags = m_solver.tags.value(facet);
+  for (const QString &tag : m_solver.limited.value(facet)) {
+    if (m_adapter && m_adapter->supports(m_solver.limitedFeature(facet, tag)))
+      tags << tag;
+  }
+  return tags;
+}
+
+QJsonObject Run::resolveMaterial(const QString &name, const QString &kind) const {
+  if (const Material *own = m_setup.material(name); own && own->kind == kind)
+    return own->properties;
+  return m_catalog.material(name, kind).value(QStringLiteral("properties")).toObject();
+}
+
+QJsonObject Run::parameters(const QJsonArray &params, const QString &prefix) {
+  QJsonObject values;
+  for (const QJsonValue &paramValue : params) {
+    const QJsonObject param = paramValue.toObject();
+    const QString key = param.value(QStringLiteral("key")).toString();
+    const QString path = prefix + QLatin1Char('/') + key;
+    use(path);
+    const QJsonValue value = stored(path);
+    values.insert(key, value.isUndefined() ? param.value(QStringLiteral("default")) : value);
+  }
+  return values;
+}
+
+void Run::interpret() {
+  const Blueprint &blueprint = m_solver.blueprint;
+  m_result.solver = &m_solver;
+  m_result.layout = blueprint.layout;
+  m_result.initializationTool = blueprint.initializationTool;
+  for (const QString &path : m_setup.values.paths(QStringLiteral("case")))
+    m_result.caseValues.insert(path, stored(path));
+  m_result.applicablePrefixes << QStringLiteral("case");
+
+  QMap<QString, int> counts;
+  QVector<const RegionScope *> scopes;
+  for (const RegionScope &scope : m_setup.tree.regions) {
+    const Blueprint::RegionSpec *spec = blueprint.region(scope.type);
+    if (!spec) {
+      error(QStringLiteral("%1 has no %2 regions, so %3 is left out.").arg(m_solver.id, scope.type, scope.name),
+            ScopePath::region(scope.name));
+      continue;
+    }
+    counts[scope.type]++;
+    scopes << &scope;
+    m_result.regions << region(scope, *spec);
+  }
+  for (const Blueprint::RegionSpec &spec : blueprint.regions) {
+    const int count = counts.value(spec.type);
+    if (count < spec.min || (spec.max != Blueprint::kUnlimited && count > spec.max))
+      error(QStringLiteral("%1 needs %2 %3 region(s) (at most %4); the case has %5.")
+                .arg(m_solver.id, QString::number(spec.min), spec.type, countText(spec.max))
+                .arg(count));
+  }
+  if (!m_result.multiRegion() && m_setup.tree.regions.size() > 1)
+    error(QStringLiteral("%1 solves one region; this case has %2.").arg(m_solver.id).arg(m_setup.tree.regions.size()));
+
+  interfaces();
+  for (int i = 0; i < m_result.regions.size(); ++i) {
+    patches(scopes[i], m_result.regions[i]);
+    checks(m_result.regions[i]);
+  }
+}
+
+EffectiveRegion Run::region(const RegionScope &scope, const Blueprint::RegionSpec &spec) {
+  EffectiveRegion region;
+  region.name = scope.name;
+  region.type = scope.type;
+  for (const QString &module : spec.modules) {
+    const QJsonObject declared = m_catalog.module(module);
+    if (strings(declared.value(QStringLiteral("regionTypes"))).contains(scope.type))
+      region.modules << module;
+    else
+      error(QStringLiteral("The %1 module does not apply to a %2 region.").arg(module, scope.type));
+  }
+  region.materialKind = spec.materialKind;
+  options(scope, region);
+  material(scope, region);
+  collections(scope, region);
+  addons(scope, region);
+  fields(region);
+  initialization(scope, region);
+  return region;
+}
+
+void Run::options(const RegionScope &scope, EffectiveRegion &region) {
+  for (const QString &module : region.modules) {
+    const QJsonObject declared = m_catalog.module(module);
+    for (const QJsonValue &optionValue : declared.value(QStringLiteral("options")).toArray()) {
+      const QJsonObject option = optionValue.toObject();
+      const QString key = option.value(QStringLiteral("key")).toString();
+      const QString path = ScopePath::moduleOption(scope.name, module, key);
+      const QJsonValue value = stored(path);
+      QJsonValue effective = value.isUndefined() ? option.value(QStringLiteral("default")) : value;
+      const QJsonArray values = option.value(QStringLiteral("enum")).toArray();
+      if (!values.isEmpty()) {
+        // The values the solver supports, if the option is filtered by one of its facets
+        const QString facet = option.value(QStringLiteral("filterBySolverTag")).toString();
+        const QStringList tags = facet.isEmpty() ? QStringList() : supportedTags(facet);
+        QStringList allowed;
+        for (const QJsonValue &entry : values) {
+          const QString tag = entry.toObject().value(QStringLiteral("tag")).toString();
+          if (facet.isEmpty() || tags.isEmpty() || tags.contains(tag))
+            allowed << enumValue(entry);
+        }
+        const QString defaultValue = option.value(QStringLiteral("default")).toString();
+        if (!allowed.contains(effective.toString()))
+          // A stored value the solver cannot take is dormant, not lost
+          effective = allowed.contains(defaultValue) ? defaultValue : (allowed.isEmpty() ? QString() : allowed.first());
+        else
+          use(path);
+        if (value.isUndefined())
+          use(path);
+        const QString tag = enumEntry(values, effective.toString()).value(QStringLiteral("tag")).toString();
+        if (!facet.isEmpty() && !tag.isEmpty())
+          region.facets.insert(facet, tag);
+      } else {
+        use(path);
+      }
+      region.options.insert(module + QLatin1Char('/') + key, effective);
+    }
+    // Warnings that depend on several options, as "model" or "../rheology/model"
+    for (const QJsonValue &warningValue : declared.value(QStringLiteral("warnings")).toArray()) {
+      const QJsonObject warningObj = warningValue.toObject();
+      const auto lookup = [&](const QString &key) {
+        const QString full = key.startsWith(QLatin1String("../")) ? key.mid(3) : module + QLatin1Char('/') + key;
+        return region.options.value(full, QJsonValue(QJsonValue::Undefined));
+      };
+      if (conditionHolds(warningObj.value(QStringLiteral("when")).toObject(), lookup))
+        warning(warningObj.value(QStringLiteral("message")).toString(), ScopePath::region(scope.name));
+    }
+  }
+}
+
+void Run::material(const RegionScope &scope, EffectiveRegion &region) {
+  if (region.materialKind.isEmpty())
+    return;
+  const QString path = ScopePath::region(scope.name) + QStringLiteral("/material");
+  use(path);
+  region.materialName = stored(path).toString();
+  region.material = resolveMaterial(region.materialName, region.materialKind);
+  if (region.materialName.isEmpty())
+    error(QStringLiteral("The region %1 has no material.").arg(scope.name), path);
+  else if (region.material.isEmpty())
+    error(QStringLiteral("%1 is not a known %2 material.").arg(region.materialName, region.materialKind), path);
+}
+
+void Run::collections(const RegionScope &scope, EffectiveRegion &region) {
+  for (const Blueprint::CollectionSpec &spec : m_solver.blueprint.collections) {
+    if (!spec.regionType.isEmpty() && spec.regionType != scope.type)
+      continue;
+    EffectiveCollection collection;
+    collection.name = spec.name;
+    const QStringList items = spec.scope == QLatin1String("case") ? m_setup.tree.collections.value(spec.name)
+                                                                    : scope.items(spec.name);
+    if (items.size() < spec.min || (spec.max != Blueprint::kUnlimited && items.size() > spec.max))
+      error(QStringLiteral("%1 needs %2 to %3 %4; the region %5 has %6.")
+                .arg(m_solver.id, QString::number(spec.min), countText(spec.max), spec.name, scope.name)
+                .arg(items.size()),
+            ScopePath::region(scope.name) + QLatin1Char('/') + spec.name);
+    QJsonArray params = m_catalog.itemSchema(spec.itemSchemaRef);
+    for (const QJsonValue &param : spec.itemParams)
+      params.append(param);
+    for (const QString &name : items) {
+      EffectiveItem item;
+      item.name = name;
+      const QString prefix = ScopePath::item(scope.name, spec.name, name);
+      item.values = parameters(params, prefix);
+      if (!spec.materialKind.isEmpty()) {
+        use(prefix + QStringLiteral("/material"));
+        item.materialName = stored(prefix + QStringLiteral("/material")).toString();
+        item.material = resolveMaterial(item.materialName, spec.materialKind);
+        if (item.material.isEmpty())
+          error(QStringLiteral("%1 %2 has no %3 material.").arg(spec.name, name, spec.materialKind), prefix + QStringLiteral("/material"));
+      }
+      collection.items << item;
+    }
+    // Each pair of items, once
+    for (int i = 0; i < items.size(); ++i) {
+      for (int j = i + 1; j < items.size(); ++j) {
+        QJsonArray pairParams;
+        for (const QString &option : spec.pairOptions)
+          pairParams.append(m_catalog.pairOption(option));
+        collection.pairs.insert(ScopePath::pairKey(items[i], items[j]),
+                                parameters(pairParams, ScopePath::pair(scope.name, spec.name, items[i], items[j])));
+      }
+    }
+    region.collections << collection;
+  }
+}
+
+void Run::addons(const RegionScope &scope, EffectiveRegion &region) {
+  for (const QString &id : m_catalog.addonIds()) {
+    const QStringList items = scope.items(kAddonPrefix + id);
+    if (items.isEmpty())
+      continue;
+    const QJsonObject addon = m_catalog.addon(id);
+    const QJsonObject appliesTo = addon.value(QStringLiteral("appliesTo")).toObject();
+    bool applies = !appliesTo.contains(QStringLiteral("modules"));
+    for (const QString &module : strings(appliesTo.value(QStringLiteral("modules"))))
+      applies = applies || region.hasModule(module);
+    if (appliesTo.contains(QStringLiteral("tags")))
+      applies = applies && conditionHolds(appliesTo.value(QStringLiteral("tags")).toObject(), [&](const QString &facet) {
+                  const QStringList tags = m_solver.tags.value(facet);
+                  return tags.isEmpty() ? QJsonValue(QJsonValue::Undefined) : QJsonValue(tags.first());
+                });
+    // An addon this solver cannot use stays in the project, dormant
+    if (!applies)
+      continue;
+    if (addon.value(QStringLiteral("multiplicity")).toString() == QLatin1String("single") && items.size() > 1)
+      error(QStringLiteral("A region takes one %1; %2 has %3.").arg(addon.value(QStringLiteral("label")).toString(), scope.name)
+                .arg(items.size()));
+    const bool needsZone = strings(addon.value(QStringLiteral("requires"))).contains(QStringLiteral("cellZones"));
+    for (const QString &item : items) {
+      EffectiveAddon instance;
+      instance.addon = id;
+      instance.item = item;
+      instance.params = parameters(addon.value(QStringLiteral("params")).toArray(), ScopePath::item(scope.name, kAddonPrefix + id, item));
+      if (needsZone && instance.params.value(QStringLiteral("cellZone")).toString().isEmpty()) {
+        const QJsonValue selector = instance.params.value(QStringLiteral("selector"));
+        if (selector.isObject() && m_catalog.selectorErrors(selector).isEmpty()) {
+          // topoSet makes a zone of the instance's name from the selector
+          instance.params.insert(QStringLiteral("cellZone"), item);
+          instance.zoneFromSelector = true;
+        } else {
+          error(QStringLiteral("%1 %2 needs a cell zone: name one of the mesh, or choose where to make it.")
+                    .arg(addon.value(QStringLiteral("label")).toString(), item),
+                ScopePath::item(scope.name, kAddonPrefix + id, item) + QStringLiteral("/cellZone"));
+        }
+      }
+      region.addons << instance;
+    }
+  }
+}
+
+void Run::fields(EffectiveRegion &region) {
+  struct Entry {
+    QString id;
+    QJsonObject spec;
+    QString item;
+  };
+  QVector<Entry> entries;
+  const auto addCatalogField = [&](const QString &id, const QString &item) {
+    QJsonObject spec = m_catalog.field(id);
+    if (spec.isEmpty()) {
+      error(QStringLiteral("Unknown field %1.").arg(id));
+      return;
+    }
+    if (!item.isEmpty())
+      spec.insert(QStringLiteral("name"), fillTemplate(spec.value(QStringLiteral("name")).toString(), item));
+    entries.append({id, spec, item});
+  };
+
+  QMap<QString, QString> replaced;
+  for (const QString &module : region.modules) {
+    const QJsonObject declared = m_catalog.module(module);
+    QStringList ids = strings(declared.value(QStringLiteral("fields")));
+    for (const QJsonValue &optionValue : declared.value(QStringLiteral("options")).toArray()) {
+      const QJsonObject option = optionValue.toObject();
+      const QString value = region.option(module, option.value(QStringLiteral("key")).toString()).toString();
+      ids += strings(enumEntry(option.value(QStringLiteral("enum")).toArray(), value).value(QStringLiteral("fields")));
+    }
+    for (const QJsonValue &conditionalValue : declared.value(QStringLiteral("conditionalFields")).toArray()) {
+      const QJsonObject conditional = conditionalValue.toObject();
+      const auto lookup = [&](const QString &key) {
+        const QString full = key.startsWith(QLatin1String("../")) ? key.mid(3) : module + QLatin1Char('/') + key;
+        return region.options.value(full, QJsonValue(QJsonValue::Undefined));
+      };
+      if (conditionHolds(conditional.value(QStringLiteral("when")).toObject(), lookup))
+        ids += strings(conditional.value(QStringLiteral("fields")));
+    }
+    for (const QString &id : ids)
+      addCatalogField(id, {});
+    const QJsonObject replaces = declared.value(QStringLiteral("replacesFields")).toObject();
+    for (auto it = replaces.begin(); it != replaces.end(); ++it)
+      replaced.insert(it.key(), it.value().toString());
+  }
+
+  for (const EffectiveCollection &collection : region.collections) {
+    const Blueprint::CollectionSpec *collectionSpec = m_solver.blueprint.collection(collection.name);
+    QStringList items = collection.itemNames();
+    if (collectionSpec->fieldsFor == QLatin1String("allButLast") && !items.isEmpty())
+      items.removeLast();
+    for (const QJsonValue &fieldTemplate : collectionSpec->fieldTemplates) {
+      for (const QString &item : items) {
+        if (fieldTemplate.isString()) {
+          const QString id = m_catalog.fieldIdByName(fieldTemplate.toString());
+          if (id.isEmpty())
+            error(QStringLiteral("No field of the catalog is named %1.").arg(fieldTemplate.toString()));
+          else
+            addCatalogField(id, item);
+        } else {
+          // Written out in the blueprint: a collection needs no catalog entry
+          QJsonObject written = fieldTemplate.toObject();
+          const QString name = written.value(QStringLiteral("name")).toString();
+          written.insert(QStringLiteral("name"), fillTemplate(name, item));
+          if (!written.contains(QStringLiteral("class")))
+            written.insert(QStringLiteral("class"), written.value(QStringLiteral("kind")).toString() == QLatin1String("vector")
+                                                        ? QStringLiteral("volVectorField")
+                                                        : QStringLiteral("volScalarField"));
+          if (!written.contains(QStringLiteral("internalDefault")))
+            written.insert(QStringLiteral("internalDefault"), 0);
+          entries.append({name, written, item});
+        }
+      }
+    }
+  }
+
+  for (const EffectiveAddon &addon : region.addons) {
+    for (const QString &id : strings(m_catalog.addon(addon.addon).value(QStringLiteral("addsFields"))))
+      addCatalogField(id, addon.item);
+  }
+
+  // A module may replace another's field in place: p becomes p_rgh with gravity
+  for (auto it = replaced.cbegin(); it != replaced.cend(); ++it) {
+    const QJsonObject replacement = m_catalog.field(it.value());
+    for (Entry &entry : entries) {
+      if (entry.id == it.key())
+        entry = {it.value(), replacement, {}};
+    }
+  }
+
+  QStringList names;
+  for (const Entry &entry : entries) {
+    const QString name = entry.spec.value(QStringLiteral("name")).toString();
+    if (names.contains(name))
+      continue;
+    names << name;
+    EffectiveField field;
+    field.id = entry.id;
+    field.name = name;
+    field.spec = entry.spec;
+    field.item = entry.item;
+    const QString path = ScopePath::region(region.name) + QStringLiteral("/initialFields/") + name;
+    use(path);
+    const QJsonValue value = stored(path);
+    field.internal = value.isUndefined() ? entry.spec.value(QStringLiteral("internalDefault")) : value;
+    region.fields << field;
+  }
+}
+
+void Run::initialization(const RegionScope &scope, EffectiveRegion &region) {
+  const QStringList items = scope.items(kInitialization);
+  if (items.isEmpty())
+    return;
+  // Items stay dormant unless this solver initialises with setFields
+  if (m_solver.blueprint.initializationTool != QLatin1String("setFields"))
+    return;
+  QVector<QRegularExpression> allowed;
+  for (const QString &pattern : m_solver.blueprint.initializationFields)
+    allowed << templatePattern(pattern);
+  for (const QString &name : items) {
+    InitializationItem item;
+    item.name = name;
+    const QString prefix = ScopePath::item(scope.name, kInitialization, name);
+    use(prefix + QStringLiteral("/selector"));
+    const QJsonValue selector = stored(prefix + QStringLiteral("/selector"));
+    const QStringList problems = m_catalog.selectorErrors(selector);
+    if (!problems.isEmpty())
+      error(QStringLiteral("Initialization %1: choose where it applies (%2).").arg(name, problems.join(QStringLiteral("; "))),
+            prefix + QStringLiteral("/selector"));
+    item.selector = selector.toObject();
+    const QString valuesPrefix = prefix + QStringLiteral("/values");
+    for (const QString &path : m_setup.values.paths(valuesPrefix)) {
+      const QString field = path.mid(valuesPrefix.size() + 1);
+      bool fieldAllowed = false;
+      for (const QRegularExpression &pattern : allowed)
+        fieldAllowed = fieldAllowed || pattern.match(field).hasMatch();
+      // A field this solver does not have, or cannot set, is dormant
+      if (!fieldAllowed || !region.hasField(field))
+        continue;
+      use(path);
+      item.values.insert(field, stored(path));
+    }
+    if (item.values.isEmpty())
+      warning(QStringLiteral("Initialization %1 sets no field this solver has.").arg(name), prefix);
+    region.initialization << item;
+  }
+}
+
+// TODO: regions from the mesh's cell zones (blueprint regionSource "cellZones"): meshing
+// writes no named cell zones and one locationInMesh, so a multi-region case's regions and
+// their patches are set by hand until it can make them.
+void Run::interfaces() {
+  const Blueprint &blueprint = m_solver.blueprint;
+  if (blueprint.interfacePairs.isEmpty())
+    return;
+  const auto couples = [&](const QString &a, const QString &b) {
+    for (const auto &pair : blueprint.interfacePairs) {
+      if ((pair.first == a && pair.second == b) || (pair.first == b && pair.second == a))
+        return true;
+    }
+    return false;
+  };
+  // Once split, the mesh names each side "<region>_to_<neighbour>"; before, every pair
+  // of regions that can couple is taken to
+  bool split = false;
+  for (const RegionScope &scope : m_setup.tree.regions) {
+    for (const QString &patch : scope.patches)
+      split = split || patch.contains(QLatin1String("_to_"));
+  }
+  for (int i = 0; i < m_result.regions.size(); ++i) {
+    for (int j = i + 1; j < m_result.regions.size(); ++j) {
+      EffectiveRegion &first = m_result.regions[i];
+      EffectiveRegion &second = m_result.regions[j];
+      if (!couples(first.type, second.type))
+        continue;
+      const QString name = first.name + QStringLiteral("_to_") + second.name;
+      const RegionScope *firstScope = m_setup.tree.region(first.name);
+      if (split && !(firstScope && firstScope->patches.contains(name)))
+        continue;
+      m_result.interfaces << EffectiveInterface{name, first.name, second.name};
+      m_result.applicablePrefixes << QStringLiteral("interfaces/") + name;
+    }
+  }
+}
+
+void Run::patches(const RegionScope *scope, EffectiveRegion &region) {
+  QStringList names = scope->patches;
+  QMap<QString, QString> neighbours;
+  for (const EffectiveInterface &interface : m_result.interfaces) {
+    if (interface.first == region.name)
+      neighbours.insert(interface.first + QStringLiteral("_to_") + interface.second, interface.second);
+    else if (interface.second == region.name)
+      neighbours.insert(interface.second + QStringLiteral("_to_") + interface.first, interface.first);
+  }
+  for (auto it = neighbours.cbegin(); it != neighbours.cend(); ++it) {
+    if (!names.contains(it.key()))
+      names << it.key();
+  }
+  if (names.isEmpty()) {
+    error(QStringLiteral("The region %1 has no patches: generate the mesh first.").arg(region.name), ScopePath::region(region.name));
+    return;
+  }
+
+  for (const QString &name : names) {
+    EffectivePatch patch;
+    patch.name = name;
+    const QString prefix = ScopePath::patch(region.name, name);
+    use(prefix + QStringLiteral("/role"));
+    m_result.applicablePrefixes << prefix + QStringLiteral("/preset");
+    if (neighbours.contains(name)) {
+      patch.role = kInterface;
+      patch.neighbour = neighbours.value(name);
+    } else {
+      patch.role = stored(prefix + QStringLiteral("/role")).toString();
+    }
+    if (patch.role.isEmpty()) {
+      error(QStringLiteral("The patch %1 has no role: make it an inlet, outlet, opening, or wall.").arg(name),
+            prefix + QStringLiteral("/role"));
+    } else if (!kRoles.contains(patch.role) && !kConstraintRoles.contains(patch.role) && patch.role != kInterface) {
+      error(QStringLiteral("The patch %1 has an unknown role, %2.").arg(name, patch.role), prefix + QStringLiteral("/role"));
+    } else {
+      for (const EffectiveField &field : region.fields)
+        patch.bcs.insert(field.name, condition(region, patch, field));
+    }
+    region.patches << patch;
+  }
+}
+
+EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &patch, const EffectiveField &field) {
+  EffectiveBc bc;
+  if (kConstraintRoles.contains(patch.role)) {
+    // A constraint type is every field's condition there
+    bc.type = patch.role;
+    bc.editable = false;
+    bc.constrains = QStringLiteral("none");
+    return bc;
+  }
+  // An interface is a wall to the fields that do not couple
+  const bool coupled = patch.role == kInterface && m_solver.blueprint.interfaceBcs.contains(field.name);
+  const QString role = patch.role == kInterface ? QStringLiteral("wall") : patch.role;
+  QString prefix = ScopePath::patch(region.name, patch.name) + QLatin1Char('/') + field.name;
+  const QJsonObject choices = field.spec.value(QStringLiteral("bcByRole")).toObject().value(role).toObject();
+  const auto requiresHold = [&](const QString &type) {
+    return conditionHolds(m_catalog.bcType(type).value(QStringLiteral("requires")).toObject(), [&](const QString &facet) {
+      return region.facets.contains(facet) ? QJsonValue(region.facets.value(facet)) : QJsonValue(QJsonValue::Undefined);
+    });
+  };
+
+  if (coupled) {
+    bc.type = m_solver.blueprint.interfaceBcs.value(field.name);
+    bc.editable = false;
+    // Both sides of an interface share its settings
+    for (const EffectiveInterface &interface : m_result.interfaces) {
+      if (patch.name == interface.first + QStringLiteral("_to_") + interface.second ||
+          patch.name == interface.second + QStringLiteral("_to_") + interface.first)
+        prefix = QStringLiteral("interfaces/") + interface.name + QLatin1Char('/') + field.name;
+    }
+  } else {
+    if (choices.isEmpty()) {
+      error(QStringLiteral("%1 has no condition for a patch that is an %2 (%3).").arg(field.name, role, patch.name),
+            prefix);
+      return bc;
+    }
+    bc.allowed = strings(choices.value(QStringLiteral("allowed")));
+    const QString typePath = prefix + QStringLiteral("/type");
+    const QString chosen = stored(typePath).toString();
+    if (bc.allowed.contains(chosen)) {
+      use(typePath);
+      bc.type = chosen;
+      if (!requiresHold(chosen))
+        error(QStringLiteral("%1 on %2 needs another turbulence model: %3.")
+                  .arg(chosen, patch.name,
+                       strings(m_catalog.bcType(chosen).value(QStringLiteral("requires")).toObject().value(QStringLiteral("turbulence")))
+                           .join(QStringLiteral(" or "))),
+              typePath);
+    } else {
+      // Unset, or a condition this role or field does not take here: the default
+      if (chosen.isEmpty())
+        use(typePath);
+      const QJsonValue defaults = choices.value(QStringLiteral("default"));
+      if (defaults.isString()) {
+        bc.type = defaults.toString();
+      } else {
+        for (const QJsonValue &choiceValue : defaults.toArray()) {
+          const QJsonObject choice = choiceValue.toObject();
+          if (conditionHolds(choice.value(QStringLiteral("when")).toObject(), [&](const QString &key) {
+                return region.options.value(key, QJsonValue(QJsonValue::Undefined));
+              })) {
+            bc.type = choice.value(QStringLiteral("bc")).toString();
+            break;
+          }
+        }
+      }
+      if (!requiresHold(bc.type)) {
+        for (const QString &type : bc.allowed) {
+          if (requiresHold(type)) {
+            bc.type = type;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  const QJsonObject type = m_catalog.bcType(bc.type);
+  bc.constrains = type.value(QStringLiteral("constrains")).toString();
+  const QJsonValue roleDefault = field.spec.value(QStringLiteral("roleDefaults")).toObject().value(role);
+  for (const QJsonValue &paramValue : type.value(QStringLiteral("parameters")).toArray()) {
+    const QJsonObject param = paramValue.toObject();
+    const QString key = param.value(QStringLiteral("key")).toString();
+    const QString path = prefix + QLatin1Char('/') + key;
+    use(path);
+    const QJsonValue value = stored(path);
+    bc.params.insert(key, value.isUndefined()
+                              ? resolveDefault(param.value(QStringLiteral("default")), roleDefault, field.internal, region.type)
+                              : value);
+  }
+  return bc;
+}
+
+void Run::checks(const EffectiveRegion &region) {
+  for (const EffectivePatch &patch : region.patches) {
+    if (patch.role != QLatin1String("inlet"))
+      continue;
+    const bool velocity = patch.bcs.value(QStringLiteral("U")).constrains == QLatin1String("value");
+    for (const QString &pressure : {QStringLiteral("p"), QStringLiteral("p_rgh")}) {
+      if (velocity && patch.bcs.contains(pressure) && patch.bcs.value(pressure).constrains == QLatin1String("value"))
+        warning(QStringLiteral("The inlet %1 fixes both the velocity and the pressure, which over-constrains the flow.")
+                    .arg(patch.name),
+                ScopePath::patch(region.name, patch.name));
+    }
+  }
+  const bool hasPressure = region.hasField(QStringLiteral("p")) || region.hasField(QStringLiteral("p_rgh"));
+  if (hasPressure && !region.patches.isEmpty() && !region.fixesPressure())
+    warning(QStringLiteral("No patch of %1 fixes the pressure, so its level is set in one cell (pRefCell).").arg(region.name),
+            ScopePath::region(region.name));
+  if (region.type == QLatin1String("fluid") && !region.patches.isEmpty()) {
+    bool inflow = false;
+    for (const EffectivePatch &patch : region.patches)
+      inflow = inflow || patch.role == QLatin1String("inlet") || patch.role == QLatin1String("opening");
+    if (!inflow && region.hasField(QStringLiteral("U")) && !region.hasModule(QStringLiteral("gravity")))
+      warning(QStringLiteral("No patch of %1 is an inlet or opening, so nothing drives the flow.").arg(region.name),
+              ScopePath::region(region.name));
+  }
+}
+
+} // namespace
+
+BlueprintInterpreter::BlueprintInterpreter(const Catalog &catalog, const IForkAdapter *adapter)
+    : m_catalog(catalog), m_adapter(adapter) {}
+
+QStringList BlueprintInterpreter::roles() { return kRoles + kConstraintRoles; }
+
+QStringList BlueprintInterpreter::constraintRoles() { return kConstraintRoles; }
+
+EffectiveCase BlueprintInterpreter::interpret(const SolverDefinition &solver, const CaseSetup &setup) const {
+  EffectiveCase result;
+  Run(solver, setup, m_catalog, m_adapter, result).interpret();
+  return result;
+}
+
+QList<Issue> BlueprintInterpreter::applyPreset(const SolverDefinition &solver, CaseSetup &setup, const QString &regionName,
+                                                const QString &patchName, const QString &presetId, const QJsonObject &given) const {
+  const QJsonObject preset = m_catalog.preset(presetId);
+  if (preset.isEmpty())
+    return {Issue::error(QStringLiteral("Unknown preset %1.").arg(presetId))};
+  const RegionScope *scope = setup.tree.region(regionName);
+  if (!scope || !scope->patches.contains(patchName))
+    return {Issue::error(QStringLiteral("%1 has no patch %2.").arg(regionName, patchName))};
+
+  // The inputs, given or defaulted
+  QJsonObject inputs;
+  for (const QJsonValue &inputValue : preset.value(QStringLiteral("inputs")).toArray()) {
+    const QJsonObject input = inputValue.toObject();
+    const QString key = input.value(QStringLiteral("key")).toString();
+    inputs.insert(key, given.contains(key) ? given.value(key) : input.value(QStringLiteral("default")));
+  }
+  const QString prefix = ScopePath::patch(regionName, patchName);
+  setup.values.removeWithin(prefix + QStringLiteral("/preset"));
+  setup.values.set(prefix + QStringLiteral("/role"), preset.value(QStringLiteral("role")));
+  setup.values.set(prefix + QStringLiteral("/preset/kind"), presetId);
+  for (auto it = inputs.begin(); it != inputs.end(); ++it)
+    setup.values.set(prefix + QStringLiteral("/preset/") + it.key(), it.value());
+
+  const auto fill = [&](const QJsonValue &value) -> QJsonValue {
+    if (!value.isString())
+      return value;
+    const QString text = value.toString();
+    static const QRegularExpression kWhole(QStringLiteral(R"(^\$\{(\w+)\}$)"));
+    if (const QRegularExpressionMatch match = kWhole.match(text); match.hasMatch())
+      return inputs.value(match.captured(1));
+    QString filled = text;
+    for (auto it = inputs.begin(); it != inputs.end(); ++it)
+      filled.replace(QStringLiteral("${%1}").arg(it.key()), it.value().isDouble() ? foamNumber(it.value().toDouble()) : it.value().toString());
+    bool ok = false;
+    const double number = filled.toDouble(&ok);
+    return ok ? QJsonValue(number) : QJsonValue(filled);
+  };
+
+  const EffectiveCase effective = interpret(solver, setup);
+  const EffectiveRegion *region = effective.region(regionName);
+  if (!region)
+    return {Issue::error(QStringLiteral("%1 has no region %2.").arg(solver.id, regionName))};
+  const QJsonObject fields = preset.value(QStringLiteral("fields")).toObject();
+  for (const EffectiveField &field : region->fields) {
+    QJsonValue choices = fields.value(field.name);
+    if (choices.isUndefined())
+      choices = fields.value(field.id);
+    if (choices.isUndefined())
+      choices = fields.value(QStringLiteral("*"));
+    if (choices.isUndefined())
+      continue;
+    const QJsonArray list = choices.isArray() ? choices.toArray() : QJsonArray{choices};
+    QJsonObject chosen;
+    for (const QJsonValue &choiceValue : list) {
+      const QJsonObject choice = choiceValue.toObject();
+      if (conditionHolds(choice.value(QStringLiteral("when")).toObject(), [&](const QString &key) {
+            return inputs.value(key);
+          })) {
+        chosen = choice;
+        break;
+      }
+    }
+    if (chosen.isEmpty())
+      continue;
+    const QString fieldPrefix = prefix + QLatin1Char('/') + field.name;
+    setup.values.removeWithin(fieldPrefix);
+    const QString bc = chosen.value(QStringLiteral("bc")).toString();
+    // The role's default follows the region's options, so it is left unset
+    if (bc == QLatin1String("@roleDefault"))
+      continue;
+    setup.values.set(fieldPrefix + QStringLiteral("/type"), bc);
+    const QJsonObject params = chosen.value(QStringLiteral("params")).toObject();
+    for (auto it = params.begin(); it != params.end(); ++it)
+      setup.values.set(fieldPrefix + QLatin1Char('/') + it.key(), fill(it.value()));
+  }
+  return {};
+}

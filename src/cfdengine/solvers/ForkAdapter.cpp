@@ -37,8 +37,35 @@ public:
     case ForkName::LesModelKey: return QStringLiteral("LESModel");                               // pisoFoam/LES/pitzDaily
     // src/TurbulenceModels/turbulenceModels/laminar/generalizedNewtonian, v2306 to v2606
     case ForkName::GeneralisedNewtonianModel: return QStringLiteral("generalizedNewtonian");
+    // multiphase/interFoam/laminar/damBreak/damBreak: phases, each phase's transport, and sigma
+    case ForkName::VoFPhasesDict: return QStringLiteral("constant/transportProperties");
+    case ForkName::PhasePropertiesDict: return {};
+    // incompressible/simpleFoam/mixerVessel2D
+    case ForkName::MRFPropertiesDict: return QStringLiteral("constant/MRFProperties");
+    // TODO(verify): incompressible/porousSimpleFoam uses porosityProperties; fvOptions
+    // takes explicitPorositySource
+    case ForkName::FvModelsDict: return QStringLiteral("constant/fvOptions");
+    // heatTransfer/chtMultiRegionSimpleFoam/multiRegionHeaterRadiation
+    case ForkName::RegionPropertiesDict: return QStringLiteral("constant/regionProperties");
+    // src/meshTools/topoSet/cellSources/sphereToCell: origin, with centre accepted before 1806
+    case ForkName::SphereCentreKey: return QStringLiteral("origin");
     }
     return {};
+  }
+
+  QList<QPair<QString, QString>> keywordEntries(const QString &symbol, const QString &value) const override {
+    // src/functionObjects/solvers/scalarTransport: a constant D when present
+    if (symbol == QLatin1String("scalarTransport.D"))
+      return {{QStringLiteral("D"), value}};
+    // A function object's library by name (pimpleFoam/RAS/TJunction: libs (solverFunctionObjects))
+    if (symbol == QLatin1String("libs"))
+      return {{QStringLiteral("libs"), QStringLiteral("(%1)").arg(value)}};
+    // multiRegionHeaterRadiation's changeDictionaryDicts: kappaMethod fluidThermo or solidThermo
+    if (symbol == QLatin1String("coupledTemperature"))
+      return {{QStringLiteral("type"), QStringLiteral("compressible::turbulentTemperatureCoupledBaffleMixed")},
+              {QStringLiteral("Tnbr"), QStringLiteral("T")},
+              {QStringLiteral("kappaMethod"), value}};
+    return IForkAdapter::keywordEntries(symbol, value);
   }
 
   QString algorithmDict(const QString &algorithm) const override {
@@ -62,6 +89,10 @@ public:
         // (applications/solvers/multiphase/multiphaseInterFoam/multiphaseMixture/phase);
         // not yet run with a non-Newtonian one
     };
+    // damBreak's fvSolution: cAlpha in "alpha.water.*", and div(phirb,alpha) for the
+    // compression flux
+    if (feature == QLatin1String("vof:cAlpha"))
+      return true;
     const auto it = kSince.constFind(feature);
     return it != kSince.cend() && (m_version.isNull() || m_version >= *it);
   }
@@ -99,8 +130,39 @@ public:
     case ForkName::LesModelKey: return QStringLiteral("model");                                    // pitzDailyLES
     // src/MomentumTransportModels/momentumTransportModels/laminar/generalisedNewtonian, 12
     case ForkName::GeneralisedNewtonianModel: return QStringLiteral("generalisedNewtonian");
+    // incompressibleVoF/damBreakLaminar: phases and sigma in phaseProperties, each phase in
+    // physicalProperties.<phase>
+    case ForkName::VoFPhasesDict: return QStringLiteral("constant/phaseProperties");
+    case ForkName::PhasePropertiesDict: return QStringLiteral("constant/physicalProperties");
+    // TODO(verify): incompressibleFluid/mixerVessel2DMRF
+    case ForkName::MRFPropertiesDict: return QStringLiteral("constant/MRFProperties");
+    // damBreakLaminar has constant/fvModels
+    case ForkName::FvModelsDict: return QStringLiteral("constant/fvModels");
+    // multiRegion/CHT/heatedDuct: regionSolvers in controlDict, no regionProperties
+    case ForkName::RegionPropertiesDict: return {};
+    // src/meshTools/sets/cellSources/sphereToCell
+    case ForkName::SphereCentreKey: return QStringLiteral("centre");
     }
     return {};
+  }
+
+  QList<QPair<QString, QString>> keywordEntries(const QString &symbol, const QString &value) const override {
+    // src/functionObjects/solvers/scalarTransport reads diffusivity, and D when constant
+    if (symbol == QLatin1String("scalarTransport.D"))
+      return {{QStringLiteral("diffusivity"), QStringLiteral("constant")}, {QStringLiteral("D"), value}};
+    // A function object's library as a quoted file name, which 12 requires
+    // (etc/caseDicts/functions/solvers/scalarTransport.cfg: libs ("libsolverFunctionObjects.so"))
+    if (symbol == QLatin1String("libs"))
+      return {{QStringLiteral("libs"), QStringLiteral("(\"lib%1.so\")").arg(value)}};
+    // multiRegion/CHT/heatedDuct's 0/*/T: the thermal conductivity comes from each region
+    if (symbol == QLatin1String("coupledTemperature"))
+      return {{QStringLiteral("type"), QStringLiteral("coupledTemperature")}};
+    return IForkAdapter::keywordEntries(symbol, value);
+  }
+
+  QList<QPair<QString, QString>> regionSolvers(const QList<QPair<QString, QString>> &regions) const override {
+    // multiRegion/CHT/heatedDuct's controlDict: each region and the module of its type
+    return regions;
   }
 
   QString algorithmDict(const QString &algorithm) const override {
@@ -121,6 +183,8 @@ public:
         QStringLiteral("rhoSimpleFoam:rheology:non-newtonian"),
         QStringLiteral("rhoPimpleFoam:rheology:non-newtonian"),
         // TODO(verify): incompressibleMultiphaseVoF with a generalisedNewtonian phase
+        // damBreakLaminar's fvSchemes: div(phi,alpha) Gauss interfaceCompression vanLeer 1
+        QStringLiteral("vof:interfaceCompression"),
     };
     return kFeatures.contains(feature);
   }
@@ -153,6 +217,25 @@ std::unique_ptr<IForkAdapter> IForkAdapter::create(FoamEnvironment::Variant vari
     break;
   }
   return std::make_unique<UnknownAdapter>();
+}
+
+QList<QPair<QString, QString>> IForkAdapter::keywordEntries(const QString &symbol, const QString &value) const {
+  // A keyword no fork changes is itself
+  return {{symbol.section(QLatin1Char('.'), -1), value}};
+}
+
+QString IForkAdapter::targetFile(const QString &target) const {
+  if (target == QLatin1String("controlDict"))
+    return QStringLiteral("system/controlDict");
+  if (target == QLatin1String("fvSchemes"))
+    return QStringLiteral("system/fvSchemes");
+  if (target == QLatin1String("fvSolution"))
+    return QStringLiteral("system/fvSolution");
+  if (target == QLatin1String("MRFProperties"))
+    return name(ForkName::MRFPropertiesDict);
+  if (target == QLatin1String("fvModels"))
+    return name(ForkName::FvModelsDict);
+  return {};
 }
 
 Command IForkAdapter::solverCommand(const SolverDefinition &definition) const {

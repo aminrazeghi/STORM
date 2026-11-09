@@ -15,17 +15,33 @@
  */
 class DictNode {
 public:
+  // An item of a list of dictionaries, such as setFieldsDict's "boxToCell { ... }"
+  struct ListItem {
+    QString keyword;
+    std::unique_ptr<DictNode> dict;
+  };
   struct Entry {
     QString key;
     QString value;
     std::unique_ptr<DictNode> dict;
+    // A list, written "key ( ... );": of lines, or of keyword-and-dictionary items
+    bool isList = false;
+    QStringList lines;
+    std::vector<ListItem> items;
   };
 
   // Replaces the entry's value, or appends it
   DictNode &set(const QString &key, const QString &value);
   DictNode &set(const QString &key, double value);
+  // Sets the value only if the entry is missing, so what a module chose stays
+  DictNode &setDefault(const QString &key, const QString &value);
+  DictNode &setDefault(const QString &key, double value);
   // The sub-dictionary of this name, created if missing
   DictNode &sub(const QString &key);
+  // A list of lines, replacing any entry of this key
+  DictNode &setList(const QString &key, const QStringList &lines);
+  // Appends a dictionary item to the list of this key, created if missing
+  DictNode &listItem(const QString &key, const QString &keyword);
 
   const DictNode *child(const QString &key) const;
   // The value of a plain entry, or empty

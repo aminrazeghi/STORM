@@ -13,7 +13,7 @@
 
 static const QString kCaseDirectoryName = QStringLiteral("case");
 static const QString kGeometryDirectoryName = QStringLiteral("geometry");
-static const QString kVersion = QStringLiteral("1.1");
+static const QString kVersion = QStringLiteral("1.2");
 
 ProjectManager::ProjectManager(QObject *parent) : QObject(parent) {
     // Every reported error also shows up in the Console widget
@@ -227,10 +227,10 @@ void ProjectManager::setSolver(const QString &solver) {
     markModified();
 }
 
-void ProjectManager::setRegions(const QVector<Region> &regions) {
-    if (regions.isEmpty() || m_case.regions == regions)
+void ProjectManager::setSetup(const CaseSetup &setup) {
+    if (setup.tree.regions.isEmpty() || m_case.setup == setup)
         return;
-    m_case.regions = regions;
+    m_case.setup = setup;
     markModified();
 }
 

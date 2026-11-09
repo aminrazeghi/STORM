@@ -517,6 +517,18 @@ QVariantMap MeshWorkflow::patchTypes() const {
   return types;
 }
 
+QStringList MeshWorkflow::meshPatchNames() const {
+  QStringList names;
+  if (!m_project->hasCase())
+    return names;
+  // A decomposed mesh's processor boundaries are not patches of the case
+  for (const QString &name : meshPatchTypes(m_project->caseDirectory()).keys()) {
+    if (!name.startsWith(QLatin1String("procBoundary")))
+      names << name;
+  }
+  return names;
+}
+
 bool MeshWorkflow::writeTriSurface(const QString &file, const QString &surface, const QVector<StlPatch> &patches, QString *error) {
   QDir caseDirectory(m_project->caseDirectory());
   if (!caseDirectory.mkpath(kTriSurface)) {

@@ -31,9 +31,15 @@ qt_add_executable(ryujinTests
     MeshWorkflowTest.cpp
     SolverRegistryTest.cpp
     PhysicsSetupTest.cpp
+    CatalogTest.cpp
+    BlueprintInterpreterTest.cpp
+    CaseSetupTest.cpp
+    CaseLayoutTest.cpp
+    StepPipelineTest.cpp
+    CaseSliceTest.cpp
+    SolverCases.h
     CfMeshTest.cpp
     FluidDomainTest.cpp
-    JsonSchemaCheck.h
     FakeFoamInstall.h
     ${CMAKE_SOURCE_DIR}/src/ShellRunner.h
     ${CMAKE_SOURCE_DIR}/src/ShellRunner.cpp
@@ -63,18 +69,39 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/MeshWorkflow.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/PhysicsSetup.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/PhysicsSetup.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Blueprint.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Blueprint.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/BlueprintInterpreter.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/BlueprintInterpreter.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/CaseLayouts.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/CaseLayouts.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Command.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Condition.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Condition.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/DictBuilder.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/DictBuilder.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/DictTemplate.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/DictTemplate.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/EffectiveCase.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/EffectiveCase.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/FieldWriter.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/FieldWriter.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/ForkAdapter.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/ForkAdapter.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/ICaseLayout.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/InitializationWriter.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/InitializationWriter.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/IPhysicsModule.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/ISolver.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Issue.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/JsonSchema.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/JsonSchema.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/ModuleContext.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/ModuleContext.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/ModuleFactory.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/ModuleFactory.h
-    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Region.cpp
-    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Region.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Selector.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Selector.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/SolverBase.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/SolverBase.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/SolverDefinition.cpp
@@ -83,28 +110,32 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/SolverFamilies.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/SolverRegistry.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/SolverRegistry.h
-    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/CompressibleFlowModule.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/StepPipeline.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/StepPipeline.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/Catalog.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/Catalog.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/CompressibleFlowModule.h
-    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/DriftFluxModule.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/DriftFluxModule.h
-    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/EnergyModule.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/EnergyModule.h
-    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/FieldFile.cpp
-    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/FieldFile.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/GravityModule.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/GravityModule.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/IncompressibleFlowModule.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/IncompressibleFlowModule.h
-    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/MultiphaseEulerModule.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/MultiphaseEulerModule.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/RheologyModule.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/RheologyModule.h
-    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/SolidEnergyModule.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/SolidEnergyModule.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/TurbulenceModule.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/TurbulenceModule.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/VoFModule.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/VoFModule.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/scope/CaseSetup.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/scope/CaseSetup.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/scope/ScopePath.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/scope/ScopeTree.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/scope/ScopeTree.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/scope/ValueStore.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/scope/ValueStore.h
     ${CMAKE_SOURCE_DIR}/src/ProjectManager.h
     ${CMAKE_SOURCE_DIR}/src/ProjectManager.cpp
     ${CMAKE_SOURCE_DIR}/src/Logger.h
@@ -116,7 +147,23 @@ target_include_directories(ryujinTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 qt_add_resources(ryujinTests "solvers"
     PREFIX "/ryujin/solvers"
     BASE ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers
-    FILES ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/solvers.json
+    FILES
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/solvers.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/solvers.schema.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/addons.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/addons.schema.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/bcPresets.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/bcPresets.schema.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/bcTypes.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/bcTypes.schema.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/common.schema.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/fields.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/fields.schema.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/materials.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/materials.schema.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/modules.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/modules.schema.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/selectors.schema.json
 )
 # The schema is checked against the registry in the tests, from the source tree
 target_compile_definitions(ryujinTests PRIVATE

@@ -4,6 +4,9 @@ DictNode &DictNode::set(const QString &key, const QString &value) {
   if (Entry *entry = find(key)) {
     entry->value = value;
     entry->dict.reset();
+    entry->isList = false;
+    entry->lines.clear();
+    entry->items.clear();
   } else {
     m_entries.push_back({key, value, nullptr});
   }
@@ -11,6 +14,39 @@ DictNode &DictNode::set(const QString &key, const QString &value) {
 }
 
 DictNode &DictNode::set(const QString &key, double value) { return set(key, foamNumber(value)); }
+
+DictNode &DictNode::setDefault(const QString &key, const QString &value) {
+  if (!find(key))
+    set(key, value);
+  return *this;
+}
+
+DictNode &DictNode::setDefault(const QString &key, double value) { return setDefault(key, foamNumber(value)); }
+
+DictNode &DictNode::setList(const QString &key, const QStringList &lines) {
+  Entry *entry = find(key);
+  if (!entry) {
+    m_entries.push_back({key, {}, nullptr});
+    entry = &m_entries.back();
+  }
+  entry->value.clear();
+  entry->dict.reset();
+  entry->items.clear();
+  entry->isList = true;
+  entry->lines = lines;
+  return *this;
+}
+
+DictNode &DictNode::listItem(const QString &key, const QString &keyword) {
+  Entry *entry = find(key);
+  if (!entry) {
+    m_entries.push_back({key, {}, nullptr});
+    entry = &m_entries.back();
+    entry->isList = true;
+  }
+  entry->items.push_back({keyword, std::make_unique<DictNode>()});
+  return *entry->items.back().dict;
+}
 
 DictNode &DictNode::sub(const QString &key) {
   Entry *entry = find(key);

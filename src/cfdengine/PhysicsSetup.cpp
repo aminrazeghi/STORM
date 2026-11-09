@@ -1,11 +1,12 @@
 #include "PhysicsSetup.h"
 
 #include "../ProjectManager.h"
-#include "solvers/IPhysicsModule.h"
-#include "solvers/modules/RheologyModule.h"
-#include "solvers/modules/TurbulenceModule.h"
+#include "solvers/BlueprintInterpreter.h"
+#include "solvers/catalog/Catalog.h"
+#include "solvers/scope/ScopePath.h"
 
-#include <QSet>
+#include <QJsonArray>
+#include <QRegularExpression>
 
 namespace {
 
@@ -18,6 +19,26 @@ QVariantMap tagMap(const QMap<QString, QStringList> &tags) {
 
 QString commandLine(const Command &command) {
   return (QStringList{command.program} + command.arguments).join(QLatin1Char(' '));
+}
+
+QString severityName(Issue::Severity severity) {
+  switch (severity) {
+  case Issue::Severity::Error: return QStringLiteral("error");
+  case Issue::Severity::Warning: return QStringLiteral("warning");
+  case Issue::Severity::Info: return QStringLiteral("info");
+  }
+  return {};
+}
+
+bool isWord(const QString &name) {
+  static const QRegularExpression kWord(QStringLiteral(R"(^[A-Za-z_][A-Za-z0-9_]*$)"));
+  return kWord.match(name).hasMatch();
+}
+
+// The first material of the catalog's starter set of this kind, for a region or item
+// that has none yet
+QString starterMaterial(const Catalog &catalog, const QString &kind) {
+  return catalog.materialNames(kind).value(0);
 }
 
 } // namespace
@@ -63,27 +84,25 @@ bool PhysicsSetup::hasSolver() const { return m_registry.definition(solver()) !=
 
 std::unique_ptr<ISolver> PhysicsSetup::createSolver() const { return m_registry.createSolver(solver(), *m_adapter); }
 
-QStringList PhysicsSetup::allowedTurbulenceModels(const SolverDefinition &definition) const {
-  const QStringList classes = definition.tags.value(QStringLiteral("turbulence"));
-  QStringList models;
-  for (const QString &model : TurbulenceModule::models()) {
-    if (classes.contains(TurbulenceModule::modelClass(model)))
-      models << model;
-  }
-  return models;
+EffectiveCase PhysicsSetup::effective() const {
+  const auto instance = createSolver();
+  return instance ? instance->interpret(m_project->caseModel().setup) : EffectiveCase();
 }
 
-QStringList PhysicsSetup::allowedRheologyModels(const SolverDefinition &definition) const {
-  QStringList tags = definition.tags.value(QStringLiteral("rheology"));
-  for (const QString &tag : definition.limited.value(QStringLiteral("rheology"))) {
-    if (m_adapter->supports(definition.limitedFeature(QStringLiteral("rheology"), tag)))
+QStringList PhysicsSetup::allowedModels(const SolverDefinition &definition, const QString &module) const {
+  if (!definition.modules().contains(module))
+    return {};
+  const QJsonObject option = m_registry.catalog().module(module).value(QStringLiteral("options")).toArray().first().toObject();
+  const QString facet = option.value(QStringLiteral("filterBySolverTag")).toString();
+  QStringList tags = definition.tags.value(facet);
+  for (const QString &tag : definition.limited.value(facet)) {
+    if (m_adapter->supports(definition.limitedFeature(facet, tag)))
       tags << tag;
   }
   QStringList models;
-  for (const QString &model : RheologyModule::models()) {
-    const bool newtonian = model == QLatin1String("Newtonian");
-    if (tags.contains(newtonian ? QStringLiteral("newtonian") : QStringLiteral("non-newtonian")))
-      models << model;
+  for (const QJsonValue &entry : option.value(QStringLiteral("enum")).toArray()) {
+    if (tags.contains(entry.toObject().value(QStringLiteral("tag")).toString()))
+      models << entry.toObject().value(QStringLiteral("value")).toString();
   }
   return models;
 }
@@ -93,33 +112,49 @@ QVariantMap PhysicsSetup::solverInfo() const {
   if (!definition)
     return {};
   const auto instance = createSolver();
-  const CaseModel &model = m_project->caseModel();
-
-  QStringList modules = definition->modules;
-  for (const QStringList &regionModules : definition->regionModules)
-    modules += regionModules;
-  modules.removeDuplicates();
+  const CaseSetup &setup = m_project->caseModel().setup;
+  const EffectiveCase effective = instance->interpret(setup);
 
   QVariantList fields;
-  for (const Region &region : model.regions)
-    fields.append(QVariantMap{{QStringLiteral("region"), region.name}, {QStringLiteral("fields"), instance->requiredFields(region)}});
+  for (const EffectiveRegion &region : effective.regions)
+    fields.append(QVariantMap{{QStringLiteral("region"), region.name}, {QStringLiteral("fields"), region.fieldNames()}});
 
   QStringList steps;
-  for (const Command &command : instance->runSteps(model))
+  for (const Command &command : instance->runSteps(effective))
     steps << commandLine(command);
 
   // What generating its case would stop at, on a case shaped for the solver, so a
-  // missing mesh or patch does not hide it
-  CaseModel probe = model;
-  Region &first = probe.regions.first();
-  first.patches = {{QStringLiteral("inlet"), QStringLiteral("inlet")},
-                   {QStringLiteral("outlet"), QStringLiteral("outlet")},
-                   {QStringLiteral("wall"), QStringLiteral("wall")}};
-  if (definition->family == QLatin1String("multiRegion") && probe.regions.size() < 2)
-    probe.regions.append(Region{QStringLiteral("solid"), QStringLiteral("solid"), {}, {}});
+  // missing mesh, material, or phase does not hide it
+  CaseSetup probe = setup;
+  const Catalog &catalog = m_registry.catalog();
+  const Blueprint &blueprint = definition->blueprint;
+  if (blueprint.layout == QLatin1String("multiRegion") && probe.tree.regions.size() < 2)
+    probe.tree.regions.append(RegionScope{QStringLiteral("solid"), QStringLiteral("solid"), {}, {}});
+  for (RegionScope &region : probe.tree.regions) {
+    if (region.patches.isEmpty()) {
+      region.patches = {QStringLiteral("inlet"), QStringLiteral("outlet"), QStringLiteral("wall")};
+      for (const QString &patch : region.patches) {
+        const QString role = region.type == QLatin1String("solid") ? QStringLiteral("wall") : patch;
+        probe.values.set(ScopePath::patch(region.name, patch) + QStringLiteral("/role"), role);
+      }
+    }
+    const Blueprint::RegionSpec *spec = blueprint.region(region.type);
+    if (spec && !spec->materialKind.isEmpty())
+      probe.values.set(ScopePath::region(region.name) + QStringLiteral("/material"), starterMaterial(catalog, spec->materialKind));
+    for (const Blueprint::CollectionSpec &collection : blueprint.collections) {
+      const QStringList names = catalog.materialNames(collection.materialKind);
+      QStringList &items = region.collections[collection.name];
+      for (int i = items.size(); i < qMax(collection.min, 0); ++i) {
+        const QString material = names.value(i % qMax(1, int(names.size())));
+        const QString item = material.isEmpty() ? QStringLiteral("item%1").arg(i) : material.toLower();
+        items << item;
+        probe.values.set(ScopePath::item(region.name, collection.name, item) + QStringLiteral("/material"), material);
+      }
+    }
+  }
   QStringList unfinished;
   DictBuilder builder;
-  for (const Issue &issue : instance->generate(probe, builder)) {
+  for (const Issue &issue : instance->preview(instance->interpret(probe), builder)) {
     if (issue.message.startsWith(QLatin1String("not implemented yet: ")))
       unfinished << issue.message.mid(21);
   }
@@ -130,16 +165,38 @@ QVariantMap PhysicsSetup::solverInfo() const {
           {QStringLiteral("family"), definition->family},
           {QStringLiteral("algorithm"), definition->algorithm},
           {QStringLiteral("tags"), tagMap(definition->tags)},
-          {QStringLiteral("modules"), modules},
-          {QStringLiteral("sections"), instance->uiSections()},
+          {QStringLiteral("modules"), definition->modules()},
           {QStringLiteral("fields"), fields},
           {QStringLiteral("runSteps"), steps},
-          {QStringLiteral("turbulenceModels"), allowedTurbulenceModels(*definition)},
-          {QStringLiteral("rheologyModels"), allowedRheologyModels(*definition)},
+          {QStringLiteral("turbulenceModels"), allowedModels(*definition, QStringLiteral("turbulence"))},
+          {QStringLiteral("rheologyModels"), allowedModels(*definition, QStringLiteral("rheology"))},
           {QStringLiteral("unfinished"), unfinished}};
 }
 
-QVariantMap PhysicsSetup::regionValues() const { return m_project->caseModel().regions.first().values; }
+QVariantMap PhysicsSetup::regionValues() const {
+  const CaseSetup &setup = m_project->caseModel().setup;
+  QVariantMap values;
+  if (setup.tree.regions.isEmpty())
+    return values;
+  const QString name = setup.tree.regions.first().name;
+  const EffectiveCase found = effective();
+  const EffectiveRegion *region = found.region(name);
+  if (!region) {
+    // No solver: what is stored
+    const QString prefix = ScopePath::region(name) + QStringLiteral("/modules");
+    for (const QString &path : setup.values.paths(prefix)) {
+      const QStringList segments = ScopePath::split(path.mid(prefix.size()));
+      if (segments.size() == 2)
+        values.insert(segments.join(QLatin1Char('.')), setup.values.value(path).toVariant());
+    }
+    return values;
+  }
+  for (auto it = region->options.cbegin(); it != region->options.cend(); ++it)
+    values.insert(QString(it.key()).replace(QLatin1Char('/'), QLatin1Char('.')), it.value().toVariant());
+  if (region->materialKind == QLatin1String("incompressibleFluid") && region->material.contains(QStringLiteral("nu")))
+    values.insert(QStringLiteral("incompressibleFlow.nu"), region->material.value(QStringLiteral("nu")).toDouble());
+  return values;
+}
 
 QStringList PhysicsSetup::availableTagValues(const QString &facet, const QVariantMap &selectedTags) const {
   return m_registry.availableTagValues(facet, selectedTags);
@@ -153,23 +210,34 @@ QStringList PhysicsSetup::matchingSolvers(const QVariantMap &selectedTags) const
   return m_registry.matchingSolvers(selectedTags);
 }
 
+void PhysicsSetup::store(const CaseSetup &setup, bool solverInfoChanged) {
+  m_project->setSetup(setup);
+  if (m_project->hasProject())
+    m_project->saveProject();
+  emit regionChanged();
+  // What the solver needs follows the settings: its fields, for one
+  if (solverInfoChanged)
+    emit solverChanged();
+}
+
 bool PhysicsSetup::setSolver(const QString &id) {
   const SolverDefinition *definition = m_registry.definition(id);
   if (!id.isEmpty() && (!definition || definition->role != QLatin1String("main")))
     return false;
   if (definition) {
-    QVector<Region> regions = m_project->caseModel().regions;
-    Region &region = regions.first();
-    region.type = definition->family == QLatin1String("solid") ? QStringLiteral("solid") : QStringLiteral("fluid");
-    // A model the solver lacks becomes the most common one it has
-    const QStringList turbulence = allowedTurbulenceModels(*definition);
-    if (!turbulence.isEmpty() && !turbulence.contains(TurbulenceModule::model(region)))
-      region.values[QStringLiteral("turbulence.model")] =
-          turbulence.contains(QStringLiteral("kOmegaSST")) ? QStringLiteral("kOmegaSST") : turbulence.first();
-    const QStringList rheology = allowedRheologyModels(*definition);
-    if (!rheology.isEmpty() && !rheology.contains(RheologyModule::model(region)))
-      region.values[QStringLiteral("rheology.model")] = rheology.first();
-    m_project->setRegions(regions);
+    CaseSetup setup = m_project->caseModel().setup;
+    const Blueprint &blueprint = definition->blueprint;
+    // A single region of a type the solver has none of becomes its type: laplacianFoam's
+    // region is solid. Every other value stays, dormant where the solver has no place.
+    if (setup.tree.regions.size() == 1 && !blueprint.region(setup.tree.regions.first().type))
+      setup.tree.regions.first().type = blueprint.regions.first().type;
+    for (const RegionScope &region : setup.tree.regions) {
+      const Blueprint::RegionSpec *spec = blueprint.region(region.type);
+      const QString path = ScopePath::region(region.name) + QStringLiteral("/material");
+      if (spec && !spec->materialKind.isEmpty() && setup.values.value(path).toString().isEmpty())
+        setup.values.set(path, starterMaterial(m_registry.catalog(), spec->materialKind));
+    }
+    m_project->setSetup(setup);
   }
   m_project->setSolver(id);
   if (m_project->hasProject())
@@ -179,19 +247,252 @@ bool PhysicsSetup::setSolver(const QString &id) {
 }
 
 void PhysicsSetup::setRegionValue(const QString &key, const QVariant &value) {
-  QVector<Region> regions = m_project->caseModel().regions;
-  if (regions.first().values.value(key) == value)
+  CaseSetup setup = m_project->caseModel().setup;
+  if (setup.tree.regions.isEmpty())
     return;
-  regions.first().values[key] = value;
-  m_project->setRegions(regions);
-  if (m_project->hasProject())
-    m_project->saveProject();
-  emit regionChanged();
-  // What the solver needs follows the settings: its fields, for one
-  emit solverChanged();
+  const QString region = setup.tree.regions.first().name;
+  if (key == QLatin1String("incompressibleFlow.nu")) {
+    // ν is a property of the region's material: a starter material is copied into one
+    // of the user's, which then takes the value
+    const QString materialPath = ScopePath::region(region) + QStringLiteral("/material");
+    const QString current = setup.values.value(materialPath).toString();
+    Material *own = nullptr;
+    for (Material &material : setup.materials) {
+      if (material.name == current && material.kind == QLatin1String("incompressibleFluid"))
+        own = &material;
+    }
+    if (!own) {
+      QJsonObject properties = m_registry.catalog()
+                                   .material(current, QStringLiteral("incompressibleFluid"))
+                                   .value(QStringLiteral("properties"))
+                                   .toObject();
+      if (properties.isEmpty())
+        properties = {{QStringLiteral("nu"), 1e-05}, {QStringLiteral("rho"), 1}};
+      QString name = QStringLiteral("Fluid");
+      for (int i = 2; setup.material(name); ++i)
+        name = QStringLiteral("Fluid%1").arg(i);
+      setup.materials.append({name, QStringLiteral("incompressibleFluid"), properties});
+      own = &setup.materials.last();
+      setup.values.set(materialPath, name);
+    }
+    own->properties.insert(QStringLiteral("nu"), value.toDouble());
+  } else {
+    const QString module = key.section(QLatin1Char('.'), 0, 0);
+    const QString setting = key.section(QLatin1Char('.'), 1);
+    if (module.isEmpty() || setting.isEmpty())
+      return;
+    const QString path = ScopePath::moduleOption(region, module, setting);
+    if (setup.values.value(path).toVariant() == value)
+      return;
+    setup.values.set(path, QJsonValue::fromVariant(value));
+  }
+  store(setup, true);
 }
 
 QStringList PhysicsSetup::bcTypes(const QString &field) const {
+  const CaseSetup &setup = m_project->caseModel().setup;
+  const EffectiveCase found = effective();
+  const EffectiveRegion *region = setup.tree.regions.isEmpty() ? nullptr : found.region(setup.tree.regions.first().name);
+  const EffectiveField *spec = region ? region->field(field) : nullptr;
+  if (!spec)
+    return {};
+  QStringList types;
+  const QJsonObject byRole = spec->spec.value(QStringLiteral("bcByRole")).toObject();
+  for (auto it = byRole.begin(); it != byRole.end(); ++it) {
+    for (const QJsonValue &type : it.value().toObject().value(QStringLiteral("allowed")).toArray()) {
+      if (!types.contains(type.toString()))
+        types << type.toString();
+    }
+  }
+  return types + BlueprintInterpreter::constraintRoles();
+}
+
+QVariantList PhysicsSetup::scopes() const {
+  const EffectiveCase found = effective();
+  QVariantList list;
+  for (const EffectiveRegion &region : found.regions) {
+    list.append(QVariantMap{{QStringLiteral("path"), ScopePath::region(region.name)},
+                            {QStringLiteral("kind"), QStringLiteral("region")},
+                            {QStringLiteral("name"), region.name},
+                            {QStringLiteral("type"), region.type}});
+    for (const EffectivePatch &patch : region.patches)
+      list.append(QVariantMap{{QStringLiteral("path"), ScopePath::patch(region.name, patch.name)},
+                              {QStringLiteral("kind"), QStringLiteral("patch")},
+                              {QStringLiteral("name"), patch.name},
+                              {QStringLiteral("type"), patch.role}});
+    for (const EffectiveCollection &collection : region.collections) {
+      for (const EffectiveItem &item : collection.items)
+        list.append(QVariantMap{{QStringLiteral("path"), ScopePath::item(region.name, collection.name, item.name)},
+                                {QStringLiteral("kind"), QStringLiteral("item")},
+                                {QStringLiteral("name"), item.name},
+                                {QStringLiteral("type"), collection.name}});
+    }
+  }
+  for (const EffectiveInterface &interface : found.interfaces)
+    list.append(QVariantMap{{QStringLiteral("path"), QStringLiteral("interfaces/") + interface.name},
+                            {QStringLiteral("kind"), QStringLiteral("interface")},
+                            {QStringLiteral("name"), interface.name},
+                            {QStringLiteral("type"), QStringLiteral("%1 %2").arg(interface.first, interface.second)}});
+  return list;
+}
+
+QStringList PhysicsSetup::fields(const QString &regionPath) const {
+  const EffectiveCase found = effective();
+  const EffectiveRegion *region = found.region(ScopePath::split(regionPath).value(1));
+  return region ? region->fieldNames() : QStringList();
+}
+
+QStringList PhysicsSetup::allowedBcs(const QString &patchPath, const QString &field) const {
+  const QStringList segments = ScopePath::split(patchPath);
+  const EffectiveCase found = effective();
+  const EffectiveRegion *region = found.region(segments.value(1));
+  if (!region)
+    return {};
+  for (const EffectivePatch &patch : region->patches) {
+    if (patch.name == segments.value(3))
+      return patch.bcs.value(field).allowed;
+  }
+  return {};
+}
+
+QVariant PhysicsSetup::value(const QString &path) const {
+  const CaseSetup &setup = m_project->caseModel().setup;
+  const EffectiveCase found = effective();
+  const QJsonValue stored = setup.values.value(path);
+  if (!stored.isUndefined() && (!hasSolver() || found.applies(path)))
+    return stored.toVariant();
+  // As the solver uses it, by default
+  const QStringList segments = ScopePath::split(path);
+  const EffectiveRegion *region = segments.value(0) == QLatin1String("regions") ? found.region(segments.value(1)) : nullptr;
+  if (!region || !found.applies(path))
+    return {};
+  const QString kind = segments.value(2);
+  if (kind == QLatin1String("modules") && segments.size() == 5)
+    return region->options.value(segments[3] + QLatin1Char('/') + segments[4]).toVariant();
+  if (kind == QLatin1String("material"))
+    return region->materialName;
+  if (kind == QLatin1String("initialFields") && segments.size() == 4) {
+    const EffectiveField *field = region->field(segments[3]);
+    return field ? field->internal.toVariant() : QVariant();
+  }
+  if (kind == QLatin1String("patches") && segments.size() >= 5) {
+    for (const EffectivePatch &patch : region->patches) {
+      if (patch.name != segments[3])
+        continue;
+      if (segments[4] == QLatin1String("role"))
+        return patch.role;
+      const EffectiveBc bc = patch.bcs.value(segments[4]);
+      if (segments.value(5) == QLatin1String("type"))
+        return bc.type;
+      return bc.params.value(segments.value(5)).toVariant();
+    }
+  }
+  if (const EffectiveCollection *collection = region->collection(kind); collection && segments.size() == 5) {
+    for (const EffectiveItem &item : collection->items) {
+      if (item.name == segments[3])
+        return segments[4] == QLatin1String("material") ? QVariant(item.materialName) : item.values.value(segments[4]).toVariant();
+    }
+  }
+  return {};
+}
+
+bool PhysicsSetup::setValue(const QString &path, const QVariant &value) {
+  const QStringList segments = ScopePath::split(path);
+  if (segments.size() < 2 || (segments.first() != QLatin1String("case") && segments.first() != QLatin1String("regions") &&
+                              segments.first() != QLatin1String("interfaces")))
+    return false;
+  CaseSetup setup = m_project->caseModel().setup;
+  setup.values.set(path, value.isValid() ? QJsonValue::fromVariant(value) : QJsonValue(QJsonValue::Undefined));
+  store(setup, true);
+  return true;
+}
+
+bool PhysicsSetup::isDormant(const QString &path) const {
+  if (!m_project->caseModel().setup.values.contains(path) || !hasSolver())
+    return false;
+  return !effective().applies(path);
+}
+
+QStringList PhysicsSetup::dormantPaths() const {
+  if (!hasSolver())
+    return {};
+  const EffectiveCase found = effective();
+  QStringList paths;
+  for (const QString &path : m_project->caseModel().setup.values.paths()) {
+    if (!found.applies(path))
+      paths << path;
+  }
+  return paths;
+}
+
+bool PhysicsSetup::applyPreset(const QString &patchPath, const QString &preset, const QVariantMap &inputs) {
+  const SolverDefinition *definition = m_registry.definition(solver());
+  const QStringList segments = ScopePath::split(patchPath);
+  if (!definition || segments.size() != 4)
+    return false;
+  CaseSetup setup = m_project->caseModel().setup;
+  const QList<Issue> issues = BlueprintInterpreter(m_registry.catalog(), m_adapter.get())
+                                  .applyPreset(*definition, setup, segments[1], segments[3], preset, QJsonObject::fromVariantMap(inputs));
+  if (hasErrors(issues))
+    return false;
+  store(setup, true);
+  return true;
+}
+
+bool PhysicsSetup::addItem(const QString &collectionPath, const QString &name) {
+  const QStringList segments = ScopePath::split(collectionPath);
+  CaseSetup setup = m_project->caseModel().setup;
+  RegionScope *region = segments.size() == 3 ? setup.tree.region(segments[1]) : nullptr;
+  if (!region || !isWord(name) || region->collections.value(segments[2]).contains(name))
+    return false;
+  region->collections[segments[2]].append(name);
+  store(setup, true);
+  return true;
+}
+
+bool PhysicsSetup::removeItem(const QString &collectionPath, const QString &name) {
+  const QStringList segments = ScopePath::split(collectionPath);
+  CaseSetup setup = m_project->caseModel().setup;
+  RegionScope *region = segments.size() == 3 ? setup.tree.region(segments[1]) : nullptr;
+  if (!region || !region->collections.value(segments[2]).contains(name))
+    return false;
+  region->collections[segments[2]].removeAll(name);
+  if (region->collections[segments[2]].isEmpty())
+    region->collections.remove(segments[2]);
+  // Deleting an item deletes its settings; only a solver change keeps values dormant
+  setup.values.removeWithin(ScopePath::item(segments[1], segments[2], name));
+  store(setup, true);
+  return true;
+}
+
+QVariantList PhysicsSetup::issues() const {
   const auto instance = createSolver();
-  return instance ? instance->validBcTypes(field) : QStringList();
+  if (!instance)
+    return {};
+  QVariantList list;
+  for (const Issue &issue : instance->validate(instance->interpret(m_project->caseModel().setup)))
+    list.append(QVariantMap{{QStringLiteral("severity"), severityName(issue.severity)},
+                            {QStringLiteral("message"), issue.message},
+                            {QStringLiteral("target"), issue.target}});
+  return list;
+}
+
+void PhysicsSetup::syncPatches(const QStringList &names, const QVariantMap &types) {
+  CaseSetup setup = m_project->caseModel().setup;
+  // Regions of a multi-region case come from the split mesh, not from this
+  if (setup.tree.regions.size() != 1)
+    return;
+  RegionScope &region = setup.tree.regions.first();
+  static const QStringList kRoles = {QStringLiteral("inlet"), QStringLiteral("outlet"), QStringLiteral("wall"),
+                                     QStringLiteral("symmetry"), QStringLiteral("empty")};
+  for (const QString &name : names) {
+    const QString rolePath = ScopePath::patch(region.name, name) + QStringLiteral("/role");
+    const QString type = types.value(name).toString();
+    if (!setup.values.contains(rolePath) && kRoles.contains(type))
+      setup.values.set(rolePath, type);
+  }
+  region.patches = names;
+  if (setup == m_project->caseModel().setup)
+    return;
+  store(setup, true);
 }

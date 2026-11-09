@@ -22,14 +22,18 @@ QMap<QString, QStringList> stringLists(const QJsonObject &obj) {
 
 } // namespace
 
-SolverDefinition SolverDefinition::fromJson(const QJsonObject &obj) {
+SolverDefinition SolverDefinition::fromJson(const QJsonObject &obj, const QJsonObject &blueprints) {
   SolverDefinition definition;
   definition.id = obj.value(QStringLiteral("id")).toString();
   definition.displayName = obj.value(QStringLiteral("displayName")).toString();
   definition.family = obj.value(QStringLiteral("family")).toString();
   definition.algorithm = obj.value(QStringLiteral("algorithm")).toString();
-  definition.modules = strings(obj.value(QStringLiteral("modules")));
-  definition.regionModules = stringLists(obj.value(QStringLiteral("regionModules")).toObject());
+  definition.blueprintRef = obj.value(QStringLiteral("blueprintRef")).toString();
+  definition.blueprintJson = definition.blueprintRef.isEmpty()
+                                 ? obj.value(QStringLiteral("blueprint")).toObject()
+                                 : mergePatch(blueprints.value(definition.blueprintRef).toObject(),
+                                              obj.value(QStringLiteral("overrides")).toObject());
+  definition.blueprint = Blueprint::fromJson(definition.blueprintJson);
   definition.tags = stringLists(obj.value(QStringLiteral("tags")).toObject());
   definition.limited = stringLists(obj.value(QStringLiteral("limited")).toObject());
   const QJsonObject executables = obj.value(QStringLiteral("executable")).toObject();

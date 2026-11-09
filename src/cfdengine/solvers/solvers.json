@@ -1,6 +1,6 @@
 {
   "$schema": "./solvers.schema.json",
-  "version": "1.0",
+  "version": "2.0",
   "facets": [
     {
       "id": "domain",
@@ -154,17 +154,167 @@
       "narrows": false
     }
   ],
+  "blueprints": {
+    "incompressibleSinglePhase": {
+      "regions": [
+        {
+          "type": "fluid",
+          "min": 1,
+          "max": 1,
+          "modules": [
+            "incompressibleFlow",
+            "turbulence",
+            "rheology"
+          ],
+          "materialKind": "incompressibleFluid"
+        }
+      ],
+      "initialization": {
+        "allowedFields": [
+          "U",
+          "p",
+          "k",
+          "epsilon",
+          "omega",
+          "nuTilda"
+        ],
+        "tool": "uniform"
+      },
+      "layout": "singleRegion"
+    },
+    "thermoSinglePhase": {
+      "regions": [
+        {
+          "type": "fluid",
+          "min": 1,
+          "max": 1,
+          "modules": [
+            "compressibleFlow",
+            "energy",
+            "gravity",
+            "turbulence",
+            "rheology"
+          ],
+          "materialKind": "thermoFluid"
+        }
+      ],
+      "initialization": {
+        "allowedFields": [
+          "U",
+          "p",
+          "p_rgh",
+          "T",
+          "k",
+          "epsilon",
+          "omega"
+        ],
+        "tool": "uniform"
+      },
+      "layout": "singleRegion"
+    },
+    "vof": {
+      "regions": [
+        {
+          "type": "fluid",
+          "min": 1,
+          "max": 1,
+          "modules": [
+            "incompressibleFlow",
+            "vof",
+            "gravity",
+            "turbulence",
+            "rheology"
+          ]
+        }
+      ],
+      "collections": {
+        "phases": {
+          "scope": "region",
+          "min": 2,
+          "max": 2,
+          "materialKind": "incompressibleFluid",
+          "fieldTemplates": [
+            "alpha.${phase}"
+          ],
+          "fieldsFor": "allButLast",
+          "pairOptions": [
+            "surfaceTension"
+          ],
+          "itemSchemaRef": "phase"
+        }
+      },
+      "initialization": {
+        "allowedFields": [
+          "alpha.${phase}",
+          "U",
+          "p_rgh"
+        ],
+        "tool": "setFields"
+      },
+      "layout": "singleRegion"
+    },
+    "chtMultiRegion": {
+      "regions": [
+        {
+          "type": "fluid",
+          "min": 1,
+          "max": null,
+          "modules": [
+            "compressibleFlow",
+            "energy",
+            "gravity",
+            "turbulence"
+          ],
+          "materialKind": "thermoFluid"
+        },
+        {
+          "type": "solid",
+          "min": 0,
+          "max": null,
+          "modules": [
+            "solidEnergy"
+          ],
+          "materialKind": "solid"
+        }
+      ],
+      "regionSource": "cellZones",
+      "interfaces": {
+        "between": [
+          [
+            "fluid",
+            "solid"
+          ],
+          [
+            "solid",
+            "solid"
+          ]
+        ],
+        "bc": {
+          "T": "compressible::turbulentTemperatureCoupledBaffleMixed"
+        }
+      },
+      "initialization": {
+        "allowedFields": [
+          "T",
+          "U",
+          "p",
+          "p_rgh"
+        ],
+        "tool": "uniform"
+      },
+      "layout": "multiRegion",
+      "steps": [
+        "splitMeshRegions"
+      ]
+    }
+  },
   "solvers": [
     {
       "id": "icoFoam",
       "displayName": "Transient laminar incompressible",
       "family": "segregated",
       "algorithm": "piso",
-      "modules": [
-        "incompressibleFlow",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "incompressibleSinglePhase",
       "tags": {
         "domain": [
           "fluid"
@@ -215,11 +365,7 @@
       "displayName": "Steady incompressible",
       "family": "segregated",
       "algorithm": "simple",
-      "modules": [
-        "incompressibleFlow",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "incompressibleSinglePhase",
       "tags": {
         "domain": [
           "fluid"
@@ -272,11 +418,7 @@
       "displayName": "Transient incompressible (PISO)",
       "family": "segregated",
       "algorithm": "piso",
-      "modules": [
-        "incompressibleFlow",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "incompressibleSinglePhase",
       "tags": {
         "domain": [
           "fluid"
@@ -330,11 +472,7 @@
       "displayName": "Transient incompressible",
       "family": "segregated",
       "algorithm": "pimple",
-      "modules": [
-        "incompressibleFlow",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "incompressibleSinglePhase",
       "tags": {
         "domain": [
           "fluid"
@@ -388,13 +526,7 @@
       "displayName": "Steady buoyant (compressible, heat transfer)",
       "family": "segregated",
       "algorithm": "simple",
-      "modules": [
-        "compressibleFlow",
-        "energy",
-        "gravity",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "thermoSinglePhase",
       "tags": {
         "domain": [
           "fluid"
@@ -454,13 +586,7 @@
       "displayName": "Transient buoyant (compressible, heat transfer)",
       "family": "segregated",
       "algorithm": "pimple",
-      "modules": [
-        "compressibleFlow",
-        "energy",
-        "gravity",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "thermoSinglePhase",
       "tags": {
         "domain": [
           "fluid"
@@ -521,12 +647,23 @@
       "displayName": "Steady compressible",
       "family": "segregated",
       "algorithm": "simple",
-      "modules": [
-        "compressibleFlow",
-        "energy",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "thermoSinglePhase",
+      "overrides": {
+        "regions": [
+          {
+            "type": "fluid",
+            "min": 1,
+            "max": 1,
+            "modules": [
+              "compressibleFlow",
+              "energy",
+              "turbulence",
+              "rheology"
+            ],
+            "materialKind": "thermoFluid"
+          }
+        ]
+      },
       "tags": {
         "domain": [
           "fluid"
@@ -587,12 +724,23 @@
       "displayName": "Transient compressible",
       "family": "segregated",
       "algorithm": "pimple",
-      "modules": [
-        "compressibleFlow",
-        "energy",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "thermoSinglePhase",
+      "overrides": {
+        "regions": [
+          {
+            "type": "fluid",
+            "min": 1,
+            "max": 1,
+            "modules": [
+              "compressibleFlow",
+              "energy",
+              "turbulence",
+              "rheology"
+            ],
+            "materialKind": "thermoFluid"
+          }
+        ]
+      },
       "tags": {
         "domain": [
           "fluid"
@@ -654,19 +802,7 @@
       "displayName": "Steady conjugate heat transfer",
       "family": "multiRegion",
       "algorithm": "simple",
-      "modules": [],
-      "regionModules": {
-        "fluid": [
-          "compressibleFlow",
-          "energy",
-          "gravity",
-          "turbulence",
-          "rheology"
-        ],
-        "solid": [
-          "solidEnergy"
-        ]
-      },
+      "blueprintRef": "chtMultiRegion",
       "tags": {
         "domain": [
           "fluid",
@@ -718,18 +854,16 @@
       "displayName": "Transient conjugate heat transfer",
       "family": "multiRegion",
       "algorithm": "pimple",
-      "modules": [],
-      "regionModules": {
-        "fluid": [
-          "compressibleFlow",
-          "energy",
-          "gravity",
-          "turbulence",
-          "rheology"
-        ],
-        "solid": [
-          "solidEnergy"
-        ]
+      "blueprintRef": "chtMultiRegion",
+      "overrides": {
+        "initialization": {
+          "allowedFields": [
+            "T",
+            "U",
+            "p",
+            "p_rgh"
+          ]
+        }
       },
       "tags": {
         "domain": [
@@ -782,9 +916,27 @@
       "id": "laplacianFoam",
       "displayName": "Heat conduction in a solid",
       "family": "solid",
-      "modules": [
-        "solidEnergy"
-      ],
+      "blueprint": {
+        "regions": [
+          {
+            "type": "solid",
+            "min": 1,
+            "max": 1,
+            "modules": [
+              "solidEnergy"
+            ],
+            "materialKind": "solid"
+          }
+        ],
+        "initialization": {
+          "allowedFields": [
+            "T"
+          ],
+          "tool": "uniform"
+        },
+        "layout": "singleRegion",
+        "_todo": "verify: laplacianFoam reads DT from transportProperties rather than a solid's properties"
+      },
       "tags": {
         "domain": [
           "solid"
@@ -820,12 +972,23 @@
       "displayName": "Transient high-speed compressible (density-based)",
       "family": "densityBased",
       "algorithm": "density-based",
-      "modules": [
-        "compressibleFlow",
-        "energy",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "thermoSinglePhase",
+      "overrides": {
+        "regions": [
+          {
+            "type": "fluid",
+            "min": 1,
+            "max": 1,
+            "modules": [
+              "compressibleFlow",
+              "energy",
+              "turbulence",
+              "rheology"
+            ],
+            "materialKind": "thermoFluid"
+          }
+        ]
+      },
       "tags": {
         "domain": [
           "fluid"
@@ -882,13 +1045,7 @@
       "displayName": "Free surface, two phases (VoF)",
       "family": "segregated",
       "algorithm": "pimple",
-      "modules": [
-        "incompressibleFlow",
-        "vof",
-        "gravity",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "vof",
       "tags": {
         "domain": [
           "fluid"
@@ -942,13 +1099,16 @@
       "displayName": "Free surface, several phases (VoF)",
       "family": "segregated",
       "algorithm": "pimple",
-      "modules": [
-        "incompressibleFlow",
-        "vof",
-        "gravity",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "vof",
+      "overrides": {
+        "collections": {
+          "phases": {
+            "max": null,
+            "fieldsFor": "all"
+          }
+        },
+        "_todo": "verify: N-phase transportProperties are not generated yet"
+      },
       "tags": {
         "domain": [
           "fluid"
@@ -1006,14 +1166,38 @@
       "displayName": "Free surface with compressibility and heat transfer (VoF)",
       "family": "segregated",
       "algorithm": "pimple",
-      "modules": [
-        "compressibleFlow",
-        "vof",
-        "energy",
-        "gravity",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprintRef": "vof",
+      "overrides": {
+        "regions": [
+          {
+            "type": "fluid",
+            "min": 1,
+            "max": 1,
+            "modules": [
+              "compressibleFlow",
+              "vof",
+              "energy",
+              "gravity",
+              "turbulence",
+              "rheology"
+            ]
+          }
+        ],
+        "collections": {
+          "phases": {
+            "materialKind": "thermoFluid"
+          }
+        },
+        "initialization": {
+          "allowedFields": [
+            "alpha.${phase}",
+            "U",
+            "p_rgh",
+            "T"
+          ]
+        },
+        "_todo": "verify"
+      },
       "tags": {
         "domain": [
           "fluid"
@@ -1069,13 +1253,45 @@
       "displayName": "Settling suspensions (drift flux)",
       "family": "segregated",
       "algorithm": "pimple",
-      "modules": [
-        "incompressibleFlow",
-        "driftFlux",
-        "gravity",
-        "turbulence",
-        "rheology"
-      ],
+      "blueprint": {
+        "regions": [
+          {
+            "type": "fluid",
+            "min": 1,
+            "max": 1,
+            "modules": [
+              "incompressibleFlow",
+              "driftFlux",
+              "gravity",
+              "turbulence",
+              "rheology"
+            ]
+          }
+        ],
+        "collections": {
+          "phases": {
+            "scope": "region",
+            "min": 2,
+            "max": 2,
+            "materialKind": "incompressibleFluid",
+            "fieldTemplates": [
+              "alpha.${phase}"
+            ],
+            "fieldsFor": "allButLast",
+            "itemSchemaRef": "phase"
+          }
+        },
+        "initialization": {
+          "allowedFields": [
+            "alpha.${phase}",
+            "U",
+            "p_rgh"
+          ],
+          "tool": "setFields"
+        },
+        "layout": "singleRegion",
+        "_todo": "verify: the dispersed phase comes first, as alpha.sludge in the tutorials; mixture viscosity models"
+      },
       "tags": {
         "domain": [
           "fluid"
@@ -1127,11 +1343,51 @@
       "displayName": "Dispersed multiphase (Euler-Euler)",
       "family": "segregated",
       "algorithm": "pimple",
-      "modules": [
-        "multiphaseEuler",
-        "gravity",
-        "turbulence"
-      ],
+      "blueprint": {
+        "regions": [
+          {
+            "type": "fluid",
+            "min": 1,
+            "max": 1,
+            "modules": [
+              "multiphaseEuler",
+              "gravity",
+              "turbulence"
+            ]
+          }
+        ],
+        "collections": {
+          "phases": {
+            "scope": "region",
+            "min": 2,
+            "max": null,
+            "materialKind": "thermoFluid",
+            "fieldTemplates": [
+              "alpha.${phase}",
+              "U.${phase}",
+              "T.${phase}"
+            ],
+            "fieldsFor": "all",
+            "pairOptions": [
+              "surfaceTension",
+              "drag",
+              "virtualMass",
+              "heatTransfer"
+            ],
+            "itemSchemaRef": "phase"
+          }
+        },
+        "initialization": {
+          "allowedFields": [
+            "alpha.${phase}",
+            "T.${phase}",
+            "p"
+          ],
+          "tool": "setFields"
+        },
+        "layout": "singleRegion",
+        "_todo": "verify: per-phase models and pair models"
+      },
       "tags": {
         "domain": [
           "fluid"
@@ -1186,9 +1442,20 @@
       "id": "potentialFoam",
       "displayName": "Initialize flow (potential flow)",
       "family": "init",
-      "modules": [
-        "incompressibleFlow"
-      ],
+      "blueprintRef": "incompressibleSinglePhase",
+      "overrides": {
+        "regions": [
+          {
+            "type": "fluid",
+            "min": 1,
+            "max": 1,
+            "modules": [
+              "incompressibleFlow"
+            ],
+            "materialKind": "incompressibleFluid"
+          }
+        ]
+      },
       "tags": {
         "domain": [
           "fluid"

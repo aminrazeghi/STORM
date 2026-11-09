@@ -1,0 +1,237 @@
+#include "FakeFoamInstall.h"
+#include "SolverCases.h"
+
+#include "cfdengine/CaseWriter.h"
+#include "cfdengine/DictRenderer.h"
+#include "cfdengine/FoamJobRunner.h"
+#include "cfdengine/solvers/SolverRegistry.h"
+
+#include <QDir>
+#include <QTemporaryDir>
+
+#include <gtest/gtest.h>
+
+using namespace cases;
+
+namespace {
+
+// pitzDaily with a passive scalar s
+CaseSetup pitzDailyWithScalar() {
+  CaseSetup setup = pitzDaily("kEpsilon");
+  setup.tree.regions.first().collections["addons.passiveScalar"] = {"s"};
+  return setup;
+}
+
+QString text(const DictBuilder &builder, const QString &path) {
+  const DictFile *file = builder.find(path);
+  return file ? QString::fromUtf8(renderFoamDictionary(*file)) : QString();
+}
+
+} // namespace
+
+TEST(CaseSliceTest, SimpleFoamWithAPassiveScalar) {
+  SolverRegistry registry;
+  for (const auto &adapter : {esi(), foundation()}) {
+    const bool onEsi = adapter->forkKey() == QLatin1String("esi");
+    const auto solver = registry.createSolver("simpleFoam", *adapter);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(solver->interpret(pitzDailyWithScalar()), builder);
+    ASSERT_FALSE(hasErrors(issues)) << issues.first().message.toStdString();
+    const QStringList files = onEsi ? QStringList{"constant/transportProperties", "constant/turbulenceProperties"}
+                                    : QStringList{"constant/physicalProperties", "constant/momentumTransport"};
+    EXPECT_EQ(builder.paths(), sorted(files + QStringList{"0/U", "0/p", "0/k", "0/epsilon", "0/nut", "0/s", "system/controlDict",
+                                                          "system/fvSchemes", "system/fvSolution"}));
+    // The scalar's function object, its scheme and solver, and its field
+    EXPECT_EQ(entry(builder, "system/controlDict", {"functions", "s"}, "type"), QStringLiteral("scalarTransport"));
+    EXPECT_EQ(entry(builder, "system/controlDict", {"functions", "s"}, "field"), QStringLiteral("s"));
+    EXPECT_EQ(entry(builder, "system/controlDict", {"functions", "s"}, "D"), QStringLiteral("1e-05"));
+    EXPECT_EQ(entry(builder, "system/controlDict", {"functions", "s"}, "diffusivity"), onEsi ? QString() : QStringLiteral("constant"));
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,s)"), QStringLiteral("Gauss limitedLinear 1"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "s"}, "solver"), QStringLiteral("smoothSolver"));
+    EXPECT_EQ(entry(builder, "0/s", {"boundaryField", "inlet"}, "value"), QStringLiteral("uniform 1"));
+    EXPECT_EQ(entry(builder, "0/s", {"boundaryField", "outlet"}, "type"), QStringLiteral("zeroGradient"));
+    EXPECT_EQ(entry(builder, "0/s", {"boundaryField", "frontAndBack"}, "type"), QStringLiteral("empty"));
+    EXPECT_EQ(entry(builder, "0/s", {}, "dimensions"), QStringLiteral("[0 0 0 0 0 0 0]"));
+  }
+}
+
+TEST(CaseSliceTest, InterFoamBreaksADam) {
+  SolverRegistry registry;
+  // ESI: as multiphase/interFoam/laminar/damBreak/damBreak has it
+  const auto onEsi = esi();
+  const auto inter = registry.createSolver("interFoam", *onEsi);
+  const EffectiveCase effective = inter->interpret(damBreak());
+  DictBuilder builder;
+  const QList<Issue> issues = inter->generate(effective, builder);
+  ASSERT_FALSE(hasErrors(issues)) << issues.first().message.toStdString();
+  EXPECT_EQ(builder.paths(), sorted({"0/U", "0/p_rgh", "0/alpha.water", "constant/g", "constant/transportProperties",
+                                     "constant/turbulenceProperties", "system/controlDict", "system/fvSchemes",
+                                     "system/fvSolution", "system/setFieldsDict"}));
+  EXPECT_EQ(entry(builder, "constant/transportProperties", {}, "phases"), QStringLiteral("(water air)"));
+  EXPECT_EQ(entry(builder, "constant/transportProperties", {"water"}, "transportModel"), QStringLiteral("Newtonian"));
+  EXPECT_EQ(entry(builder, "constant/transportProperties", {"water"}, "nu"), QStringLiteral("1e-06"));
+  EXPECT_EQ(entry(builder, "constant/transportProperties", {"water"}, "rho"), QStringLiteral("1000"));
+  EXPECT_EQ(entry(builder, "constant/transportProperties", {"air"}, "nu"), QStringLiteral("1.48e-05"));
+  EXPECT_EQ(entry(builder, "constant/transportProperties", {}, "sigma"), QStringLiteral("0.07"));
+  EXPECT_FALSE(node(builder, "constant/transportProperties", {})->contains("transportModel"));
+  EXPECT_EQ(entry(builder, "constant/turbulenceProperties", {}, "simulationType"), QStringLiteral("laminar"));
+  EXPECT_EQ(entry(builder, "constant/g", {}, "value"), QStringLiteral("(0 -9.81 0)"));
+  EXPECT_EQ(builder.find("constant/g")->foamClass, QStringLiteral("uniformDimensionedVectorField"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "application"), QStringLiteral("interFoam"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "maxAlphaCo"), QStringLiteral("1"));
+  EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(rhoPhi,U)"), QStringLiteral("Gauss linearUpwind grad(U)"));
+  EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phirb,alpha)"), QStringLiteral("Gauss linear"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "\"alpha.water.*\""}, "cAlpha"), QStringLiteral("1"));
+  EXPECT_EQ(node(builder, "system/fvSolution", {"solvers", "\"alpha.water.*Final\""}), nullptr);
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "p_rghFinal"}, "relTol"), QStringLiteral("0"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"PIMPLE"}, "momentumPredictor"), QStringLiteral("no"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"PIMPLE"}, "nCorrectors"), QStringLiteral("3"));
+  EXPECT_EQ(entry(builder, "0/U", {"boundaryField", "atmosphere"}, "type"), QStringLiteral("pressureInletOutletVelocity"));
+  EXPECT_EQ(entry(builder, "0/U", {"boundaryField", "leftWall"}, "type"), QStringLiteral("noSlip"));
+  EXPECT_EQ(entry(builder, "0/p_rgh", {"boundaryField", "atmosphere"}, "type"), QStringLiteral("prghTotalPressure"));
+  EXPECT_EQ(entry(builder, "0/p_rgh", {"boundaryField", "lowerWall"}, "type"), QStringLiteral("fixedFluxPressure"));
+  EXPECT_EQ(entry(builder, "0/p_rgh", {}, "dimensions"), QStringLiteral("[1 -1 -2 0 0 0 0]"));
+  EXPECT_EQ(entry(builder, "0/alpha.water", {"boundaryField", "atmosphere"}, "type"), QStringLiteral("inletOutlet"));
+  EXPECT_EQ(entry(builder, "0/alpha.water", {"boundaryField", "atmosphere"}, "inletValue"), QStringLiteral("uniform 0"));
+  EXPECT_EQ(entry(builder, "0/alpha.water", {"boundaryField", "defaultFaces"}, "type"), QStringLiteral("empty"));
+  EXPECT_TRUE(text(builder, "system/setFieldsDict")
+                  .contains("defaultFieldValues\n(\n    volScalarFieldValue alpha.water 0\n);\n\nregions\n(\n    boxToCell\n    {\n"
+                            "        box             (0 0 -1) (0.1461 0.292 1);\n        fieldValues\n        (\n"
+                            "            volScalarFieldValue alpha.water 1\n        );\n    }\n);"))
+      << text(builder, "system/setFieldsDict").toStdString();
+  EXPECT_EQ(inter->runSteps(effective), (QList<Command>{{"setFields", {}, {}, false}, {"interFoam", {}, {}, false}}));
+
+  // Foundation 12: as incompressibleVoF/damBreakLaminar has it
+  const auto onFoundation = foundation();
+  const auto vof = registry.createSolver("interFoam", *onFoundation);
+  DictBuilder foundationFiles;
+  ASSERT_FALSE(hasErrors(vof->generate(vof->interpret(damBreak()), foundationFiles)));
+  EXPECT_EQ(foundationFiles.paths(), sorted({"0/U", "0/p_rgh", "0/alpha.water", "constant/g", "constant/phaseProperties",
+                                             "constant/physicalProperties.air", "constant/physicalProperties.water",
+                                             "constant/momentumTransport", "system/controlDict", "system/fvSchemes",
+                                             "system/fvSolution", "system/setFieldsDict"}));
+  EXPECT_EQ(entry(foundationFiles, "constant/phaseProperties", {}, "phases"), QStringLiteral("(water air)"));
+  EXPECT_EQ(entry(foundationFiles, "constant/phaseProperties", {}, "sigma"), QStringLiteral("0.07"));
+  EXPECT_EQ(entry(foundationFiles, "constant/physicalProperties.water", {}, "viscosityModel"), QStringLiteral("constant"));
+  EXPECT_EQ(entry(foundationFiles, "constant/physicalProperties.air", {}, "rho"), QStringLiteral("1"));
+  EXPECT_EQ(entry(foundationFiles, "system/controlDict", {}, "solver"), QStringLiteral("incompressibleVoF"));
+  EXPECT_EQ(entry(foundationFiles, "system/fvSchemes", {"divSchemes"}, "div(phi,alpha)"),
+            QStringLiteral("Gauss interfaceCompression vanLeer 1"));
+  EXPECT_FALSE(node(foundationFiles, "system/fvSolution", {"solvers", "\"alpha.water.*\""})->contains("cAlpha"));
+}
+
+TEST(CaseSliceTest, ConjugateHeatTransferHasItsStructureAndWritesNothingYet) {
+  SolverRegistry registry;
+  const auto onEsi = esi();
+  const auto cht = registry.createSolver("chtMultiRegionSimpleFoam", *onEsi);
+  const EffectiveCase effective = cht->interpret(heatedPipe());
+
+  // Nothing partial is written: the compressible physics is not implemented yet
+  DictBuilder written;
+  const QList<Issue> issues = cht->generate(effective, written);
+  EXPECT_TRUE(written.isEmpty());
+  EXPECT_TRUE(std::any_of(issues.cbegin(), issues.cend(),
+                          [](const Issue &issue) { return issue.message.startsWith("not implemented yet: "); }));
+
+  // What it would write so far, which is only looked at
+  DictBuilder preview;
+  cht->preview(effective, preview);
+  const QStringList paths = preview.paths();
+  for (const QString &path : {"constant/regionProperties", "system/controlDict", "system/fluid/fvSchemes",
+                              "system/fluid/fvSolution", "system/solid/fvSchemes", "system/solid/fvSolution", "0/fluid/T",
+                              "0/fluid/U", "0/fluid/p", "0/solid/T"})
+    EXPECT_TRUE(paths.contains(path)) << path.toStdString();
+  EXPECT_FALSE(paths.contains("0/T"));
+  EXPECT_FALSE(paths.contains("0/solid/U"));
+  EXPECT_TRUE(text(preview, "constant/regionProperties").contains("regions\n(\n    fluid (fluid)\n    solid (solid)\n);"));
+  EXPECT_EQ(entry(preview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "type"),
+            QStringLiteral("compressible::turbulentTemperatureCoupledBaffleMixed"));
+  EXPECT_EQ(entry(preview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "Tnbr"), QStringLiteral("T"));
+  EXPECT_EQ(entry(preview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "kappaMethod"), QStringLiteral("fluidThermo"));
+  EXPECT_EQ(entry(preview, "0/solid/T", {"boundaryField", "solid_to_fluid"}, "kappaMethod"), QStringLiteral("solidThermo"));
+  EXPECT_EQ(entry(preview, "0/solid/T", {"boundaryField", "outerWall"}, "type"), QStringLiteral("zeroGradient"));
+  EXPECT_EQ(cht->runSteps(effective).first(), (Command{"splitMeshRegions", {"-cellZones", "-overwrite"}, {}, false}));
+
+  // Foundation names the regions' solvers in controlDict, and couples T its own way
+  const auto onFoundation = foundation();
+  const auto multiRun = registry.createSolver("chtMultiRegionSimpleFoam", *onFoundation);
+  DictBuilder foundationPreview;
+  multiRun->preview(multiRun->interpret(heatedPipe()), foundationPreview);
+  EXPECT_FALSE(foundationPreview.contains("constant/regionProperties"));
+  EXPECT_EQ(entry(foundationPreview, "system/controlDict", {}, "application"), QStringLiteral("foamMultiRun"));
+  EXPECT_EQ(entry(foundationPreview, "system/controlDict", {"regionSolvers"}, "solid"), QStringLiteral("solid"));
+  EXPECT_EQ(entry(foundationPreview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "type"), QStringLiteral("coupledTemperature"));
+}
+
+namespace {
+
+// Writes the case into a temporary directory with the tutorial's blockMeshDict, and runs
+// blockMesh and its steps with this installation
+void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QString &solverId, const CaseSetup &setup,
+             const QString &tutorial, const QString &expected) {
+  FoamEnvironment environment(bashrc);
+  ASSERT_TRUE(environment.found()) << environment.error().toStdString();
+  ASSERT_EQ(environment.variant(), variant);
+  const auto adapter = IForkAdapter::create(variant, environment.version());
+  SolverRegistry registry;
+  const auto solver = registry.createSolver(solverId, *adapter);
+  const EffectiveCase effective = solver->interpret(setup);
+  DictBuilder builder;
+  const QList<Issue> issues = solver->generate(effective, builder);
+  ASSERT_FALSE(hasErrors(issues)) << issues.first().message.toStdString();
+
+  QTemporaryDir dir;
+  QString error;
+  ASSERT_TRUE(writeDictionaries(dir.path(), builder, &error)) << error.toStdString();
+  const QString blockMeshDict = QDir(environment.root()).filePath("tutorials/" + tutorial + "/system/blockMeshDict");
+  ASSERT_TRUE(QFile::copy(blockMeshDict, dir.filePath("system/blockMeshDict"))) << blockMeshDict.toStdString();
+
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  QList<Command> steps = {{"blockMesh", {}, {}, false}};
+  steps += solver->runSteps(effective);
+  for (const Command &step : steps) {
+    ASSERT_TRUE(runner.run(step.program, step.arguments, dir.path()));
+    ASSERT_TRUE(pumpUntil([&] { return !runner.isRunning(); }, 300000));
+    ASSERT_EQ(runner.state(), FoamJobRunner::State::Completed)
+        << step.program.toStdString() << ": " << readFile(runner.logFilePath()).right(2000).toStdString();
+  }
+  EXPECT_TRUE(QFile::exists(dir.filePath(expected))) << expected.toStdString();
+}
+
+CaseSetup shortScalarRun() {
+  CaseSetup setup = pitzDailyWithScalar();
+  setup.values.set("case/time/endTime", 5);
+  setup.values.set("case/time/writeInterval", 5);
+  return setup;
+}
+
+CaseSetup shortDamBreak() {
+  CaseSetup setup = damBreak();
+  setup.values.set("case/time/endTime", 0.005);
+  setup.values.set("case/time/writeInterval", 0.005);
+  return setup;
+}
+
+} // namespace
+
+// Set RYUJIN_TEST_BASHRC to an installed ESI OpenFOAM's etc/bashrc to run this
+TEST(CaseSliceInstallTest, TheSlicesRunOnEsi) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+  runCase(bashrc, FoamEnvironment::Variant::Esi, "simpleFoam", shortScalarRun(), "incompressible/simpleFoam/pitzDaily", "5/s");
+  runCase(bashrc, FoamEnvironment::Variant::Esi, "interFoam", shortDamBreak(), "multiphase/interFoam/laminar/damBreak/damBreak",
+          "0.005/alpha.water");
+}
+
+// Set RYUJIN_TEST_FOUNDATION_BASHRC to an installed Foundation OpenFOAM (11 or later)'s
+// etc/bashrc to run this
+TEST(CaseSliceInstallTest, TheSlicesRunOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+  runCase(bashrc, FoamEnvironment::Variant::Foundation, "simpleFoam", shortScalarRun(), "incompressibleFluid/pitzDailySteady", "5/s");
+  runCase(bashrc, FoamEnvironment::Variant::Foundation, "interFoam", shortDamBreak(), "incompressibleVoF/damBreakLaminar",
+          "0.005/alpha.water");
+}

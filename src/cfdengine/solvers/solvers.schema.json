@@ -2,77 +2,470 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "solvers.schema.json",
   "title": "Ryujin solver registry",
-  "description": "Solvers are data: each names a family (the C++ class), the physics modules it composes, its tags per facet, and how each OpenFOAM fork runs it. SolverRegistry also checks that tags belong to their facet and module ids exist.",
+  "description": "Solvers are data: each names a family (the C++ class), a blueprint (the shape of its case: regions and their modules, collections such as phases, interfaces, initialization, file layout, and extra run steps), its tags per facet, and how each OpenFOAM fork runs it. Shared blueprints sit under blueprints; a solver takes one by blueprintRef, changed by overrides (a JSON merge patch: objects merge, other values and lists replace, null removes), or has its own blueprint. SolverRegistry also checks that tags belong to their facet and that modules, fields, and steps exist in the catalog. Keys starting with an underscore, such as \"_todo\": \"verify\", are notes.",
   "type": "object",
-  "required": ["version", "facets", "solvers"],
+  "required": [
+    "version",
+    "facets",
+    "blueprints",
+    "solvers"
+  ],
   "additionalProperties": false,
   "properties": {
-    "$schema": { "type": "string" },
-    "version": { "type": "string" },
-    "facets": { "type": "array", "items": { "$ref": "#/$defs/facet" } },
-    "solvers": { "type": "array", "items": { "$ref": "#/$defs/solver" } }
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "facets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/facet"
+      }
+    },
+    "blueprints": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/blueprint"
+      }
+    },
+    "solvers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/solver"
+      }
+    }
   },
   "$defs": {
     "facet": {
       "type": "object",
-      "required": ["id", "label", "type", "values"],
+      "required": [
+        "id",
+        "label",
+        "type",
+        "values"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string" },
-        "label": { "type": "string" },
-        "type": { "enum": ["single", "multi"] },
-        "values": { "type": "array", "items": { "type": "string" } },
-        "userFacing": { "type": "boolean", "description": "Whether the Physics panel shows it as a control" },
-        "narrows": { "type": "boolean", "description": "Whether choosing a value narrows the solvers; turbulence and rheology are options checked against the solver" }
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "single",
+            "multi"
+          ]
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "userFacing": {
+          "type": "boolean",
+          "description": "Whether the Physics panel shows it as a control"
+        },
+        "narrows": {
+          "type": "boolean",
+          "description": "Whether choosing a value narrows the solvers; turbulence and rheology are options checked against the solver"
+        }
       }
     },
     "tags": {
       "type": "object",
       "description": "Facet id to the tags supported. A facet that does not apply is left out.",
-      "additionalProperties": { "type": "array", "items": { "type": "string" } }
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
     },
     "executable": {
       "type": "object",
-      "required": ["cmd"],
+      "required": [
+        "cmd"
+      ],
       "additionalProperties": false,
       "properties": {
-        "cmd": { "type": "string" },
-        "args": { "type": "array", "items": { "type": "string" } }
+        "cmd": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
-    "moduleList": { "type": "array", "items": { "type": "string" } },
     "solver": {
       "type": "object",
-      "required": ["id", "displayName", "family", "modules", "tags", "executable", "role", "tier", "hidden"],
+      "required": [
+        "id",
+        "displayName",
+        "family",
+        "tags",
+        "executable",
+        "role",
+        "tier",
+        "hidden"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string" },
-        "displayName": { "type": "string" },
-        "family": { "enum": ["segregated", "densityBased", "multiRegion", "solid", "init"] },
-        "algorithm": { "enum": ["simple", "piso", "pimple", "density-based"] },
-        "modules": { "$ref": "#/$defs/moduleList" },
-        "regionModules": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "fluid": { "$ref": "#/$defs/moduleList" },
-            "solid": { "$ref": "#/$defs/moduleList" }
-          }
+        "id": {
+          "type": "string"
         },
-        "tags": { "$ref": "#/$defs/tags" },
-        "limited": { "$ref": "#/$defs/tags", "description": "Tags shown only where IForkAdapter::supports(\"<id>:<facet>:<tag>\")" },
+        "displayName": {
+          "type": "string"
+        },
+        "family": {
+          "enum": [
+            "segregated",
+            "densityBased",
+            "multiRegion",
+            "solid",
+            "init"
+          ]
+        },
+        "algorithm": {
+          "enum": [
+            "simple",
+            "piso",
+            "pimple",
+            "density-based"
+          ]
+        },
+        "blueprint": {
+          "$ref": "#/$defs/blueprint"
+        },
+        "blueprintRef": {
+          "type": "string"
+        },
+        "overrides": {
+          "type": "object",
+          "description": "A JSON merge patch on the referenced blueprint"
+        },
+        "tags": {
+          "$ref": "#/$defs/tags"
+        },
+        "limited": {
+          "$ref": "#/$defs/tags",
+          "description": "Tags shown only where IForkAdapter::supports(\"<id>:<facet>:<tag>\")"
+        },
         "executable": {
           "type": "object",
-          "required": ["esi", "foundation"],
+          "required": [
+            "esi",
+            "foundation"
+          ],
           "additionalProperties": false,
           "properties": {
-            "esi": { "$ref": "#/$defs/executable" },
-            "foundation": { "$ref": "#/$defs/executable" }
+            "esi": {
+              "$ref": "#/$defs/executable"
+            },
+            "foundation": {
+              "$ref": "#/$defs/executable"
+            }
           }
         },
-        "role": { "enum": ["main", "init"] },
-        "tier": { "enum": [1, 2] },
-        "hidden": { "type": "boolean" }
+        "role": {
+          "enum": [
+            "main",
+            "init"
+          ]
+        },
+        "tier": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "hidden": {
+          "type": "boolean"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "blueprint"
+          ]
+        },
+        {
+          "required": [
+            "blueprintRef"
+          ]
+        }
+      ]
+    },
+    "moduleList": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "null for no limit"
+    },
+    "blueprint": {
+      "type": "object",
+      "required": [
+        "regions",
+        "layout"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "regions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/regionSpec"
+          }
+        },
+        "regionSource": {
+          "enum": [
+            "single",
+            "cellZones"
+          ]
+        },
+        "collections": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/collectionSpec"
+          }
+        },
+        "interfaces": {
+          "type": "object",
+          "required": [
+            "between"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "between": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "enum": [
+                    "fluid",
+                    "solid"
+                  ]
+                }
+              }
+            },
+            "bc": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Field name to the condition of both sides of an interface"
+            }
+          }
+        },
+        "initialization": {
+          "type": "object",
+          "required": [
+            "tool"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "allowedFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "tool": {
+              "enum": [
+                "uniform",
+                "setFields",
+                "potentialFoam",
+                "mapFields"
+              ]
+            }
+          }
+        },
+        "layout": {
+          "enum": [
+            "singleRegion",
+            "multiRegion"
+          ]
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/step"
+              }
+            ]
+          },
+          "description": "Steps of modules.json by id, or written out"
+        }
+      }
+    },
+    "regionSpec": {
+      "type": "object",
+      "required": [
+        "type",
+        "min",
+        "max",
+        "modules"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "fluid",
+            "solid"
+          ]
+        },
+        "min": {
+          "$ref": "#/$defs/count"
+        },
+        "max": {
+          "$ref": "#/$defs/count"
+        },
+        "modules": {
+          "$ref": "#/$defs/moduleList"
+        },
+        "materialKind": {
+          "type": "string"
+        }
+      }
+    },
+    "collectionSpec": {
+      "type": "object",
+      "required": [
+        "scope",
+        "min",
+        "max",
+        "fieldTemplates"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "enum": [
+            "case",
+            "region"
+          ]
+        },
+        "regionType": {
+          "enum": [
+            "fluid",
+            "solid"
+          ],
+          "description": "Only regions of this type have it; every region of the blueprint if missing"
+        },
+        "min": {
+          "$ref": "#/$defs/count"
+        },
+        "max": {
+          "$ref": "#/$defs/count"
+        },
+        "materialKind": {
+          "type": "string"
+        },
+        "fieldTemplates": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "A field of fields.json by its name template"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "name",
+                  "kind",
+                  "dimensions"
+                ],
+                "description": "A field written out, with fields.json's keys"
+              }
+            ]
+          }
+        },
+        "fieldsFor": {
+          "enum": [
+            "all",
+            "allButLast"
+          ],
+          "description": "Two-phase VoF solves one fraction for two phases"
+        },
+        "pairOptions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "itemSchemaRef": {
+          "type": "string"
+        },
+        "itemParams": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "id",
+        "stage",
+        "command"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "mesh",
+            "zones",
+            "regions",
+            "init",
+            "decompose",
+            "solve",
+            "post"
+          ]
+        },
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "perRegion": {
+          "type": "boolean"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     }
   }

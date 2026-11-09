@@ -34,6 +34,21 @@ enum class ForkName {
   LesModelKey,
   // generalizedNewtonian | generalisedNewtonian
   GeneralisedNewtonianModel,
+  // The phases of VoF and their surface tension:
+  // constant/transportProperties | constant/phaseProperties
+  VoFPhasesDict,
+  // Each phase's own properties: none (in VoFPhasesDict) | constant/physicalProperties,
+  // to which ".<phase>" is added
+  PhasePropertiesDict,
+  // constant/MRFProperties in both
+  MRFPropertiesDict,
+  // Sources such as porosity: constant/fvOptions | constant/fvModels
+  FvModelsDict,
+  // The regions of a multi-region case: constant/regionProperties | none (regionSolvers
+  // in controlDict)
+  RegionPropertiesDict,
+  // A sphereToCell's centre: origin | centre
+  SphereCentreKey,
 };
 
 /**
@@ -72,6 +87,18 @@ public:
   virtual QString algorithmDict(const QString &algorithm) const = 0;
   // A boundary condition's name in this fork, from the name Ryujin uses for it
   virtual QString bcName(const QString &bc) const { return bc; }
+  // The entries a fork keyword of the catalogs ("@scalarTransport.D") stands for in this
+  // fork, given its value: one key in one fork, several or another in the next
+  virtual QList<QPair<QString, QString>> keywordEntries(const QString &symbol, const QString &value) const;
+  // The file an addon contributes to: controlDict, fvSchemes, fvSolution,
+  // MRFProperties, or fvModels; empty for an unknown target
+  QString targetFile(const QString &target) const;
+  // controlDict's regionSolvers of a multi-region case, region name → the solver
+  // module of its type ("fluid" or "solid"); empty where controlDict has none
+  virtual QList<QPair<QString, QString>> regionSolvers(const QList<QPair<QString, QString>> &regions) const {
+    Q_UNUSED(regions)
+    return {};
+  }
   // Whether a version-dependent feature exists here: "fvSolution:pcorr", or a ◐ tag
   // of solvers.json as "<solverId>:<facet>:<tag>"
   virtual bool supports(const QString &feature) const = 0;
