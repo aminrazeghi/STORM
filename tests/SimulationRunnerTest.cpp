@@ -1,0 +1,253 @@
+#include "FakeFoamInstall.h"
+#include "ProjectManager.h"
+#include "cfdengine/CaseWriter.h"
+#include "cfdengine/DictRenderer.h"
+#include "cfdengine/FoamJobRunner.h"
+#include "cfdengine/PhysicsSetup.h"
+#include "cfdengine/SimulationRunner.h"
+#include "cfdengine/history/History.h"
+
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+QByteArray readFile(const QString &path) {
+  QFile file(path);
+  return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+} // namespace
+
+// A project with simpleFoam on a (fake) mesh, run with fake programs that behave as the
+// real ones do: simpleFoam prints a real v2606 log and writes its last time
+class SimulationRunnerTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    ASSERT_TRUE(m_dir.isValid());
+    m_install.addProgram("simpleFoam", QByteArray("test -f system/controlDict && test -f 0/U || exit 3\n"
+                                                  "test -f failnext && { echo '--> FOAM FATAL ERROR: (openfoam-2306)'; "
+                                                  "echo 'Bad transport'; echo; exit 1; }\n"
+                                                  "echo \"$(grep startFrom system/controlDict)\" > startFrom\n"
+                                                  "cat '" RYUJIN_TEST_LOGS_DIR "/esi-simpleFoam.log'\n"
+                                                  "test -f slow && sleep 30\n"
+                                                  "mkdir -p 4 && cp 0/U 4/U\n"));
+    // Sets a patch's type in the mesh, as the real one does with -set
+    m_install.addProgram("foamDictionary", "test -f \"$1\" || exit 2\necho \"$3 $5\" >> patchTypes\n");
+    m_runner.setFoamBashrc(m_install.bashrc());
+    ASSERT_TRUE(m_project.newProject(m_dir.path(), "duct", ""));
+    ASSERT_TRUE(m_physics.setSolver("simpleFoam"));
+    m_physics.syncPatches({"inlet", "outlet", "walls", "frontAndBack"},
+                          {{"inlet", "inlet"}, {"outlet", "outlet"}, {"walls", "wall"}, {"frontAndBack", "empty"}});
+    QObject::connect(&m_simulation, &SimulationRunner::errorOccurred, [this](const QString &message) { m_errors << message; });
+    QObject::connect(&m_simulation, &SimulationRunner::overwriteConfirmationRequired,
+                     [this](const QString &file, const QString &) { m_conflicts << file; });
+  }
+
+  void addMesh() {
+    QDir(m_project.caseDirectory()).mkpath("constant/polyMesh");
+    QFile boundary(casePath("constant/polyMesh/boundary"));
+    ASSERT_TRUE(boundary.open(QIODevice::WriteOnly));
+  }
+  QString casePath(const QString &path) const { return m_project.caseDirectory() + "/" + path; }
+  bool waitForRun() { return pumpUntil([&] { return !m_simulation.isRunning(); }, 20000); }
+
+  QTemporaryDir m_dir;
+  FakeFoamInstall m_install;
+  ProjectManager m_project;
+  FoamJobRunner m_runner;
+  History m_history{&m_project, &m_runner};
+  PhysicsSetup m_physics{&m_project};
+  SimulationRunner m_simulation{&m_project, &m_runner, &m_history};
+  QStringList m_errors;
+  QStringList m_conflicts;
+};
+
+TEST_F(SimulationRunnerTest, NothingRunsWithoutAMesh) {
+  EXPECT_TRUE(m_simulation.blockedReason().contains("mesh"));
+  m_simulation.run();
+  EXPECT_FALSE(m_simulation.isRunning());
+  EXPECT_EQ(m_errors.size(), 1);
+}
+
+TEST_F(SimulationRunnerTest, WritingTheCaseReplacesMeshingsPlaceholdersButAsksBeforeAnEdit) {
+  // As meshing leaves them
+  ASSERT_TRUE(writeCaseFile(m_project.caseDirectory(), "system/controlDict", renderDefaultControlDict("simpleFoam"), nullptr));
+  ASSERT_TRUE(writeCaseFile(m_project.caseDirectory(), "system/fvSchemes", renderDefaultFvSchemes(), nullptr));
+  // One from before the header had the wordmark is Ryujin's too
+  const QByteArray solution = renderDefaultFvSolution();
+  ASSERT_TRUE(writeCaseFile(m_project.caseDirectory(), "system/fvSolution",
+                            "/* an older header */\n" + solution.mid(solution.indexOf("FoamFile")), nullptr));
+  ASSERT_TRUE(m_simulation.writeCase());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_TRUE(readFile(casePath("system/fvSchemes")).contains("div(phi,U)"));
+  for (const char *file : {"0/U", "0/p", "0/k", "0/omega", "0/nut", "constant/transportProperties", "system/fvSolution"})
+    EXPECT_TRUE(QFile::exists(casePath(file))) << file;
+  EXPECT_FALSE(m_project.caseModel().generatedFiles.value("0/U").isEmpty());
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Write the case"));
+
+  // Written again unchanged, nothing asks; an edit is kept until confirmed
+  ASSERT_TRUE(m_simulation.writeCase());
+  QFile edited(casePath("system/fvSolution"));
+  ASSERT_TRUE(edited.open(QIODevice::Append));
+  edited.write("// mine\n");
+  edited.close();
+  EXPECT_FALSE(m_simulation.writeCase());
+  EXPECT_EQ(m_conflicts, QStringList{"system/fvSolution"});
+  EXPECT_TRUE(readFile(casePath("system/fvSolution")).contains("// mine"));
+  m_simulation.confirmOverwrite();
+  EXPECT_FALSE(readFile(casePath("system/fvSolution")).contains("// mine"));
+
+  // Undoing the write brings back what was there
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_TRUE(readFile(casePath("system/fvSolution")).contains("// mine"));
+}
+
+TEST_F(SimulationRunnerTest, ARunReportsItsResidualsAndCanBeUndone) {
+  addMesh();
+  m_simulation.run();
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  ASSERT_TRUE(waitForRun());
+  EXPECT_EQ(m_simulation.state(), QStringLiteral("completed")) << m_simulation.message().toStdString();
+  EXPECT_EQ(m_simulation.residualFields(), (QStringList{"Ux", "Uy", "p", "epsilon", "k"}));
+  EXPECT_EQ(m_simulation.residualSeries("p").size(), 4);
+  EXPECT_DOUBLE_EQ(m_simulation.currentTime(), 4);
+  EXPECT_TRUE(m_simulation.hasResults());
+  EXPECT_TRUE(readFile(casePath("startFrom")).contains("startTime"));
+  // Each patch's mesh type, from its role, before the solver
+  EXPECT_TRUE(readFile(casePath("patchTypes")).contains("entry0/walls/type wall"));
+  EXPECT_TRUE(readFile(casePath("patchTypes")).contains("entry0/frontAndBack/type empty"));
+  QString solveState;
+  for (const QVariant &step : m_simulation.steps()) {
+    if (step.toMap().value("id").toString() == "solve")
+      solveState = step.toMap().value("state").toString();
+  }
+  EXPECT_EQ(solveState, QStringLiteral("done"));
+
+  // Continuing starts from the latest time and keeps the results
+  m_simulation.run(true);
+  ASSERT_TRUE(waitForRun());
+  EXPECT_TRUE(readFile(casePath("startFrom")).contains("latestTime"));
+
+  // Undoing a run asks, then deletes the solution
+  EXPECT_FALSE(m_history.undoWarning().isEmpty());
+  ASSERT_TRUE(m_history.undo(true));
+  EXPECT_FALSE(m_simulation.hasResults());
+  EXPECT_TRUE(QFile::exists(casePath("0/U")));
+}
+
+TEST_F(SimulationRunnerTest, AFailedRunSaysWhyAndAStoppedOneCanContinue) {
+  addMesh();
+  ASSERT_TRUE(QFile(casePath("failnext")).open(QIODevice::WriteOnly));
+  m_simulation.run();
+  ASSERT_TRUE(waitForRun());
+  EXPECT_EQ(m_simulation.state(), QStringLiteral("failed"));
+  EXPECT_TRUE(m_simulation.message().contains("Bad transport")) << m_simulation.message().toStdString();
+  QFile::remove(casePath("failnext"));
+
+  m_errors.clear();
+  ASSERT_TRUE(QFile(casePath("slow")).open(QIODevice::WriteOnly));
+  m_simulation.run();
+  ASSERT_TRUE(m_simulation.isRunning());
+  ASSERT_TRUE(pumpUntil([&] { return m_runner.isRunning(); }));
+  m_simulation.stop();
+  ASSERT_TRUE(waitForRun());
+  EXPECT_EQ(m_simulation.state(), QStringLiteral("stopped"));
+  EXPECT_TRUE(m_errors.isEmpty());
+}
+
+namespace {
+
+// pitzDaily meshed with the tutorial's blockMeshDict, set up and run through
+// SimulationRunner with a real installation
+void runPitzDaily(const QString &bashrc, const QString &tutorial) {
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  History history(&project, &runner);
+  PhysicsSetup physics(&project);
+  SimulationRunner simulation(&project, &runner, &history);
+  QStringList errors;
+  QObject::connect(&simulation, &SimulationRunner::errorOccurred, [&](const QString &message) { errors << message; });
+  const auto finish = [&] { return pumpUntil([&] { return !simulation.isRunning() && !runner.isRunning(); }, 300000); };
+
+  ASSERT_TRUE(project.newProject(dir.path(), "pitz", ""));
+  const FoamEnvironment *environment = runner.environment();
+  ASSERT_TRUE(environment);
+  const QString caseDirectory = project.caseDirectory();
+  ASSERT_TRUE(QFile::copy(QDir(environment->root()).filePath("tutorials/" + tutorial + "/system/blockMeshDict"),
+                          caseDirectory + "/system/blockMeshDict"));
+  writeCaseFile(caseDirectory, "system/controlDict", renderDefaultControlDict("simpleFoam"), nullptr);
+  writeCaseFile(caseDirectory, "system/fvSchemes", renderDefaultFvSchemes(), nullptr);
+  writeCaseFile(caseDirectory, "system/fvSolution", renderDefaultFvSolution(), nullptr);
+  ASSERT_TRUE(runner.run("blockMesh", {}, caseDirectory));
+  ASSERT_TRUE(finish());
+
+  ASSERT_TRUE(physics.setSolver("simpleFoam"));
+  physics.syncPatches({"inlet", "outlet", "upperWall", "lowerWall", "frontAndBack"},
+                      {{"inlet", "inlet"}, {"outlet", "outlet"}, {"upperWall", "wall"}, {"lowerWall", "wall"}, {"frontAndBack", "empty"}});
+  physics.setValue("case/time/endTime", 10);
+  physics.setValue("case/time/writeInterval", 5);
+  ASSERT_TRUE(physics.addItem("regions/fluid/addons.probes", "probe1"));
+  physics.setValue("regions/fluid/addons.probes/probe1/points", QVariantList{QVariantList{0.1, 0, 0}});
+  ASSERT_TRUE(physics.addItem("regions/fluid/addons.pressurePa", "pressurePa"));
+
+  simulation.run();
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  ASSERT_TRUE(finish());
+  ASSERT_TRUE(simulation.state() == "completed" || simulation.state() == "converged") << simulation.message().toStdString();
+  EXPECT_EQ(simulation.residualSeries("p").size(), 10);
+  EXPECT_TRUE(QFile::exists(caseDirectory + "/10/static(p)"));
+  EXPECT_TRUE(QDir(caseDirectory + "/postProcessing/probe1").exists());
+
+  // Pa again for the saved times, without solving
+  QFile::remove(caseDirectory + "/5/static(p)");
+  simulation.postProcess();
+  ASSERT_TRUE(finish());
+  EXPECT_EQ(simulation.state(), QStringLiteral("completed")) << simulation.message().toStdString();
+  EXPECT_TRUE(QFile::exists(caseDirectory + "/5/static(p)"));
+}
+
+} // namespace
+
+TEST(SimulationRunnerInstallTest, PitzDailyRunsFromTheProjectOnEsi) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+  runPitzDaily(bashrc, "incompressible/simpleFoam/pitzDaily");
+}
+
+TEST(SimulationRunnerInstallTest, PitzDailyRunsFromTheProjectOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+  runPitzDaily(bashrc, "incompressibleFluid/pitzDailySteady");
+}
+
+// With auto sync on, as the app has it, a change to a condition reaches 0/ shortly after
+TEST_F(SimulationRunnerTest, TheCaseFollowsTheSettings) {
+  m_simulation.setAutoSync(true);
+  ASSERT_TRUE(pumpUntil([&] { return QFile::exists(casePath("0/U")); }));
+  ASSERT_TRUE(m_physics.setValueJson("regions/fluid/patches/inlet/U/type", "\"surfaceNormalFixedValue\""));
+  ASSERT_TRUE(m_physics.setValueJson("regions/fluid/patches/inlet/U/speed", "4"));
+  ASSERT_TRUE(pumpUntil([&] { return readFile(casePath("0/U")).contains("refValue        uniform -4;"); }))
+      << readFile(casePath("0/U")).toStdString();
+  EXPECT_TRUE(m_simulation.caseStatus().isEmpty());
+  // Following the settings is not an undo operation
+  EXPECT_NE(m_history.undoLabel(), QStringLiteral("Write the case"));
+
+  // An edit outside Ryujin stops it, and says so
+  QFile edited(casePath("0/U"));
+  ASSERT_TRUE(edited.open(QIODevice::Append));
+  edited.write("// mine\n");
+  edited.close();
+  ASSERT_TRUE(m_physics.setValueJson("regions/fluid/patches/inlet/U/speed", "5"));
+  ASSERT_TRUE(pumpUntil([&] { return !m_simulation.caseStatus().isEmpty(); }));
+  EXPECT_TRUE(m_simulation.caseStatus().contains("0/U"));
+  EXPECT_TRUE(readFile(casePath("0/U")).contains("// mine"));
+  EXPECT_TRUE(m_conflicts.isEmpty());
+}

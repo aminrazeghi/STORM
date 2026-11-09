@@ -1,7 +1,10 @@
 #include "SolverFamilies.h"
 
+#include "DictTemplate.h"
 #include "ForkAdapter.h"
 #include "ICaseLayout.h"
+
+#include <QJsonArray>
 
 namespace {
 
@@ -31,23 +34,29 @@ QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective,
   DictNode &block = solution.sub(adapter().algorithmDict(algorithm));
   const QStringList fields = region.fieldNames();
 
+  // The equations solved for, besides the pressure, one entry each, so each has its own
+  // residual and relaxation factor: k and epsilon apart, not "(k|epsilon)" or ".*"
+  QStringList equations;
+  for (const QString &field : fields) {
+    const bool pressure = field == QLatin1String("p") || field == QLatin1String("p_rgh");
+    const bool computed = field == QLatin1String("nut") || field == QLatin1String("alphat") || field.startsWith(QLatin1String("alpha."));
+    if (!pressure && !computed)
+      equations << field;
+  }
+  DictNode &relaxation = solution.sub(QStringLiteral("relaxationFactors")).sub(QStringLiteral("equations"));
+
   if (algorithm == QLatin1String("simple")) {
     block.setDefault(QStringLiteral("nNonOrthogonalCorrectors"), 0).setDefault(QStringLiteral("consistent"), QStringLiteral("yes"));
     DictNode &residuals = block.sub(QStringLiteral("residualControl"));
-    QStringList others;
     for (const QString &field : fields) {
       if (field == QLatin1String("p") || field == QLatin1String("p_rgh"))
         residuals.set(field, 1e-2);
-      else if (field == QLatin1String("U"))
-        residuals.set(field, 1e-3);
-      else if (field != QLatin1String("nut") && field != QLatin1String("alphat"))
-        others << field;
     }
-    if (!others.isEmpty())
-      residuals.set(QStringLiteral("\"(%1)\"").arg(others.join(QLatin1Char('|'))), 1e-3);
+    for (const QString &field : std::as_const(equations))
+      residuals.set(field, 1e-3);
     // SIMPLEC (consistent) takes high relaxation
-    DictNode &equations = solution.sub(QStringLiteral("relaxationFactors")).sub(QStringLiteral("equations"));
-    equations.set(QStringLiteral("U"), 0.9).set(QStringLiteral("\".*\""), 0.9);
+    for (const QString &field : std::as_const(equations))
+      relaxation.set(field, 0.9);
   } else {
     // PISO is PIMPLE with one outer corrector; a module's own choices stay
     block.setDefault(QStringLiteral("nOuterCorrectors"), 1)
@@ -63,15 +72,23 @@ QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective,
       copyNode(*solvers.child(key), last);
       last.set(QStringLiteral("relTol"), 0);
     }
-    solution.sub(QStringLiteral("relaxationFactors")).sub(QStringLiteral("equations")).set(QStringLiteral("\".*\""), 1);
+    for (const QString &field : std::as_const(equations))
+      relaxation.set(field, 1);
     // Courant-number time stepping, as pimpleFoam/RAS/pitzDaily has it
     context.caseFile(CaseFile::controlDict())
         .root.set(QStringLiteral("adjustTimeStep"), QStringLiteral("yes"))
         .set(QStringLiteral("maxCo"), effective.caseValue(QStringLiteral("time/maxCo"), 1).toDouble());
   }
-  // Without a fixed pressure the level of p is set in one cell
-  if (fields.contains(QStringLiteral("p")) && !region.fixesPressure())
-    block.set(QStringLiteral("pRefCell"), 0).set(QStringLiteral("pRefValue"), 0);
+  // Without a fixed pressure the level of p is set at one place: a cell, or the cell
+  // holding a point (the operating conditions)
+  if ((fields.contains(QStringLiteral("p")) || fields.contains(QStringLiteral("p_rgh"))) && !region.fixesPressure()) {
+    const QJsonValue point = region.operating.value(QStringLiteral("pRefPoint"));
+    if (point.isArray() && point.toArray().size() == 3)
+      block.set(QStringLiteral("pRefPoint"), DictTemplate::foamValue(point));
+    else
+      block.set(QStringLiteral("pRefCell"), region.operating.value(QStringLiteral("pRefCell")).toInt(0));
+    block.set(QStringLiteral("pRefValue"), region.operating.value(QStringLiteral("pRefValue")).toDouble(0));
+  }
   return {};
 }
 

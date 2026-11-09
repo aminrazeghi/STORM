@@ -54,10 +54,23 @@ void render(const QJsonObject &entries, const Vars &vars, DictNode &node, const 
       render(raw.toObject(), vars, node.sub(key), adapter);
       continue;
     }
+    // A list of dictionaries, each named by its _keyword: surfaces ( name { ... } );
+    if (raw.isArray() && !raw.toArray().isEmpty() && raw.toArray().first().isObject()) {
+      node.remove(key);
+      for (const QJsonValue &item : raw.toArray()) {
+        const QJsonObject object = item.toObject();
+        render(object, vars, node.listItem(key, fill(object.value(QStringLiteral("_keyword")).toString(), vars)), adapter);
+      }
+      continue;
+    }
     const QString value = raw.isString() ? fill(raw.toString(), vars) : foamValue(raw);
     if (key.startsWith(QLatin1Char('@'))) {
-      for (const auto &[forkKey, forkValue] : adapter.keywordEntries(key.mid(1), value))
-        node.set(forkKey, forkValue);
+      // A key with a path, such as pointAndNormalDict/basePoint, goes in that dictionary
+      for (const auto &[forkKey, forkValue] : adapter.keywordEntries(key.mid(1), value)) {
+        const int slash = forkKey.lastIndexOf(QLatin1Char('/'));
+        DictNode &target = slash < 0 ? node : nodeAt(node, forkKey.left(slash));
+        target.set(forkKey.mid(slash + 1), forkValue);
+      }
     } else {
       node.set(key, value);
     }

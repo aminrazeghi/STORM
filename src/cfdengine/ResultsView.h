@@ -1,0 +1,47 @@
+#ifndef RESULTSVIEW_H
+#define RESULTSVIEW_H
+
+#include <QObject>
+#include <QStringList>
+
+class ProjectManager;
+
+/**
+ * ResultsView — what the Results tab reads from the case: the times a run saved, and
+ * opening the case in ParaView. Showing the results is VtkViewport's (showResults).
+ */
+class ResultsView : public QObject {
+  Q_OBJECT
+  // The saved times, oldest first, 0 included; from processor0 for a decomposed case
+  Q_PROPERTY(QStringList times READ times NOTIFY changed)
+  Q_PROPERTY(bool hasResults READ hasResults NOTIFY changed)
+  // Why ParaView cannot be opened; empty if it can
+  Q_PROPERTY(QString paraviewProblem READ paraviewProblem NOTIFY changed)
+
+public:
+  explicit ResultsView(ProjectManager *project, QObject *parent = nullptr);
+
+  QStringList times() const { return m_times; }
+  bool hasResults() const { return m_times.size() > 1 || (m_times.size() == 1 && m_times.first() != QLatin1String("0")); }
+  QString paraviewProblem() const;
+  void setParaviewPath(const QString &path);
+
+  // Reads the times again, after a run
+  Q_INVOKABLE void refresh();
+  // Starts ParaView on the case's case.foam, apart from Ryujin
+  Q_INVOKABLE bool openInParaView();
+
+  // The time directories of a case directory, sorted by time
+  static QStringList timeDirectories(const QString &directory);
+
+signals:
+  void changed();
+  void errorOccurred(const QString &message);
+
+private:
+  ProjectManager *m_project;
+  QString m_paraviewPath;
+  QStringList m_times;
+};
+
+#endif // !RESULTSVIEW_H

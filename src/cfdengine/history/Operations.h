@@ -214,6 +214,19 @@ public:
 
 // ── The run: the chain "solve" (Phase 4 runs it) ──
 
+// {files}: the case's dictionaries and fields the solver setup writes, relative to the
+// case; undone, each is as it was, or gone if it was not there
+class WriteCaseOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("writeCase"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("run"); }
+  QString tool() const override { return QStringLiteral("run"); }
+  QStringList documentPaths(const ProjectManager &) const override { return {QStringLiteral("generatedFiles")}; }
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
 // Undoing deletes the solution, its time directories, so it asks first
 class SolveOperation : public Operation {
 public:

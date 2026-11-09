@@ -17,6 +17,8 @@
 
 struct LoadedStl;
 
+struct ResultsScene;
+
 class VtkViewport : public QQuickVTKItem {
   Q_OBJECT
   QML_ELEMENT
@@ -123,6 +125,12 @@ public:
   // Spheres of this radius at [{point: [x, y, z], kind}], kind being "seed", "rim", or
   // "location"; an empty list removes them
   Q_INVOKABLE void setPickMarkers(const QVariantList &markers, double radius);
+  // A run's results, in place of the mesh: the patches coloured by a field, and any
+  // contours, slice, and streamlines (see ResultsRequest). Read on a worker; the newest
+  // request wins. resultsShown or resultsFailed follows.
+  Q_INVOKABLE void showResults(const QVariantMap &request);
+  // Back to the mesh as it was shown
+  Q_INVOKABLE void clearResults();
 
 signals:
   void cameraChanged();
@@ -144,12 +152,17 @@ signals:
   // A point picked on an STL, with the picked triangle's normal (out of the part) and
   // the STL's diagonal
   void pointPicked(QString id, QVector3D point, QVector3D normal, double diagonal);
+  // {time, fields: [{name, components, range}], field, range}: what the results show
+  void resultsShown(QVariantMap info);
+  void resultsFailed(QString message);
 
 private slots:
   void onCameraTimerTick();
 
 private:
   void loadStl(const QString &id, const QString &filePath, bool newImport);
+  void finishResults(quint64 ticket, const std::shared_ptr<ResultsScene> &scene);
+  quint64 m_resultsTicket = 0;
   // On the GUI thread, once a worker has read the file
   void finishStlLoad(quint64 ticket, const QString &filePath, bool newImport,
                      const std::shared_ptr<LoadedStl> &loaded);

@@ -65,6 +65,21 @@ public:
       return {{QStringLiteral("type"), QStringLiteral("compressible::turbulentTemperatureCoupledBaffleMixed")},
               {QStringLiteral("Tnbr"), QStringLiteral("T")},
               {QStringLiteral("kappaMethod"), value}};
+    // A cutting plane of a surfaces function object
+    // (etc/caseDicts/postProcessing/visualization/surfaces.cfg: cuttingPlane, pointAndNormalDict)
+    if (symbol == QLatin1String("cutPlane.point"))
+      return {{QStringLiteral("type"), QStringLiteral("cuttingPlane")},
+              {QStringLiteral("planeType"), QStringLiteral("pointAndNormal")},
+              {QStringLiteral("pointAndNormalDict/basePoint"), value}};
+    if (symbol == QLatin1String("cutPlane.normal"))
+      return {{QStringLiteral("pointAndNormalDict/normalVector"), value}};
+    // Static pressure in Pa from kinematic p: mode static, scaled by rhoInf, plus pRef
+    // (src/functionObjects/field/pressure/pressure.C: mode, rho, rhoInf, pRef default 0)
+    if (symbol == QLatin1String("pressure.static"))
+      return {{QStringLiteral("mode"), QStringLiteral("static")}, {QStringLiteral("rho"), QStringLiteral("rhoInf")},
+              {QStringLiteral("rhoInf"), value}};
+    if (symbol == QLatin1String("pressure.pRef"))
+      return {{QStringLiteral("pRef"), value}};
     return IForkAdapter::keywordEntries(symbol, value);
   }
 
@@ -157,6 +172,21 @@ public:
     // multiRegion/CHT/heatedDuct's 0/*/T: the thermal conductivity comes from each region
     if (symbol == QLatin1String("coupledTemperature"))
       return {{QStringLiteral("type"), QStringLiteral("coupledTemperature")}};
+    // etc/caseDicts/functions/surface/cutPlaneSurface.cfg: cutPlane with point and normal
+    if (symbol == QLatin1String("cutPlane.point"))
+      return {{QStringLiteral("type"), QStringLiteral("cutPlane")},
+              {QStringLiteral("planeType"), QStringLiteral("pointAndNormal")},
+              {QStringLiteral("point"), value}};
+    if (symbol == QLatin1String("cutPlane.normal"))
+      return {{QStringLiteral("normal"), value}};
+    // etc/caseDicts/functions/pressure/staticPressureIncompressible.cfg; calcTotal and
+    // calcCoeff are required (src/functionObjects/field/pressure/pressure.C)
+    if (symbol == QLatin1String("pressure.static"))
+      return {{QStringLiteral("calcTotal"), QStringLiteral("no")}, {QStringLiteral("calcCoeff"), QStringLiteral("no")},
+              {QStringLiteral("rho"), QStringLiteral("rhoInf")}, {QStringLiteral("rhoInf"), value}};
+    // 12 reads pRef only with calcTotal: static pressure has no offset there
+    if (symbol == QLatin1String("pressure.pRef"))
+      return {};
     return IForkAdapter::keywordEntries(symbol, value);
   }
 
@@ -244,6 +274,16 @@ Command IForkAdapter::solverCommand(const SolverDefinition &definition) const {
   command.program = executable.command;
   command.arguments = executable.arguments;
   command.parallelizable = true;
+  return command;
+}
+
+Command IForkAdapter::postProcessCommand(const SolverDefinition &definition) const {
+  Command command = solverCommand(definition);
+  if (command.program == QLatin1String("foamRun"))
+    command.program = QStringLiteral("foamPostProcess");
+  else if (!command.program.isEmpty())
+    command.arguments << QStringLiteral("-postProcess");
+  command.parallelizable = false;
   return command;
 }
 

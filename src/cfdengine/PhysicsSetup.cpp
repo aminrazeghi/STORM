@@ -6,6 +6,7 @@
 #include "solvers/scope/ScopePath.h"
 
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
 
 namespace {
@@ -405,6 +406,30 @@ bool PhysicsSetup::setValue(const QString &path, const QVariant &value) {
   setup.values.set(path, value.isValid() ? QJsonValue::fromVariant(value) : QJsonValue(QJsonValue::Undefined));
   store(setup, true);
   return true;
+}
+
+bool PhysicsSetup::setValueJson(const QString &path, const QString &json) {
+  if (json.trimmed().isEmpty())
+    return setValue(path, QVariant());
+  // Wrapped, so a bare number or string parses too
+  const QJsonDocument document = QJsonDocument::fromJson(QByteArray("[") + json.toUtf8() + QByteArray("]"));
+  if (!document.isArray() || document.array().size() != 1)
+    return false;
+  const QJsonValue value = document.array().first();
+  const QStringList segments = ScopePath::split(path);
+  if (segments.size() < 2 || (segments.first() != QLatin1String("case") && segments.first() != QLatin1String("regions") &&
+                              segments.first() != QLatin1String("interfaces")))
+    return false;
+  CaseSetup setup = m_project->caseModel().setup;
+  if (setup.values.value(path) == value)
+    return true;
+  setup.values.set(path, value);
+  store(setup, true);
+  return true;
+}
+
+bool PhysicsSetup::applyPresetJson(const QString &patchPath, const QString &preset, const QString &inputs) {
+  return applyPreset(patchPath, preset, QJsonDocument::fromJson(inputs.toUtf8()).object().toVariantMap());
 }
 
 bool PhysicsSetup::isDormant(const QString &path) const {

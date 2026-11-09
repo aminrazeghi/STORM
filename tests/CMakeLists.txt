@@ -38,6 +38,10 @@ qt_add_executable(ryujinTests
     StepPipelineTest.cpp
     CaseSliceTest.cpp
     HistoryTest.cpp
+    NumericsOverridesTest.cpp
+    SolverLogParserTest.cpp
+    SimulationRunnerTest.cpp
+    ResultsViewTest.cpp
     ProjectExportTest.cpp
     SolverCases.h
     CfMeshTest.cpp
@@ -69,8 +73,16 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/FluidDomain.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/MeshWorkflow.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/MeshWorkflow.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/FieldSymbols.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/PhysicsSetup.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/PhysicsSetup.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/PhysicsSetupViews.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/SimulationRunner.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/SimulationRunner.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/SolverLogParser.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/SolverLogParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/ResultsView.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/ResultsView.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Blueprint.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/Blueprint.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/BlueprintInterpreter.cpp
@@ -114,6 +126,8 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/SolverRegistry.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/StepPipeline.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/StepPipeline.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/NumericsOverrides.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/NumericsOverrides.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/history/Snapshot.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/history/Snapshot.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/history/Operation.cpp
@@ -174,13 +188,16 @@ qt_add_resources(ryujinTests "solvers"
         ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/fields.schema.json
         ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/materials.json
         ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/materials.schema.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/numerics.json
+        ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/numerics.schema.json
         ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/modules.json
         ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/modules.schema.json
         ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/selectors.schema.json
 )
 # The schema is checked against the registry in the tests, from the source tree
 target_compile_definitions(ryujinTests PRIVATE
-    RYUJIN_SOLVERS_DIR="${CMAKE_SOURCE_DIR}/src/cfdengine/solvers")
+    RYUJIN_SOLVERS_DIR="${CMAKE_SOURCE_DIR}/src/cfdengine/solvers"
+    RYUJIN_TEST_LOGS_DIR="${CMAKE_SOURCE_DIR}/tests/logs")
 
 target_link_libraries(ryujinTests
     PRIVATE GTest::gtest_main

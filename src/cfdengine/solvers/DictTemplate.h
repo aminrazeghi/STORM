@@ -29,8 +29,9 @@ using Vars = QMap<QString, QString>;
 QString fill(const QString &text, const Vars &vars);
 // A JSON value as OpenFOAM writes it: 1e-05, (0 0 1), yes, or a word
 QString foamValue(const QJsonValue &value);
-// Writes entries into node: values filled in, objects as sub-dictionaries, and keys
-// starting with @ through the fork adapter
+// Writes entries into node: values filled in, objects as sub-dictionaries, arrays of
+// objects as lists of dictionaries each named by its "_keyword", and keys starting
+// with @ through the fork adapter
 void render(const QJsonObject &entries, const Vars &vars, DictNode &node, const IForkAdapter &adapter);
 // The dictionary at "a/b/c" below root, created if missing
 DictNode &nodeAt(DictNode &root, const QString &path);

@@ -78,6 +78,9 @@ public:
   QVersionNumber version() const { return m_version; }
   // How this fork runs the solver, or an empty program if solvers.json has no entry
   Command solverCommand(const SolverDefinition &definition) const;
+  // Running controlDict's function objects on the saved times, without solving: ESI's
+  // "<solver> -postProcess" (v2606), Foundation's "foamPostProcess -solver <module>" (12)
+  Command postProcessCommand(const SolverDefinition &definition) const;
   // The entries of controlDict that name the solver: application, and solver where
   // the program is foamRun with a solver module
   virtual QList<QPair<QString, QString>> applicationEntries(const SolverDefinition &definition) const;

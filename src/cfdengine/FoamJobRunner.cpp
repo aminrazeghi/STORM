@@ -98,6 +98,16 @@ bool FoamJobRunner::run(const QString &program, const QStringList &arguments,
   return true;
 }
 
+const FoamEnvironment *FoamJobRunner::environment() {
+  if (!m_foam)
+    m_foam = std::make_unique<FoamEnvironment>(m_foamBashrc);
+  if (!m_foam->found()) {
+    m_foam.reset();
+    return nullptr;
+  }
+  return m_foam.get();
+}
+
 void FoamJobRunner::cancel() {
   if (!isRunning())
     return;

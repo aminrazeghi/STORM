@@ -8,22 +8,21 @@ import "."
 ColumnLayout {
     id: root
 
-    // "solver", "fluid", "turbulence", "rheology", "energy", "gravity", "phases", or "regions"
+    // "solver", "turbulence", "transport", "gravity", "operating", "phases", "energy", or "regions"
     property string tool: "solver"
 
     readonly property var info: PhysicsSetup.solverInfo
-    readonly property var values: PhysicsSetup.regionValues
-    readonly property var modules: info.modules || []
-    readonly property var fields: info.fields && info.fields.length > 0 ? info.fields[0].fields : []
-    // The fields of this section's modules that the solver needs
-    function sectionFields(section) {
-        const byModule = {
-            fluid: ["U", "p", "T"], turbulence: ["k", "epsilon", "omega", "nuTilda", "nut"], energy: ["T", "alphat"],
-            gravity: ["p_rgh"], phases: []
-        }
-        return fields.filter(function(field) {
-            return (byModule[section] || []).indexOf(field) >= 0 || (section === "phases" && field.indexOf(".") > 0)
-        })
+    // Newtonian or not: a property of the fluid, so with its transport properties
+    readonly property var rheology: (view.options || []).filter(function(option) { return option.module === "rheology" })
+    // The first region as the solver sees it (PhysicsSetup.regionView), kept current
+    property var view: ({})
+    function refresh() { view = PhysicsSetup.hasSolver ? PhysicsSetup.regionView() : ({}) }
+    Component.onCompleted: refresh()
+    onVisibleChanged: if (visible) refresh()
+    Connections {
+        target: PhysicsSetup
+        function onRegionChanged() { root.refresh() }
+        function onSolverChanged() { root.refresh() }
     }
 
     spacing: 0
@@ -89,37 +88,15 @@ ColumnLayout {
                     }
                 }
 
-                // ── Fluid properties ──
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: root.tool === "fluid"
-                    spacing: 6
-                    SectionTitle { title: qsTr("Fluid") }
-                    SettingRow {
-                        Layout.fillWidth: true
-                        visible: root.modules.indexOf("incompressibleFlow") >= 0
-                        label: qsTr("Kinematic viscosity ν (m²/s)")
-                        hint: qsTr("1e-05 for air, 1e-06 for water")
-                        value: root.values["incompressibleFlow.nu"] !== undefined ? root.values["incompressibleFlow.nu"] : 1e-05
-                        onEdited: function(number) { if (number > 0) PhysicsSetup.setRegionValue("incompressibleFlow.nu", number) }
-                    }
-                }
-
-                // ── Turbulence ──
+                // ── Turbulence and viscosity: the modules' options ──
                 ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.tool === "turbulence"
                     spacing: 6
-                    SectionTitle { title: qsTr("Turbulence model") }
-                    ComboBox {
-                        id: turbulenceBox
-                        Layout.fillWidth: true
-                        implicitHeight: 28
-                        font.pixelSize: 11
-                        readonly property var models: root.info.turbulenceModels || []
-                        model: models.map(function(name) { return PhysicsText.turbulenceModels[name] || name })
-                        currentIndex: models.indexOf(root.values["turbulence.model"] || "kOmegaSST")
-                        onActivated: function(index) { PhysicsSetup.setRegionValue("turbulence.model", models[index]) }
+                    SectionTitle { title: qsTr("Turbulence") }
+                    Repeater {
+                        model: (root.view.options || []).filter(function(option) { return option.module === "turbulence" })
+                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
                     }
                     Label {
                         Layout.fillWidth: true
@@ -130,55 +107,85 @@ ColumnLayout {
                     }
                 }
 
-                // ── Viscosity ──
+                // ── Transport properties: the region's material ──
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: root.tool === "rheology"
+                    visible: root.tool === "transport"
                     spacing: 6
-                    SectionTitle { title: qsTr("Viscosity model") }
-                    ComboBox {
+                    SectionTitle { title: qsTr("Viscosity model"); visible: root.rheology.length > 0 }
+                    Repeater {
+                        model: root.rheology
+                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
+                    }
+                    SectionTitle { title: qsTr("Properties"); Layout.topMargin: 4 }
+                    MaterialEditor {
                         Layout.fillWidth: true
-                        implicitHeight: 28
-                        font.pixelSize: 11
-                        readonly property var models: root.info.rheologyModels || []
-                        model: models
-                        currentIndex: models.indexOf(root.values["rheology.model"] || "Newtonian")
-                        onActivated: function(index) { PhysicsSetup.setRegionValue("rheology.model", models[index]) }
+                        visible: (root.view.materialKind || "") !== ""
+                        ownerPath: root.view.path || ""
+                        kind: root.view.materialKind || ""
+                        name: (root.view.material || {}).name || ""
+                        properties: (root.view.material || {}).properties || []
                     }
                     Label {
                         Layout.fillWidth: true
-                        visible: (root.values["rheology.model"] || "Newtonian") !== "Newtonian"
+                        visible: (root.view.materialKind || "") === ""
                         wrapMode: Text.Wrap
                         font.pixelSize: 11
-                        color: Style.warningColor
-                        text: qsTr("Ryujin cannot write non-Newtonian viscosity coefficients yet.")
+                        color: Style.textColor
+                        text: qsTr("Each phase has its own material: see Phases.")
+                    }
+                }
+
+                // ── Gravity ──
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.tool === "gravity"
+                    spacing: 6
+                    SectionTitle { title: qsTr("Gravity") }
+                    Repeater {
+                        model: (root.view.options || []).filter(function(option) { return option.module === "gravity" })
+                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.mutedText
+                        text: qsTr("z is up in Ryujin's view. Setting g to zero turns gravity off without changing the solver.")
+                    }
+                }
+
+                // ── Operating conditions ──
+                OperatingConditions {
+                    Layout.fillWidth: true
+                    visible: root.tool === "operating"
+                    operating: root.view.operating || ({})
+                }
+
+                // ── Phases ──
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.tool === "phases"
+                    spacing: 6
+                    Repeater {
+                        model: root.view.collections || []
+                        PhaseCollection { required property var modelData; Layout.fillWidth: true; collection: modelData }
                     }
                 }
 
                 // ── What the solver solves, for inputs not editable yet ──
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: ["energy", "gravity", "phases", "regions"].indexOf(root.tool) >= 0
+                    visible: ["energy", "regions"].indexOf(root.tool) >= 0
                     spacing: 6
-                    SectionTitle {
-                        title: ({ energy: qsTr("Energy"), gravity: qsTr("Gravity"), phases: qsTr("Phases"), regions: qsTr("Regions") })[root.tool] || ""
-                    }
+                    SectionTitle { title: root.tool === "energy" ? qsTr("Energy") : qsTr("Regions") }
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         font.pixelSize: 11
                         color: Style.textColor
-                        text: ({
-                            energy: qsTr("%1 solves for temperature.").arg(root.info.id || ""),
-                            gravity: qsTr("%1 includes gravity, through p_rgh and constant/g. Setting g to zero turns it off without changing the solver.").arg(root.info.id || ""),
-                            phases: qsTr("%1 solves two or more phases, each but the last of two with its own volume fraction.").arg(root.info.id || ""),
-                            regions: qsTr("%1 couples fluid and solid regions, split from the mesh's cell zones by splitMeshRegions.").arg(root.info.id || "")
-                        })[root.tool] || ""
-                    }
-                    ChipFlow {
-                        items: root.tool === "regions" ? (root.info.fields || []).map(function(entry) { return entry.region })
-                                                       : root.sectionFields(root.tool)
-                        accent: true
+                        text: root.tool === "energy" ? qsTr("%1 solves for temperature.").arg(root.info.id || "")
+                              : qsTr("%1 couples fluid and solid regions, split from the mesh's cell zones by splitMeshRegions.").arg(root.info.id || "")
                     }
                     Label {
                         Layout.fillWidth: true
@@ -188,6 +195,8 @@ ColumnLayout {
                         text: qsTr("Its settings are not editable yet, and Ryujin cannot write this part of the case.")
                     }
                 }
+
+                IssueList { Layout.fillWidth: true; visible: root.tool !== "solver"; issues: root.view.issues || [] }
             }
         }
     }

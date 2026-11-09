@@ -83,7 +83,31 @@ set(APP_QML_SOURCES
     qml/TagOption.qml
     qml/SolverCard.qml
     qml/SolverBrowser.qml
-    qml/SolverSetupPanel.qml
+    qml/AddonInstances.qml
+    qml/BcFieldEditor.qml
+    qml/BoundaryPanel.qml
+    qml/BoundaryRow.qml
+    qml/BoundaryTypeMenu.qml
+    qml/CaseStatusLabel.qml
+    qml/InitialConditions.qml
+    qml/InitializationItemEditor.qml
+    qml/IssueList.qml
+    qml/LinearSolverRow.qml
+    qml/MaterialEditor.qml
+    qml/NumericsEntryRow.qml
+    qml/NumericsPanel.qml
+    qml/OperatingConditions.qml
+    qml/ParameterField.qml
+    qml/PatchEditor.qml
+    qml/PatchListField.qml
+    qml/PhaseCollection.qml
+    qml/PhysicsTreeRows.qml
+    qml/PointListField.qml
+    qml/PresetForm.qml
+    qml/ResultsPanel.qml
+    qml/RunPanel.qml
+    qml/SelectorField.qml
+    qml/SimulationPanel.qml
     qml/ChipFlow.qml
     qml/TreeItem.qml
     qml/ViewGizmo.qml

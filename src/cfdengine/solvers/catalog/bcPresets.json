@@ -2,11 +2,11 @@
   "$schema": "./bcPresets.schema.json",
   "presets": {
     "velocityInlet": {
-      "label": "Velocity inlet",
+      "label": "Velocity Inlet",
       "role": "inlet",
       "inputs": [
-        { "key": "mode", "type": "enum", "label": "Given as", "default": "velocity", "level": "basic",
-          "enum": [ { "value": "velocity", "label": "Velocity" }, { "value": "normalSpeed", "label": "Normal speed" },
+        { "key": "mode", "type": "enum", "label": "Given as", "default": "normalSpeed", "level": "basic",
+          "enum": [ { "value": "normalSpeed", "label": "Normal speed" }, { "value": "velocity", "label": "Velocity" },
                     { "value": "flowRate", "label": "Flow rate" } ] },
         { "key": "velocity", "type": "vector", "label": "Velocity", "unit": "m/s", "default": [10, 0, 0], "level": "basic", "visibleIf": { "mode": "velocity" } },
         { "key": "amount", "type": "number", "label": "Speed (m/s) or flow rate (m³/s)", "default": 10, "min": 0, "level": "basic",
@@ -15,7 +15,7 @@
       "fields": {
         "U": [
           { "when": { "mode": "velocity" }, "bc": "fixedValue", "params": { "value": "${velocity}" } },
-          { "when": { "mode": "normalSpeed" }, "bc": "surfaceNormalFixedValue", "params": { "refValue": "-${amount}" } },
+          { "when": { "mode": "normalSpeed" }, "bc": "surfaceNormalFixedValue", "params": { "speed": "${amount}" } },
           { "when": { "mode": "flowRate" }, "bc": "flowRateInletVelocity", "params": { "volumetricFlowRate": "${amount}" } }
         ],
         "p": { "bc": "zeroGradient" },
@@ -23,8 +23,19 @@
         "*": { "bc": "@roleDefault" }
       }
     },
+    "massFlowInlet": {
+      "label": "Mass Flow Inlet",
+      "role": "inlet",
+      "inputs": [ { "key": "massFlowRate", "type": "number", "label": "Mass flow rate", "unit": "kg/s", "default": 1, "min": 0, "level": "basic" } ],
+      "fields": {
+        "U": { "bc": "massFlowRateInletVelocity", "params": { "massFlowRate": "${massFlowRate}" } },
+        "p": { "bc": "zeroGradient" },
+        "p_rgh": { "bc": "fixedFluxPressure" },
+        "*": { "bc": "@roleDefault" }
+      }
+    },
     "pressureInlet": {
-      "label": "Pressure inlet",
+      "label": "Pressure Inlet",
       "role": "inlet",
       "inputs": [ { "key": "pressure", "type": "number", "label": "Total pressure", "default": 0, "level": "basic" } ],
       "fields": {
@@ -35,7 +46,7 @@
       }
     },
     "pressureOutlet": {
-      "label": "Pressure outlet",
+      "label": "Pressure Outlet",
       "role": "outlet",
       "inputs": [ { "key": "pressure", "type": "number", "label": "Static pressure", "default": 0, "level": "basic" } ],
       "fields": {

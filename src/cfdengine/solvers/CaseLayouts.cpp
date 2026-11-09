@@ -23,6 +23,7 @@ QString controlDict() { return QStringLiteral("system/controlDict"); }
 QString fvSchemes() { return QStringLiteral("system/fvSchemes"); }
 QString fvSolution() { return QStringLiteral("system/fvSolution"); }
 QString decomposeParDict() { return QStringLiteral("system/decomposeParDict"); }
+QString boundary() { return QStringLiteral("constant/polyMesh/boundary"); }
 QString setFieldsDict() { return QStringLiteral("system/setFieldsDict"); }
 QString topoSetDict() { return QStringLiteral("system/topoSetDict"); }
 QString g() { return QStringLiteral("constant/g"); }

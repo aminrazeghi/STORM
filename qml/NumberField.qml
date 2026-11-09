@@ -18,7 +18,13 @@ TextField {
     function format(number) {
         if (blankIfNegative && number < 0)
             return ""
-        return integer ? String(number) : String(Number(number.toPrecision(7)))
+        if (integer)
+            return String(number)
+        // Small and large values in exponent form, which fits the field: 1.48e-5
+        const magnitude = Math.abs(number)
+        if (magnitude !== 0 && (magnitude < 1e-3 || magnitude >= 1e7))
+            return Number(number.toPrecision(7)).toExponential().replace("e+", "e")
+        return String(Number(number.toPrecision(7)))
     }
 
     text: format(value)

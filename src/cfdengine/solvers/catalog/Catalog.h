@@ -58,6 +58,8 @@ public:
   QStringList presetIds() const { return m_presets.keys(); }
 
   QJsonObject addon(const QString &id) const { return m_addons.value(id).toObject(); }
+  // numerics.json: the Numerics tab's choices (schemes, linearSolvers, algorithms)
+  QJsonObject numerics() const { return m_numerics; }
   QStringList addonIds() const { return m_addons.keys(); }
 
   QJsonObject materialKind(const QString &kind) const { return m_materialKinds.value(kind).toObject(); }
@@ -82,6 +84,7 @@ private:
   QJsonObject m_bcTypes;
   QJsonObject m_presets;
   QJsonObject m_addons;
+  QJsonObject m_numerics;
   QJsonObject m_materialKinds;
   QVector<QJsonObject> m_materials;
   QMap<QString, QJsonObject> m_schemas;

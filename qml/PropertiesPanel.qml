@@ -14,6 +14,7 @@ FloatingPanel {
     property var vtkViewport: null
     property var chosen: ({})
     property var stlBounds: ({})
+    property var meshInfo: null
     readonly property alias actorModel: actorModel
     signal createPatchRequested()
     signal stlEditRequested(string kind, string id)
@@ -26,6 +27,8 @@ FloatingPanel {
     // Only snappyHexMesh has the block: cfMesh's cells fill the surfaces' bounds
     readonly property bool showsBlock: showsMesh && MeshWorkflow.meshingMethod === "snappyHexMesh"
 
+    // The section's title: the Run tab's run is not snappyHexMesh's processes
+    readonly property string title: currentTab === "run" && currentTool === "run" ? qsTr("Run") : toolTitles[currentTool] || ""
     readonly property var toolTitles: ({
         "surfaces": qsTr("Geometry"),
         "fluid-domain": qsTr("Fluid Domain"),
@@ -51,9 +54,19 @@ FloatingPanel {
         "gravity": qsTr("Gravity"),
         "phases": qsTr("Phases"),
         "regions": qsTr("Regions"),
+        "transport": qsTr("Transport Properties"),
+        "operating": qsTr("Operating Conditions"),
+        "initial": qsTr("Initial Conditions"),
+        "discretization": qsTr("Discretization"),
+        "solution": qsTr("Solution"),
+        "relaxation": qsTr("Relaxation"),
+        "advanced": qsTr("Advanced Numerics"),
+        "controls": qsTr("Run Controls"),
         "fields": qsTr("Fields"),
-        "algorithm": qsTr("Algorithm"),
-        "steps": qsTr("Run Steps"),
+        "contour": qsTr("Contour"),
+        "slice": qsTr("Slice"),
+        "streamlines": qsTr("Streamlines"),
+        "monitors": qsTr("Monitors"),
         "cf-mesh": qsTr("cfMesh Mesh"),
         "cf-refine": qsTr("Refinement"),
         "cf-layers": qsTr("Boundary Layers"),
@@ -197,7 +210,7 @@ FloatingPanel {
             Layout.rightMargin: 10
             Layout.topMargin: 6
             Layout.bottomMargin: 6
-            text: root.toolTitles[root.currentTool] || ""
+            text: root.title
             color: Style.accentText
             font.pixelSize: 15
             font.bold: true
@@ -224,11 +237,33 @@ FloatingPanel {
             visible: root.currentTab === "physics"
             tool: root.currentTool
         }
-        SolverSetupPanel {
+        BoundaryPanel {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: ["boundaries", "numerics", "run"].indexOf(root.currentTab) >= 0
+            visible: root.currentTab === "boundaries"
             tool: root.currentTool
+            treePatch: root.chosen.kind === "bcPatch" ? root.chosen.id : ""
+        }
+        NumericsPanel {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.currentTab === "numerics"
+            tool: root.currentTool
+        }
+        RunPanel {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.currentTab === "run"
+            tool: root.currentTool
+        }
+        ResultsPanel {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.currentTab === "results"
+            active: root.currentTab === "results"
+            tool: root.currentTool
+            viewport: root.vtkViewport
+            meshInfo: root.meshInfo
         }
         MeshPanel {
             id: meshPanel

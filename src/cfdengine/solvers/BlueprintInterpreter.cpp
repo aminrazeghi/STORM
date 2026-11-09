@@ -55,9 +55,10 @@ QJsonObject enumEntry(const QJsonArray &values, const QString &value) {
 }
 
 // A parameter's default, with the placeholders of bcTypes.json filled in: ${default} is
-// the field's value for the patch's role, ${internal} its internal value
+// the field's value for the patch's role, ${internal} its internal value, ${materialRho}
+// the density of the region's material
 QJsonValue resolveDefault(const QJsonValue &given, const QJsonValue &roleDefault, const QJsonValue &internal,
-                          const QString &regionType) {
+                          const QString &regionType, const QJsonObject &material) {
   if (!given.isString())
     return given;
   const QString text = given.toString();
@@ -65,6 +66,8 @@ QJsonValue resolveDefault(const QJsonValue &given, const QJsonValue &roleDefault
     return roleDefault.isUndefined() ? internal : roleDefault;
   if (text == QLatin1String("${internal}"))
     return internal;
+  if (text == QLatin1String("${materialRho}"))
+    return material.value(QStringLiteral("rho")).toDouble(1);
   QString filled = text;
   return filled.replace(QStringLiteral("${regionType}"), regionType);
 }
@@ -195,6 +198,14 @@ EffectiveRegion Run::region(const RegionScope &scope, const Blueprint::RegionSpe
   addons(scope, region);
   fields(region);
   initialization(scope, region);
+  // Kept as set: whether an override applies shows when the files are generated
+  for (const auto &[name, target] : {std::pair{QStringLiteral("numerics"), &region.numerics},
+                                     std::pair{QStringLiteral("operating"), &region.operating}}) {
+    const QString prefix = ScopePath::region(scope.name) + QLatin1Char('/') + name;
+    for (const QString &path : m_setup.values.paths(prefix))
+      target->insert(path.mid(prefix.size() + 1), stored(path));
+    m_result.applicablePrefixes << prefix;
+  }
   return region;
 }
 
@@ -652,6 +663,8 @@ EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &
   const QJsonObject type = m_catalog.bcType(bc.type);
   bc.constrains = type.value(QStringLiteral("constrains")).toString();
   const QJsonValue roleDefault = field.spec.value(QStringLiteral("roleDefaults")).toObject().value(role);
+  // The field's own defaults for this condition, such as k's fixed value
+  const QJsonObject fieldDefaults = field.spec.value(QStringLiteral("bcDefaults")).toObject().value(bc.type).toObject();
   for (const QJsonValue &paramValue : type.value(QStringLiteral("parameters")).toArray()) {
     const QJsonObject param = paramValue.toObject();
     const QString key = param.value(QStringLiteral("key")).toString();
@@ -659,7 +672,8 @@ EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &
     use(path);
     const QJsonValue value = stored(path);
     bc.params.insert(key, value.isUndefined()
-                              ? resolveDefault(param.value(QStringLiteral("default")), roleDefault, field.internal, region.type)
+                              ? resolveDefault(fieldDefaults.contains(key) ? fieldDefaults.value(key) : param.value(QStringLiteral("default")),
+                                               roleDefault, field.internal, region.type, region.material)
                               : value);
   }
   return bc;

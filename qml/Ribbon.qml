@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import AppConfig
 import MeshWorkflow
 import PhysicsSetup
+import Results
 import "."
 
 // The workflow's tabs, and the commands of the one showing. A section shows its settings
@@ -28,7 +29,7 @@ FloatingPanel {
         { id: "boundaries", label: qsTr("Boundary Conditions"), enabled: PhysicsSetup.hasSolver, why: qsTr("Choose a solver in the Physics tab first") },
         { id: "numerics", label: qsTr("Numerics"), enabled: PhysicsSetup.hasSolver, why: qsTr("Choose a solver in the Physics tab first") },
         { id: "run", label: qsTr("Run"), enabled: PhysicsSetup.hasSolver, why: qsTr("Choose a solver in the Physics tab first") },
-        { id: "results", label: qsTr("Results"), enabled: false, why: qsTr("Not available yet") }
+        { id: "results", label: qsTr("Postprocessing"), enabled: PhysicsSetup.hasSolver, why: qsTr("Choose a solver in the Physics tab first") }
     ]
     readonly property var tools: {
         const icon = function(name) { return "../icons/" + name + ".svg" }
@@ -38,22 +39,36 @@ FloatingPanel {
         return {
             "physics": [
                 { id: "solver", label: qsTr("Solver"), icon: icon("tool-solver"), enabled: true },
-                { id: "fluid", label: qsTr("Fluid"), icon: icon("tool-fluid"), enabled: uses(["incompressibleFlow", "compressibleFlow"]) },
                 { id: "turbulence", label: qsTr("Turbulence"), icon: icon("tool-turbulence"), enabled: uses(["turbulence"]) },
-                { id: "rheology", label: qsTr("Viscosity"), icon: icon("tool-viscosity"), enabled: uses(["rheology"]) },
-                { id: "energy", label: qsTr("Energy"), icon: icon("tool-energy"), enabled: uses(["energy", "solidEnergy"]) },
+                { id: "transport", label: qsTr("Transport Properties"), icon: icon("tool-viscosity"), enabled: uses(["incompressibleFlow", "compressibleFlow", "solidEnergy", "rheology"]) },
                 { id: "gravity", label: qsTr("Gravity"), icon: icon("tool-gravity"), enabled: uses(["gravity"]) },
+                { id: "operating", label: qsTr("Operating"), icon: icon("tool-location"), enabled: uses(["incompressibleFlow", "compressibleFlow"]) },
                 { id: "phases", label: qsTr("Phases"), icon: icon("tool-phases"), enabled: uses(["vof", "driftFlux", "multiphaseEuler"]) },
+                { id: "energy", label: qsTr("Energy"), icon: icon("tool-energy"), enabled: uses(["energy", "solidEnergy"]) },
                 { id: "regions", label: qsTr("Regions"), icon: icon("tool-regions"), enabled: PhysicsSetup.solverInfo.family === "multiRegion" }
             ],
             "boundaries": [
-                { id: "fields", label: qsTr("Fields"), icon: icon("tool-fields"), enabled: true }
+                { id: "patches", label: qsTr("Patches"), icon: icon("tool-patch"), enabled: true },
+                { id: "initial", label: qsTr("Initial Conditions"), icon: icon("tool-fields"), enabled: true }
             ],
             "numerics": [
-                { id: "algorithm", label: qsTr("Algorithm"), icon: icon("tool-numerics"), enabled: true }
+                { id: "discretization", label: qsTr("Discretization"), icon: icon("tool-numerics"), enabled: true },
+                { id: "solution", label: qsTr("Solution"), icon: icon("tool-solver"), enabled: true },
+                { id: "relaxation", label: qsTr("Relaxation"), icon: icon("tool-turbulence"), enabled: true },
+                { id: "advanced", label: qsTr("Advanced"), icon: icon("tool-list"), enabled: true }
             ],
             "run": [
-                { id: "steps", label: qsTr("Run Steps"), icon: icon("tool-run"), enabled: true }
+                { id: "controls", label: qsTr("Controls"), icon: icon("tool-numerics"), enabled: true },
+                { id: "monitors", label: qsTr("Monitors"), icon: icon("tool-location"), enabled: true, separatorBefore: true },
+                { id: "run", label: qsTr("Run"), icon: icon("tool-run"), enabled: true, separatorBefore: true }
+            ],
+            "results": [
+                { id: "fields", label: qsTr("Fields"), icon: icon("tool-fields"), enabled: true },
+                { id: "contour", label: qsTr("Contour"), icon: icon("tool-surface"), enabled: true },
+                { id: "slice", label: qsTr("Slice"), icon: icon("tool-split"), enabled: true },
+                { id: "streamlines", label: qsTr("Streamlines"), icon: icon("tool-features"), enabled: true },
+                { id: "paraview", label: qsTr("Open in ParaView"), icon: icon("tool-inspect"), action: true, enabled: Results.paraviewProblem === "",
+                  why: Results.paraviewProblem, separatorBefore: true }
             ],
             "geometry": [
                 { id: "import-stl", label: qsTr("Import STL"), icon: icon("tool-import"), action: true, enabled: true },

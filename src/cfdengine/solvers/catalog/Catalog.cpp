@@ -11,7 +11,8 @@ namespace {
 
 const QString kDirectory = QStringLiteral(":/ryujin/solvers/catalog/");
 const QStringList kData = {QStringLiteral("modules"), QStringLiteral("fields"), QStringLiteral("bcTypes"),
-                           QStringLiteral("bcPresets"), QStringLiteral("addons"), QStringLiteral("materials")};
+                           QStringLiteral("bcPresets"), QStringLiteral("addons"), QStringLiteral("materials"),
+                           QStringLiteral("numerics")};
 
 void collectTodos(const QJsonValue &value, const QString &file, const QString &path, QStringList &todos) {
   if (value.isObject()) {
@@ -115,6 +116,7 @@ void Catalog::load(const QMap<QString, QByteArray> &replacements) {
   m_bcTypes = documents.value(QStringLiteral("bcTypes.json")).value(QStringLiteral("bcTypes")).toObject();
   m_presets = documents.value(QStringLiteral("bcPresets.json")).value(QStringLiteral("presets")).toObject();
   m_addons = documents.value(QStringLiteral("addons.json")).value(QStringLiteral("addons")).toObject();
+  m_numerics = documents.value(QStringLiteral("numerics.json"));
   const QJsonObject materials = documents.value(QStringLiteral("materials.json"));
   m_materialKinds = materials.value(QStringLiteral("kinds")).toObject();
   for (const QJsonValue &material : materials.value(QStringLiteral("materials")).toArray())

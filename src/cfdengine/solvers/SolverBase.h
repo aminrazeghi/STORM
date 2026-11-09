@@ -45,6 +45,8 @@ protected:
   // Whether time advances in this case: Euler, or steadyState
   virtual bool steady() const { return !m_definition.isTransient(); }
 
+  // The type a patch of this role has in the mesh's boundary file; empty to leave it
+  static QString meshPatchType(const QString &role);
   static int processors(const EffectiveCase &effective);
   const IForkAdapter &adapter() const { return m_adapter; }
 

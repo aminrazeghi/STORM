@@ -12,6 +12,8 @@ RowLayout {
     property string hint: ""
     property string value: ""
     property var choices: []
+    // What each choice shows, if not the choice itself (ε for epsilon)
+    property var labels: []
     property string emptyLabel: ""
     signal edited(string value)
 
@@ -31,7 +33,8 @@ RowLayout {
         id: box
         Layout.preferredWidth: 150
         font.pixelSize: 11
-        model: root.options
+        model: root.labels.length === root.choices.length && root.labels.length > 0
+               ? (root.emptyLabel !== "" ? [root.emptyLabel].concat(root.labels) : root.labels) : root.options
         ToolTip.text: root.hint
         ToolTip.visible: hovered && root.hint !== ""
         ToolTip.delay: 500

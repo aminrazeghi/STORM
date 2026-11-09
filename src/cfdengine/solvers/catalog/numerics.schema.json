@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "numerics.schema.json",
+  "title": "Numerics choices",
+  "description": "What the Numerics tab offers for a generated fvSchemes and fvSolution. schemes: for each fvSchemes dictionary, the options of an entry; divSchemes' convection pattern picks the convection terms (its last group is the field, ${field} in an option), the rest take other. time limits an option to steady or transient solvers. linearSolvers: presets for fields whose matrix is symmetric (the pressure equations, by symmetricFields) or not. algorithms: the controls of each algorithm dictionary of fvSolution, as parameters.",
+  "type": "object",
+  "required": ["schemes", "linearSolvers", "algorithms"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemes": { "type": "object", "additionalProperties": { "$ref": "#/$defs/schemeKind" } },
+    "linearSolvers": {
+      "type": "object",
+      "required": ["symmetric", "asymmetric", "symmetricFields"],
+      "additionalProperties": false,
+      "properties": {
+        "symmetric": { "type": "array", "items": { "$ref": "#/$defs/solverPreset" } },
+        "asymmetric": { "type": "array", "items": { "$ref": "#/$defs/solverPreset" } },
+        "symmetricFields": { "type": "string" }
+      }
+    },
+    "algorithms": { "type": "object", "additionalProperties": { "$ref": "common.schema.json#/$defs/parameters" } }
+  },
+  "$defs": {
+    "option": {
+      "type": "object",
+      "required": ["value", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "string" },
+        "label": { "type": "string" },
+        "time": { "enum": ["steady", "transient"] }
+      }
+    },
+    "schemeKind": {
+      "type": "object",
+      "required": ["label", "options"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string" },
+        "convection": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/option" } },
+        "other": { "type": "array", "items": { "$ref": "#/$defs/option" } }
+      }
+    },
+    "solverPreset": {
+      "type": "object",
+      "required": ["id", "label", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "entries": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    }
+  }
+}

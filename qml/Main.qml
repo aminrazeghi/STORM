@@ -7,6 +7,8 @@ import "."
 
 import MeshWorkflow
 import History
+import Simulation
+import Results
 import PhysicsSetup
 import ReadSTL
 
@@ -68,8 +70,8 @@ ApplicationWindow {
     }
 
     // Each tab comes back to the section last shown in it
-    property var lastTools: ({ "geometry": "surfaces", "mesh": "", "physics": "solver", "boundaries": "fields",
-                               "numerics": "algorithm", "run": "steps" })
+    property var lastTools: ({ "geometry": "surfaces", "mesh": "", "physics": "solver", "boundaries": "patches",
+                               "numerics": "discretization", "run": "controls", "results": "fields" })
     function showTool(tab, tool) {
         lastTools[tab] = tab === "mesh" ? meshTool(tool) : tool
         propertiesPanel.currentTab = tab
@@ -126,6 +128,7 @@ ApplicationWindow {
             showTool("mesh", "quality")
             break
         case "delete-mesh": propertiesPanel.requestDeleteMesh(); break
+        case "paraview": Results.openInParaView(); break
         }
     }
     function chooseItem(item) {
@@ -138,6 +141,12 @@ ApplicationWindow {
             break
         case "mesh":
             showTool("mesh", "quality")
+            break
+        case "section":
+            showTool(item.tab, item.tool)
+            break
+        case "bcPatch":
+            showTool("boundaries", "patches")
             break
         }
     }
@@ -192,7 +201,7 @@ ApplicationWindow {
                 if (!ProjectManager.hasProject)
                     return ""
                 const tab = ribbon.tabs.find(function(entry) { return entry.id === propertiesPanel.currentTab })
-                const tool = propertiesPanel.toolTitles[propertiesPanel.currentTool]
+                const tool = propertiesPanel.title
                 return !tab ? "" : tab.label === tool ? tab.label : tab.label + "  /  " + tool
             }
         }
@@ -254,6 +263,7 @@ ApplicationWindow {
             vtkViewport: workspaceArea.vtkViewport
             chosen: mainWindow.chosenItem
             stlBounds: mainWindow.stlBounds
+            meshInfo: mainWindow.meshInfo
             onCreatePatchRequested: workspaceArea.createPatch()
             onStlEditRequested: function(kind, id) {
                 if (mainWindow.stlTools.indexOf(kind) >= 0)
@@ -373,7 +383,22 @@ ApplicationWindow {
 
     OverwriteDialog {
         id: overwriteDialog
-        onAccepted: MeshWorkflow.confirmOverwrite()
+        // Meshing's dictionaries, or the solver's case
+        property bool forSimulation: false
+        onAccepted: forSimulation ? Simulation.confirmOverwrite() : MeshWorkflow.confirmOverwrite()
+    }
+    Connections {
+        target: Simulation
+        function onOverwriteConfirmationRequired(file, change) {
+            overwriteDialog.forSimulation = true
+            overwriteDialog.file = file
+            overwriteDialog.change = change
+            overwriteDialog.open()
+        }
+        function onErrorOccurred(message) {
+            errorDialog.text = message
+            errorDialog.open()
+        }
     }
 
     Connections {
@@ -529,6 +554,7 @@ ApplicationWindow {
             errorDialog.open();
         }
         function onOverwriteConfirmationRequired(file, change) {
+            overwriteDialog.forSimulation = false
             overwriteDialog.file = file;
             overwriteDialog.change = change;
             overwriteDialog.open();

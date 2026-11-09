@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QJsonArray>
 #include <QFileInfo>
 #include <QRegularExpression>
 
@@ -272,6 +273,15 @@ QStringList FeatureEdgesOperation::copiedPaths(const ProjectManager &project) co
 }
 
 // ── The run ──
+
+QString WriteCaseOperation::label() const { return tr("Write the case"); }
+
+QStringList WriteCaseOperation::copiedPaths(const ProjectManager &project) const {
+  QStringList paths;
+  for (const QJsonValue &file : m_params.value(QStringLiteral("files")).toArray())
+    paths << caseRelative(project, file.toString());
+  return paths;
+}
 
 QString SolveOperation::label() const { return tr("Run the solver"); }
 

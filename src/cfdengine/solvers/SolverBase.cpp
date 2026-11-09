@@ -6,6 +6,7 @@
 #include "ForkAdapter.h"
 #include "ICaseLayout.h"
 #include "InitializationWriter.h"
+#include "NumericsOverrides.h"
 #include "catalog/Catalog.h"
 
 #include <QJsonArray>
@@ -57,7 +58,8 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
     for (const auto &[name, solver] : m_adapter.regionSolvers(regions))
       control.sub(QStringLiteral("regionSolvers")).set(name, solver);
   }
-  control.set(QStringLiteral("startFrom"), QStringLiteral("startTime"))
+  // startTime, or latestTime to continue a run from its last write
+  control.set(QStringLiteral("startFrom"), effective.caseValue(QStringLiteral("time/startFrom"), QStringLiteral("startTime")).toString())
       .set(QStringLiteral("startTime"), 0)
       .set(QStringLiteral("stopAt"), QStringLiteral("endTime"))
       .set(QStringLiteral("endTime"), timeValue(QStringLiteral("endTime"), isSteady ? 2000 : 1))
@@ -124,9 +126,12 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
 QList<Issue> SolverBase::writeAddons(const EffectiveRegion &region, const ICaseLayout &layout, DictBuilder &builder) const {
   QList<Issue> issues;
   for (const EffectiveAddon &addon : region.addons) {
-    DictTemplate::Vars vars{{QStringLiteral("item"), addon.item}};
+    // A parameter may default to the region's material, such as its density
+    DictTemplate::Vars vars{{QStringLiteral("item"), addon.item},
+                            {QStringLiteral("materialRho"),
+                             DictTemplate::foamValue(region.material.value(QStringLiteral("rho")).toDouble(1))}};
     for (auto it = addon.params.begin(); it != addon.params.end(); ++it)
-      vars.insert(it.key(), DictTemplate::foamValue(it.value()));
+      vars.insert(it.key(), DictTemplate::fill(DictTemplate::foamValue(it.value()), vars));
     for (const QJsonValue &contributionValue : m_catalog.addon(addon.addon).value(QStringLiteral("contributes")).toArray()) {
       const QJsonObject contribution = contributionValue.toObject();
       const QString target = contribution.value(QStringLiteral("target")).toString();
@@ -161,8 +166,14 @@ QList<Issue> SolverBase::write(const EffectiveCase &effective, DictBuilder &buil
     issues += InitializationWriter::writeSetFields(region, *layout, m_adapter, builder);
   }
   issues += InitializationWriter::writeTopoSet(effective, *layout, m_adapter, builder);
+  // The user's numerics: before the algorithm, whose PIMPLE copies each solver to its
+  // Final, and again after, over what the algorithm sets itself
+  for (const EffectiveRegion &region : effective.regions)
+    NumericsOverrides::apply(region, *layout, builder);
   for (const EffectiveRegion &region : effective.regions)
     issues += generateAlgorithm(effective, ModuleContext{effective, region, *layout, m_adapter, builder, steady()});
+  for (const EffectiveRegion &region : effective.regions)
+    NumericsOverrides::apply(region, *layout, builder);
   return issues;
 }
 
@@ -178,6 +189,16 @@ QList<Issue> SolverBase::generate(const EffectiveCase &effective, DictBuilder &b
 
 QList<Issue> SolverBase::preview(const EffectiveCase &effective, DictBuilder &builder) const {
   return validate(effective) + write(effective, builder);
+}
+
+QString SolverBase::meshPatchType(const QString &role) {
+  if (role == QLatin1String("wall"))
+    return QStringLiteral("wall");
+  if (role == QLatin1String("inlet") || role == QLatin1String("outlet") || role == QLatin1String("opening"))
+    return QStringLiteral("patch");
+  static const QStringList kConstraints = {QStringLiteral("empty"), QStringLiteral("symmetry"), QStringLiteral("symmetryPlane"),
+                                           QStringLiteral("wedge")};
+  return kConstraints.contains(role) ? role : QString();
 }
 
 StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Command> &meshCommands) const {
@@ -205,6 +226,29 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
       inputs << layout->pathFor(input.toString(), region);
     steps.add({stepId, step.value(QStringLiteral("stage")).toString(), command, inputs + extraInputs, {}});
   };
+
+  // Each patch's type in the mesh as its role needs it: wall functions need a wall, and
+  // an empty or symmetry condition a patch of that type. Meshing names patches without
+  // knowing their roles, so this runs before each run; a cyclic needs its neighbour
+  // and is left as the mesh has it. Single-region cases: a multi-region case's
+  // patches come from splitMeshRegions.
+  if (!layout->multiRegion()) {
+    for (const EffectiveRegion &region : effective.regions) {
+      for (const EffectivePatch &patch : region.patches) {
+        const QString type = meshPatchType(patch.role);
+        if (type.isEmpty())
+          continue;
+        steps.add({QStringLiteral("patchType:") + patch.name, QStringLiteral("patches"),
+                   Command{QStringLiteral("foamDictionary"),
+                           {CaseFile::boundary(), QStringLiteral("-entry"),
+                            QStringLiteral("entry0/%1/type").arg(patch.name), QStringLiteral("-set"), type},
+                           {},
+                           false},
+                   {},
+                   {}});
+      }
+    }
+  }
 
   if (InitializationWriter::needsTopoSet(effective))
     catalogStep(QStringLiteral("topoSet"), QStringLiteral("topoSet"), {}, {});

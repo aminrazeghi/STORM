@@ -102,6 +102,11 @@ struct EffectiveRegion {
   QVector<EffectiveField> fields;
   QVector<EffectivePatch> patches;
   QVector<InitializationItem> initialization;
+  // Overrides of generated dictionary entries: "<file>/<dict path>/<key>" → value,
+  // null to remove it (regions/<r>/numerics/...; see NumericsOverrides)
+  QMap<QString, QJsonValue> numerics;
+  // Operating conditions as set: pRefCell, pRefPoint, pRefValue (regions/<r>/operating/...)
+  QMap<QString, QJsonValue> operating;
 
   const EffectiveField *field(const QString &name) const;
   bool hasField(const QString &name) const { return field(name) != nullptr; }

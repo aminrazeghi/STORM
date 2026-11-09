@@ -15,7 +15,7 @@ class DictBuilder;
 struct PipelineStep {
   // Unique in the pipeline: "setFields", "setFields:heater", "solve"
   QString id;
-  // mesh, zones, regions, init, decompose, solve, or post
+  // mesh, patches, zones, regions, init, decompose, solve, or post
   QString stage;
   Command command;
   // Case files the step reads, as written (after the layout)
@@ -36,7 +36,7 @@ enum class StepState {
 /**
  * StepPipeline — the steps that take a case from its mesh to its results, from the
  * blueprint, modules, addons, and initialization: in the order of their stages
- * (mesh < zones < regions < init < decompose < solve < post), each stage's in the order
+ * (mesh < patches < zones < regions < init < decompose < solve < post), each stage's in the order
  * added. A step's state comes from the hash of its inputs when it last completed, as
  * the project records them: a changed input makes it, and everything after it, stale.
  * The mesh stage is listed for its state only: MeshWorkflow runs meshing.

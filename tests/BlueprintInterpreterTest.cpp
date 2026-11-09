@@ -185,16 +185,23 @@ TEST_F(BlueprintInterpreterTest, AVelocityInletPresetSetsEveryFieldTheRegionHas)
   CaseSetup setup = pitzDaily("kOmegaSST");
   setRole(setup, "fluid", "inlet", "wall");
   ASSERT_FALSE(hasErrors(interpreter.applyPreset(simple, setup, "fluid", "inlet", "velocityInlet",
-                                                 QJsonObject{{"velocity", QJsonArray{2, 0, 0}}})));
+                                                 QJsonObject{{"mode", "velocity"}, {"velocity", QJsonArray{2, 0, 0}}})));
   const EffectivePatch inlet = interpreter.interpret(simple, setup).regions.first().patches.first();
   EXPECT_EQ(inlet.role, QStringLiteral("inlet"));
   EXPECT_EQ(inlet.bcs.value("U").type, QStringLiteral("fixedValue"));
   EXPECT_EQ(inlet.bcs.value("U").params.value("value").toArray(), (QJsonArray{2, 0, 0}));
   EXPECT_EQ(inlet.bcs.value("p").type, QStringLiteral("zeroGradient"));
-  EXPECT_EQ(inlet.bcs.value("k").type, QStringLiteral("fixedValue"));
-  EXPECT_EQ(inlet.bcs.value("omega").type, QStringLiteral("fixedValue"));
+  // The others take the inlet's defaults
+  EXPECT_EQ(inlet.bcs.value("k").type, QStringLiteral("turbulentIntensityKineticEnergyInlet"));
+  EXPECT_EQ(inlet.bcs.value("omega").type, QStringLiteral("turbulentMixingLengthFrequencyInlet"));
   EXPECT_EQ(inlet.bcs.value("nut").type, QStringLiteral("calculated"));
   EXPECT_EQ(setup.values.value("regions/fluid/patches/inlet/preset/kind").toString(), QStringLiteral("velocityInlet"));
+
+  // A velocity inlet is given by its normal speed unless said otherwise
+  CaseSetup normal = pitzDaily("kOmegaSST");
+  ASSERT_FALSE(hasErrors(interpreter.applyPreset(simple, normal, "fluid", "inlet", "velocityInlet", {})));
+  EXPECT_EQ(interpreter.interpret(simple, normal).regions.first().patches.first().bcs.value("U").type,
+            QStringLiteral("surfaceNormalFixedValue"));
 
   // On laminar flow there are only U and p to set
   CaseSetup laminar = pitzDaily("laminar");
@@ -203,9 +210,9 @@ TEST_F(BlueprintInterpreterTest, AVelocityInletPresetSetsEveryFieldTheRegionHas)
   const EffectivePatch laminarInlet = interpreter.interpret(simple, laminar).regions.first().patches.first();
   EXPECT_EQ(laminarInlet.bcs.keys(), (QStringList{"U", "p"}));
   EXPECT_EQ(laminarInlet.bcs.value("U").type, QStringLiteral("surfaceNormalFixedValue"));
-  EXPECT_EQ(laminarInlet.bcs.value("U").params.value("refValue").toDouble(), -3);
+  EXPECT_EQ(laminarInlet.bcs.value("U").params.value("speed").toDouble(), 3);
   // Fields it gains later take the role's default
   laminar.values.set("regions/fluid/modules/turbulence/model", "kEpsilon");
   EXPECT_EQ(interpreter.interpret(simple, laminar).regions.first().patches.first().bcs.value("epsilon").type,
-            QStringLiteral("fixedValue"));
+            QStringLiteral("turbulentMixingLengthDissipationRateInlet"));
 }

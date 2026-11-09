@@ -3,6 +3,7 @@
 #include "cfdengine/CaseModel.h"
 #include "cfdengine/solvers/SolverRegistry.h"
 
+#include <QJsonArray>
 #include <gtest/gtest.h>
 
 using namespace cases;
@@ -16,11 +17,31 @@ TEST(CaseSetupTest, TheSetupIsSavedWithTheProjectDormantValuesIncluded) {
   model.setup.pipeline.insert("setFields", "abc");
   QJsonObject obj;
   model.writeTo(obj);
-  EXPECT_EQ(obj["physics"].toObject()["format"].toInt(), 2);
+  EXPECT_EQ(obj["physics"].toObject()["format"].toInt(), 3);
   const CaseModel loaded = CaseModel::fromJson(obj);
   EXPECT_TRUE(loaded.setup == model.setup);
   EXPECT_EQ(loaded.setup.values.value("regions/fluid/modules/warp/factor").toInt(), 9);
   EXPECT_EQ(loaded.setup.tree.regions.first().items("initialization"), QStringList{"damFill"});
+
+  // A format-2 inlet keeps fixedValue, the inlet's default then, for every field it left
+  // at its default; one it set stays
+  QJsonObject format2 = model.setup.toJson();
+  format2["format"] = 2;
+  QJsonObject values = format2["values"].toObject();
+  values["regions/fluid/patches/inlet/role"] = "inlet";
+  values["regions/fluid/patches/inlet/k/type"] = "zeroGradient";
+  format2["values"] = values;
+  QJsonObject tree = format2["tree"].toObject();
+  QJsonArray regions = tree["regions"].toArray();
+  QJsonObject fluid = regions.first().toObject();
+  fluid["patches"] = QJsonArray{"inlet"};
+  regions[0] = fluid;
+  tree["regions"] = regions;
+  format2["tree"] = tree;
+  const CaseSetup pinned = CaseSetup::fromJson(format2);
+  EXPECT_EQ(pinned.values.value("regions/fluid/patches/inlet/U/type").toString(), QStringLiteral("fixedValue"));
+  EXPECT_EQ(pinned.values.value("regions/fluid/patches/inlet/omega/type").toString(), QStringLiteral("fixedValue"));
+  EXPECT_EQ(pinned.values.value("regions/fluid/patches/inlet/k/type").toString(), QStringLiteral("zeroGradient"));
 
   // A project from before physics has the one fluid region
   const CaseModel old = CaseModel::fromJson(QJsonObject{{"solver", "simpleFoam"}});

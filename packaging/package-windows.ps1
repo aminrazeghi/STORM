@@ -28,7 +28,10 @@ $Stage = Join-Path $Work 'Ryujin'
 # OpenFOAM programs the app runs; all of OpenFOAM's DLLs come along (solvers load function
 # objects, models and boundary conditions at run time).
 $OpenFoamPrograms = 'blockMesh', 'checkMesh', 'snappyHexMesh', 'surfaceFeatureExtract', 'surfaceCheck', 'surfaceTransformPoints', 'surfacePatch', 'surfaceClean', 'surfaceSubset', 'simpleFoam',
-                    'foamDictionary', 'fluentMeshToFoam', 'decomposePar', 'reconstructPar', 'reconstructParMesh'
+                    'foamDictionary', 'fluentMeshToFoam', 'decomposePar', 'reconstructPar', 'reconstructParMesh',
+                    'pimpleFoam', 'pisoFoam', 'icoFoam', 'interFoam', 'setFields', 'potentialFoam', 'topoSet'
+# The function objects runs load by name: their libraries must be in the installer
+$FunctionObjectLibraries = 'fieldFunctionObjects', 'sampling', 'forces', 'solverFunctionObjects'
 
 function Log($message) { Write-Host "==> $message" -ForegroundColor Cyan }
 function Info($message) { Write-Host "    $message" }
@@ -127,6 +130,11 @@ foreach ($program in $OpenFoamPrograms) {
     Copy-Item $file $OfBin
 }
 Copy-Item "$($OpenFoamBin.FullName)\*.dll" $OfBin
+foreach ($library in $FunctionObjectLibraries) {
+    if (-not (Test-Path (Join-Path $OfBin "lib$library.dll")) -and -not (Test-Path (Join-Path $OfBin "$library.dll"))) {
+        throw "OpenFOAM library missing from the installer: $library"
+    }
+}
 
 Log "Copying MS-MPI from $MsMpiDir"
 Copy-Item "$MsMpiDir\msmpi64.dll" "$OfBin\msmpi.dll"

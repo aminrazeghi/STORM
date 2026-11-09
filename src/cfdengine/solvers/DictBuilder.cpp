@@ -1,5 +1,7 @@
 #include "DictBuilder.h"
 
+#include <algorithm>
+
 DictNode &DictNode::set(const QString &key, const QString &value) {
   if (Entry *entry = find(key)) {
     entry->value = value;
@@ -22,6 +24,12 @@ DictNode &DictNode::setDefault(const QString &key, const QString &value) {
 }
 
 DictNode &DictNode::setDefault(const QString &key, double value) { return setDefault(key, foamNumber(value)); }
+
+DictNode &DictNode::remove(const QString &key) {
+  m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(), [&key](const Entry &entry) { return entry.key == key; }),
+                  m_entries.end());
+  return *this;
+}
 
 DictNode &DictNode::setList(const QString &key, const QStringList &lines) {
   Entry *entry = find(key);
@@ -59,6 +67,11 @@ DictNode &DictNode::sub(const QString &key) {
     entry->dict = std::make_unique<DictNode>();
   }
   return *entry->dict;
+}
+
+DictNode *DictNode::child(const QString &key) {
+  Entry *entry = find(key);
+  return entry ? entry->dict.get() : nullptr;
 }
 
 const DictNode *DictNode::child(const QString &key) const {
@@ -106,6 +119,11 @@ DictFile &DictBuilder::file(const QString &path, const QString &foamClass, const
     it = m_files.emplace(path, std::move(file)).first;
   }
   return it->second;
+}
+
+DictFile *DictBuilder::find(const QString &path) {
+  const auto it = m_files.find(path);
+  return it == m_files.end() ? nullptr : &it->second;
 }
 
 const DictFile *DictBuilder::find(const QString &path) const {

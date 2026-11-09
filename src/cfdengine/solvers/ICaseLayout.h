@@ -35,6 +35,8 @@ QString controlDict();
 QString fvSchemes();
 QString fvSolution();
 QString decomposeParDict();
+// The mesh's patches, which a run sets the types of (StepPipeline's patches stage)
+QString boundary();
 QString setFieldsDict();
 QString topoSetDict();
 QString g();

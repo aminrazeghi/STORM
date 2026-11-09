@@ -40,6 +40,17 @@ inline CaseSetup pitzDaily(const QString &turbulence = QStringLiteral("kEpsilon"
   setRole(setup, region.name, QStringLiteral("upperWall"), QStringLiteral("wall"));
   setRole(setup, region.name, QStringLiteral("lowerWall"), QStringLiteral("wall"));
   setRole(setup, region.name, QStringLiteral("frontAndBack"), QStringLiteral("empty"));
+  // The tutorial's inlet fixes U and the model's fields, which are not the inlet's defaults
+  QStringList fixed{QStringLiteral("U")};
+  if (turbulence != QLatin1String("laminar"))
+    fixed << QStringLiteral("k");
+  if (turbulence.contains(QLatin1String("Epsilon")))
+    fixed << QStringLiteral("epsilon");
+  if (turbulence.contains(QLatin1String("Omega")))
+    fixed << QStringLiteral("omega");
+  for (const QString &field : fixed)
+    setup.values.set(ScopePath::patch(region.name, QStringLiteral("inlet")) + QLatin1Char('/') + field + QStringLiteral("/type"),
+                     QStringLiteral("fixedValue"));
   setup.materials.append({QStringLiteral("Fluid"), QStringLiteral("incompressibleFluid"),
                           QJsonObject{{QStringLiteral("nu"), 1e-05}, {QStringLiteral("rho"), 1}}});
   setup.values.set(ScopePath::region(region.name) + QStringLiteral("/material"), QStringLiteral("Fluid"));

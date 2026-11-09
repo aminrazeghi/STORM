@@ -34,6 +34,7 @@ MAKE_TAR=1
 # meshers, improveMeshQuality, and the surface tools of its feature edges (surfaceFeatureEdges,
 # checkSurfaceMesh, FMSToVTK)
 OPENFOAM_PROGRAMS=(blockMesh checkMesh snappyHexMesh surfaceFeatureExtract surfaceCheck surfaceTransformPoints surfacePatch surfaceClean surfaceSubset simpleFoam foamDictionary fluentMeshToFoam
+                   pimpleFoam pisoFoam icoFoam interFoam setFields potentialFoam topoSet
                    decomposePar reconstructPar reconstructParMesh cartesianMesh tetMesh pMesh improveMeshQuality
                    surfaceFeatureEdges checkSurfaceMesh FMSToVTK)
 # Open MPI programs: mpirun starts prterun, which launches the processes on this machine.
@@ -268,6 +269,11 @@ done
 # Both Pstream variants come along: dummy (serial) and sys-openmpi, which the bundled Open MPI serves.
 cp -a "$OPENFOAM_DIR/$OF_PLATFORM/lib" "$OF_DEST/$OF_PLATFORM/"
 OF_LIB="$OF_DEST/$OF_PLATFORM/lib"
+# The function objects runs load by name (probes, slices, forces, pressure in Pa, passive
+# scalars): their libraries must be in the bundle
+for lib in fieldFunctionObjects sampling forces solverFunctionObjects; do
+    [ -f "$OF_LIB/lib$lib.so" ] || die "OpenFOAM library missing from the bundle: lib$lib.so"
+done
 [ -f "$OF_LIB/sys-openmpi/libPstream.so" ] || die "$OPENFOAM_DIR has no sys-openmpi Pstream (OpenFOAM built without Open MPI?)"
 for d in "$OF_LIB"/*/; do
     case "$(basename "$d")" in dummy|sys-openmpi) ;; *) info "dropping MPI variant $(basename "$d")"; rm -rf "$d" ;; esac

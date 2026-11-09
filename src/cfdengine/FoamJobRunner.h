@@ -53,6 +53,10 @@ public:
   Q_INVOKABLE bool run(const QString &program, const QStringList &arguments = {},
                        const QString &workingDirectory = {}, int processors = 1);
 
+  /** The installation jobs run in, its environment captured if it was not yet (which
+   *  blocks briefly); nullptr if it cannot be used. */
+  const FoamEnvironment *environment();
+
   /** Ask the running job to stop; it is killed if it has not after a few seconds. */
   Q_INVOKABLE void cancel();
 

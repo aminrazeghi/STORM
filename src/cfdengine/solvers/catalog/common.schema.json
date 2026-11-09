@@ -16,7 +16,7 @@
       "additionalProperties": false,
       "properties": {
         "key": { "type": "string" },
-        "type": { "enum": ["number", "integer", "string", "word", "bool", "enum", "vector", "fieldValue", "function1", "material", "selector", "words"] },
+        "type": { "enum": ["number", "integer", "string", "word", "bool", "enum", "vector", "fieldValue", "function1", "material", "selector", "words", "points", "patches"] },
         "label": { "type": "string" },
         "description": { "type": "string" },
         "default": {},

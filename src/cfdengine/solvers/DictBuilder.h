@@ -38,12 +38,15 @@ public:
   DictNode &setDefault(const QString &key, double value);
   // The sub-dictionary of this name, created if missing
   DictNode &sub(const QString &key);
+  // Removes the entry of this key, if any
+  DictNode &remove(const QString &key);
   // A list of lines, replacing any entry of this key
   DictNode &setList(const QString &key, const QStringList &lines);
   // Appends a dictionary item to the list of this key, created if missing
   DictNode &listItem(const QString &key, const QString &keyword);
 
   const DictNode *child(const QString &key) const;
+  DictNode *child(const QString &key);
   // The value of a plain entry, or empty
   QString value(const QString &key) const;
   bool contains(const QString &key) const;
@@ -85,6 +88,7 @@ public:
   DictFile &file(const QString &path, const QString &foamClass = QStringLiteral("dictionary"),
                  const QString &location = {});
   const DictFile *find(const QString &path) const;
+  DictFile *find(const QString &path);
   bool contains(const QString &path) const { return find(path) != nullptr; }
   QStringList paths() const;
   void clear() { m_files.clear(); }

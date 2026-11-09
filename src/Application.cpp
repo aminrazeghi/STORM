@@ -18,6 +18,8 @@
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/MeshWorkflow.h"
 #include "cfdengine/PhysicsSetup.h"
+#include "cfdengine/SimulationRunner.h"
+#include "cfdengine/ResultsView.h"
 #include "cfdengine/history/History.h"
 
 Application::Application(int argc, char *argv[])
@@ -138,6 +140,37 @@ void Application::registerQmlTypes() {
       [](QQmlEngine *engine, QJSEngine *) -> QObject * {
         auto *workflow = engine->singletonInstance<MeshWorkflow *>("MeshWorkflow", "MeshWorkflow");
         return workflow->history();
+      });
+
+  // The saved times, and ParaView
+  qmlRegisterSingletonType<ResultsView>(
+      "Results", 1, 0, "Results",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        auto *results = new ResultsView(&ProjectManager::instance(), engine);
+        auto *config = engine->singletonInstance<ConfigManager *>("AppConfig", "ConfigManager");
+        results->setParaviewPath(config->paraviewPath());
+        QObject::connect(config, &ConfigManager::paraviewPathChanged, results,
+                         [results, config] { results->setParaviewPath(config->paraviewPath()); });
+        auto *simulation = engine->singletonInstance<SimulationRunner *>("Simulation", "Simulation");
+        QObject::connect(simulation, &SimulationRunner::resultsChanged, results, &ResultsView::refresh);
+        return results;
+      });
+
+  // Writing and running the solver's case
+  qmlRegisterSingletonType<SimulationRunner>(
+      "Simulation", 1, 0, "Simulation",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        auto *runner = engine->singletonInstance<FoamJobRunner *>("FoamJobRunner", "FoamJobRunner");
+        auto *workflow = engine->singletonInstance<MeshWorkflow *>("MeshWorkflow", "MeshWorkflow");
+        auto *simulation = new SimulationRunner(&ProjectManager::instance(), runner, workflow->history(), engine);
+        simulation->setAutoSync(true);
+        // Undo waits for a run, as it does for meshing
+        workflow->history()->setBlocker([workflow, simulation] {
+          if (workflow->isBusy())
+            return QObject::tr("Wait for the current step to finish.");
+          return simulation->isRunning() ? QObject::tr("Wait for the run to finish, or stop it.") : QString();
+        });
+        return simulation;
       });
 
   qmlRegisterSingletonType<PhysicsSetup>(

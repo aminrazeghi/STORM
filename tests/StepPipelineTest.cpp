@@ -8,17 +8,22 @@ using namespace cases;
 
 namespace {
 
+// Without the patch types every single-region case sets (PatchTypesFollowTheRoles)
 QStringList ids(const StepPipeline &pipeline) {
   QStringList list;
-  for (const PipelineStep &step : pipeline.steps())
-    list << step.id;
+  for (const PipelineStep &step : pipeline.steps()) {
+    if (step.stage != QLatin1String("patches"))
+      list << step.id;
+  }
   return list;
 }
 
 QStringList stages(const StepPipeline &pipeline) {
   QStringList list;
-  for (const PipelineStep &step : pipeline.steps())
-    list << step.stage;
+  for (const PipelineStep &step : pipeline.steps()) {
+    if (step.stage != QLatin1String("patches"))
+      list << step.stage;
+  }
   return list;
 }
 
@@ -105,4 +110,24 @@ TEST(StepPipelineTest, AChangedInputMakesItsStepAndLaterOnesStale) {
   const QMap<QString, StepState> later = inter->pipeline(inter->interpret(longer), {{"blockMesh", {}, {}, false}}).states(recorded);
   EXPECT_EQ(later.value("setFields"), StepState::Done);
   EXPECT_EQ(later.value("solve"), StepState::Stale);
+}
+
+// Meshing names patches without their roles: before a run each gets the type its role
+// needs, with foamDictionary, which both forks have
+TEST(StepPipelineTest, PatchTypesFollowTheRoles) {
+  SolverRegistry registry;
+  const auto adapter = esi();
+  const auto simple = registry.createSolver("simpleFoam", *adapter);
+  const StepPipeline steps = simple->pipeline(simple->interpret(pitzDaily("kEpsilon")), {{"blockMesh", {}, {}, false}});
+  QStringList patches;
+  for (const PipelineStep &step : steps.steps()) {
+    if (step.stage == QLatin1String("patches"))
+      patches << step.command.arguments.mid(2).join(' ');
+  }
+  EXPECT_EQ(patches, (QStringList{"entry0/inlet/type -set patch", "entry0/outlet/type -set patch", "entry0/upperWall/type -set wall",
+                                  "entry0/lowerWall/type -set wall", "entry0/frontAndBack/type -set empty"}));
+  // After the mesh, before the solver
+  EXPECT_EQ(steps.steps().first().stage, QStringLiteral("mesh"));
+  EXPECT_EQ(steps.steps()[1].command.program, QStringLiteral("foamDictionary"));
+  EXPECT_EQ(steps.steps().last().id, QStringLiteral("solve"));
 }

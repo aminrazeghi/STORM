@@ -12,10 +12,13 @@ find_package(VTK 9.3 REQUIRED COMPONENTS
     CommonColor
     CommonDataModel
     FiltersCore
+    FiltersFlowPaths
+    FiltersGeneral
     FiltersSources
     InteractionStyle
     InteractionWidgets
     RenderingContextOpenGL2
+    RenderingAnnotation
     RenderingCore
     RenderingFreeType
     RenderingGL2PSOpenGL2
@@ -184,6 +187,8 @@ qt_add_resources(appRyujin "solvers"
         src/cfdengine/solvers/catalog/fields.json
         src/cfdengine/solvers/catalog/fields.schema.json
         src/cfdengine/solvers/catalog/materials.json
+        src/cfdengine/solvers/catalog/numerics.json
+        src/cfdengine/solvers/catalog/numerics.schema.json
         src/cfdengine/solvers/catalog/materials.schema.json
         src/cfdengine/solvers/catalog/modules.json
         src/cfdengine/solvers/catalog/modules.schema.json

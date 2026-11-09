@@ -2,17 +2,17 @@
   "$schema": "./fields.schema.json",
   "fields": {
     "U": {
-      "name": "U", "label": "Velocity", "kind": "vector", "class": "volVectorField", "dimensions": "[0 1 -1 0 0 0 0]",
+      "group": "flow", "name": "U", "label": "Velocity", "kind": "vector", "class": "volVectorField", "dimensions": "[0 1 -1 0 0 0 0]",
       "unit": "m/s", "scope": "region", "internalDefault": [0, 0, 0], "roleDefaults": { "inlet": [10, 0, 0] },
       "bcByRole": {
-        "inlet": { "allowed": ["fixedValue", "flowRateInletVelocity", "surfaceNormalFixedValue", "pressureInletOutletVelocity"], "default": "fixedValue" },
+        "inlet": { "allowed": ["surfaceNormalFixedValue", "fixedValue", "flowRateInletVelocity", "massFlowRateInletVelocity", "pressureInletOutletVelocity"], "default": "surfaceNormalFixedValue" },
         "outlet": { "allowed": ["zeroGradient", "inletOutlet", "pressureInletOutletVelocity"], "default": "zeroGradient" },
         "opening": { "allowed": ["pressureInletOutletVelocity", "inletOutlet"], "default": "pressureInletOutletVelocity" },
         "wall": { "allowed": ["noSlip", "movingWallVelocity", "slip", "fixedValue"], "default": "noSlip" }
       }
     },
     "p_kinematic": {
-      "name": "p", "label": "Kinematic pressure", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 2 -2 0 0 0 0]",
+      "group": "flow", "name": "p", "label": "Kinematic pressure", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 2 -2 0 0 0 0]",
       "unit": "m²/s²", "kinematic": true, "scope": "region", "internalDefault": 0,
       "bcByRole": {
         "inlet": { "allowed": ["zeroGradient", "fixedValue", "totalPressure"], "default": "zeroGradient" },
@@ -22,7 +22,7 @@
       }
     },
     "p": {
-      "name": "p", "label": "Pressure", "kind": "scalar", "class": "volScalarField", "dimensions": "[1 -1 -2 0 0 0 0]",
+      "group": "flow", "name": "p", "label": "Pressure", "kind": "scalar", "class": "volScalarField", "dimensions": "[1 -1 -2 0 0 0 0]",
       "unit": "Pa", "scope": "region", "internalDefault": 100000,
       "bcByRole": {
         "inlet": { "allowed": ["zeroGradient", "fixedValue", "totalPressure", "calculated"], "default": "zeroGradient" },
@@ -33,7 +33,7 @@
       "_todo": "verify: buoyant solvers compute p from p_rgh (calculated everywhere)"
     },
     "p_rgh": {
-      "name": "p_rgh", "label": "Pressure less hydrostatic", "kind": "scalar", "class": "volScalarField", "dimensions": "[1 -1 -2 0 0 0 0]",
+      "group": "flow", "name": "p_rgh", "label": "Pressure less hydrostatic", "kind": "scalar", "class": "volScalarField", "dimensions": "[1 -1 -2 0 0 0 0]",
       "unit": "Pa", "scope": "region", "internalDefault": 0,
       "bcByRole": {
         "inlet": { "allowed": ["fixedFluxPressure", "prghTotalPressure"], "default": "fixedFluxPressure" },
@@ -43,7 +43,7 @@
       }
     },
     "T": {
-      "name": "T", "label": "Temperature", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 1 0 0 0]",
+      "group": "energy", "name": "T", "label": "Temperature", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 1 0 0 0]",
       "unit": "K", "scope": "region", "internalDefault": 300,
       "bcByRole": {
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
@@ -53,14 +53,14 @@
       }
     },
     "T_solid": {
-      "name": "T", "label": "Temperature", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 1 0 0 0]",
+      "group": "energy", "name": "T", "label": "Temperature", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 1 0 0 0]",
       "unit": "K", "scope": "region", "internalDefault": 300,
       "bcByRole": {
         "wall": { "allowed": ["zeroGradient", "fixedValue", "fixedGradient"], "default": "zeroGradient" }
       }
     },
     "alphat": {
-      "name": "alphat", "label": "Turbulent thermal diffusivity", "kind": "scalar", "class": "volScalarField",
+      "group": "energy", "name": "alphat", "derived": true, "label": "Turbulent thermal diffusivity", "kind": "scalar", "class": "volScalarField",
       "dimensions": "[1 -1 -1 0 0 0 0]", "unit": "kg/m/s", "scope": "region", "internalDefault": 0,
       "bcByRole": {
         "inlet": { "allowed": ["calculated"], "default": "calculated" },
@@ -70,37 +70,40 @@
       }
     },
     "k": {
-      "name": "k", "label": "Turbulent kinetic energy", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 2 -2 0 0 0 0]",
+      "group": "turbulence", "name": "k", "label": "Turbulent kinetic energy", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 2 -2 0 0 0 0]",
       "unit": "m²/s²", "scope": "region", "internalDefault": 0.375,
+      "bcDefaults": { "fixedValue": { "value": 0.01 }, "uniformFixedValue": { "uniformValue": 0.01 } },
       "bcByRole": {
-        "inlet": { "allowed": ["fixedValue", "turbulentIntensityKineticEnergyInlet"], "default": "fixedValue" },
+        "inlet": { "allowed": ["turbulentIntensityKineticEnergyInlet", "zeroGradient", "fixedValue", "uniformFixedValue"], "default": "turbulentIntensityKineticEnergyInlet" },
         "outlet": { "allowed": ["zeroGradient", "inletOutlet"], "default": "zeroGradient" },
         "opening": { "allowed": ["inletOutlet"], "default": "inletOutlet" },
         "wall": { "allowed": ["kqRWallFunction", "fixedValue"], "default": "kqRWallFunction" }
       }
     },
     "epsilon": {
-      "name": "epsilon", "label": "Dissipation rate", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 2 -3 0 0 0 0]",
+      "group": "turbulence", "name": "epsilon", "label": "Dissipation rate", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 2 -3 0 0 0 0]",
       "unit": "m²/s³", "scope": "region", "internalDefault": 14.855,
+      "bcDefaults": { "uniformFixedValue": { "uniformValue": 1 }, "turbulentInlet": { "referenceField": 1 } },
       "bcByRole": {
-        "inlet": { "allowed": ["fixedValue", "turbulentMixingLengthDissipationRateInlet"], "default": "fixedValue" },
+        "inlet": { "allowed": ["turbulentMixingLengthDissipationRateInlet", "turbulentInlet", "fixedValue", "uniformFixedValue"], "default": "turbulentMixingLengthDissipationRateInlet" },
         "outlet": { "allowed": ["zeroGradient", "inletOutlet"], "default": "zeroGradient" },
         "opening": { "allowed": ["inletOutlet"], "default": "inletOutlet" },
         "wall": { "allowed": ["epsilonWallFunction"], "default": "epsilonWallFunction" }
       }
     },
     "omega": {
-      "name": "omega", "label": "Specific dissipation rate", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 -1 0 0 0 0]",
+      "group": "turbulence", "name": "omega", "label": "Specific dissipation rate", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 -1 0 0 0 0]",
       "unit": "1/s", "scope": "region", "internalDefault": 440.15,
+      "bcDefaults": { "uniformFixedValue": { "uniformValue": 1 }, "turbulentInlet": { "referenceField": 1 } },
       "bcByRole": {
-        "inlet": { "allowed": ["fixedValue", "turbulentMixingLengthFrequencyInlet"], "default": "fixedValue" },
+        "inlet": { "allowed": ["turbulentMixingLengthFrequencyInlet", "turbulentInlet", "fixedValue", "uniformFixedValue"], "default": "turbulentMixingLengthFrequencyInlet" },
         "outlet": { "allowed": ["zeroGradient", "inletOutlet"], "default": "zeroGradient" },
         "opening": { "allowed": ["inletOutlet"], "default": "inletOutlet" },
         "wall": { "allowed": ["omegaWallFunction"], "default": "omegaWallFunction" }
       }
     },
     "nuTilda": {
-      "name": "nuTilda", "label": "Modified turbulent viscosity", "kind": "scalar", "class": "volScalarField",
+      "group": "turbulence", "name": "nuTilda", "label": "Modified turbulent viscosity", "kind": "scalar", "class": "volScalarField",
       "dimensions": "[0 2 -1 0 0 0 0]", "unit": "m²/s", "scope": "region", "internalDefault": 4.5e-05, "roleDefaults": { "wall": 0 },
       "bcByRole": {
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
@@ -110,7 +113,7 @@
       }
     },
     "nut": {
-      "name": "nut", "label": "Turbulent viscosity", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 2 -1 0 0 0 0]",
+      "group": "turbulence", "name": "nut", "derived": true, "label": "Turbulent viscosity", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 2 -1 0 0 0 0]",
       "unit": "m²/s", "scope": "region", "internalDefault": 0,
       "bcByRole": {
         "inlet": { "allowed": ["calculated"], "default": "calculated" },
@@ -126,7 +129,7 @@
       }
     },
     "alpha": {
-      "name": "alpha.${phase}", "label": "Phase fraction", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 0 0 0 0]",
+      "group": "phases", "name": "alpha.${phase}", "label": "Phase fraction", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 0 0 0 0]",
       "unit": "", "scope": "phase", "internalDefault": 0,
       "bcByRole": {
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
@@ -136,7 +139,7 @@
       }
     },
     "U_phase": {
-      "name": "U.${phase}", "label": "Phase velocity", "kind": "vector", "class": "volVectorField", "dimensions": "[0 1 -1 0 0 0 0]",
+      "group": "phases", "name": "U.${phase}", "label": "Phase velocity", "kind": "vector", "class": "volVectorField", "dimensions": "[0 1 -1 0 0 0 0]",
       "unit": "m/s", "scope": "phase", "internalDefault": [0, 0, 0],
       "bcByRole": {
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
@@ -147,7 +150,7 @@
       "_todo": "verify against multiphaseEuler tutorials"
     },
     "T_phase": {
-      "name": "T.${phase}", "label": "Phase temperature", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 1 0 0 0]",
+      "group": "phases", "name": "T.${phase}", "label": "Phase temperature", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 1 0 0 0]",
       "unit": "K", "scope": "phase", "internalDefault": 300,
       "bcByRole": {
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
@@ -158,7 +161,7 @@
       "_todo": "verify against multiphaseEuler tutorials"
     },
     "passiveScalar": {
-      "name": "${item}", "label": "Passive scalar", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 0 0 0 0]",
+      "group": "scalars", "name": "${item}", "label": "Passive scalar", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 0 0 0 0]",
       "unit": "", "scope": "region", "internalDefault": 0, "roleDefaults": { "inlet": 1 },
       "bcByRole": {
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },

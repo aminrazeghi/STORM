@@ -1,0 +1,88 @@
+{
+  "$schema": "./numerics.schema.json",
+  "schemes": {
+    "ddtSchemes": {
+      "label": "Time derivative",
+      "options": [
+        { "value": "steadyState", "label": "Steady", "time": "steady" },
+        { "value": "Euler", "label": "Euler (first order)", "time": "transient" },
+        { "value": "backward", "label": "Backward (second order)", "time": "transient" },
+        { "value": "CrankNicolson 0.9", "label": "Crank–Nicolson (0.9)", "time": "transient" }
+      ]
+    },
+    "gradSchemes": {
+      "label": "Gradient",
+      "options": [
+        { "value": "Gauss linear", "label": "Gauss linear" },
+        { "value": "leastSquares", "label": "Least squares" },
+        { "value": "cellLimited Gauss linear 1", "label": "Cell-limited Gauss linear" },
+        { "value": "cellMDLimited Gauss linear 1", "label": "Multi-directionally limited Gauss linear" }
+      ]
+    },
+    "divSchemes": {
+      "label": "Convection",
+      "convection": "^div\\((phi|rhoPhi|phirb|alphaPhi[^,]*),(.+)\\)$",
+      "options": [
+        { "value": "Gauss upwind", "label": "Upwind (first order, robust)" },
+        { "value": "Gauss linearUpwind grad(${field})", "label": "Linear upwind (second order)" },
+        { "value": "Gauss LUST grad(${field})", "label": "LUST (blended, for LES)" },
+        { "value": "Gauss limitedLinear 1", "label": "Limited linear (TVD)" },
+        { "value": "Gauss vanLeer", "label": "van Leer (TVD)" },
+        { "value": "Gauss linear", "label": "Linear (central, second order)" }
+      ],
+      "other": [
+        { "value": "Gauss linear", "label": "Gauss linear" }
+      ]
+    },
+    "laplacianSchemes": {
+      "label": "Laplacian",
+      "options": [
+        { "value": "Gauss linear corrected", "label": "Corrected (orthogonal meshes and most others)" },
+        { "value": "Gauss linear limited corrected 0.5", "label": "Limited corrected 0.5 (non-orthogonal meshes)" },
+        { "value": "Gauss linear limited corrected 0.33", "label": "Limited corrected 0.33 (very non-orthogonal)" },
+        { "value": "Gauss linear uncorrected", "label": "Uncorrected" }
+      ]
+    },
+    "interpolationSchemes": {
+      "label": "Interpolation",
+      "options": [ { "value": "linear", "label": "Linear" } ]
+    },
+    "snGradSchemes": {
+      "label": "Surface-normal gradient",
+      "options": [
+        { "value": "corrected", "label": "Corrected" },
+        { "value": "limited corrected 0.5", "label": "Limited corrected 0.5" },
+        { "value": "limited corrected 0.33", "label": "Limited corrected 0.33" },
+        { "value": "uncorrected", "label": "Uncorrected" }
+      ]
+    }
+  },
+  "linearSolvers": {
+    "symmetric": [
+      { "id": "GAMG", "label": "GAMG (multigrid)", "entries": { "solver": "GAMG", "smoother": "GaussSeidel" } },
+      { "id": "PCG", "label": "PCG with DIC", "entries": { "solver": "PCG", "preconditioner": "DIC" } }
+    ],
+    "asymmetric": [
+      { "id": "smoothSolver", "label": "Smooth solver, symmetric Gauss-Seidel", "entries": { "solver": "smoothSolver", "smoother": "symGaussSeidel" } },
+      { "id": "PBiCGStab", "label": "PBiCGStab with DILU", "entries": { "solver": "PBiCGStab", "preconditioner": "DILU" } },
+      { "id": "GAMG", "label": "GAMG (multigrid)", "entries": { "solver": "GAMG", "smoother": "GaussSeidel" } }
+    ],
+    "symmetricFields": "^\"?\\(?(p|p_rgh|pcorr|pcorr\\.\\*|Phi|p_rghFinal|pFinal|pcorrFinal)\\)?\"?$"
+  },
+  "algorithms": {
+    "SIMPLE": [
+      { "key": "consistent", "type": "bool", "label": "Consistent (SIMPLEC)", "default": true, "level": "basic" },
+      { "key": "nNonOrthogonalCorrectors", "type": "integer", "label": "Non-orthogonal correctors", "default": 0, "min": 0, "level": "basic" }
+    ],
+    "PISO": [
+      { "key": "nCorrectors", "type": "integer", "label": "Pressure correctors", "default": 2, "min": 1, "level": "basic" },
+      { "key": "nNonOrthogonalCorrectors", "type": "integer", "label": "Non-orthogonal correctors", "default": 0, "min": 0, "level": "basic" }
+    ],
+    "PIMPLE": [
+      { "key": "momentumPredictor", "type": "bool", "label": "Momentum predictor", "default": true, "level": "basic" },
+      { "key": "nOuterCorrectors", "type": "integer", "label": "Outer correctors", "default": 1, "min": 1, "level": "basic" },
+      { "key": "nCorrectors", "type": "integer", "label": "Pressure correctors", "default": 2, "min": 1, "level": "basic" },
+      { "key": "nNonOrthogonalCorrectors", "type": "integer", "label": "Non-orthogonal correctors", "default": 0, "min": 0, "level": "basic" }
+    ]
+  }
+}

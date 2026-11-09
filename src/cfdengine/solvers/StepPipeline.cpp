@@ -6,7 +6,7 @@
 #include <QCryptographicHash>
 
 const QStringList &StepPipeline::stages() {
-  static const QStringList kStages = {QStringLiteral("mesh"), QStringLiteral("zones"), QStringLiteral("regions"),
+  static const QStringList kStages = {QStringLiteral("mesh"), QStringLiteral("patches"), QStringLiteral("zones"), QStringLiteral("regions"),
                                       QStringLiteral("init"), QStringLiteral("decompose"), QStringLiteral("solve"),
                                       QStringLiteral("post")};
   return kStages;

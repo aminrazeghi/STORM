@@ -61,6 +61,70 @@
           } }
       ],
       "_todo": "verify: both forks' explicitPorositySource keywords"
+    },
+    "probes": {
+      "label": "Probes",
+      "appliesTo": {},
+      "multiplicity": "list",
+      "params": [
+        { "key": "fields", "type": "words", "label": "Fields", "default": ["p", "U"], "level": "basic" },
+        { "key": "points", "type": "points", "label": "Points", "unit": "m", "default": [[0, 0, 0]], "level": "basic" },
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        { "target": "controlDict", "path": "functions/${item}",
+          "entries": { "type": "probes", "libs": "(\"libsampling.so\")", "writeControl": "timeStep", "writeInterval": "${writeInterval}",
+                       "fields": "${fields}", "probeLocations": "${points}" } }
+      ],
+      "_comment": "etc/caseDicts/postProcessing/probes/probes.cfg (v2606) and etc/caseDicts/functions/probes/probes.cfg (12): both read probeLocations"
+    },
+    "slice": {
+      "label": "Slice",
+      "appliesTo": {},
+      "multiplicity": "list",
+      "params": [
+        { "key": "point", "type": "vector", "label": "Point on the plane", "unit": "m", "default": [0, 0, 0], "level": "basic" },
+        { "key": "normal", "type": "vector", "label": "Normal", "default": [0, 0, 1], "level": "basic" },
+        { "key": "fields", "type": "words", "label": "Fields", "default": ["p", "U"], "level": "basic" }
+      ],
+      "contributes": [
+        { "target": "controlDict", "path": "functions/${item}",
+          "entries": { "type": "surfaces", "libs": "(\"libsampling.so\")", "writeControl": "writeTime", "surfaceFormat": "vtk",
+                       "interpolationScheme": "cellPoint", "fields": "${fields}",
+                       "surfaces": [ { "_keyword": "${item}", "@cutPlane.point": "${point}", "@cutPlane.normal": "${normal}", "interpolate": "true" } ] } }
+      ],
+      "_comment": "v2606 visualization/surfaces.cfg: cuttingPlane with pointAndNormalDict; 12 surface/cutPlaneSurface.cfg: cutPlane with point and normal. Written each write time as VTK in postProcessing/<item>/"
+    },
+    "forces": {
+      "label": "Forces",
+      "appliesTo": { "tags": { "compressibility": "incompressible", "phases": "single-phase" } },
+      "multiplicity": "list",
+      "params": [
+        { "key": "patches", "type": "patches", "label": "Patches", "default": [], "level": "basic" },
+        { "key": "rhoInf", "type": "number", "label": "Density", "unit": "kg/m³", "default": "${materialRho}", "min": 0, "level": "basic" },
+        { "key": "CofR", "type": "vector", "label": "Centre of rotation", "unit": "m", "default": [0, 0, 0], "level": "advanced" }
+      ],
+      "contributes": [
+        { "target": "controlDict", "path": "functions/${item}",
+          "entries": { "type": "forces", "libs": "(\"libforces.so\")", "writeControl": "timeStep", "writeInterval": 1,
+                       "patches": "${patches}", "rho": "rhoInf", "rhoInf": "${rhoInf}", "CofR": "${CofR}" } }
+      ],
+      "_comment": "forces/forcesIncompressible(.cfg) of both forks: kinematic pressure, scaled by rhoInf"
+    },
+    "pressurePa": {
+      "label": "Pressure in Pa",
+      "appliesTo": { "tags": { "compressibility": "incompressible", "phases": "single-phase" } },
+      "multiplicity": "single",
+      "params": [
+        { "key": "rhoInf", "type": "number", "label": "Density", "unit": "kg/m³", "default": "${materialRho}", "min": 0, "level": "basic" },
+        { "key": "pRef", "type": "number", "label": "Reference pressure added", "unit": "Pa", "default": 0, "level": "advanced" }
+      ],
+      "contributes": [
+        { "target": "controlDict", "path": "functions/${item}",
+          "entries": { "type": "pressure", "libs": "(\"libfieldFunctionObjects.so\")", "executeControl": "writeTime", "writeControl": "writeTime",
+                       "@pressure.static": "${rhoInf}", "@pressure.pRef": "${pRef}" } }
+      ],
+      "_comment": "Writes static(p) = rhoInf p (+ pRef on ESI; 12 reads pRef only for total pressure)"
     }
   }
 }

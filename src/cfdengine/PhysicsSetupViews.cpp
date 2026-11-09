@@ -1,0 +1,621 @@
+// PhysicsSetup's views for the setup panels: a region as one structure, the numerics
+// as the solver generates them, materials, and the run controls. Each value comes with
+// the catalog's description of it (label, type, unit, choices) and its scope path, so
+// the panels draw a ParameterField from it and write back with setValue.
+
+#include "PhysicsSetup.h"
+
+#include "../ProjectManager.h"
+#include "FieldSymbols.h"
+#include "solvers/BlueprintInterpreter.h"
+#include "solvers/ICaseLayout.h"
+#include "solvers/NumericsOverrides.h"
+#include "solvers/catalog/Catalog.h"
+#include "solvers/scope/ScopePath.h"
+
+#include <QJsonArray>
+#include <QRegularExpression>
+
+#include <algorithm>
+#include <functional>
+
+namespace {
+
+const QString kInitialization = QStringLiteral("initialization");
+
+// A parameter of a catalog, with its value and where to write it
+QVariantMap parameter(const QJsonObject &spec, const QJsonValue &value, const QString &path) {
+  QVariantMap map = spec.toVariantMap();
+  map.insert(QStringLiteral("value"), value.isUndefined() ? spec.value(QStringLiteral("default")).toVariant() : value.toVariant());
+  map.insert(QStringLiteral("path"), path);
+  return map;
+}
+
+QVariantList parameters(const QJsonArray &specs, const QJsonObject &values, const QString &prefix) {
+  QVariantList list;
+  for (const QJsonValue &specValue : specs) {
+    const QJsonObject spec = specValue.toObject();
+    const QString key = spec.value(QStringLiteral("key")).toString();
+    list.append(parameter(spec, values.value(key), prefix + QLatin1Char('/') + key));
+  }
+  return list;
+}
+
+// A value as the panels show it: a JSON value, or the text of a generated entry
+QVariant entryValue(const QString &text) {
+  bool number = false;
+  const double value = text.toDouble(&number);
+  if (number)
+    return value;
+  if (text == QLatin1String("yes") || text == QLatin1String("true") || text == QLatin1String("on"))
+    return true;
+  if (text == QLatin1String("no") || text == QLatin1String("false") || text == QLatin1String("off"))
+    return false;
+  return text;
+}
+
+QVariantList options(const QJsonArray &array, const QString &field, bool steady) {
+  QVariantList list;
+  for (const QJsonValue &value : array) {
+    const QJsonObject option = value.toObject();
+    const QString time = option.value(QStringLiteral("time")).toString();
+    if (!time.isEmpty() && time != (steady ? QLatin1String("steady") : QLatin1String("transient")))
+      continue;
+    QString text = option.value(QStringLiteral("value")).toString();
+    text.replace(QStringLiteral("${field}"), field);
+    list.append(QVariantMap{{QStringLiteral("value"), text}, {QStringLiteral("label"), option.value(QStringLiteral("label"))}});
+  }
+  return list;
+}
+
+// A condition's name for people: its label in bcTypes.json, or its name split into words
+QString bcLabel(const Catalog &catalog, const QString &type) {
+  const QString label = catalog.bcType(type).value(QStringLiteral("label")).toString();
+  if (!label.isEmpty())
+    return label;
+  QString words = type.section(QStringLiteral("::"), -1);
+  words.replace(QRegularExpression(QStringLiteral("([a-z])([A-Z])")), QStringLiteral("\\1 \\2"));
+  if (!words.isEmpty())
+    words[0] = words[0].toUpper();
+  return words;
+}
+
+} // namespace
+
+bool PhysicsSetup::addonApplies(const QString &addonId, const EffectiveRegion &region) const {
+  const SolverDefinition *definition = m_registry.definition(solver());
+  const QJsonObject appliesTo = m_registry.catalog().addon(addonId).value(QStringLiteral("appliesTo")).toObject();
+  bool applies = !appliesTo.contains(QStringLiteral("modules"));
+  for (const QJsonValue &module : appliesTo.value(QStringLiteral("modules")).toArray())
+    applies = applies || region.hasModule(module.toString());
+  const QJsonObject tags = appliesTo.value(QStringLiteral("tags")).toObject();
+  for (auto it = tags.begin(); definition && it != tags.end(); ++it)
+    applies = applies && definition->tags.value(it.key()).contains(it.value().toString());
+  return applies;
+}
+
+QVariantMap PhysicsSetup::regionView(const QString &name) const {
+  const CaseSetup &setup = m_project->caseModel().setup;
+  const SolverDefinition *definition = m_registry.definition(solver());
+  if (setup.tree.regions.isEmpty() || !definition)
+    return {};
+  const QString regionName = name.isEmpty() ? setup.tree.regions.first().name : name;
+  const EffectiveCase found = effective();
+  const EffectiveRegion *region = found.region(regionName);
+  if (!region)
+    return {};
+  const Catalog &catalog = m_registry.catalog();
+  const QString regionPath = ScopePath::region(region->name);
+  const double materialRho = region->material.value(QStringLiteral("rho")).toDouble(1);
+
+  // Each module's options, enums narrowed to what the solver supports
+  QVariantList moduleOptions;
+  for (const QString &module : region->modules) {
+    for (const QJsonValue &optionValue : catalog.module(module).value(QStringLiteral("options")).toArray()) {
+      QJsonObject option = optionValue.toObject();
+      const QString key = option.value(QStringLiteral("key")).toString();
+      if (option.contains(QStringLiteral("filterBySolverTag"))) {
+        const QStringList allowed = allowedModels(*definition, module);
+        QJsonArray narrowed;
+        for (const QJsonValue &entry : option.value(QStringLiteral("enum")).toArray()) {
+          if (allowed.contains(entry.toObject().value(QStringLiteral("value")).toString()))
+            narrowed.append(entry);
+        }
+        option.insert(QStringLiteral("enum"), narrowed);
+      }
+      QVariantMap map = parameter(option, region->option(module, key), ScopePath::moduleOption(region->name, module, key));
+      map.insert(QStringLiteral("module"), module);
+      moduleOptions.append(map);
+    }
+  }
+
+  // The material, and what its kind has
+  QVariantList properties;
+  for (const QJsonValue &spec : catalog.materialKind(region->materialKind).value(QStringLiteral("properties")).toArray()) {
+    const QJsonObject property = spec.toObject();
+    const QString key = property.value(QStringLiteral("key")).toString();
+    properties.append(parameter(property, region->material.value(key), regionPath + QStringLiteral("/material/") + key));
+  }
+  const bool userMaterial = setup.material(region->materialName) != nullptr;
+
+  QVariantList fields;
+  for (const EffectiveField &field : region->fields) {
+    fields.append(QVariantMap{{QStringLiteral("name"), field.name},
+                              {QStringLiteral("symbol"), fieldSymbol(field.name)},
+                              {QStringLiteral("derived"), field.spec.value(QStringLiteral("derived")).toBool()},
+                              {QStringLiteral("id"), field.id},
+                              {QStringLiteral("label"), field.spec.value(QStringLiteral("label")).toString()},
+                              {QStringLiteral("unit"), field.spec.value(QStringLiteral("unit")).toString()},
+                              {QStringLiteral("kind"), field.kind()},
+                              {QStringLiteral("value"), field.internal.toVariant()},
+                              {QStringLiteral("path"), regionPath + QStringLiteral("/initialFields/") + field.name}});
+  }
+
+  QVariantList patches;
+  for (const EffectivePatch &patch : region->patches) {
+    const QString patchPath = ScopePath::patch(region->name, patch.name);
+    QVariantList conditions;
+    // In the order the region has its fields: U, p, then turbulence, ...
+    QStringList order;
+    for (const EffectiveField &field : region->fields)
+      order << field.name;
+    QStringList names = patch.bcs.keys();
+    std::sort(names.begin(), names.end(), [&](const QString &a, const QString &b) { return order.indexOf(a) < order.indexOf(b); });
+    for (const QString &name : std::as_const(names)) {
+      const EffectiveBc &bc = patch.bcs[name];
+      const QJsonObject bcType = catalog.bcType(bc.type);
+      const EffectiveField *field = region->field(name);
+      const auto it = patch.bcs.constFind(name);
+      // Each condition it may take, by its name in bcTypes.json
+      QVariantList choices;
+      for (const QString &type : (bc.allowed.isEmpty() ? QStringList{bc.type} : bc.allowed))
+        choices.append(QVariantMap{{QStringLiteral("value"), type}, {QStringLiteral("label"), bcLabel(catalog, type)}});
+      // A value of the field itself is in the field's unit: [m²/s²] for k
+      const QString unit = field ? field->spec.value(QStringLiteral("unit")).toString() : QString();
+      QVariantList params =
+          parameters(bcType.value(QStringLiteral("parameters")).toArray(), bc.params, patchPath + QLatin1Char('/') + it.key());
+      for (QVariant &param : params) {
+        QVariantMap map = param.toMap();
+        const QString type = map.value(QStringLiteral("type")).toString();
+        if ((type == QLatin1String("fieldValue") || type == QLatin1String("function1")) && !map.contains(QStringLiteral("unit")))
+          map.insert(QStringLiteral("unit"), unit);
+        param = map;
+      }
+      conditions.append(QVariantMap{
+          {QStringLiteral("field"), it.key()},
+          {QStringLiteral("symbol"), fieldSymbol(it.key())},
+          {QStringLiteral("derived"), field && field->spec.value(QStringLiteral("derived")).toBool()},
+          {QStringLiteral("group"), field ? field->spec.value(QStringLiteral("group")).toString(QStringLiteral("flow")) : QStringLiteral("flow")},
+          {QStringLiteral("label"), field ? field->spec.value(QStringLiteral("label")).toString() : QString()},
+          {QStringLiteral("typeLabel"), bcLabel(catalog, bc.type)},
+          {QStringLiteral("choices"), choices},
+          {QStringLiteral("unit"), unit},
+          {QStringLiteral("kind"), field ? field->kind() : QString()},
+          {QStringLiteral("type"), bc.type},
+          {QStringLiteral("typePath"), patchPath + QLatin1Char('/') + it.key() + QStringLiteral("/type")},
+          {QStringLiteral("allowed"), bc.allowed},
+          {QStringLiteral("editable"), bc.editable},
+          {QStringLiteral("params"), params}});
+    }
+    patches.append(QVariantMap{{QStringLiteral("name"), patch.name},
+                               {QStringLiteral("path"), patchPath},
+                               {QStringLiteral("role"), patch.role},
+                               {QStringLiteral("preset"), setup.values.value(patchPath + QStringLiteral("/preset/kind")).toString()},
+                               {QStringLiteral("conditions"), conditions}});
+  }
+
+  QVariantList presets;
+  const QStringList presetIds = catalog.presetIds();
+  for (const QString &id : presetIds) {
+    const QJsonObject preset = catalog.preset(id);
+    presets.append(QVariantMap{{QStringLiteral("id"), id},
+                               {QStringLiteral("label"), preset.value(QStringLiteral("label")).toString()},
+                               {QStringLiteral("role"), preset.value(QStringLiteral("role")).toString()},
+                               {QStringLiteral("inputs"), preset.value(QStringLiteral("inputs")).toArray().toVariantList()}});
+  }
+
+  // Collections such as phases, with their items' materials
+  QVariantList collections;
+  for (const EffectiveCollection &collection : region->collections) {
+    if (collection.name.startsWith(QLatin1String("addons.")) || collection.name == kInitialization)
+      continue;
+    QVariantList items;
+    for (const EffectiveItem &item : collection.items)
+      items.append(QVariantMap{{QStringLiteral("name"), item.name},
+                               {QStringLiteral("path"), ScopePath::item(region->name, collection.name, item.name)},
+                               {QStringLiteral("material"), item.materialName},
+                               {QStringLiteral("values"), item.values.toVariantMap()}});
+    QVariantList pairs;
+    for (auto it = collection.pairs.cbegin(); it != collection.pairs.cend(); ++it)
+      pairs.append(QVariantMap{{QStringLiteral("pair"), it.key()},
+                               {QStringLiteral("path"), regionPath + QStringLiteral("/pairs/") + collection.name + QLatin1Char('/') + it.key()},
+                               {QStringLiteral("values"), it.value().toVariantMap()}});
+    collections.append(QVariantMap{{QStringLiteral("name"), collection.name},
+                                   {QStringLiteral("path"), regionPath + QLatin1Char('/') + collection.name},
+                                   {QStringLiteral("items"), items},
+                                   {QStringLiteral("pairs"), pairs}});
+  }
+
+  // Addons: monitors, Pa output, passive scalars, MRF; each instance with its settings
+  QVariantMap addons;
+  for (const QString &id : catalog.addonIds()) {
+    const QJsonObject addon = catalog.addon(id);
+    QVariantList instances;
+    for (const EffectiveAddon &instance : region->addons) {
+      if (instance.addon != id)
+        continue;
+      QJsonObject values = instance.params;
+      // Shown resolved: a density left to the material is the material's
+      for (auto it = values.begin(); it != values.end(); ++it) {
+        if (it.value().toString() == QLatin1String("${materialRho}"))
+          it.value() = materialRho;
+      }
+      instances.append(QVariantMap{
+          {QStringLiteral("item"), instance.item},
+          {QStringLiteral("path"), ScopePath::item(region->name, QStringLiteral("addons.") + id, instance.item)},
+          {QStringLiteral("params"), parameters(addon.value(QStringLiteral("params")).toArray(), values,
+                                                ScopePath::item(region->name, QStringLiteral("addons.") + id, instance.item))}});
+    }
+    addons.insert(id, QVariantMap{{QStringLiteral("label"), addon.value(QStringLiteral("label")).toString()},
+                                  {QStringLiteral("multiplicity"), addon.value(QStringLiteral("multiplicity")).toString()},
+                                  {QStringLiteral("available"), addonApplies(id, *region)},
+                                  {QStringLiteral("collection"), regionPath + QStringLiteral("/addons.") + id},
+                                  {QStringLiteral("instances"), instances}});
+  }
+
+  QVariantList initialization;
+  for (const InitializationItem &item : region->initialization) {
+    QVariantMap values;
+    for (auto it = item.values.cbegin(); it != item.values.cend(); ++it)
+      values.insert(it.key(), it.value().toVariant());
+    initialization.append(QVariantMap{{QStringLiteral("name"), item.name},
+                                      {QStringLiteral("path"), ScopePath::item(region->name, kInitialization, item.name)},
+                                      {QStringLiteral("selector"), item.selector.toVariantMap()},
+                                      {QStringLiteral("values"), values}});
+  }
+  // Items the solver does not take stay listed, so they can be removed
+  QStringList initializationItems;
+  if (const RegionScope *scope = setup.tree.region(region->name))
+    initializationItems = scope->items(kInitialization);
+
+  const bool hasPressure = region->hasField(QStringLiteral("p")) || region->hasField(QStringLiteral("p_rgh"));
+  const QJsonValue point = region->operating.value(QStringLiteral("pRefPoint"));
+  const QVariantMap operating{
+      {QStringLiteral("needsReference"), hasPressure && !region->fixesPressure()},
+      {QStringLiteral("path"), regionPath + QStringLiteral("/operating")},
+      {QStringLiteral("pRefCell"), region->operating.value(QStringLiteral("pRefCell")).toInt(0)},
+      {QStringLiteral("pRefPoint"), point.isArray() ? point.toVariant() : QVariant()},
+      {QStringLiteral("pRefValue"), region->operating.value(QStringLiteral("pRefValue")).toDouble(0)}};
+
+  QVariantList issues;
+  for (const QVariant &issue : this->issues()) {
+    if (issue.toMap().value(QStringLiteral("target")).toString().startsWith(regionPath) ||
+        issue.toMap().value(QStringLiteral("target")).toString().isEmpty())
+      issues.append(issue);
+  }
+
+  return {{QStringLiteral("name"), region->name},
+          {QStringLiteral("type"), region->type},
+          {QStringLiteral("path"), regionPath},
+          {QStringLiteral("modules"), region->modules},
+          {QStringLiteral("options"), moduleOptions},
+          {QStringLiteral("materialKind"), region->materialKind},
+          {QStringLiteral("material"), QVariantMap{{QStringLiteral("name"), region->materialName},
+                                                   {QStringLiteral("path"), regionPath + QStringLiteral("/material")},
+                                                   {QStringLiteral("user"), userMaterial},
+                                                   {QStringLiteral("properties"), properties}}},
+          {QStringLiteral("fields"), fields},
+          {QStringLiteral("patches"), patches},
+          {QStringLiteral("roles"), BlueprintInterpreter::roles()},
+          {QStringLiteral("presets"), presets},
+          {QStringLiteral("collections"), collections},
+          {QStringLiteral("addons"), addons},
+          {QStringLiteral("initializationTool"), found.initializationTool},
+          {QStringLiteral("initializationFields"), definition->blueprint.initializationFields},
+          {QStringLiteral("initializationItems"), initializationItems},
+          {QStringLiteral("initialization"), initialization},
+          {QStringLiteral("operating"), operating},
+          {QStringLiteral("issues"), issues}};
+}
+
+QVariantMap PhysicsSetup::numerics(const QString &name) const {
+  const auto instance = createSolver();
+  const CaseSetup &setup = m_project->caseModel().setup;
+  if (!instance || setup.tree.regions.isEmpty())
+    return {};
+  const QString regionName = name.isEmpty() ? setup.tree.regions.first().name : name;
+  const EffectiveCase found = instance->interpret(setup);
+  if (!found.region(regionName))
+    return {};
+  DictBuilder builder;
+  instance->preview(found, builder);
+  const auto layout = ICaseLayout::create(found.layout);
+  const DictFile *schemesFile = builder.find(layout->pathFor(CaseFile::fvSchemes(), regionName));
+  const DictFile *solutionFile = builder.find(layout->pathFor(CaseFile::fvSolution(), regionName));
+  if (!schemesFile || !solutionFile)
+    return {};
+  const QJsonObject catalog = m_registry.catalog().numerics();
+  const QString prefix = ScopePath::region(regionName) + QStringLiteral("/numerics/");
+  const bool steady = !m_registry.definition(solver())->isTransient();
+  // An entry of a generated file, with its override path and whether it is overridden
+  const auto entry = [&](const QString &file, const QStringList &dictionaries, const QString &key, const QString &text) {
+    const QString path = prefix + NumericsOverrides::path(file, dictionaries, key);
+    return QVariantMap{{QStringLiteral("key"), key},
+                       {QStringLiteral("display"), fieldSymbol(key)},
+                       {QStringLiteral("value"), entryValue(text)},
+                       {QStringLiteral("text"), text},
+                       {QStringLiteral("path"), path},
+                       {QStringLiteral("overridden"), setup.values.contains(path)}};
+  };
+
+  // Discretization: each fvSchemes dictionary's entries and their choices
+  QVariantList schemes;
+  const QJsonObject kinds = catalog.value(QStringLiteral("schemes")).toObject();
+  for (const DictNode::Entry &section : schemesFile->root.entries()) {
+    if (!section.dict)
+      continue;
+    const QJsonObject kind = kinds.value(section.key).toObject();
+    const QRegularExpression convection(kind.value(QStringLiteral("convection")).toString());
+    QVariantList entries;
+    for (const DictNode::Entry &term : section.dict->entries()) {
+      if (term.dict || term.isList)
+        continue;
+      QVariantMap map = entry(QStringLiteral("fvSchemes"), {section.key}, term.key, term.value);
+      QVariantList choices;
+      if (term.key == QLatin1String("default") && section.key == QLatin1String("divSchemes")) {
+        choices = {QVariantMap{{QStringLiteral("value"), QStringLiteral("none")}, {QStringLiteral("label"), QStringLiteral("None")}}};
+      } else if (kind.contains(QStringLiteral("convection"))) {
+        const QRegularExpressionMatch match = convection.match(term.key);
+        const QString field = match.hasMatch() ? match.captured(match.lastCapturedIndex()) : QString();
+        choices = options(kind.value(match.hasMatch() ? QStringLiteral("options") : QStringLiteral("other")).toArray(), field, steady);
+        // Bounded in a steady case, as the tutorials have it
+        if (match.hasMatch() && steady) {
+          for (QVariant &choice : choices) {
+            QVariantMap option = choice.toMap();
+            option.insert(QStringLiteral("value"), QStringLiteral("bounded ") + option.value(QStringLiteral("value")).toString());
+            choice = option;
+          }
+        }
+        map.insert(QStringLiteral("convection"), match.hasMatch());
+      } else {
+        choices = options(kind.value(QStringLiteral("options")).toArray(), {}, steady);
+      }
+      map.insert(QStringLiteral("choices"), choices);
+      entries.append(map);
+    }
+    schemes.append(QVariantMap{{QStringLiteral("section"), section.key},
+                               {QStringLiteral("label"), kind.value(QStringLiteral("label")).toString(section.key)},
+                               {QStringLiteral("entries"), entries}});
+  }
+
+  // Solution: each linear solver, as a preset and its tolerances
+  const QJsonObject linear = catalog.value(QStringLiteral("linearSolvers")).toObject();
+  const QRegularExpression symmetricFields(linear.value(QStringLiteral("symmetricFields")).toString());
+  QVariantList solvers;
+  if (const DictNode *node = solutionFile->root.child(QStringLiteral("solvers"))) {
+    for (const DictNode::Entry &solverEntry : node->entries()) {
+      if (!solverEntry.dict)
+        continue;
+      const bool symmetric = symmetricFields.match(solverEntry.key).hasMatch();
+      const QJsonArray presets = linear.value(symmetric ? QStringLiteral("symmetric") : QStringLiteral("asymmetric")).toArray();
+      // The preset whose entries the solver has
+      QString presetId;
+      for (const QJsonValue &presetValue : presets) {
+        const QJsonObject presetEntries = presetValue.toObject().value(QStringLiteral("entries")).toObject();
+        bool matches = true;
+        for (auto it = presetEntries.begin(); it != presetEntries.end(); ++it)
+          matches = matches && solverEntry.dict->value(it.key()) == it.value().toString();
+        if (matches && presetId.isEmpty())
+          presetId = presetValue.toObject().value(QStringLiteral("id")).toString();
+      }
+      QVariantList values;
+      for (const DictNode::Entry &setting : solverEntry.dict->entries()) {
+        if (!setting.dict && !setting.isList)
+          values.append(entry(QStringLiteral("fvSolution"), {QStringLiteral("solvers"), solverEntry.key}, setting.key, setting.value));
+      }
+      solvers.append(QVariantMap{{QStringLiteral("key"), solverEntry.key},
+                                 {QStringLiteral("display"), fieldSymbol(solverEntry.key)},
+                                 {QStringLiteral("symmetric"), symmetric},
+                                 {QStringLiteral("preset"), presetId},
+                                 {QStringLiteral("presets"), presets.toVariantList()},
+                                 {QStringLiteral("entries"), values}});
+    }
+  }
+
+  // The algorithm's controls, its residuals, and the relaxation factors
+  const QString algorithm = m_adapter->algorithmDict(m_registry.definition(solver())->algorithm);
+  QVariantList controls;
+  QVariantList residuals;
+  const DictNode *block = solutionFile->root.child(algorithm);
+  for (const QJsonValue &specValue : catalog.value(QStringLiteral("algorithms")).toObject().value(algorithm).toArray()) {
+    const QJsonObject spec = specValue.toObject();
+    const QString key = spec.value(QStringLiteral("key")).toString();
+    const QString path = prefix + NumericsOverrides::path(QStringLiteral("fvSolution"), {algorithm}, key);
+    QVariantMap map = spec.toVariantMap();
+    const QString text = block ? block->value(key) : QString();
+    map.insert(QStringLiteral("value"), text.isEmpty() ? spec.value(QStringLiteral("default")).toVariant() : entryValue(text));
+    map.insert(QStringLiteral("path"), path);
+    map.insert(QStringLiteral("overridden"), setup.values.contains(path));
+    controls.append(map);
+  }
+  if (const DictNode *residualNode = block ? block->child(QStringLiteral("residualControl")) : nullptr) {
+    for (const DictNode::Entry &residual : residualNode->entries()) {
+      if (!residual.dict)
+        residuals.append(entry(QStringLiteral("fvSolution"), {algorithm, QStringLiteral("residualControl")}, residual.key, residual.value));
+    }
+  }
+  QVariantList relaxation;
+  if (const DictNode *factors = solutionFile->root.child(QStringLiteral("relaxationFactors"))) {
+    for (const QString &kind : {QStringLiteral("fields"), QStringLiteral("equations")}) {
+      if (const DictNode *node = factors->child(kind)) {
+        for (const DictNode::Entry &factor : node->entries()) {
+          if (factor.dict)
+            continue;
+          QVariantMap map = entry(QStringLiteral("fvSolution"), {QStringLiteral("relaxationFactors"), kind}, factor.key, factor.value);
+          map.insert(QStringLiteral("kind"), kind);
+          relaxation.append(map);
+        }
+      }
+    }
+  }
+
+  // Advanced: every entry of both files, as text
+  QVariantList advanced;
+  const std::function<void(const DictNode &, const QString &, const QStringList &)> gather =
+      [&](const DictNode &node, const QString &file, const QStringList &dictionaries) {
+        for (const DictNode::Entry &item : node.entries()) {
+          if (item.dict) {
+            gather(*item.dict, file, dictionaries + QStringList{item.key});
+          } else if (!item.isList) {
+            QVariantMap map = entry(file, dictionaries, item.key, item.value);
+            map.insert(QStringLiteral("file"), file);
+            map.insert(QStringLiteral("dictionary"), dictionaries.join(QLatin1Char('/')));
+            advanced.append(map);
+          }
+        }
+      };
+  gather(schemesFile->root, QStringLiteral("fvSchemes"), {});
+  gather(solutionFile->root, QStringLiteral("fvSolution"), {});
+
+  // Overrides that do not apply to this solver, kept dormant
+  QStringList dormant;
+  for (const QString &path : setup.values.paths(prefix.chopped(1))) {
+    bool shown = false;
+    for (const QVariant &item : std::as_const(advanced))
+      shown = shown || item.toMap().value(QStringLiteral("path")).toString() == path;
+    if (!shown && !setup.values.value(path).isNull())
+      dormant << path.mid(prefix.size());
+  }
+
+  return {{QStringLiteral("region"), regionName},
+          {QStringLiteral("steady"), steady},
+          {QStringLiteral("algorithm"), algorithm},
+          {QStringLiteral("controls"), controls},
+          {QStringLiteral("schemes"), schemes},
+          {QStringLiteral("solvers"), solvers},
+          {QStringLiteral("residuals"), residuals},
+          {QStringLiteral("relaxation"), relaxation},
+          {QStringLiteral("advanced"), advanced},
+          {QStringLiteral("dormant"), dormant}};
+}
+
+bool PhysicsSetup::setLinearSolver(const QString &regionName, const QString &key, const QString &presetId) {
+  const QVariantMap view = numerics(regionName);
+  for (const QVariant &solverValue : view.value(QStringLiteral("solvers")).toList()) {
+    const QVariantMap solverMap = solverValue.toMap();
+    if (solverMap.value(QStringLiteral("key")).toString() != key)
+      continue;
+    for (const QVariant &presetValue : solverMap.value(QStringLiteral("presets")).toList()) {
+      const QVariantMap preset = presetValue.toMap();
+      if (preset.value(QStringLiteral("id")).toString() != presetId)
+        continue;
+      CaseSetup setup = m_project->caseModel().setup;
+      const QString base = ScopePath::region(view.value(QStringLiteral("region")).toString()) + QStringLiteral("/numerics/") +
+                           NumericsOverrides::path(QStringLiteral("fvSolution"), {QStringLiteral("solvers")}, key);
+      const QVariantMap entries = preset.value(QStringLiteral("entries")).toMap();
+      // The preset's entries, and none of the others that choose a solver
+      for (const QString &setting : {QStringLiteral("solver"), QStringLiteral("smoother"), QStringLiteral("preconditioner")})
+        setup.values.set(base + QLatin1Char('/') + setting,
+                         entries.contains(setting) ? QJsonValue(entries.value(setting).toString()) : QJsonValue(QJsonValue::Null));
+      store(setup, false);
+      return true;
+    }
+  }
+  return false;
+}
+
+QVariantList PhysicsSetup::materials(const QString &kind) const {
+  const CaseSetup &setup = m_project->caseModel().setup;
+  const Catalog &catalog = m_registry.catalog();
+  QVariantList list;
+  for (const Material &material : setup.materials) {
+    if (material.kind == kind)
+      list.append(QVariantMap{{QStringLiteral("name"), material.name},
+                              {QStringLiteral("user"), true},
+                              {QStringLiteral("properties"), material.properties.toVariantMap()}});
+  }
+  for (const QString &name : catalog.materialNames(kind)) {
+    if (setup.material(name))
+      continue;
+    list.append(QVariantMap{{QStringLiteral("name"), name},
+                            {QStringLiteral("user"), false},
+                            {QStringLiteral("properties"),
+                             catalog.material(name, kind).value(QStringLiteral("properties")).toObject().toVariantMap()}});
+  }
+  return list;
+}
+
+bool PhysicsSetup::setMaterialProperty(const QString &ownerPath, const QString &key, double value) {
+  CaseSetup setup = m_project->caseModel().setup;
+  const QString materialPath = ownerPath + QStringLiteral("/material");
+  const EffectiveCase found = effective();
+  const EffectiveRegion *region = found.region(ScopePath::split(ownerPath).value(1));
+  if (!region)
+    return false;
+  QString kind = region->materialKind;
+  QString current = setup.values.value(materialPath).toString();
+  if (current.isEmpty())
+    current = region->materialName;
+  // A phase's material is of its collection's kind
+  for (const EffectiveCollection &collection : region->collections) {
+    for (const EffectiveItem &item : collection.items) {
+      if (ScopePath::item(region->name, collection.name, item.name) == ownerPath) {
+        current = item.materialName;
+        kind = m_registry.definition(solver())->blueprint.collection(collection.name)
+                   ? m_registry.definition(solver())->blueprint.collection(collection.name)->materialKind
+                   : kind;
+      }
+    }
+  }
+  Material *own = nullptr;
+  for (Material &material : setup.materials) {
+    if (material.name == current && material.kind == kind)
+      own = &material;
+  }
+  // A starter material is copied into one of the user's, which then takes the value
+  if (!own) {
+    const QJsonObject properties =
+        m_registry.catalog().material(current, kind).value(QStringLiteral("properties")).toObject();
+    QString name = current.isEmpty() ? QStringLiteral("Fluid") : current + QStringLiteral("Custom");
+    for (int i = 2; setup.material(name); ++i)
+      name = QStringLiteral("%1%2").arg(current.isEmpty() ? QStringLiteral("Fluid") : current + QStringLiteral("Custom")).arg(i);
+    setup.materials.append({name, kind, properties});
+    own = &setup.materials.last();
+    setup.values.set(materialPath, name);
+  }
+  own->properties.insert(key, value);
+  store(setup, true);
+  return true;
+}
+
+QVariantList PhysicsSetup::runControls() const {
+  const auto instance = createSolver();
+  if (!instance)
+    return {};
+  const bool steady = !m_registry.definition(solver())->isTransient();
+  const CaseSetup &setup = m_project->caseModel().setup;
+  QVariantList list;
+  const auto control = [&](const QString &key, const QString &label, const QString &unit, const QVariant &fallback,
+                           const QString &type = QStringLiteral("number")) {
+    const QString path = QStringLiteral("case/time/") + key;
+    const QJsonValue stored = setup.values.value(path);
+    list.append(QVariantMap{{QStringLiteral("key"), key},
+                            {QStringLiteral("label"), label},
+                            {QStringLiteral("unit"), unit},
+                            {QStringLiteral("type"), type},
+                            {QStringLiteral("path"), path},
+                            {QStringLiteral("value"), stored.isUndefined() ? fallback : stored.toVariant()}});
+  };
+  if (steady) {
+    control(QStringLiteral("endTime"), tr("Iterations"), {}, 2000, QStringLiteral("integer"));
+    control(QStringLiteral("writeInterval"), tr("Write every"), tr("iterations"), 100, QStringLiteral("integer"));
+  } else {
+    control(QStringLiteral("endTime"), tr("End time"), QStringLiteral("s"), 1);
+    control(QStringLiteral("deltaT"), tr("Initial time step"), QStringLiteral("s"), 1e-3);
+    control(QStringLiteral("writeInterval"), tr("Write every"), QStringLiteral("s"), 0.1);
+    control(QStringLiteral("maxCo"), tr("Maximum Courant number"), {}, 1);
+  }
+  return list;
+}
+
+QString PhysicsSetup::symbol(const QString &name) const { return fieldSymbol(name); }

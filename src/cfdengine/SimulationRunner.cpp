@@ -1,0 +1,437 @@
+#include "SimulationRunner.h"
+
+#include "CaseWriter.h"
+#include "DictRenderer.h"
+#include "FoamJobRunner.h"
+#include "../Logger.h"
+#include "../ProjectManager.h"
+#include "history/History.h"
+#include "history/Operations.h"
+#include "solvers/ForkAdapter.h"
+#include "solvers/SolverRegistry.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
+
+namespace {
+
+// A time directory a run wrote: a number other than 0
+bool isResultTime(const QString &name) {
+  static const QRegularExpression time(QStringLiteral("^[0-9][0-9.eE+-]*$"));
+  bool number = false;
+  const double value = name.toDouble(&number);
+  return number && time.match(name).hasMatch() && value != 0;
+}
+
+QStringList resultDirectories(const QString &directory) {
+  QStringList list;
+  for (const QString &name : QDir(directory).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    if (isResultTime(name))
+      list << name;
+  }
+  return list;
+}
+
+QString stateName(StepState state) {
+  switch (state) {
+  case StepState::Done: return QStringLiteral("done");
+  case StepState::Stale: return QStringLiteral("stale");
+  case StepState::Pending: break;
+  }
+  return QStringLiteral("pending");
+}
+
+} // namespace
+
+SimulationRunner::SimulationRunner(ProjectManager *project, FoamJobRunner *runner, History *history, QObject *parent)
+    : QObject(parent), m_project(project), m_runner(runner), m_history(history) {
+  connect(m_runner, &FoamJobRunner::stateChanged, this, &SimulationRunner::onJobStateChanged);
+  connect(m_runner, &FoamJobRunner::outputReceived, this, [this](const QString &text) {
+    if (m_ownsJob && m_current.stage == QLatin1String("solve") && m_parser.feed(text)) {
+      ++m_revision;
+      emit residualsChanged();
+    }
+  });
+  connect(m_project, &ProjectManager::projectOpened, this, [this] {
+    m_parser.reset();
+    ++m_revision;
+    setState(QStringLiteral("idle"));
+    emit residualsChanged();
+  });
+  // The steps' states follow the settings
+  connect(m_project, &ProjectManager::isModifiedChanged, this, &SimulationRunner::stateChanged);
+  connect(m_project, &ProjectManager::projectSaved, this, &SimulationRunner::stateChanged);
+  connect(m_project, &ProjectManager::solverChanged, this, &SimulationRunner::stateChanged);
+  connect(this, &SimulationRunner::errorOccurred, this, [](const QString &message) { Logger::error(message); });
+  // The case follows the settings: each save of the project (a boundary condition, a
+  // scheme) writes the files that changed, shortly after
+  m_syncTimer.setSingleShot(true);
+  m_syncTimer.setInterval(300);
+  connect(&m_syncTimer, &QTimer::timeout, this, &SimulationRunner::syncCase);
+  connect(m_project, &ProjectManager::projectSaved, this, [this] {
+    if (m_autoSync)
+      m_syncTimer.start();
+  });
+}
+
+SimulationRunner::~SimulationRunner() = default;
+
+void SimulationRunner::setState(const QString &state, const QString &message) {
+  m_state = state;
+  m_message = message;
+  emit stateChanged();
+}
+
+QString SimulationRunner::blockedReason() const {
+  if (!m_project->hasCase())
+    return tr("Open a project with an OpenFOAM case first.");
+  if (m_project->solver().isEmpty())
+    return tr("Choose a solver in the Physics tab first.");
+  const QDir caseDirectory(m_project->caseDirectory());
+  if (!caseDirectory.exists(QStringLiteral("constant/polyMesh/boundary")) &&
+      !caseDirectory.exists(QStringLiteral("processor0/constant/polyMesh/boundary")))
+    return tr("The case has no mesh yet: generate or import one in the Meshing tab.");
+  if (m_runner->isRunning() && !m_ownsJob)
+    return tr("Another OpenFOAM job is running.");
+  return {};
+}
+
+bool SimulationRunner::hasResults() const {
+  return m_project->hasCase() && !resultDirectories(m_project->caseDirectory()).isEmpty();
+}
+
+QVariantMap SimulationRunner::latestResiduals() const {
+  QVariantMap map;
+  const QMap<QString, double> latest = m_parser.latest();
+  for (auto it = latest.cbegin(); it != latest.cend(); ++it)
+    map.insert(it.key(), it.value());
+  return map;
+}
+
+QVariantList SimulationRunner::residualSeries(const QString &field) const {
+  QVariantList list;
+  for (const QPointF &point : m_parser.series(field))
+    list.append(QVariantMap{{QStringLiteral("x"), point.x()}, {QStringLiteral("y"), point.y()}});
+  return list;
+}
+
+StepPipeline SimulationRunner::pipeline(const CaseSetup &setup) const {
+  // The steps of the fork in use once known; ESI's until then, without blocking
+  static const auto esi = IForkAdapter::create(FoamEnvironment::Variant::Esi);
+  SolverRegistry registry;
+  const auto solver = registry.createSolver(m_project->solver(), *esi);
+  return solver ? solver->pipeline(solver->interpret(setup)) : StepPipeline();
+}
+
+QVariantList SimulationRunner::steps() const {
+  if (m_project->solver().isEmpty())
+    return {};
+  const CaseSetup &setup = m_project->caseModel().setup;
+  const StepPipeline steps = pipeline(setup);
+  const QMap<QString, StepState> states = steps.states(setup.pipeline);
+  QVariantList list;
+  for (const PipelineStep &step : steps.steps()) {
+    if (step.stage == QLatin1String("mesh"))
+      continue;
+    QString state = stateName(states.value(step.id));
+    if (m_ownsJob && step.id == m_current.id)
+      state = QStringLiteral("running");
+    else if (m_state == QLatin1String("failed") && step.id == m_current.id)
+      state = QStringLiteral("failed");
+    // A patch's type reads better as what it does
+    const QString label = step.stage == QLatin1String("patches")
+                              ? tr("%1 becomes a %2 patch").arg(step.id.section(QLatin1Char(':'), 1), step.command.arguments.value(4))
+                              : (QStringList{step.command.program} + step.command.arguments).join(QLatin1Char(' '));
+    list.append(QVariantMap{{QStringLiteral("id"), step.id},
+                            {QStringLiteral("label"), label},
+                            {QStringLiteral("stage"), step.stage},
+                            {QStringLiteral("command"), (QStringList{step.command.program} + step.command.arguments).join(QLatin1Char(' '))},
+                            {QStringLiteral("state"), state}});
+  }
+  return list;
+}
+
+bool SimulationRunner::writeCase(bool overwrite) {
+  if (isRunning())
+    return false;
+  return write(overwrite, QStringLiteral("startTime"));
+}
+
+void SimulationRunner::setCaseStatus(const QString &status) {
+  if (status == m_caseStatus)
+    return;
+  m_caseStatus = status;
+  emit caseStatusChanged();
+}
+
+void SimulationRunner::setAutoSync(bool enabled) {
+  m_autoSync = enabled;
+  if (enabled)
+    m_syncTimer.start();
+}
+
+void SimulationRunner::syncCase() {
+  if (!m_autoSync || isRunning() || m_runner->isRunning() || !m_project->hasCase() || m_project->solver().isEmpty())
+    return;
+  write(false, QStringLiteral("startTime"), true);
+}
+
+bool SimulationRunner::write(bool overwrite, const QString &startFrom, bool sync) {
+  // Kept in step with the settings: refused quietly, with the reason in caseStatus
+  const auto refuse = [&](const QString &message) {
+    if (sync)
+      setCaseStatus(message);
+    else
+      emit errorOccurred(message);
+    return false;
+  };
+  if (!m_project->hasCase() || m_project->solver().isEmpty())
+    return refuse(tr("Choose a solver for a project with a case first."));
+  const FoamEnvironment *environment = m_runner->environment();
+  if (!environment)
+    return refuse(tr("No usable OpenFOAM installation: see Preferences."));
+  const auto adapter = IForkAdapter::create(environment->variant(), environment->version());
+  SolverRegistry registry;
+  registry.setForkAdapter(adapter.get());
+  const auto solver = registry.createSolver(m_project->solver(), *adapter);
+  if (!solver)
+    return refuse(tr("%1 cannot run on this OpenFOAM.").arg(m_project->solver()));
+  CaseSetup setup = m_project->caseModel().setup;
+  setup.values.set(QStringLiteral("case/time/startFrom"), startFrom);
+  DictBuilder builder;
+  const QList<Issue> issues = solver->generate(solver->interpret(setup), builder);
+  if (hasErrors(issues)) {
+    QStringList errors;
+    for (const Issue &issue : issues) {
+      if (issue.severity == Issue::Severity::Error)
+        errors << issue.message;
+    }
+    return refuse(tr("The case cannot be written yet:\n%1").arg(errors.join(QLatin1Char('\n'))));
+  }
+
+  // What would replace a file edited outside Ryujin; meshing's placeholders are Ryujin's
+  const QString caseDirectory = m_project->caseDirectory();
+  // controlDict's names the solver the project had when meshing wrote it
+  const QMultiMap<QString, QByteArray> placeholders = {
+      {QStringLiteral("system/controlDict"), renderDefaultControlDict(m_project->solver())},
+      {QStringLiteral("system/controlDict"), renderDefaultControlDict(QStringLiteral("simpleFoam"))},
+      {QStringLiteral("system/controlDict"), renderDefaultControlDict(QString())},
+      {QStringLiteral("system/fvSchemes"), renderDefaultFvSchemes()},
+      {QStringLiteral("system/fvSolution"), renderDefaultFvSolution()}};
+  QStringList conflicts;
+  QStringList changes;
+  QMap<QString, QByteArray> contents;
+  for (const QString &path : builder.paths()) {
+    const QByteArray rendered = renderFoamDictionary(*builder.find(path));
+    // Only what changed is written
+    QFile onDisk(QDir(caseDirectory).filePath(path));
+    if (onDisk.open(QIODevice::ReadOnly) && onDisk.readAll() == rendered)
+      continue;
+    contents.insert(path, rendered);
+    const QString change =
+        overwriteConflict(caseDirectory, path, contents.value(path), m_project->caseModel().generatedFiles.value(path));
+    if (change.isEmpty())
+      continue;
+    // From FoamFile on: the comment above it has changed between versions
+    const auto body = [](const QByteArray &text) { return text.mid(qMax(0, int(text.indexOf("FoamFile")))); };
+    QFile existing(QDir(caseDirectory).filePath(path));
+    const QByteArray current = existing.open(QIODevice::ReadOnly) ? body(existing.readAll()) : QByteArray();
+    bool placeholder = false;
+    for (const QByteArray &candidate : placeholders.values(path))
+      placeholder = placeholder || body(candidate) == current;
+    if (!placeholder) {
+      conflicts << path;
+      changes << QStringLiteral("── %1\n%2").arg(path, change);
+    }
+  }
+  if (!conflicts.isEmpty() && !overwrite) {
+    if (sync) {
+      setCaseStatus(tr("Not updated: %1 changed outside Ryujin. Write Case Only replaces them, after asking.")
+                        .arg(conflicts.join(QStringLiteral(", "))));
+      return false;
+    }
+    emit overwriteConfirmationRequired(conflicts.join(QStringLiteral(", ")), changes.join(QStringLiteral("\n")));
+    return false;
+  }
+  setCaseStatus({});
+  if (contents.isEmpty())
+    return true;
+
+  QJsonArray files;
+  for (auto it = contents.cbegin(); it != contents.cend(); ++it)
+    files.append(it.key());
+  const auto action = [&] {
+    QString error;
+    for (auto it = contents.cbegin(); it != contents.cend(); ++it) {
+      if (!writeCaseFile(caseDirectory, it.key(), it.value(), &error)) {
+        emit errorOccurred(error);
+        return false;
+      }
+      m_project->recordGeneratedFile(it.key(), contentHash(it.value()));
+    }
+    return m_project->saveProject();
+  };
+  // Following the settings is not an operation of its own; writing on request is
+  auto operation = std::make_unique<WriteCaseOperation>(QJsonObject{{QStringLiteral("files"), files}});
+  const bool written = m_history && !sync ? m_history->run(std::move(operation), action) : action();
+  if (written)
+    Logger::info(sync ? tr("Updated the case: %1").arg(QJsonDocument(files).toJson(QJsonDocument::Compact).constData())
+                      : tr("Wrote the %1 case: %2 files").arg(m_project->solver()).arg(files.size()));
+  emit stateChanged();
+  return written;
+}
+
+void SimulationRunner::run(bool fromLatest) {
+  if (isRunning())
+    return;
+  if (const QString reason = blockedReason(); !reason.isEmpty()) {
+    emit errorOccurred(reason);
+    return;
+  }
+  m_pendingRun = fromLatest ? 1 : 0;
+  if (!write(false, fromLatest ? QStringLiteral("latestTime") : QStringLiteral("startTime")))
+    return;
+  m_pendingRun = -1;
+  m_continuing = fromLatest && hasResults();
+
+  const StepPipeline steps = pipeline(m_project->caseModel().setup);
+  m_queue.clear();
+  for (const PipelineStep &step : steps.steps()) {
+    if (step.stage == QLatin1String("mesh") || (m_continuing && step.stage != QLatin1String("solve")))
+      continue;
+    m_queue.append(step);
+  }
+  if (!m_continuing)
+    removeResults();
+  m_parser.reset();
+  ++m_revision;
+  emit residualsChanged();
+  m_operationChanged = false;
+  m_operation = m_history ? m_history->begin(std::make_unique<SolveOperation>()) : nullptr;
+  setState(QStringLiteral("running"), tr("Starting"));
+  startNext();
+}
+
+void SimulationRunner::postProcess() {
+  if (isRunning() || !hasResults())
+    return;
+  if (const QString reason = blockedReason(); !reason.isEmpty()) {
+    emit errorOccurred(reason);
+    return;
+  }
+  // The results' own start: the function objects as set now, on every time saved
+  if (!write(false, QStringLiteral("startTime")))
+    return;
+  const FoamEnvironment *environment = m_runner->environment();
+  SolverRegistry registry;
+  const SolverDefinition *definition = registry.definition(m_project->solver());
+  if (!environment || !definition)
+    return;
+  const auto adapter = IForkAdapter::create(environment->variant(), environment->version());
+  m_queue = {PipelineStep{QStringLiteral("postProcess"), QStringLiteral("post"), adapter->postProcessCommand(*definition), {}, {}}};
+  m_operation = nullptr;
+  setState(QStringLiteral("running"), tr("Post-processing the saved times"));
+  startNext();
+}
+
+void SimulationRunner::confirmOverwrite() {
+  const int pending = m_pendingRun;
+  if (!write(true, pending == 1 ? QStringLiteral("latestTime") : QStringLiteral("startTime")))
+    return;
+  if (pending >= 0)
+    run(pending == 1);
+}
+
+void SimulationRunner::stop() {
+  if (m_ownsJob)
+    m_runner->cancel();
+  m_queue.clear();
+}
+
+void SimulationRunner::removeResults() {
+  const QDir caseDirectory(m_project->caseDirectory());
+  QStringList directories{caseDirectory.path()};
+  for (const QString &processor : caseDirectory.entryList({QStringLiteral("processor*")}, QDir::Dirs | QDir::NoDotAndDotDot))
+    directories << caseDirectory.filePath(processor);
+  for (const QString &directory : directories) {
+    for (const QString &time : resultDirectories(directory))
+      QDir(QDir(directory).filePath(time)).removeRecursively();
+  }
+  QDir(caseDirectory.filePath(QStringLiteral("postProcessing"))).removeRecursively();
+  emit resultsChanged();
+}
+
+void SimulationRunner::startNext() {
+  if (m_queue.isEmpty())
+    return;
+  m_current = m_queue.takeFirst();
+  m_ownsJob = true;
+  setState(QStringLiteral("running"), tr("Running %1").arg(m_current.command.program));
+  if (!m_runner->run(m_current.command.program, m_current.command.arguments, m_project->caseDirectory())) {
+    m_ownsJob = false;
+    m_queue.clear();
+    endOperation(false);
+    setState(QStringLiteral("failed"), tr("Could not start %1.").arg(m_current.command.program));
+  }
+}
+
+void SimulationRunner::endOperation(bool succeeded) {
+  if (m_history && m_operation)
+    m_history->end(m_operation, succeeded, succeeded || m_operationChanged);
+  m_operation = nullptr;
+}
+
+void SimulationRunner::onJobStateChanged() {
+  if (!m_ownsJob || m_runner->isRunning())
+    return;
+  m_ownsJob = false;
+  const FoamJobRunner::State state = m_runner->state();
+  const bool solve = m_current.stage == QLatin1String("solve");
+  if (state == FoamJobRunner::State::Completed) {
+    m_operationChanged = true;
+    CaseSetup setup = m_project->caseModel().setup;
+    // A step that sets fields (setFields, potentialFoam) changes files Ryujin wrote: they
+    // are as Ryujin left them, not edited
+    const QDir caseDirectory(m_project->caseDirectory());
+    for (const QString &input : m_current.inputFiles) {
+      QFile file(caseDirectory.filePath(input));
+      if (!solve && input.startsWith(QLatin1String("0/")) && file.open(QIODevice::ReadOnly))
+        m_project->recordGeneratedFile(input, contentHash(file.readAll()));
+    }
+    pipeline(setup).markDone(m_current.id, setup.pipeline);
+    m_project->setSetup(setup);
+    m_project->saveProject();
+    if (!m_queue.isEmpty()) {
+      QMetaObject::invokeMethod(this, &SimulationRunner::startNext, Qt::QueuedConnection);
+      emit stateChanged();
+      return;
+    }
+    endOperation(true);
+    emit resultsChanged();
+    if (m_current.id == QLatin1String("postProcess"))
+      setState(QStringLiteral("completed"), tr("Post-processed the saved times."));
+    else if (m_parser.converged())
+      setState(QStringLiteral("converged"),
+               tr("The residuals fell below their criteria after %1 iterations. That alone does not show the solution is right.")
+                   .arg(m_parser.steps()));
+    else
+      setState(QStringLiteral("completed"), tr("Ran to the end time, %1.").arg(m_parser.time()));
+    Logger::info(tr("%1 finished: %2").arg(m_project->solver(), m_message));
+    return;
+  }
+  m_queue.clear();
+  if (solve)
+    emit resultsChanged();
+  endOperation(false);
+  if (state == FoamJobRunner::State::Cancelled) {
+    setState(QStringLiteral("stopped"), tr("Stopped at %1. Continue runs on from the latest time written.").arg(m_parser.time()));
+    return;
+  }
+  const QString reason = !m_parser.fatal().isEmpty() ? m_parser.fatal() : m_runner->errorString();
+  setState(QStringLiteral("failed"), tr("%1 failed: %2\nSee the Console or the log: %3")
+                                         .arg(m_current.command.program, reason, m_runner->logFilePath()));
+  emit errorOccurred(m_message);
+}

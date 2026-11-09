@@ -13,9 +13,10 @@
   "$defs": {
     "field": {
       "type": "object",
-      "required": ["name", "kind", "class", "dimensions", "unit", "scope", "internalDefault", "bcByRole"],
+      "required": ["group", "name", "kind", "class", "dimensions", "unit", "scope", "internalDefault", "bcByRole"],
       "additionalProperties": false,
       "properties": {
+        "group": { "enum": ["flow", "turbulence", "energy", "phases", "scalars"], "description": "The Boundary Conditions tab's tab it is on" },
         "name": { "type": "string" },
         "label": { "type": "string" },
         "kind": { "enum": ["scalar", "vector"] },
@@ -25,6 +26,9 @@
         "scope": { "enum": ["region", "phase"] },
         "kinematic": { "type": "boolean", "description": "A pressure divided by density, as incompressible solvers solve it" },
         "internalDefault": { "type": ["number", "array"] },
+        "derived": { "type": "boolean", "description": "Computed from other fields, such as nut from k and omega: its conditions follow the model, and the Boundary Conditions tab keeps it under Advanced" },
+        "bcDefaults": { "type": "object", "description": "A condition's parameter defaults for this field, by condition and parameter, over bcTypes.json's",
+                        "additionalProperties": { "type": "object" } },
         "roleDefaults": { "type": "object", "additionalProperties": { "type": ["number", "array"] } },
         "bcByRole": {
           "type": "object",

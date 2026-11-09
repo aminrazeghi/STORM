@@ -7,6 +7,8 @@
 #include "cfdengine/solvers/SolverRegistry.h"
 
 #include <QDir>
+#include <QFileInfo>
+#include <QJsonArray>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -55,6 +57,39 @@ TEST(CaseSliceTest, SimpleFoamWithAPassiveScalar) {
   }
 }
 
+TEST(CaseSliceTest, TurbulenceInletsAndOneEntryPerEquation) {
+  SolverRegistry registry;
+  CaseSetup setup = pitzDaily("kOmegaSST");
+  setup.values.set("regions/fluid/patches/inlet/U/type", "massFlowRateInletVelocity");
+  setup.values.set("regions/fluid/patches/inlet/k/type", "uniformFixedValue");
+  setup.values.set("regions/fluid/patches/inlet/omega/type", "turbulentInlet");
+  setup.values.set("regions/fluid/patches/outlet/k/type", "zeroGradient");
+  for (const auto &adapter : {esi(), foundation()}) {
+    const auto solver = registry.createSolver("simpleFoam", *adapter);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(solver->interpret(setup), builder);
+    ASSERT_FALSE(hasErrors(issues)) << issues.first().message.toStdString();
+    // The mass flow with the material's density, which an incompressible solver lacks
+    EXPECT_EQ(entry(builder, "0/U", {"boundaryField", "inlet"}, "type"), QStringLiteral("flowRateInletVelocity"));
+    EXPECT_EQ(entry(builder, "0/U", {"boundaryField", "inlet"}, "massFlowRate"), QStringLiteral("1"));
+    EXPECT_EQ(entry(builder, "0/U", {"boundaryField", "inlet"}, "rhoInlet"), QStringLiteral("1"));
+    // Each field's own defaults: k 1e-2, omega 1
+    EXPECT_EQ(entry(builder, "0/k", {"boundaryField", "inlet"}, "type"), QStringLiteral("uniformFixedValue"));
+    EXPECT_EQ(entry(builder, "0/k", {"boundaryField", "inlet"}, "uniformValue"), QStringLiteral("0.01"));
+    EXPECT_EQ(entry(builder, "0/omega", {"boundaryField", "inlet"}, "type"), QStringLiteral("turbulentInlet"));
+    EXPECT_EQ(entry(builder, "0/omega", {"boundaryField", "inlet"}, "referenceField"), QStringLiteral("uniform 1"));
+    EXPECT_EQ(entry(builder, "0/omega", {"boundaryField", "inlet"}, "fluctuationScale"), QStringLiteral("0.1"));
+    EXPECT_EQ(entry(builder, "0/omega", {"boundaryField", "inlet"}, "value"), QStringLiteral("uniform 1"));
+    // k and omega apart, in residualControl and relaxation alike
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE", "residualControl"}, "k"), QStringLiteral("0.001"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE", "residualControl"}, "omega"), QStringLiteral("0.001"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE", "residualControl"}, "\"(k|omega)\""), QString());
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "U"), QStringLiteral("0.9"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "omega"), QStringLiteral("0.9"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "\".*\""), QString());
+  }
+}
+
 TEST(CaseSliceTest, InterFoamBreaksADam) {
   SolverRegistry registry;
   // ESI: as multiphase/interFoam/laminar/damBreak/damBreak has it
@@ -99,7 +134,10 @@ TEST(CaseSliceTest, InterFoamBreaksADam) {
                             "        box             (0 0 -1) (0.1461 0.292 1);\n        fieldValues\n        (\n"
                             "            volScalarFieldValue alpha.water 1\n        );\n    }\n);"))
       << text(builder, "system/setFieldsDict").toStdString();
-  EXPECT_EQ(inter->runSteps(effective), (QList<Command>{{"setFields", {}, {}, false}, {"interFoam", {}, {}, false}}));
+  QList<Command> steps = inter->runSteps(effective);
+  // Each patch's type first (StepPipelineTest.PatchTypesFollowTheRoles)
+  steps.removeIf([](const Command &command) { return command.program == QLatin1String("foamDictionary"); });
+  EXPECT_EQ(steps, (QList<Command>{{"setFields", {}, {}, false}, {"interFoam", {}, {}, false}}));
 
   // Foundation 12: as incompressibleVoF/damBreakLaminar has it
   const auto onFoundation = foundation();
@@ -197,10 +235,31 @@ void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QStr
         << step.program.toStdString() << ": " << readFile(runner.logFilePath()).right(2000).toStdString();
   }
   EXPECT_TRUE(QFile::exists(dir.filePath(expected))) << expected.toStdString();
+  // What the monitors wrote
+  if (solverId == QLatin1String("simpleFoam")) {
+    for (const char *output : {"postProcessing/probes1/0/p", "postProcessing/wallForces/0", "postProcessing/midPlane/5",
+                               "5/static(p)"})
+      EXPECT_TRUE(QFileInfo::exists(dir.filePath(output))) << output << " in " << QDir(dir.filePath("postProcessing")).entryList().join(' ').toStdString();
+  }
 }
 
+// With every monitor, pressure in Pa, and an overridden scheme
 CaseSetup shortScalarRun() {
   CaseSetup setup = pitzDailyWithScalar();
+  RegionScope &region = setup.tree.regions.first();
+  region.collections["addons.probes"] = {"probes1"};
+  region.collections["addons.slice"] = {"midPlane"};
+  region.collections["addons.forces"] = {"wallForces"};
+  region.collections["addons.pressurePa"] = {"pressurePa"};
+  setup.values.set("regions/fluid/addons.probes/probes1/points", QJsonArray{QJsonArray{0.1, 0, 0}});
+  setup.values.set("regions/fluid/addons.slice/midPlane/normal", QJsonArray{0, 0, 1});
+  setup.values.set("regions/fluid/addons.forces/wallForces/patches", QJsonArray{"upperWall", "lowerWall"});
+  setup.values.set("regions/fluid/numerics/fvSchemes/divSchemes/div(phi,U)", "bounded Gauss upwind");
+  // The inlet by its mass flow, with k and epsilon by the conditions read only at inlets
+  setup.values.set("regions/fluid/patches/inlet/U/type", "massFlowRateInletVelocity");
+  setup.values.set("regions/fluid/patches/inlet/U/massFlowRate", 1e-4);
+  setup.values.set("regions/fluid/patches/inlet/k/type", "uniformFixedValue");
+  setup.values.set("regions/fluid/patches/inlet/epsilon/type", "turbulentInlet");
   setup.values.set("case/time/endTime", 5);
   setup.values.set("case/time/writeInterval", 5);
   return setup;

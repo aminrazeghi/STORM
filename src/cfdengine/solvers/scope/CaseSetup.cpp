@@ -124,10 +124,29 @@ QJsonObject CaseSetup::toJson() const {
           {QStringLiteral("pipeline"), pipelineObj}};
 }
 
+// Before format 3 an inlet's U, k, ε, and ω defaulted to fixedValue; they now default to
+// surfaceNormalFixedValue and the turbulent inlets. An older inlet keeps the type it had,
+// so its case is written as before.
+static void pinFormat2InletTypes(CaseSetup &setup) {
+  for (const RegionScope &region : setup.tree.regions)
+    for (const QString &patch : region.patches) {
+      const QString base = QStringLiteral("regions/%1/patches/%2/").arg(region.name, patch);
+      if (setup.values.value(base + QStringLiteral("role")).toString() != QLatin1String("inlet"))
+        continue;
+      for (const char *field : {"U", "k", "epsilon", "omega"}) {
+        const QString type = base + QLatin1String(field) + QStringLiteral("/type");
+        if (!setup.values.contains(type))
+          setup.values.set(type, QStringLiteral("fixedValue"));
+      }
+    }
+}
+
 CaseSetup CaseSetup::fromJson(const QJsonObject &physics) {
   CaseSetup setup;
-  if (physics.value(QStringLiteral("format")).toInt() < kFormat) {
+  const int format = physics.value(QStringLiteral("format")).toInt();
+  if (format < 2) {
     migrateFormat1(physics, setup);
+    pinFormat2InletTypes(setup);
     return setup;
   }
   setup.tree = ScopeTree::fromJson(physics.value(QStringLiteral("tree")).toObject());
@@ -140,5 +159,7 @@ CaseSetup CaseSetup::fromJson(const QJsonObject &physics) {
   const QJsonObject pipelineObj = physics.value(QStringLiteral("pipeline")).toObject();
   for (auto it = pipelineObj.begin(); it != pipelineObj.end(); ++it)
     setup.pipeline.insert(it.key(), it.value().toString());
+  if (format < 3)
+    pinFormat2InletTypes(setup);
   return setup;
 }

@@ -2,6 +2,10 @@
 set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.h
     ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ResidualPlot.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ResidualPlot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VtkResults.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/VtkResults.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ConfigManager.h
@@ -38,8 +42,16 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FluidDomain.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FieldSymbols.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetup.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetup.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetupViews.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SimulationRunner.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SimulationRunner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SolverLogParser.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SolverLogParser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/ResultsView.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/ResultsView.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Blueprint.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Blueprint.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/BlueprintInterpreter.cpp
@@ -83,6 +95,8 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverRegistry.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/StepPipeline.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/StepPipeline.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/NumericsOverrides.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/NumericsOverrides.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Snapshot.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Snapshot.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Operation.cpp

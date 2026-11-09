@@ -1769,6 +1769,8 @@ bool MeshWorkflow::writeSupportingFiles() {
       emit errorOccurred(error);
       return false;
     }
+    // Ryujin's, so the solver's setup may replace them without asking
+    m_project->recordGeneratedFile(path, contentHash(contents));
   }
   return true;
 }

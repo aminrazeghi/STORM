@@ -207,6 +207,12 @@ FloatingPanel {
                         }
                     }
                 }
+
+                PhysicsTreeRows {
+                    Layout.fillWidth: true
+                    chosen: root.chosen
+                    onItemChosen: function(item) { root.itemChosen(item) }
+                }
             }
         }
 

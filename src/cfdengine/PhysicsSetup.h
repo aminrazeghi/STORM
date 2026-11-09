@@ -73,15 +73,44 @@ public:
   // A value as the solver uses it: set, or its default; invalid for a path it has no place for
   Q_INVOKABLE QVariant value(const QString &path) const;
   Q_INVOKABLE bool setValue(const QString &path, const QVariant &value);
+  // setValue for QML: the value as JSON text, "" to remove it. A QVariant made from a
+  // script's array or object loses its items on the way, so lists, vectors, and
+  // selectors come this way.
+  Q_INVOKABLE bool setValueJson(const QString &path, const QString &json);
   Q_INVOKABLE bool isDormant(const QString &path) const;
   Q_INVOKABLE QStringList dormantPaths() const;
   // Sets a patch, "regions/<r>/patches/<p>", from a preset of bcPresets.json
   Q_INVOKABLE bool applyPreset(const QString &patchPath, const QString &preset, const QVariantMap &inputs = {});
+  // applyPreset with its inputs as JSON text, for QML (see setValueJson)
+  Q_INVOKABLE bool applyPresetJson(const QString &patchPath, const QString &preset, const QString &inputs);
   // Adds or removes an item of a collection, "regions/<r>/<collection>"
   Q_INVOKABLE bool addItem(const QString &collectionPath, const QString &name);
   Q_INVOKABLE bool removeItem(const QString &collectionPath, const QString &name);
   // {severity: "error"|"warning"|"info", message, target}
   Q_INVOKABLE QVariantList issues() const;
+
+  // ── Views for the setup panels (PhysicsSetupViews.cpp) ──
+  // A region as the solver sees it, "" for the first: its module options, material,
+  // fields with their internal values, patches with each field's condition and its
+  // parameters, presets, collections (phases), addons (monitors, Pa output) with their
+  // instances, initialization items, operating conditions, and issues. Every value
+  // comes with its catalog description and its scope path, for setValue.
+  Q_INVOKABLE QVariantMap regionView(const QString &region = {}) const;
+  // The numerics the solver generates for a region, with the choices numerics.json
+  // offers: schemes, linear solvers, the algorithm's controls, residuals, relaxation,
+  // every entry (advanced), and overrides that do not apply (dormant)
+  Q_INVOKABLE QVariantMap numerics(const QString &region = {}) const;
+  // Sets a linear solver to a preset of numerics.json (solver, smoother, preconditioner)
+  Q_INVOKABLE bool setLinearSolver(const QString &region, const QString &key, const QString &preset);
+  // The user's and the catalog's materials of a kind: {name, user, properties}
+  Q_INVOKABLE QVariantList materials(const QString &kind) const;
+  // A property of the material of a region or item ("regions/<r>" or its item path);
+  // a starter material is copied into one of the user's first
+  Q_INVOKABLE bool setMaterialProperty(const QString &ownerPath, const QString &key, double value);
+  // The case's run controls for this solver: {key, label, unit, type, path, value}
+  Q_INVOKABLE QVariantList runControls() const;
+  // A field's or term's name with Greek letters, for display: epsilon → ε (FieldSymbols.h)
+  Q_INVOKABLE QString symbol(const QString &name) const;
 
   // The first region's patches, from the mesh; each new one takes its role from its
   // type ("inlet", "outlet", "wall", "symmetry", "empty"; "patch" has none). Values of
@@ -96,6 +125,7 @@ private:
   std::unique_ptr<ISolver> createSolver() const;
   EffectiveCase effective() const;
   QStringList allowedModels(const SolverDefinition &definition, const QString &module) const;
+  bool addonApplies(const QString &addonId, const EffectiveRegion &region) const;
   void store(const CaseSetup &setup, bool solverInfoChanged);
 
   ProjectManager *m_project;
