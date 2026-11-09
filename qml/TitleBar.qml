@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import AppConfig
 import FoamJobRunner
+import History
 import "."
 
 // The window's own title bar, and the file actions it and the welcome screen share
@@ -15,6 +16,8 @@ Rectangle {
     signal importStlRequested(string path)
     signal newProjectRequested()
     signal welcomeRequested()
+    signal undoRequested()
+    signal exportRequested()
 
     function chooseStl() { stlFileDialog.open() }
     function chooseProject() { openProjectDialog.open() }
@@ -74,6 +77,15 @@ Rectangle {
             opacity: enabled ? 1 : 0.4
             onClicked: ProjectManager.saveProject()
         }
+        TitleBarButton {
+            icon.source: "../icons/app-undo.svg"
+            tip: History.undoLabel === "" ? qsTr("Nothing to undo")
+                 : History.canUndo ? qsTr("Undo %1 (Ctrl+Z)").arg(History.undoLabel)
+                 : History.undoBlockedReason
+            enabled: ProjectManager.hasProject && History.canUndo
+            opacity: enabled ? 1 : 0.4
+            onClicked: root.undoRequested()
+        }
         Rectangle { implicitWidth: 1; implicitHeight: 18; color: Style.handleColor }
         Rectangle {
             visible: ProjectManager.hasProject
@@ -126,14 +138,22 @@ Rectangle {
 
     Menu {
         id: fileMenu
-        width: 240
+        width: 340
         ShortcutMenuItem { hint: "Ctrl+N"; text: qsTr("&New Project"); onTriggered: root.newProjectRequested() }
         ShortcutMenuItem { hint: "Ctrl+O"; text: qsTr("&Open Project"); onTriggered: root.chooseProject() }
         ShortcutMenuItem { hint: "Ctrl+S"; text: qsTr("&Save"); enabled: ProjectManager.hasProject; onTriggered: ProjectManager.saveProject() }
         MenuItem { text: qsTr("Save &As…"); enabled: ProjectManager.hasProject; onTriggered: root.chooseSaveAs() }
         MenuItem { text: qsTr("&Welcome Screen"); onTriggered: root.welcomeRequested() }
         MenuSeparator {}
+        ShortcutMenuItem {
+            hint: "Ctrl+Z"
+            text: History.undoLabel === "" ? qsTr("&Undo") : qsTr("&Undo %1").arg(History.undoLabel)
+            enabled: ProjectManager.hasProject && History.canUndo
+            onTriggered: root.undoRequested()
+        }
+        MenuSeparator {}
         ShortcutMenuItem { hint: "Ctrl+I"; text: qsTr("&Import STL"); onTriggered: root.chooseStl() }
+        MenuItem { text: qsTr("&Export for HPC…"); enabled: ProjectManager.hasCase; onTriggered: root.exportRequested() }
         MenuSeparator {}
         MenuItem { text: qsTr("&Preferences"); onTriggered: root.showPreferences() }
         MenuSeparator {}
@@ -177,6 +197,10 @@ Rectangle {
     Shortcut { sequence: "Ctrl+N"; onActivated: root.newProjectRequested() }
     Shortcut { sequence: "Ctrl+O"; onActivated: root.chooseProject() }
     Shortcut { sequence: "Ctrl+I"; onActivated: root.chooseStl() }
+    Shortcut {
+        sequences: [StandardKey.Undo]
+        onActivated: if (ProjectManager.hasProject && History.canUndo) root.undoRequested()
+    }
     Shortcut {
         sequence: "Ctrl+S"
         onActivated: if (ProjectManager.hasProject) ProjectManager.saveProject()

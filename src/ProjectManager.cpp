@@ -1,6 +1,9 @@
 #include "ProjectManager.h"
 #include "ConfigManager.h"
 #include "Logger.h"
+#include "cfdengine/history/History.h"
+#include "cfdengine/history/Operations.h"
+#include "cfdengine/history/Snapshot.h"
 #include "cfdengine/solvers/ForkAdapter.h"
 
 #include <QDir>
@@ -34,6 +37,10 @@ QString ProjectManager::caseDirectory() const {
 
 QString ProjectManager::previewImagePath() const {
     return m_filePath.isEmpty() ? QString() : QFileInfo(m_filePath).absoluteDir().filePath(QLatin1String(kProjectPreviewFile));
+}
+
+QString ProjectManager::projectDirectory() const {
+    return m_filePath.isEmpty() ? QString() : QFileInfo(m_filePath).absolutePath();
 }
 
 bool ProjectManager::hasCase() const {
@@ -287,6 +294,30 @@ bool ProjectManager::addGeometry(const QString &sourcePath) {
         return true;
     }
     return storeGeometry(sourcePath);
+}
+
+bool ProjectManager::importGeometry(const QString &sourcePath) {
+    if (!m_history || m_filePath.isEmpty())
+        return addGeometry(sourcePath);
+    const QFileInfo source(sourcePath);
+    auto operation = std::make_unique<ImportStlOperation>(
+        QJsonObject{{QStringLiteral("id"), source.completeBaseName()},
+                    {QStringLiteral("file"), kGeometryDirectoryName + QLatin1Char('/') + source.fileName()}});
+    return m_history->run(std::move(operation), [&] { return addGeometry(sourcePath); });
+}
+
+bool ProjectManager::restoreDocument(const QStringList &paths, const QJsonObject &entries) {
+    if (m_filePath.isEmpty())
+        return false;
+    QJsonObject document = toJson();
+    for (const QString &path : paths)
+        Snapshot::setValueAt(document, path, entries.contains(path) ? entries.value(path) : QJsonValue(QJsonValue::Undefined));
+    m_case = CaseModel::fromJson(document);
+    m_document = document;
+    markModified();
+    const bool saved = saveProject();
+    emit geometryChanged();
+    return saved;
 }
 
 void ProjectManager::removeGeometry(const QString &id) {

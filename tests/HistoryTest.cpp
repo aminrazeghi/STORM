@@ -1,0 +1,271 @@
+#include "HistoryFixture.h"
+
+#include "cfdengine/history/Operations.h"
+#include "cfdengine/history/Snapshot.h"
+
+#include <QDir>
+#include <QJsonArray>
+
+// ── Snapshot ──
+
+TEST(SnapshotTest, CopiedMovedAndAbsentPathsComeBackAsTheyWere) {
+  QTemporaryDir project;
+  ASSERT_TRUE(project.isValid());
+  const QDir dir(project.path());
+  dir.mkpath("case/system");
+  dir.mkpath("case/meshSteps/block");
+  HistoryFixture::writeFile(dir.filePath("case/system/controlDict"), "before");
+  HistoryFixture::writeFile(dir.filePath("case/meshSteps/block/mesh"), "block");
+
+  Snapshot snapshot;
+  QString error;
+  const QJsonObject document{{"geometry", QJsonArray{"geometry/a.stl"}}, {"snappyHexMesh", QJsonObject{{"layers", 3}}}};
+  ASSERT_TRUE(snapshot.capture(dir.filePath(".ryujin/history/0001"), project.path(), document,
+                               {"geometry", "snappyHexMesh/location", "snappyHexMesh/layers"}, {"case/system", "case/new.txt"},
+                               {"case/meshSteps"}, &error))
+      << error.toStdString();
+  // Moved away at once; copied left in place
+  EXPECT_FALSE(dir.exists("case/meshSteps"));
+  EXPECT_TRUE(dir.exists("case/system/controlDict"));
+
+  // The operation changes things
+  HistoryFixture::writeFile(dir.filePath("case/system/controlDict"), "after");
+  HistoryFixture::writeFile(dir.filePath("case/system/blockMeshDict"), "new");
+  HistoryFixture::writeFile(dir.filePath("case/new.txt"), "created");
+
+  // As the history keeps it on disk
+  const Snapshot kept = Snapshot::fromJson(snapshot.directory(), snapshot.toJson());
+  ASSERT_TRUE(kept.restoreFiles(project.path(), &error)) << error.toStdString();
+  EXPECT_EQ(HistoryFixture::readFile(dir.filePath("case/system/controlDict")), QByteArray("before"));
+  EXPECT_FALSE(dir.exists("case/system/blockMeshDict"));
+  EXPECT_FALSE(dir.exists("case/new.txt"));
+  EXPECT_EQ(HistoryFixture::readFile(dir.filePath("case/meshSteps/block/mesh")), QByteArray("block"));
+
+  // Document entries: those it had, and those to remove
+  EXPECT_EQ(kept.documentEntries().value("snappyHexMesh/layers").toInt(), 3);
+  EXPECT_FALSE(kept.documentEntries().contains("snappyHexMesh/location"));
+  QJsonObject later = document;
+  Snapshot::setValueAt(later, "snappyHexMesh/location", QJsonArray{1, 2, 3});
+  Snapshot::setValueAt(later, "snappyHexMesh/location", QJsonValue(QJsonValue::Undefined));
+  EXPECT_FALSE(later["snappyHexMesh"].toObject().contains("location"));
+  EXPECT_EQ(later["snappyHexMesh"].toObject()["layers"].toInt(), 3);
+}
+
+// ── Undoing operations ──
+
+class HistoryTest : public HistoryFixture {};
+
+TEST_F(HistoryTest, NothingToUndoInANewProject) {
+  createProject();
+  EXPECT_FALSE(m_history.canUndo());
+  EXPECT_TRUE(m_history.undoLabel().isEmpty());
+  EXPECT_FALSE(m_history.undo());
+}
+
+TEST_F(HistoryTest, UndoingAnImportRemovesTheStlAndBringsBackOneItReplaced) {
+  createProject();
+  importStl(stl({"one"}));
+  importStl(stl({"two"}));
+  const QString stored = projectPath("geometry/part.stl");
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Import STL part"));
+
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_TRUE(readFile(stored).contains("one"));
+  EXPECT_EQ(m_project.geometryFiles(), QStringList{stored});
+
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_FALSE(QFile::exists(stored));
+  EXPECT_TRUE(m_project.geometryFiles().isEmpty());
+  EXPECT_FALSE(m_history.canUndo());
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+}
+
+TEST_F(HistoryTest, UndoingAnStlEditPutsTheFileBack) {
+  createProject();
+  importStl();
+  m_workflow.translateStl("part", 1, 0, 0);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(readFile(projectPath("geometry/part.stl")).contains("transformed"));
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Translate part"));
+
+  QVariantMap undone;
+  QObject::connect(&m_history, &History::undone, [&](const QVariantMap &operation) { undone = operation; });
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_FALSE(readFile(projectPath("geometry/part.stl")).contains("transformed"));
+  EXPECT_EQ(undone["tab"].toString(), QStringLiteral("geometry"));
+  EXPECT_EQ(undone["kind"].toString(), QStringLiteral("stlFile"));
+  // The import is next
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Import STL part"));
+}
+
+TEST_F(HistoryTest, AFailedEditThatChangedNothingIsNotUndoable) {
+  createProject();
+  importStl(stl({"part"}, "failtransform"));
+  m_workflow.translateStl("part", 1, 0, 0);
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Import STL part"));
+  EXPECT_EQ(m_history.entries().size(), 1u);
+}
+
+TEST_F(HistoryTest, UndoingAPatchBringsBackThePatchesBeforeIt) {
+  createProject();
+  importStl(stl({"a", "b"}));
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a"})) << m_errors.join(QChar(10)).toStdString();
+  ASSERT_EQ(m_project.caseModel().stlPatches.value("part").size(), 2);
+  m_workflow.setStlPatchType("part", "inlet", "outlet");
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Change the type of inlet"));
+
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_EQ(m_project.caseModel().stlPatches.value("part").first().type, QStringLiteral("inlet"));
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_TRUE(m_project.caseModel().stlPatches.value("part").isEmpty());
+  // A refused change is no operation
+  EXPECT_FALSE(m_workflow.createStlPatch("part", "inlet", {"nosuchpart"}));
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Import STL part"));
+}
+
+TEST_F(HistoryTest, UndoingABlockMeshRemovesTheMeshButNotLaterSettings) {
+  createProject();
+  importStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(QFile::exists(casePath("constant/polyMesh/boundary")));
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Generate the background mesh"));
+  // A setting, which is not an operation
+  m_workflow.setSnappyValue("surfaceLevelMin", 3);
+
+  int cleared = 0;
+  QObject::connect(&m_workflow, &MeshWorkflow::meshCleared, [&] { ++cleared; });
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_FALSE(QFile::exists(casePath("constant/polyMesh")));
+  EXPECT_FALSE(QFile::exists(casePath("system/blockMeshDict")));
+  EXPECT_TRUE(m_project.caseModel().meshMethod.isEmpty());
+  EXPECT_EQ(m_project.caseModel().snappy.surfaceLevelMin, 3);
+  EXPECT_EQ(cleared, 1);
+  EXPECT_FALSE(m_workflow.hasMesh());
+}
+
+TEST_F(HistoryTest, UndoingSnappyBringsBackTheBlockItStartedFrom) {
+  createProject();
+  importStl();
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  ASSERT_EQ(m_project.caseModel().meshMethod, QStringLiteral("snappyHexMesh"));
+
+  QStringList ready;
+  QObject::connect(&m_workflow, &MeshWorkflow::meshReady, [&](const QString &directory) { ready << directory; });
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_EQ(readFile(casePath("constant/polyMesh/boundary")), QByteArray("block\n"));
+  EXPECT_FALSE(QFile::exists(casePath("constant/polyMesh/stages")));
+  EXPECT_EQ(m_project.caseModel().meshMethod, QStringLiteral("blockMesh"));
+  EXPECT_EQ(ready, QStringList{m_project.caseDirectory()});
+  EXPECT_FALSE(QFile::exists(casePath("system/snappyHexMeshDict")));
+}
+
+TEST_F(HistoryTest, UndoingAStepGoesBackToTheStepBefore) {
+  createProject();
+  importStl();
+  for (const char *step : {"block", "castellated", "snapped"}) {
+    m_workflow.runSnappyStep(step);
+    ASSERT_TRUE(waitForJob());
+    ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  }
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Snap step"));
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_EQ(readFile(casePath("constant/polyMesh/stages")), QByteArray("castellatedMesh\n"));
+  EXPECT_FALSE(QFile::exists(casePath("meshSteps/snapped")));
+  EXPECT_TRUE(QFile::exists(casePath("meshSteps/castellated")));
+
+  // Again from the castellated mesh: the step repeated replaces the one undone
+  m_workflow.runSnappyStep("snapped");
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_history.undo());
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_EQ(readFile(casePath("constant/polyMesh/boundary")), QByteArray("block\n"));
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_FALSE(QFile::exists(casePath("constant/polyMesh")));
+  EXPECT_FALSE(QFile::exists(casePath("meshSteps/block")));
+}
+
+TEST_F(HistoryTest, UndoingADeleteBringsTheMeshBack) {
+  createProject();
+  importStl();
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  m_workflow.cleanMesh();
+  ASSERT_FALSE(m_workflow.hasMesh());
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Delete the mesh"));
+
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_TRUE(m_workflow.hasMesh());
+  EXPECT_TRUE(QFile::exists(casePath("constant/polyMesh/stages")));
+  EXPECT_TRUE(QFile::exists(casePath("meshSteps/block/constant/polyMesh/boundary")));
+  EXPECT_EQ(m_project.caseModel().meshMethod, QStringLiteral("snappyHexMesh"));
+}
+
+TEST_F(HistoryTest, UndoingFeatureEdgesRemovesWhatTheyMade) {
+  createProject();
+  importStl();
+  m_workflow.extractFeatureEdges();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  ASSERT_TRUE(QFile::exists(casePath("featureEdges/part.vtm")));
+  QStringList shown{"before"};
+  QObject::connect(&m_workflow, &MeshWorkflow::featureEdgesReady,
+                   [&](const QString &, const QStringList &files) { shown = files; });
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_FALSE(QFile::exists(casePath("featureEdges")));
+  EXPECT_TRUE(shown.isEmpty());
+}
+
+TEST_F(HistoryTest, NothingIsUndoneWhileAJobRuns) {
+  createProject();
+  importStl();
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(m_workflow.isBusy());
+  EXPECT_FALSE(m_history.canUndo());
+  EXPECT_FALSE(m_history.undoBlockedReason().isEmpty());
+  EXPECT_FALSE(m_history.undo());
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(m_history.canUndo());
+}
+
+TEST_F(HistoryTest, UndoingARunAsksFirstAndDeletesTheSolution) {
+  createProject();
+  ASSERT_TRUE(m_history.run(std::make_unique<SolveOperation>(), [&] {
+    return QDir(m_project.caseDirectory()).mkpath("0.5") && QDir(m_project.caseDirectory()).mkpath("processor0/1");
+  }));
+  QDir(m_project.caseDirectory()).mkpath("0");
+  EXPECT_FALSE(m_history.undoWarning().isEmpty());
+
+  EXPECT_FALSE(m_history.undo(false));
+  EXPECT_TRUE(QFile::exists(casePath("0.5")));
+  ASSERT_TRUE(m_history.undo(true));
+  EXPECT_FALSE(QFile::exists(casePath("0.5")));
+  EXPECT_FALSE(QFile::exists(casePath("processor0/1")));
+  EXPECT_TRUE(QFile::exists(casePath("0")));
+}
+
+TEST_F(HistoryTest, TheHistorySurvivesReopeningAndKeepsOnlyTheNewestSnapshots) {
+  createProject();
+  importStl(stl({"a", "b"}));
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"a"})) << m_errors.join(QChar(10)).toStdString();
+  for (int i = 0; i < History::kLimit + 2; ++i)
+    m_workflow.setStlPatchType("part", "inlet", i % 2 ? "inlet" : "outlet");
+  int undoable = 0;
+  for (const auto &entry : m_history.entries())
+    undoable += entry->undoable ? 1 : 0;
+  EXPECT_EQ(undoable, History::kLimit);
+  // The rest are neither undoable nor exported, so they go
+  EXPECT_EQ(m_history.entries().size(), size_t(History::kLimit));
+  const QString type = m_project.caseModel().stlPatches.value("part").first().type;
+
+  ProjectManager reopened;
+  History history(&reopened, nullptr);
+  ASSERT_TRUE(reopened.openProject(m_project.filePath()));
+  EXPECT_TRUE(history.canUndo());
+  EXPECT_EQ(history.undoLabel(), QStringLiteral("Change the type of inlet"));
+  ASSERT_TRUE(history.undo());
+  EXPECT_NE(reopened.caseModel().stlPatches.value("part").first().type, type);
+}

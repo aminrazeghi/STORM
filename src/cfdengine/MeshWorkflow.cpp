@@ -9,6 +9,8 @@
 #include "ProjectManager.h"
 #include "StlFile.h"
 #include "VtmReader.h"
+#include "history/History.h"
+#include "history/Operations.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -630,7 +632,7 @@ bool MeshWorkflow::replaceStlPatches(const QString &id, const QVector<StlPatch> 
   return true;
 }
 
-bool MeshWorkflow::createStlPatch(const QString &id, const QString &name, const QStringList &parts) {
+bool MeshWorkflow::applyCreateStlPatch(const QString &id, const QString &name, const QStringList &parts) {
   if (isBusy() || !m_project->hasCase())
     return false;
   const auto refuse = [this](const QString &message) {
@@ -676,7 +678,7 @@ QVariantMap MeshWorkflow::stlParts() const {
   return parts;
 }
 
-bool MeshWorkflow::renameStlPart(const QString &id, const QString &part, const QString &newName) {
+bool MeshWorkflow::applyRenameStlPart(const QString &id, const QString &part, const QString &newName) {
   if (isBusy() || !m_project->hasCase())
     return false;
   if (part == newName)
@@ -717,7 +719,7 @@ bool MeshWorkflow::renameStlPart(const QString &id, const QString &part, const Q
   return true;
 }
 
-bool MeshWorkflow::renameMeshPatch(const QString &name, const QString &newName) {
+bool MeshWorkflow::applyRenameMeshPatch(const QString &name, const QString &newName) {
   if (isBusy() || !m_project->hasCase() || !hasMesh())
     return false;
   if (name == newName)
@@ -774,7 +776,7 @@ bool MeshWorkflow::renameMeshPatch(const QString &name, const QString &newName) 
   return true;
 }
 
-bool MeshWorkflow::renameStlPatch(const QString &id, const QString &name, const QString &newName) {
+bool MeshWorkflow::applyRenameStlPatch(const QString &id, const QString &name, const QString &newName) {
   if (isBusy() || !m_project->hasCase())
     return false;
   if (name == newName)
@@ -801,27 +803,30 @@ bool MeshWorkflow::renameStlPatch(const QString &id, const QString &name, const 
   return true;
 }
 
-void MeshWorkflow::setStlPatchType(const QString &id, const QString &name, const QString &type) {
+bool MeshWorkflow::applySetStlPatchType(const QString &id, const QString &name, const QString &type) {
   if (isBusy() || !m_project->hasCase())
-    return;
+    return false;
   if (!StlPatch::types().contains(type)) {
     emit errorOccurred(tr("%1 is not a patch type.").arg(type));
-    return;
+    return false;
   }
   QVector<StlPatch> patches = m_project->caseModel().stlPatches.value(id);
+  bool found = false;
   for (StlPatch &patch : patches) {
-    if (patch.name == name)
+    if (patch.name == name && patch.type != type) {
       patch.type = type;
+      found = true;
+    }
   }
-  replaceStlPatches(id, patches);
+  return found && replaceStlPatches(id, patches);
 }
 
-void MeshWorkflow::removeStlPatch(const QString &id, const QString &name) {
+bool MeshWorkflow::applyRemoveStlPatch(const QString &id, const QString &name) {
   if (isBusy() || !m_project->hasCase())
-    return;
+    return false;
   QVector<StlPatch> patches = m_project->caseModel().stlPatches.value(id);
-  if (patches.removeIf([&name](const StlPatch &patch) { return patch.name == name && !patch.rest; }) > 0)
-    replaceStlPatches(id, patches);
+  return patches.removeIf([&name](const StlPatch &patch) { return patch.name == name && !patch.rest; }) > 0 &&
+         replaceStlPatches(id, patches);
 }
 
 QVariantList MeshWorkflow::snappySurfaces() const {
@@ -1579,8 +1584,9 @@ void MeshWorkflow::generateSnappyMesh(bool overwrite) {
   m_pendingSnappy = true;
   m_pendingCfMesh = false;
   m_pendingStep.clear();
+  beginOperation(std::make_unique<SnappyOperation>());
   if (!writeSnappyFiles(overwrite, SnappyStage::All))
-    return;
+    return endOperation(false);
 
   clearSnappyResults();
   setReport({});
@@ -1614,8 +1620,9 @@ void MeshWorkflow::runSnappyStep(const QString &step, bool overwrite) {
   m_pendingCfMesh = false;
   m_pendingStep = step;
   const SnappyStage stages[] = {SnappyStage::All, SnappyStage::Castellate, SnappyStage::Snap, SnappyStage::Layers};
+  beginOperation(std::make_unique<SnappyStepOperation>(QJsonObject{{QStringLiteral("step"), step}}));
   if (!writeSnappyFiles(overwrite, stages[index]))
-    return;
+    return endOperation(false);
 
   setReport({});
   removeMeshCopies(kSteps.mid(index));
@@ -1628,7 +1635,7 @@ void MeshWorkflow::runSnappyStep(const QString &step, bool overwrite) {
     m_jobs.last().showView = kStepBlock;
   } else {
     if (!restoreMeshCopy(kSteps[index - 1]))
-      return;
+      return endOperation(false);
     // The next step and the viewport both need the whole mesh
     appendSnappyJobs(true, step, step);
   }
@@ -1636,12 +1643,12 @@ void MeshWorkflow::runSnappyStep(const QString &step, bool overwrite) {
   emit availabilityChanged();
 }
 
-void MeshWorkflow::mergeSnappySteps() {
+bool MeshWorkflow::applyMergeSnappySteps() {
   if (isBusy() || !canMergeSteps())
-    return;
+    return false;
   if (m_runner->isRunning()) {
     emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before merging."));
-    return;
+    return false;
   }
   // The case's mesh is already the last step's; the block's copy stays on display
   removeMeshCopies(kSteps.mid(1));
@@ -1649,6 +1656,7 @@ void MeshWorkflow::mergeSnappySteps() {
   announceMesh(kViewCurrent);
   emit snappyFinished();
   checkMesh();
+  return true;
 }
 
 void MeshWorkflow::reconstructMesh() {
@@ -1665,6 +1673,7 @@ void MeshWorkflow::reconstructMesh() {
   job.showView = kViewCurrent;
   m_jobCase = m_project->caseDirectory();
   m_jobs = {job};
+  beginOperation(std::make_unique<ReconstructOperation>());
   startNextJob();
   emit availabilityChanged();
 }
@@ -1679,6 +1688,7 @@ void MeshWorkflow::startNextJob() {
   if (!m_runner->run(job.program, job.arguments, m_jobCase, job.processors)) {
     m_step = Step::None;
     m_jobs.clear();
+    endOperation(false);
     emit errorOccurred(tr("Could not start %1.").arg(job.program));
     emit availabilityChanged();
   }
@@ -1776,8 +1786,9 @@ void MeshWorkflow::generateMesh(bool overwrite) {
   }
   m_pendingSnappy = false;
   m_pendingCfMesh = false;
+  beginOperation(std::make_unique<BlockMeshOperation>());
   if (!writeDictionaries(overwrite))
-    return;
+    return endOperation(false);
 
   clearSnappyResults();
   setReport({});
@@ -1866,6 +1877,8 @@ void MeshWorkflow::importFluentMesh(const QString &file, double scale) {
   m_jobCase = caseDirectory.path();
   m_step = Step::ImportMesh;
   emit availabilityChanged();
+  beginOperation(std::make_unique<ImportMeshOperation>(
+      QJsonObject{{QStringLiteral("file"), m_importing.file}, {QStringLiteral("scale"), scale}}));
   m_runner->run(QStringLiteral("fluentMeshToFoam"), arguments, m_jobCase);
 }
 
@@ -1886,6 +1899,7 @@ void MeshWorkflow::finishImport() {
     else if (completed && !hasCells)
       emit errorOccurred(tr("%1 holds no mesh that fluentMeshToFoam can read. It needs an ASCII Fluent mesh file.")
                              .arg(m_importing.file));
+    endOperation(false);
     return;
   }
 
@@ -1894,6 +1908,7 @@ void MeshWorkflow::finishImport() {
   removeProcessorDirectories();
   m_project->setImportedMesh(m_importing);
   m_project->saveProject();
+  endOperation(true);
   emit domainChanged();
   emit meshGenerated();
   announceMesh(kViewCurrent);
@@ -1939,6 +1954,8 @@ bool MeshWorkflow::startStlJob(Step step, const QString &id, const QString &prog
   m_jobCase = caseDirectory.path();
   m_step = step;
   emit availabilityChanged();
+  if (step != Step::StlCheck)
+    beginOperation(std::make_unique<StlFileOperation>(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("tool"), stlTool(step, arguments)}}));
   m_runner->run(program, arguments, m_jobCase);
   return true;
 }
@@ -1973,7 +1990,9 @@ void MeshWorkflow::setStlUnit(const QString &id, const QString &unit) {
     const QVariantMap map = entry.toMap();
     if (map.value(QStringLiteral("id")).toString() == unit) {
       const double metres = map.value(QStringLiteral("metres")).toDouble();
+      m_stlTool = QStringLiteral("unit");
       scaleStl(id, metres, metres, metres);
+      m_stlTool.clear();
       return;
     }
   }
@@ -2161,6 +2180,9 @@ void MeshWorkflow::extractFluidDomain(const QString &id, const QVariantMap &sett
   else
     Logger::info(tr("Extracting the fluid domain of %1 with %n opening(s)", nullptr, int(request.openings.size())).arg(id));
   emit availabilityChanged();
+  beginOperation(std::make_unique<FluidDomainOperation>(QJsonObject{{QStringLiteral("id"), id},
+                                                                    {QStringLiteral("name"), name},
+                                                                    {QStringLiteral("settings"), QJsonObject::fromVariantMap(m_fluidSettings)}}));
   m_fluidThread->start();
 }
 
@@ -2177,11 +2199,13 @@ void MeshWorkflow::finishFluidDomain(const FluidDomainResult &result) {
     }
     Logger::warning(tr("The fluid domain of %1 was not extracted: %2")
                         .arg(id, report.value(QStringLiteral("errors")).toStringList().join(QStringLiteral("; "))));
+    endOperation(false);
     emit availabilityChanged();
     emit fluidDomainExtracted(id, {}, {}, false, report);
   };
   // The project closed or changed while it ran
   if (m_project->filePath() != m_fluidProject) {
+    endOperation(false);
     emit availabilityChanged();
     return;
   }
@@ -2212,6 +2236,7 @@ void MeshWorkflow::finishFluidDomain(const FluidDomainResult &result) {
                    .arg(id, name, QString::number(result.volume, 'g', 4)));
   for (const QString &warning : result.warnings)
     Logger::warning(warning);
+  endOperation(true);
   emit availabilityChanged();
   emit fluidDomainExtracted(id, name, path, removePart, report);
 }
@@ -2319,7 +2344,7 @@ void MeshWorkflow::finishStlJob(Step step) {
                            .arg(m_runner->errorString(), failureReason(m_runner->logFilePath()), m_runner->logFilePath()));
 }
 
-bool MeshWorkflow::renameStl(const QString &id, const QString &newId) {
+bool MeshWorkflow::applyRenameStl(const QString &id, const QString &newId) {
   if (isBusy())
     return false;
   const QString name = newId.trimmed();
@@ -2346,17 +2371,17 @@ bool MeshWorkflow::renameStl(const QString &id, const QString &newId) {
   return true;
 }
 
-void MeshWorkflow::cleanMesh() {
+bool MeshWorkflow::applyCleanMesh() {
   if (isBusy() || !m_project->hasCase())
-    return;
+    return false;
   if (m_runner->isRunning()) {
     emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before removing the mesh."));
-    return;
+    return false;
   }
   QDir caseDirectory(m_project->caseDirectory());
   if (!QDir(caseDirectory.filePath(kPolyMesh)).removeRecursively()) {
     emit errorOccurred(tr("Cannot delete the mesh: %1").arg(caseDirectory.filePath(kPolyMesh)));
-    return;
+    return false;
   }
   removeMeshCopies(kSteps);
   removeProcessorDirectories();
@@ -2372,6 +2397,7 @@ void MeshWorkflow::cleanMesh() {
   m_project->saveProject();
   emit domainChanged();
   emit availabilityChanged();
+  return true;
 }
 
 void MeshWorkflow::onProjectOpened() {
@@ -2457,7 +2483,9 @@ void MeshWorkflow::onJobStateChanged() {
   }
   if (step == Step::StlTransform || step == Step::StlCheck || step == Step::StlSplit || step == Step::StlClean ||
       step == Step::StlSubset) {
+    const bool completed = m_runner->state() == FoamJobRunner::State::Completed && m_jobCase == m_project->caseDirectory();
     finishStlJob(step);
+    endOperation(completed);
     return;
   }
 
@@ -2467,6 +2495,8 @@ void MeshWorkflow::onJobStateChanged() {
 
   if (state != FoamJobRunner::State::Completed || !sameCase)
     m_jobs.clear();
+  else
+    m_operationChanged = true;
   if (step == Step::SurfaceCheck && state == FoamJobRunner::State::Completed && sameCase) {
     QFile log(m_runner->logFilePath());
     if (log.open(QIODevice::ReadOnly)) {
@@ -2476,6 +2506,7 @@ void MeshWorkflow::onJobStateChanged() {
   }
   if (state == FoamJobRunner::State::Completed && sameCase && !finishJob(job)) {
     m_jobs.clear();
+    endOperation(false);
     emit availabilityChanged();
     return;
   }
@@ -2485,6 +2516,8 @@ void MeshWorkflow::onJobStateChanged() {
     QMetaObject::invokeMethod(this, &MeshWorkflow::startNextJob, Qt::QueuedConnection);
     return;
   }
+  // A mesh that fails checkMesh's checks is still the mesh it made
+  endOperation(sameCase && (state == FoamJobRunner::State::Completed || step == Step::CheckMesh));
   emit availabilityChanged();
 
   if (step == Step::CheckMesh && state != FoamJobRunner::State::Cancelled && sameCase) {
@@ -2873,8 +2906,9 @@ void MeshWorkflow::generateCfMesh(bool overwrite) {
   }
   m_pendingSnappy = false;
   m_pendingCfMesh = true;
+  beginOperation(std::make_unique<CfMeshOperation>());
   if (!writeCfMeshFiles(overwrite))
-    return;
+    return endOperation(false);
 
   clearSnappyResults();
   setReport({});
@@ -2910,6 +2944,7 @@ void MeshWorkflow::improveCfMesh() {
     return;
   }
   const CfMeshSettings &settings = m_project->caseModel().cfMesh;
+  beginOperation(std::make_unique<ImproveMeshOperation>());
   // improveMeshQuality changes the mesh on disk, so the saved copies of steps are out of date
   removeMeshCopies(kSteps);
   setReport({});
@@ -2951,9 +2986,10 @@ void MeshWorkflow::extractFeatureEdges() {
     return;
   }
   const QString caseDirectory = m_project->caseDirectory();
+  beginOperation(std::make_unique<FeatureEdgesOperation>());
   if (!QDir(caseDirectory).mkpath(kFeatureEdges)) {
     emit errorOccurred(tr("Cannot create %1").arg(QDir(caseDirectory).filePath(kFeatureEdges)));
-    return;
+    return endOperation(false);
   }
   m_jobs.clear();
   m_featureEdgeFiles.clear();
@@ -2963,7 +2999,7 @@ void MeshWorkflow::extractFeatureEdges() {
     const QString stl = kFeatureEdges + QLatin1Char('/') + input.surface + QStringLiteral(".stl");
     if (!writeStlWithPatches(input.file, QDir(caseDirectory).filePath(stl), input.patches, &error)) {
       emit errorOccurred(error);
-      return;
+      return endOperation(false);
     }
     const QString fms = kFeatureEdges + QLatin1Char('/') + input.surface + QStringLiteral(".fms");
     const QString prefix = kFeatureEdges + QLatin1Char('/') + input.surface;
@@ -2994,4 +3030,130 @@ void MeshWorkflow::reportStlClosure(const QString &id) {
   if (!m_closureReportsDue.contains(id))
     m_closureReportsDue << id;
   reportDueClosures();
+}
+
+// ── Undo history ──
+
+void MeshWorkflow::setHistory(History *history) { m_history = history; }
+
+bool MeshWorkflow::recorded(std::unique_ptr<Operation> operation, const std::function<bool()> &action) {
+  return m_history ? m_history->run(std::move(operation), action) : action();
+}
+
+void MeshWorkflow::beginOperation(std::unique_ptr<Operation> operation) {
+  m_operationChanged = false;
+  m_operation = m_history ? m_history->begin(std::move(operation)) : nullptr;
+}
+
+void MeshWorkflow::endOperation(bool succeeded) {
+  if (m_history && m_operation)
+    m_history->end(m_operation, succeeded, succeeded || m_operationChanged);
+  m_operation = nullptr;
+  m_operationChanged = false;
+}
+
+QString MeshWorkflow::stlTool(Step step, const QStringList &arguments) const {
+  if (!m_stlTool.isEmpty())
+    return m_stlTool;
+  switch (step) {
+  case Step::StlSplit:
+    return QStringLiteral("split");
+  case Step::StlClean:
+    return QStringLiteral("clean");
+  case Step::StlSubset:
+    return QStringLiteral("subset");
+  default:
+    break;
+  }
+  const QString first = arguments.value(0);
+  if (first == QLatin1String("-write-scale"))
+    return QStringLiteral("scale");
+  if (first == QLatin1String("-translate"))
+    return QStringLiteral("translate");
+  return QStringLiteral("rotate");
+}
+
+namespace {
+QJsonObject stlPatchParams(const QString &id, const QString &action, const QString &name) {
+  return {{QStringLiteral("id"), id}, {QStringLiteral("action"), action}, {QStringLiteral("name"), name}};
+}
+} // namespace
+
+bool MeshWorkflow::createStlPatch(const QString &id, const QString &name, const QStringList &parts) {
+  return recorded(std::make_unique<StlPatchOperation>(stlPatchParams(id, QStringLiteral("create"), name)),
+                  [&] { return applyCreateStlPatch(id, name, parts); });
+}
+
+bool MeshWorkflow::renameStlPatch(const QString &id, const QString &name, const QString &newName) {
+  if (name == newName)
+    return true;
+  return recorded(std::make_unique<StlPatchOperation>(stlPatchParams(id, QStringLiteral("rename"), name)),
+                  [&] { return applyRenameStlPatch(id, name, newName); });
+}
+
+void MeshWorkflow::setStlPatchType(const QString &id, const QString &name, const QString &type) {
+  recorded(std::make_unique<StlPatchOperation>(stlPatchParams(id, QStringLiteral("type"), name)),
+           [&] { return applySetStlPatchType(id, name, type); });
+}
+
+void MeshWorkflow::removeStlPatch(const QString &id, const QString &name) {
+  recorded(std::make_unique<StlPatchOperation>(stlPatchParams(id, QStringLiteral("remove"), name)),
+           [&] { return applyRemoveStlPatch(id, name); });
+}
+
+bool MeshWorkflow::renameStlPart(const QString &id, const QString &part, const QString &newName) {
+  if (part == newName)
+    return true;
+  return recorded(std::make_unique<RenameStlPartOperation>(
+                      QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("part"), part}, {QStringLiteral("newName"), newName}}),
+                  [&] { return applyRenameStlPart(id, part, newName); });
+}
+
+bool MeshWorkflow::renameMeshPatch(const QString &name, const QString &newName) {
+  if (name == newName)
+    return true;
+  return recorded(std::make_unique<RenameMeshPatchOperation>(QJsonObject{{QStringLiteral("name"), name}, {QStringLiteral("newName"), newName}}),
+                  [&] { return applyRenameMeshPatch(name, newName); });
+}
+
+bool MeshWorkflow::renameStl(const QString &id, const QString &newId) {
+  return recorded(std::make_unique<RenameStlOperation>(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("newId"), newId.trimmed()}}),
+                  [&] { return applyRenameStl(id, newId); });
+}
+
+void MeshWorkflow::cleanMesh() {
+  recorded(std::make_unique<DeleteMeshOperation>(), [&] { return applyCleanMesh(); });
+}
+
+void MeshWorkflow::mergeSnappySteps() {
+  recorded(std::make_unique<MergeStepsOperation>(), [&] { return applyMergeSnappySteps(); });
+}
+
+void MeshWorkflow::reloadAfterUndo(const QVariantMap &operation) {
+  setReport({});
+  clearSnappyResults();
+  m_pendingSelection.clear();
+  m_shownMeshView = kViewCurrent;
+  // The STLs' bounds come again as the view reloads them
+  emit stlChanged();
+  emit stlPatchesChanged();
+  emit stlPartsChanged();
+  emit domainChanged();
+  emit snappyChanged();
+  emit snappySurfacesChanged();
+  emit snappyPatchesChanged();
+  emit cfMeshChanged();
+  emit meshingMethodChanged();
+  emit availabilityChanged();
+  if (hasMesh())
+    emit meshReady(m_project->caseDirectory());
+  else
+    emit meshCleared();
+  if (operation.value(QStringLiteral("kind")).toString() == QLatin1String("featureEdges")) {
+    const QDir caseDirectory(m_project->caseDirectory());
+    QStringList files;
+    for (const QString &name : QDir(caseDirectory.filePath(kFeatureEdges)).entryList({QStringLiteral("*.vtm")}, QDir::Files))
+      files.append(caseDirectory.filePath(kFeatureEdges + QLatin1Char('/') + name));
+    emit featureEdgesReady(caseDirectory.path(), files);
+  }
 }

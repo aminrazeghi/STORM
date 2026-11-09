@@ -37,6 +37,8 @@ qt_add_executable(ryujinTests
     CaseLayoutTest.cpp
     StepPipelineTest.cpp
     CaseSliceTest.cpp
+    HistoryTest.cpp
+    ProjectExportTest.cpp
     SolverCases.h
     CfMeshTest.cpp
     FluidDomainTest.cpp
@@ -112,6 +114,16 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/SolverRegistry.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/StepPipeline.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/StepPipeline.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/Snapshot.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/Snapshot.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/Operation.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/Operation.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/Operations.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/Operations.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/History.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/History.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/ProjectExport.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/ProjectExport.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/Catalog.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/Catalog.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/modules/CompressibleFlowModule.h

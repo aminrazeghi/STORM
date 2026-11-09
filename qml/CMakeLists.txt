@@ -47,6 +47,7 @@ set(APP_QML_SOURCES
     qml/AboutDialog.qml
     qml/Console.qml
     qml/ErrorDialog.qml
+    qml/ExportDialog.qml
     qml/PreferencesDialog.qml
     qml/SettingRow.qml
     qml/ReportRow.qml

@@ -93,6 +93,7 @@ bool FoamJobRunner::run(const QString &program, const QStringList &arguments,
   const QString line = m_foam->start(m_process, {program, arguments, processors});
   emitOutput(QStringLiteral("─── [%1] $ %2\n")
                  .arg(QDateTime::currentDateTime().toString("hh:mm:ss"), line));
+  emit started(program, arguments, workingDirectory, processors, m_foam->version().toString());
   emit stateChanged();
   return true;
 }

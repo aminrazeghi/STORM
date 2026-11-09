@@ -20,6 +20,7 @@ FloatingPanel {
     readonly property alias snappyShowing: meshPanel.snappyShowing
     readonly property alias showLocationArrows: meshPanel.showLocationArrows
     function requestDeleteMesh() { meshPanel.requestDelete() }
+    function restoreFluidDomain(settings) { geometryPanel.restoreFluidDomain(settings) }
 
     readonly property bool showsMesh: currentTab === "mesh"
     // Only snappyHexMesh has the block: cfMesh's cells fill the surfaces' bounds
@@ -205,6 +206,7 @@ FloatingPanel {
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
 
         GeometryPanel {
+            id: geometryPanel
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: root.showsGeometry

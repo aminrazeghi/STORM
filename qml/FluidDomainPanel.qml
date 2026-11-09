@@ -72,6 +72,22 @@ ColumnLayout {
             featureAngle: featureAngle, planarTolerance: planarTolerance, removePart: removePart, useLocation: useLocation
         })
     }
+    // What an extraction was run with, back after undoing it
+    function restore(settings) {
+        if (!settings)
+            return
+        seed = settings.seed !== undefined ? settings.seed : null
+        openings = settings.openings !== undefined ? settings.openings : []
+        autoOpenings = settings.autoOpenings === true
+        outputName = settings.name !== undefined ? settings.name : outputName
+        mode = settings.mode !== undefined ? settings.mode : mode
+        cap = settings.cap !== undefined ? settings.cap : cap
+        featureAngle = settings.featureAngle !== undefined ? settings.featureAngle : featureAngle
+        planarTolerance = settings.planarTolerance !== undefined ? settings.planarTolerance : planarTolerance
+        removePart = settings.removePart !== false
+        useLocation = settings.useLocation !== false
+        picking = ""
+    }
     function reset() {
         seed = null
         openings = []

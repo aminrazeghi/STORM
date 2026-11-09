@@ -14,6 +14,8 @@ ColumnLayout {
     required property var actorModel
     property var viewport: null
     property var bounds: ({})
+    // The settings of an extraction undone, to change and run again
+    function restoreFluidDomain(settings) { fluidPanel.restore(settings) }
     // "surfaces", "fluid-domain", "split", "check", "clean", or "subset"
     property string tool: "surfaces"
     signal createPatchRequested()

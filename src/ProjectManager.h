@@ -8,6 +8,8 @@
 
 #include "cfdengine/CaseModel.h"
 
+class History;
+
 class ProjectManager : public QObject {
     Q_OBJECT
 
@@ -33,6 +35,8 @@ public:
     // Where a screenshot of the project belongs; empty with no project open
     Q_INVOKABLE QString previewImagePath() const;
     bool    hasCase()     const;
+    // The directory of the project file; empty with no project open
+    QString projectDirectory() const;
     const CaseModel &caseModel() const { return m_case; }
 
     void setBlockMesh(const BlockMeshSettings &settings);
@@ -46,11 +50,21 @@ public:
     // The case's physics: its scope tree, values, materials, and run steps' state
     void setSetup(const CaseSetup &setup);
     void recordGeneratedFile(const QString &relativePath, const QString &hash);
+    // The project file as it would be saved
+    QJsonObject document() const { return toJson(); }
+    // Puts entries of the document back, by path ("geometry", "snappyHexMesh/location"):
+    // each path to its value in entries, or removed if entries has none, then saves.
+    // For undo.
+    bool restoreDocument(const QStringList &paths, const QJsonObject &entries);
+    // Undo history: STL imports from the UI go through it (see importGeometry)
+    void setHistory(History *history) { m_history = history; }
 
     // Copies an imported STL into <project>/geometry and lists it in the project
     // file, replacing one of the same name. With no project open, it waits for
     // the next newProject.
     Q_INVOKABLE bool addGeometry(const QString &sourcePath);
+    // addGeometry as an operation of the undo history: an import from the UI
+    Q_INVOKABLE bool importGeometry(const QString &sourcePath);
     // Unlists it, so it is not loaded again. The copy stays on disk.
     Q_INVOKABLE void removeGeometry(const QString &id);
     // Renames the file in geometry/, keeping its extension, and saves. Refused, with
@@ -96,6 +110,7 @@ private:
     QJsonObject m_document;   // as last read: keeps entries this version doesn't know
     QDateTime m_createdAt;
     bool      m_modified = false;
+    History  *m_history = nullptr;
 };
 
 #endif // PROJECTMANAGER_H

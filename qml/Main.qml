@@ -6,6 +6,7 @@ import AppConfig
 import "."
 
 import MeshWorkflow
+import History
 import PhysicsSetup
 import ReadSTL
 
@@ -166,6 +167,8 @@ ApplicationWindow {
             onImportStlRequested: function(path) {
                 ReadSTL.read(workspaceArea.vtkViewport, path)
             }
+            onUndoRequested: mainWindow.undo()
+            onExportRequested: exportDialog.open()
             onNewProjectRequested: {
                 welcomeScreen.show()
                 welcomeScreen.startNew()
@@ -350,6 +353,18 @@ ApplicationWindow {
     }
 
     ConfirmDialog {
+        id: undoDialog
+        title: qsTr("Undo %1?").arg(History.undoLabel)
+        message: History.undoWarning
+        confirmText: qsTr("Undo")
+        onAccepted: History.undo(true)
+    }
+
+    ExportDialog {
+        id: exportDialog
+    }
+
+    ConfirmDialog {
         id: methodSwitchDialog
         title: qsTr("Switch the meshing method?")
         confirmText: qsTr("Switch")
@@ -458,7 +473,7 @@ ApplicationWindow {
             MeshWorkflow.moveLocation(axis, position)
         }
         function onStlImported(path) {
-            ProjectManager.addGeometry(path)
+            ProjectManager.importGeometry(path)
             if (ProjectManager.hasProject) {
                 const id = path.split("/").pop().replace(/\.[^.]*$/, "")
                 stlUnitDialog.start(id, mainWindow.stlBounds[id])
@@ -468,11 +483,21 @@ ApplicationWindow {
         function onMeshLoaded(mesh) {
             mainWindow.meshInfo = mesh
             if (mainWindow.hideGeometryWithMesh) {
-                // Unticked in the tree, so its boxes say what is shown
-                propertiesPanel.hideStlsForMesh(ProjectManager.geometryFiles().map(function(path) {
-                    return path.split("/").pop().replace(/\.[^.]*$/, "")
-                }))
-                workspaceArea.vtkViewport.setMeshStyle("shaded")
+                // A background mesh is where the location in mesh is chosen, inside or
+                // outside the geometry: both stay in sight, the mesh as lines, as in its preview
+                const background = MeshWorkflow.shownMeshView === "block"
+                                   || (MeshWorkflow.shownMeshView === "current" && MeshWorkflow.meshMethod === "blockMesh" && !mainWindow.meshImported)
+                if (background) {
+                    // Also those an earlier snappy or cfMesh mesh hid
+                    propertiesPanel.showStlsHiddenByMesh()
+                    workspaceArea.vtkViewport.setMeshStyle("wireframe")
+                } else {
+                    // Unticked in the tree, so its boxes say what is shown
+                    propertiesPanel.hideStlsForMesh(ProjectManager.geometryFiles().map(function(path) {
+                        return path.split("/").pop().replace(/\.[^.]*$/, "")
+                    }))
+                    workspaceArea.vtkViewport.setMeshStyle("shaded")
+                }
             }
             mainWindow.hideGeometryWithMesh = false
             // The save that came with generating it happened before it appeared
@@ -557,6 +582,51 @@ ApplicationWindow {
         function onMeshCleared() {
             workspaceArea.vtkViewport.clearMesh()
             workspaceArea.vtkViewport.setMeshStyle("transparent")
+        }
+    }
+
+    // Undo the newest operation; one that deletes results asks first
+    function undo() {
+        if (!History.canUndo)
+            return
+        if (History.undoWarning !== "")
+            undoDialog.open()
+        else
+            History.undo(false)
+    }
+    // The view shows the project's files as they are again, and the section of what was undone
+    function reloadGeometry() {
+        propertiesPanel.hiddenByMesh = []
+        propertiesPanel.hideOnArrival = []
+        workspaceArea.vtkViewport.clearActors()
+        mainWindow.showPatchGroups()
+        for (const path of ProjectManager.geometryFiles())
+            workspaceArea.vtkViewport.showProjectStl(path)
+        mainWindow.hideGeometryWithMesh = MeshWorkflow.hasMesh
+    }
+
+    Connections {
+        target: History
+        // After MeshWorkflow.reloadAfterUndo, which reloads or clears the mesh
+        function onUndone(operation) {
+            if (operation.tab === "geometry")
+                mainWindow.reloadGeometry()
+            if (operation.kind === "fluidDomain") {
+                mainWindow.showStlTool("fluid-domain", operation.params.id)
+                const settings = operation.params.settings
+                Qt.callLater(function() { propertiesPanel.restoreFluidDomain(settings) })
+            } else if (operation.tool !== "" && stlTools.indexOf(operation.tool) >= 0 && operation.params.id) {
+                mainWindow.showStlTool(operation.tool, operation.params.id)
+            } else if (operation.tab === "geometry" || operation.tab === "mesh") {
+                mainWindow.showTool(operation.tab, operation.tool !== "" ? operation.tool : mainWindow.lastTools[operation.tab])
+            }
+        }
+        function onErrorOccurred(message) {
+            errorDialog.text = message
+            errorDialog.open()
+        }
+        function onExported(directory) {
+            exportDialog.close()
         }
     }
 }

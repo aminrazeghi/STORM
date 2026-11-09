@@ -1,0 +1,230 @@
+#ifndef OPERATIONS_H
+#define OPERATIONS_H
+
+#include "Operation.h"
+
+/*
+ * One class per operation. Each declares what its snapshot keeps and, where
+ * undoing needs more than the snapshot, the rule for the mesh.
+ */
+
+// ── Geometry: no chain, as their result is exported as the final STL ──
+
+// {id, file}: a new STL, or one replacing an STL of the same name
+class ImportStlOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("importStl"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("surfaces"); }
+  QStringList documentPaths(const ProjectManager &project) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// {id, tool}: scale, unit, translate, rotate, split, clean, or subset
+class StlFileOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("stlFile"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override;
+  QStringList documentPaths(const ProjectManager &project) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// {id, newId}
+class RenameStlOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("renameStl"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("surfaces"); }
+  QStringList documentPaths(const ProjectManager &project) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// {id, part, newName}
+class RenameStlPartOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("renameStlPart"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("surfaces"); }
+  QStringList documentPaths(const ProjectManager &project) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// {id, name, settings}: the part, the new STL, and what the panel had, to give back
+class FluidDomainOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("fluidDomain"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("fluid-domain"); }
+  QStringList documentPaths(const ProjectManager &project) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// {id, action (create, rename, type, remove), name}
+class StlPatchOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("stlPatch"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("surfaces"); }
+  QStringList documentPaths(const ProjectManager &project) const override;
+};
+
+// ── Meshing: the chain "mesh" ──
+
+class MeshOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString tab() const override { return QStringLiteral("mesh"); }
+  QString chain() const override { return QStringLiteral("mesh"); }
+  QStringList documentPaths(const ProjectManager &project) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// Undone, the mesh is removed
+class BlockMeshOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("blockMesh"); }
+  QString label() const override;
+  bool resetsChain() const override { return true; }
+  bool afterRestore(ProjectManager &project, QString *error) const override;
+};
+
+// One snappyHexMesh run; undone, the block it started from is the mesh again
+class SnappyOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("snappy"); }
+  QString label() const override;
+  bool resetsChain() const override { return true; }
+  bool afterRestore(ProjectManager &project, QString *error) const override;
+};
+
+// {step}: one of the separate steps; undone, the step before it is the mesh again
+class SnappyStepOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("snappyStep"); }
+  QString label() const override;
+  bool resetsChain() const override { return stepIndex() == 0; }
+  bool supersedes(const Operation &earlier) const override;
+  QStringList movedPaths(const ProjectManager &project) const override;
+  bool afterRestore(ProjectManager &project, QString *error) const override;
+  int stepIndex() const;
+};
+
+// The steps' copies are moved, not deleted, so they come back
+class MergeStepsOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("mergeSteps"); }
+  QString label() const override;
+  QStringList documentPaths(const ProjectManager &) const override { return {}; }
+  QStringList copiedPaths(const ProjectManager &) const override { return {}; }
+  QStringList movedPaths(const ProjectManager &project) const override;
+};
+
+class CfMeshOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("cfMesh"); }
+  QString label() const override;
+  bool resetsChain() const override { return true; }
+  bool afterRestore(ProjectManager &project, QString *error) const override;
+};
+
+// improveMeshQuality changes the mesh in place, so it alone is copied
+class ImproveMeshOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("improveMesh"); }
+  QString label() const override;
+  QStringList documentPaths(const ProjectManager &) const override { return {}; }
+  QStringList copiedPaths(const ProjectManager &project) const override;
+  QStringList movedPaths(const ProjectManager &project) const override;
+};
+
+// {file, scale}: from a file outside the project, so Allrun cannot make it
+class ImportMeshOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("importMesh"); }
+  QString label() const override;
+  bool resetsChain() const override { return true; }
+  bool reproducible() const override { return false; }
+  bool afterRestore(ProjectManager &project, QString *error) const override;
+};
+
+// Undone, the mesh is decomposed again
+class ReconstructOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("reconstruct"); }
+  QString label() const override;
+  QStringList documentPaths(const ProjectManager &) const override { return {}; }
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// The mesh, its steps, and processor* are moved, not deleted, so they come back
+class DeleteMeshOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("deleteMesh"); }
+  QString label() const override;
+  bool resetsChain() const override { return true; }
+  QStringList copiedPaths(const ProjectManager &) const override { return {}; }
+  QStringList movedPaths(const ProjectManager &project) const override;
+};
+
+// {name, newName}: the boundary files are edited by Ryujin, which no command repeats
+class RenameMeshPatchOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("renameMeshPatch"); }
+  QString label() const override;
+  bool reproducible() const override { return false; }
+  QStringList documentPaths(const ProjectManager &) const override { return {}; }
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// ── cfMesh's feature edges: the chain "featureEdges" ──
+
+class FeatureEdgesOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("featureEdges"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("mesh"); }
+  QString chain() const override { return QStringLiteral("featureEdges"); }
+  bool resetsChain() const override { return true; }
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// ── The run: the chain "solve" (Phase 4 runs it) ──
+
+// Undoing deletes the solution, its time directories, so it asks first
+class SolveOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("solve"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("run"); }
+  QString chain() const override { return QStringLiteral("solve"); }
+  bool resetsChain() const override { return true; }
+  QString undoWarning() const override;
+  bool afterRestore(ProjectManager &project, QString *error) const override;
+};
+
+#endif // !OPERATIONS_H

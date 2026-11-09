@@ -125,6 +125,8 @@ qt_add_qml_module(appRyujin
         icons/tool-run.svg
         icons/tool-quality.svg
         icons/app-save.svg
+        icons/app-undo.svg
+        icons/app-export.svg
         icons/app-settings.svg
         icons/app-help.svg
         icons/app-minimize.svg

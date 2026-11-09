@@ -60,6 +60,10 @@ signals:
   void stateChanged();
   /** Text for the Console: the job's output, and its header and status lines. */
   void outputReceived(const QString &text);
+  /** A program has started, in OpenFOAM foamVersion: what the undo history records,
+   *  and Export for HPC writes into Allrun. */
+  void started(const QString &program, const QStringList &arguments, const QString &workingDirectory, int processors,
+               const QString &foamVersion);
 
 private:
   void onReadyRead();

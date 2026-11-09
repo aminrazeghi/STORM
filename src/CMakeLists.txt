@@ -83,6 +83,16 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverRegistry.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/StepPipeline.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/StepPipeline.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Snapshot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Snapshot.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Operation.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Operation.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Operations.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Operations.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/History.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/History.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ProjectExport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ProjectExport.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/catalog/Catalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/catalog/Catalog.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/CompressibleFlowModule.h

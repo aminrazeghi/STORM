@@ -16,6 +16,7 @@
 #include <QJsonValue>
 #include <QVariantMap>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -24,6 +25,8 @@ class QTemporaryDir;
 class QThread;
 struct FluidDomainResult;
 class ProjectManager;
+class History;
+class Operation;
 
 /**
  * MeshWorkflow — the steps from an imported STL to a checked mesh, by blockMesh
@@ -340,6 +343,12 @@ public:
    *  processor directories. Settings and geometry stay. */
   Q_INVOKABLE void cleanMesh();
 
+  // Each operation goes on the undo history; none without one
+  void setHistory(History *history);
+  History *history() const { return m_history; }
+  // After History undid an operation: what the project's files and settings are now
+  void reloadAfterUndo(const QVariantMap &operation);
+
 signals:
   void stlChanged();
   void stlPatchesChanged();
@@ -465,7 +474,27 @@ private:
   void clearSnappyResults();
   void setReport(const QVariantMap &report);
 
+  // The undo history: a synchronous operation, or one whose jobs end later
+  bool recorded(std::unique_ptr<Operation> operation, const std::function<bool()> &action);
+  void beginOperation(std::unique_ptr<Operation> operation);
+  void endOperation(bool succeeded);
+  QString stlTool(Step step, const QStringList &arguments) const;
+  bool applyCreateStlPatch(const QString &id, const QString &name, const QStringList &parts);
+  bool applyRenameStlPatch(const QString &id, const QString &name, const QString &newName);
+  bool applySetStlPatchType(const QString &id, const QString &name, const QString &type);
+  bool applyRemoveStlPatch(const QString &id, const QString &name);
+  bool applyRenameStlPart(const QString &id, const QString &part, const QString &newName);
+  bool applyRenameMeshPatch(const QString &name, const QString &newName);
+  bool applyRenameStl(const QString &id, const QString &newId);
+  bool applyCleanMesh();
+  bool applyMergeSnappySteps();
+
   ProjectManager *m_project;
+  History *m_history = nullptr;
+  Operation *m_operation = nullptr;
+  // Whether a job of the operation completed, so a later failure leaves something
+  bool m_operationChanged = false;
+  QString m_stlTool;
   FoamJobRunner *m_runner;
   bool m_cfMeshAvailable = true;
   QVariantMap m_stlBounds;

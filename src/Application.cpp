@@ -17,6 +17,7 @@
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/MeshWorkflow.h"
 #include "cfdengine/PhysicsSetup.h"
+#include "cfdengine/history/History.h"
 
 Application::Application(int argc, char *argv[])
     : m_app(nullptr), m_engine(nullptr) {
@@ -112,7 +113,25 @@ void Application::registerQmlTypes() {
                          [workflow, config] {
                            workflow->setCfMeshAvailable(config->cfMeshAvailable());
                          });
+        // The undo history: every operation of the Geometry and Meshing tabs, and the
+        // commands they ran, for Export for HPC. QML reaches it as the History singleton.
+        auto *history = new History(&ProjectManager::instance(), runner, engine);
+        workflow->setHistory(history);
+        ProjectManager::instance().setHistory(history);
+        history->setBlocker([workflow] {
+          return workflow->isBusy() ? QObject::tr("Wait for the current step to finish.") : QString();
+        });
+        // Before QML's own handler, which reloads the view
+        QObject::connect(history, &History::undone, workflow, &MeshWorkflow::reloadAfterUndo);
+        QObject::connect(workflow, &MeshWorkflow::availabilityChanged, history, &History::changed);
         return workflow;
+      });
+
+  qmlRegisterSingletonType<History>(
+      "History", 1, 0, "History",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        auto *workflow = engine->singletonInstance<MeshWorkflow *>("MeshWorkflow", "MeshWorkflow");
+        return workflow->history();
       });
 
   qmlRegisterSingletonType<PhysicsSetup>(

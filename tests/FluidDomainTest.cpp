@@ -4,6 +4,7 @@
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/MeshWorkflow.h"
 #include "cfdengine/StlFile.h"
+#include "cfdengine/history/History.h"
 
 #include <QDir>
 #include <QFile>
@@ -360,4 +361,33 @@ TEST_F(FluidDomainWorkflowTest, KeepingThePartAndFailuresLeaveTheProjectAsItWas)
   EXPECT_EQ(m_project.geometryFiles().size(), 2);
   EXPECT_FALSE(m_project.caseModel().snappy.hasLocation);
   EXPECT_TRUE(m_errors.isEmpty());
+}
+
+// Undone, the part is back with its patches and the location in mesh as before, and
+// the settings it ran with are given back to run again
+TEST_F(FluidDomainWorkflowTest, UndoingAnExtractionBringsThePartBack) {
+  if (!m_workflow.fluidDomainAvailable())
+    GTEST_SKIP() << "built without fluidx";
+  History history(&m_project, &m_runner);
+  m_workflow.setHistory(&history);
+  QObject::connect(&history, &History::undone, &m_workflow, &MeshWorkflow::reloadAfterUndo);
+  QVariantMap undone;
+  QObject::connect(&history, &History::undone, [&](const QVariantMap &operation) { undone = operation; });
+  const bool hadLocation = m_project.caseModel().snappy.hasLocation;
+
+  m_workflow.extractFluidDomain("pipe", settings());
+  ASSERT_TRUE(pumpUntil([this] { return m_finished; }, 30000));
+  ASSERT_TRUE(m_result.value("ok").toBool());
+  EXPECT_EQ(history.undoLabel(), QStringLiteral("Extract the fluid domain of pipe"));
+
+  ASSERT_TRUE(history.undo());
+  ASSERT_EQ(m_project.geometryFiles().size(), 1);
+  EXPECT_EQ(QFileInfo(m_project.geometryFiles().first()).completeBaseName(), QStringLiteral("pipe"));
+  EXPECT_FALSE(QFile::exists(m_path));
+  EXPECT_EQ(m_project.caseModel().snappy.hasLocation, hadLocation);
+  EXPECT_EQ(undone["tool"].toString(), QStringLiteral("fluid-domain"));
+  const QVariantMap params = undone["params"].toMap();
+  EXPECT_EQ(params["id"].toString(), QStringLiteral("pipe"));
+  EXPECT_EQ(params["settings"].toMap()["openings"].toList().size(), 2);
+  EXPECT_FALSE(history.canUndo());
 }
