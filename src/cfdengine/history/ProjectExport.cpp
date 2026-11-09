@@ -134,8 +134,13 @@ QString buildScript(const History &history, const ProjectManager &project, bool 
         << QStringLiteral("    ${MPIRUN:-mpirun -np} \"$processes\" \"$@\" > \"$file\" 2>&1")
         << QStringLiteral("}");
 
-  if (mesh.exists && !mesh.reproducible && !includeMesh)
-    lines << QString() << QStringLiteral("# NOTE: %1 These commands do not make it; export with the mesh included.").arg(mesh.reason);
+  if (mesh.exists && !mesh.reproducible)
+    lines << QString()
+          << (includeMesh ? QStringLiteral("# NOTE: %1 These commands do not make it: keep the included mesh.").arg(mesh.reason)
+                          : QStringLiteral("# NOTE: %1 These commands do not make it; export with the mesh included.").arg(mesh.reason));
+  else if (mesh.exists && includeMesh)
+    lines << QString() << QStringLiteral("# NOTE: the mesh is included, and the meshing commands below make it again, replacing it.")
+          << QStringLiteral("#       To run on the included mesh, comment them out.");
 
   QMap<QString, QString> state = currentFiles(project);
   bool any = false;
@@ -143,12 +148,12 @@ QString buildScript(const History &history, const ProjectManager &project, bool 
     const Operation &operation = *entry->operation;
     if (operation.commands.isEmpty())
       continue;
-    // One from outside the project, or done by Ryujin, would not run as it did
-    const bool skipped = (includeMesh && operation.chain() == kMeshChain) || !operation.reproducible();
+    // Every command runs, meshing too, whether or not the mesh is included, so the
+    // mesh can be made elsewhere, finer or without copying it; only one from outside
+    // the project, or done by Ryujin itself, would not run as it did
+    const bool skipped = !operation.reproducible();
     const QString prefix = skipped ? QStringLiteral("# ") : QString();
-    const QString why = !operation.reproducible() ? tr(" (not run: it cannot be repeated from the export)")
-                        : skipped                   ? tr(" (not run: the mesh is included)")
-                                                    : QString();
+    const QString why = skipped ? tr(" (not run: it cannot be repeated from the export)") : QString();
     lines << QString() << QStringLiteral("# %1%2").arg(operation.label(), why);
     for (const RecordedCommand &command : operation.commands) {
       // The dictionaries as this command read them, where they differ
@@ -238,7 +243,7 @@ QVariantMap summary(const History &history, const ProjectManager &project, bool 
   const MeshState mesh = meshState(effective, project);
   int commands = 0;
   for (const History::Entry *entry : effective) {
-    if (!(includeMesh && entry->operation->chain() == kMeshChain))
+    if (entry->operation->reproducible())
       commands += int(entry->operation->commands.size());
   }
   QStringList notes;
@@ -328,7 +333,8 @@ bool write(const History &history, const ProjectManager &project, const QString 
       tr("recorded/  dictionaries as earlier commands read them, which Allrun copies into place before"),
       tr("           each, such as snappyHexMeshDict for each of separate snappyHexMesh steps."),
       QString(),
-      includeMesh ? tr("The mesh is included (constant/polyMesh or processor*), so Allrun does not make it.")
+      includeMesh ? tr("The mesh is included (constant/polyMesh or processor*). Allrun still makes it again, replacing it;\n"
+                       "comment out its meshing commands to run on the included mesh.")
                   : tr("The mesh is not included: Allrun makes it.")};
   for (const QVariant &note : info.value(QStringLiteral("notes")).toList())
     readme << note.toString();

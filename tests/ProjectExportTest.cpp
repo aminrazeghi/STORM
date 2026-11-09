@@ -74,14 +74,17 @@ TEST_F(ProjectExportTest, OnlyTheLastMeshCountsAndAnUndoneOneNot) {
   EXPECT_TRUE(runLines(m_history.exportScript(false)).contains("run snappyHexMesh -overwrite"));
 }
 
-TEST_F(ProjectExportTest, AnIncludedMeshIsNotMadeAgain) {
+// Including the mesh copies its files; Allrun keeps every meshing command either way
+TEST_F(ProjectExportTest, AllrunMeshesWhetherOrNotTheMeshIsIncluded) {
   createProject();
   importStl();
   m_workflow.generateMesh();
   ASSERT_TRUE(waitForJob());
-  EXPECT_EQ(runLines(m_history.exportScript(true)), (QStringList{"# run blockMesh", "# run checkMesh"}));
+  EXPECT_EQ(runLines(m_history.exportScript(true)), (QStringList{"run blockMesh", "run checkMesh"}));
+  EXPECT_EQ(runLines(m_history.exportScript(false)), runLines(m_history.exportScript(true)));
   const QString root = exportProject(true);
   EXPECT_TRUE(QFile::exists(root + "/case/constant/polyMesh/boundary"));
+  EXPECT_FALSE(QFile::exists(exportProject(false) + "/case/constant/polyMesh"));
 }
 
 TEST_F(ProjectExportTest, AMeshMadeBeforeTheHistoryAsksToBeIncluded) {

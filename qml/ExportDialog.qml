@@ -63,7 +63,7 @@ Dialog {
             }
         }
         AppCheckBox {
-            text: qsTr("Include the mesh (Allrun then does not make it)")
+            text: qsTr("Include the mesh files (Allrun still has the meshing commands)")
             checked: root.includeMesh
             enabled: root.summary.hasMesh === true
             onToggled: root.includeMesh = checked
