@@ -65,14 +65,22 @@ fi
 VTK_PREFIX="$DEPS_DIR/vtk"
 VTK_SERIES="${VTK_VERSION%.*}"
 log "VTK $VTK_VERSION"
+# Only the modules CMakeLists.txt asks for (their dependencies follow), plus OpenGL rendering.
+# Keep in step with find_package(VTK ...) there and with install-deps-windows.ps1; a module
+# added here changes this file's hash, so the workflow's cache builds VTK again.
+modules=(CommonCore CommonColor CommonDataModel FiltersCore FiltersFlowPaths FiltersGeneral FiltersSources
+         InteractionStyle InteractionWidgets IOGeometry IOParallel RenderingAnnotation RenderingContextOpenGL2
+         RenderingCore RenderingFreeType RenderingGL2PSOpenGL2 RenderingOpenGL2 GUISupportQtQuick)
+# Checked on every run, as a cached VTK would otherwise only fail later, in the app's configure
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+for component in $(sed -n '/find_package(VTK/,/)/p' "$repo_root/CMakeLists.txt" | sed '1d;$d'); do
+    [[ " ${modules[*]} " == *" $component "* ]] ||
+        { echo "VTK module $component (CMakeLists.txt) is missing from modules in $0" >&2; exit 1; }
+done
 if [ ! -d "$VTK_PREFIX/lib/cmake/vtk-$VTK_SERIES" ]; then
     src="$DEPS_DIR/src"
     mkdir -p "$src"
     curl -fsSL "https://vtk.org/files/release/$VTK_SERIES/VTK-$VTK_VERSION.tar.gz" | tar -xz -C "$src"
-    # Only the modules CMakeLists.txt asks for (their dependencies follow), plus OpenGL rendering.
-    modules=(CommonCore CommonColor CommonDataModel FiltersSources InteractionStyle InteractionWidgets
-             IOGeometry IOParallel RenderingContextOpenGL2 RenderingCore RenderingFreeType RenderingGL2PSOpenGL2
-             RenderingOpenGL2 GUISupportQtQuick)
     module_args=()
     for module in "${modules[@]}"; do module_args+=("-DVTK_MODULE_ENABLE_VTK_$module=YES"); done
     cmake -S "$src/VTK-$VTK_VERSION" -B "$src/vtk-build" -G Ninja \

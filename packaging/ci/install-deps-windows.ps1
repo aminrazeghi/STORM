@@ -58,8 +58,9 @@ if (-not (Test-Path "$VtkPrefix\lib\cmake\vtk-$VtkSeries")) {
     tar -xzf "$work\vtk.tar.gz" -C $src
     # The same modules as packaging/ci/install-deps.sh (Linux): those CMakeLists.txt asks for,
     # plus OpenGL rendering.
-    $modules = 'CommonCore', 'CommonColor', 'CommonDataModel', 'FiltersSources', 'InteractionStyle', 'InteractionWidgets',
-               'IOGeometry', 'IOParallel', 'RenderingContextOpenGL2', 'RenderingCore', 'RenderingFreeType', 'RenderingGL2PSOpenGL2',
+    $modules = 'CommonCore', 'CommonColor', 'CommonDataModel', 'FiltersCore', 'FiltersFlowPaths', 'FiltersGeneral',
+               'FiltersSources', 'InteractionStyle', 'InteractionWidgets', 'IOGeometry', 'IOParallel', 'RenderingAnnotation',
+               'RenderingContextOpenGL2', 'RenderingCore', 'RenderingFreeType', 'RenderingGL2PSOpenGL2',
                'RenderingOpenGL2', 'GUISupportQtQuick'
     $moduleArgs = $modules | ForEach-Object { "-DVTK_MODULE_ENABLE_VTK_$_=YES" }
     cmake -S "$src\VTK-$VtkVersion" -B "$work\vtk-build" -G 'Visual Studio 17 2022' -A x64 `
