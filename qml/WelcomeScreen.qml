@@ -14,6 +14,15 @@ Rectangle {
     signal saveAsRequested()
     signal preferencesRequested()
     signal aboutRequested()
+    // A previous project's export, asked for from its menu once it is open
+    signal exportRequested(bool zip)
+
+    function exportProject(file, zip) {
+        if (ProjectManager.filePath !== file && !ProjectManager.openProject(file))
+            return
+        root.visible = false
+        Qt.callLater(function() { root.exportRequested(zip) })
+    }
 
     function refresh() {
         projects = ConfigManager.previousProjects()
@@ -179,11 +188,51 @@ Rectangle {
                         spacing: 12
                         Repeater {
                             model: root.projects
-                            ProjectCard {}
+                            ProjectCard {
+                                onExportRequested: function(file, zip) { root.exportProject(file, zip) }
+                                onDeleteRequested: function(file, name) { deleteDialog.ask(file, name) }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    ConfirmDialog {
+        id: deleteDialog
+        parent: root
+        anchors.centerIn: root
+        height: 220
+        property string file: ""
+        function ask(projectFile, name) {
+            file = projectFile
+            title = qsTr("Delete %1?").arg(name)
+            message = qsTr("Moves the project's folder, with its case, mesh, and results, to the Trash:\n%1")
+                      .arg(projectFile.substring(0, projectFile.lastIndexOf("/")))
+            open()
+        }
+        confirmText: qsTr("Move to Trash")
+        onAccepted: if (ProjectManager.deleteProject(file)) root.refresh()
+    }
+    // A disk without a Trash, such as some other drives: only for good, if the user agrees
+    ConfirmDialog {
+        id: deleteForGoodDialog
+        parent: root
+        anchors.centerIn: root
+        height: 220
+        property string file: ""
+        title: qsTr("Delete permanently?")
+        message: qsTr("The project's folder cannot be moved to the Trash on this disk. Delete it permanently? This cannot be undone:\n%1")
+                 .arg(file.substring(0, file.lastIndexOf("/")))
+        confirmText: qsTr("Delete Permanently")
+        onAccepted: if (ProjectManager.deleteProject(file, true)) root.refresh()
+    }
+    Connections {
+        target: ProjectManager
+        function onTrashFailed(file) {
+            deleteForGoodDialog.file = file
+            deleteForGoodDialog.open()
         }
     }
 

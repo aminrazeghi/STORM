@@ -18,6 +18,8 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/ReadSTL.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.h
     ${CMAKE_CURRENT_SOURCE_DIR}/Logger.h
     ${CMAKE_CURRENT_SOURCE_DIR}/Logger.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamEnvironment.h
@@ -107,6 +109,8 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/History.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ProjectExport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ProjectExport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ZipArchive.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ZipArchive.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/RyujinBanner.h
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/catalog/Catalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/catalog/Catalog.h

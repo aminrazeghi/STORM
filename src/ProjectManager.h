@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QJsonObject>
 #include <QObject>
+#include <QUrl>
 #include <QString>
 
 #include "cfdengine/CaseModel.h"
@@ -82,6 +83,17 @@ public:
                                 int meshProcessors = 1,
                                 int solverProcessors = 1);
     Q_INVOKABLE bool openProject(const QString &filePath);
+    // The folder holding a project file (the open project's with none given), as a URL
+    // for Qt.openUrlExternally
+    Q_INVOKABLE QUrl folderUrl(const QString &filePath = QString()) const;
+    // Opens the system's terminal in the folder of a project file (the open project's
+    // with none given); reports an error when no terminal could be started
+    Q_INVOKABLE bool openTerminal(const QString &filePath = QString());
+    // Moves a project's folder to the Trash, or deletes it with permanently. Refused for
+    // the open project, and for a project file not in a folder of its own name
+    // (<name>/<name>.foam), whose folder may hold other things. A folder that cannot go
+    // to the Trash (a disk without one) is reported by trashFailed, not as an error.
+    Q_INVOKABLE bool deleteProject(const QString &filePath, bool permanently = false);
     Q_INVOKABLE bool saveProject();
     Q_INVOKABLE bool saveProjectAs(const QString &filePath);
     Q_INVOKABLE void setSolver(const QString &solver);
@@ -97,6 +109,7 @@ signals:
     void projectSaved();
     void geometryChanged();
     void errorOccurred(const QString &message);
+    void trashFailed(const QString &filePath);
 
 private:
     QJsonObject toJson() const;

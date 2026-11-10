@@ -253,3 +253,48 @@ TEST_F(ProjectManagerTest, OpenReportsMalformedFile) {
   EXPECT_FALSE(m_manager.openProject(path));
   EXPECT_EQ(m_errors.size(), 1);
 }
+
+TEST_F(ProjectManagerTest, DeletingAProjectMovesItsOwnFolderToTheTrash) {
+  // The Trash on the same disk as the project, inside the test's folder
+  const QByteArray home = qgetenv("HOME");
+  const QByteArray dataHome = qgetenv("XDG_DATA_HOME");
+  qputenv("HOME", m_dir.path().toUtf8());
+  qputenv("XDG_DATA_HOME", m_dir.filePath("data").toUtf8());
+  // As ~/.local/share exists for a user: Qt makes only the Trash in it
+  QDir().mkpath(m_dir.filePath("data"));
+  QStringList trashFailures;
+  QObject::connect(&m_manager, &ProjectManager::trashFailed, [&trashFailures](const QString &file) { trashFailures << file; });
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "old", ""));
+  const QString old = m_manager.filePath();
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "current", ""));
+
+  // The open project is not deleted under the user
+  EXPECT_FALSE(m_manager.deleteProject(m_manager.filePath()));
+  EXPECT_TRUE(QFile::exists(m_manager.filePath()));
+  // Nor a project file whose folder is not its own
+  writeFile(m_dir.filePath("loose.foam"), "{}");
+  EXPECT_FALSE(m_manager.deleteProject(m_dir.filePath("loose.foam")));
+  EXPECT_TRUE(QFile::exists(m_dir.filePath("loose.foam")));
+  EXPECT_EQ(m_errors.size(), 2);
+
+  EXPECT_TRUE(m_manager.deleteProject(old)) << m_errors.join('\n').toStdString();
+  EXPECT_TRUE(trashFailures.isEmpty());
+  EXPECT_FALSE(QFileInfo::exists(m_dir.filePath("old")));
+  EXPECT_TRUE(QFileInfo::exists(m_dir.filePath("data/Trash/files/old/old.foam")));
+  EXPECT_TRUE(QFile::exists(m_manager.filePath()));
+
+  EXPECT_EQ(m_manager.folderUrl(old), QUrl::fromLocalFile(m_dir.filePath("old")));
+
+  // Or for good, when the user agrees after the Trash failed
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "gone", ""));
+  const QString gone = m_manager.filePath();
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "next", ""));
+  EXPECT_TRUE(m_manager.deleteProject(gone, true));
+  EXPECT_FALSE(QFileInfo::exists(m_dir.filePath("gone")));
+  EXPECT_FALSE(QFileInfo::exists(m_dir.filePath("data/Trash/files/gone")));
+  qputenv("HOME", home);
+  if (dataHome.isNull())
+    qunsetenv("XDG_DATA_HOME");
+  else
+    qputenv("XDG_DATA_HOME", dataHome);
+}

@@ -74,15 +74,31 @@ ColumnLayout {
     onStlChanged: fitToStl()
     onHasBoundsChanged: fitToStl()
 
-    // The box in the view while it is being set
-    readonly property bool showsBox: active && tool === "subset" && boxValid
+    // The box in the view: the subset's while it is being set, the STL's own while checking
+    readonly property bool showsBox: active && ((tool === "subset" && boxValid) || (tool === "check" && hasBounds))
     function updateBox() {
-        if (viewport)
-            viewport.setSnappyMarkers(showsBox ? { regionMin: boxMin, regionMax: boxMax } : ({}))
+        if (!viewport)
+            return
+        if (!showsBox)
+            viewport.setSnappyMarkers({})
+        else if (tool === "check")
+            viewport.setSnappyMarkers({ regionMin: [stlBounds[0], stlBounds[2], stlBounds[4]],
+                                        regionMax: [stlBounds[1], stlBounds[3], stlBounds[5]] })
+        else
+            viewport.setSnappyMarkers({ regionMin: boxMin, regionMax: boxMax })
+    }
+    // A length as the panels show it: four significant digits, no trailing zeros
+    function length(value) { return String(Number(value.toPrecision(4))) }
+    // The STL's extent along an axis: its minimum, maximum, and size
+    function extent(axis) {
+        var low = stlBounds[2 * axis], high = stlBounds[2 * axis + 1]
+        return [length(low), length(high), length(high - low)]
     }
     // After the Meshing panel, which clears the markers as it hides, has had its turn
     function scheduleBox() { Qt.callLater(updateBox) }
     onShowsBoxChanged: scheduleBox()
+    onToolChanged: scheduleBox()
+    onStlBoundsChanged: if (tool === "check") scheduleBox()
     onBoxMinChanged: scheduleBox()
     onBoxMaxChanged: scheduleBox()
 
@@ -116,6 +132,25 @@ ColumnLayout {
             font.pixelSize: 11
             color: Style.textColor
             text: qsTr("Runs surfaceCheck: whether the surface is closed, which snappyHexMesh needs to tell inside from outside, and whether it has illegal triangles. It changes nothing.")
+        }
+        // The STL's bounding box, known from the view without a check, and drawn in it
+        GridLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            visible: root.hasBounds
+            columns: 4
+            columnSpacing: 14
+            rowSpacing: 3
+            Repeater {
+                model: [qsTr("Bounding box (m)"), qsTr("Min"), qsTr("Max"), qsTr("Size")]
+                Label { required property string modelData; text: modelData; color: Style.mutedText; font.pixelSize: 9; font.bold: true; Layout.fillWidth: index === 0; horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight; required property int index }
+            }
+            Repeater {
+                model: root.hasBounds ? [0, 1, 2].reduce(function(cells, axis) { return cells.concat(["xyz"[axis]], root.extent(axis)) }, []) : []
+                Label { required property string modelData; required property int index; text: modelData; color: index % 4 === 0 ? Style.textColor : Style.white; font.pixelSize: 11; font.family: index % 4 === 0 ? Qt.application.font.family : "monospace"; Layout.fillWidth: index % 4 === 0; horizontalAlignment: index % 4 === 0 ? Text.AlignLeft : Text.AlignRight }
+            }
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -151,7 +186,7 @@ ColumnLayout {
             font.pixelSize: 10
             color: Style.mutedText
             text: root.report && !root.report.complete ? qsTr("surfaceCheck did not finish its report. The Console has its output.")
-                                                       : qsTr("Bounds %1. The Console has the full output.").arg(root.report ? root.report.boundingBox : "")
+                                                       : qsTr("The Console has the full output.")
         }
     }
 

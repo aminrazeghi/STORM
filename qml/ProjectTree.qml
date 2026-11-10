@@ -17,7 +17,6 @@ FloatingPanel {
     // { kind: "stl" | "patch" | "part" | "mesh", ... } of what was chosen
     property var chosen: ({})
     signal itemChosen(var item)
-    signal importRequested()
     signal renameStlRequested(string id, string newId)
     signal renamePatchRequested(var patch)
     signal stlSectionRequested(string tool, string id)
@@ -54,9 +53,18 @@ FloatingPanel {
             TitleBarButton {
                 implicitHeight: 24
                 implicitWidth: 26
-                icon.source: "../icons/tool-import.svg"
-                tip: qsTr("Import STL")
-                onClicked: root.importRequested()
+                enabled: ProjectManager.hasProject
+                icon.source: "../icons/app-open.svg"
+                tip: qsTr("Open the project's folder")
+                onClicked: Qt.openUrlExternally(ProjectManager.folderUrl())
+            }
+            TitleBarButton {
+                implicitHeight: 24
+                implicitWidth: 26
+                enabled: ProjectManager.hasProject
+                icon.source: "../icons/app-terminal.svg"
+                tip: qsTr("Open a terminal in the project's folder")
+                onClicked: ProjectManager.openTerminal()
             }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }

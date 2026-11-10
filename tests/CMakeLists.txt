@@ -43,6 +43,7 @@ qt_add_executable(ryujinTests
     SimulationRunnerTest.cpp
     ResultsViewTest.cpp
     ProjectExportTest.cpp
+    TerminalLauncherTest.cpp
     SolverCases.h
     CfMeshTest.cpp
     FluidDomainTest.cpp
@@ -138,6 +139,8 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/history/History.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/history/ProjectExport.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/history/ProjectExport.h
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/ZipArchive.cpp
+    ${CMAKE_SOURCE_DIR}/src/cfdengine/history/ZipArchive.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/RyujinBanner.h
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/Catalog.cpp
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/catalog/Catalog.h
@@ -165,6 +168,8 @@ qt_add_executable(ryujinTests
     ${CMAKE_SOURCE_DIR}/src/cfdengine/solvers/scope/ValueStore.h
     ${CMAKE_SOURCE_DIR}/src/ProjectManager.h
     ${CMAKE_SOURCE_DIR}/src/ProjectManager.cpp
+    ${CMAKE_SOURCE_DIR}/src/TerminalLauncher.cpp
+    ${CMAKE_SOURCE_DIR}/src/TerminalLauncher.h
     ${CMAKE_SOURCE_DIR}/src/Logger.h
     ${CMAKE_SOURCE_DIR}/src/Logger.cpp
 )

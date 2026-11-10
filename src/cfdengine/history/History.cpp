@@ -1,5 +1,6 @@
 #include "History.h"
 #include "ProjectExport.h"
+#include "ZipArchive.h"
 
 #include "cfdengine/FoamJobRunner.h"
 #include "Logger.h"
@@ -9,6 +10,8 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -326,12 +329,31 @@ QVariantMap History::exportSummary(bool includeMesh) const { return ProjectExpor
 
 QString History::exportScript(bool includeMesh) const { return ProjectExport::script(*this, *m_project, includeMesh); }
 
-bool History::exportProject(const QString &folder, bool includeMesh) {
+bool History::exportProject(const QString &folder, bool includeMesh, bool zip) {
   QString error;
   QString written;
-  if (!ProjectExport::write(*this, *m_project, folder, includeMesh, &written, &error)) {
+  const QString zipFile = QDir(folder).filePath(m_project->projectName() + QStringLiteral("-hpc.zip"));
+  if (zip && QFileInfo::exists(zipFile)) {
+    emit errorOccurred(tr("%1 already exists. Move it, or choose another folder.").arg(zipFile));
+    return false;
+  }
+  // A zip is made from a folder written beside it for the while, so a <name>-hpc folder
+  // already there does not stop it
+  QTemporaryDir staging(QDir(folder).filePath(QStringLiteral(".ryujin-export-XXXXXX")));
+  if (zip && !staging.isValid()) {
+    emit errorOccurred(tr("Cannot write into %1: %2").arg(folder, staging.errorString()));
+    return false;
+  }
+  if (!ProjectExport::write(*this, *m_project, zip ? staging.path() : folder, includeMesh, &written, &error)) {
     emit errorOccurred(error);
     return false;
+  }
+  if (zip) {
+    if (!ZipArchive::writeFolder(written, zipFile, &error)) {
+      emit errorOccurred(error);
+      return false;
+    }
+    written = zipFile;
   }
   Logger::info(tr("Exported the project for running elsewhere: %1").arg(written));
   emit exported(written);

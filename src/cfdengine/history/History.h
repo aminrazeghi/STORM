@@ -81,7 +81,8 @@ public:
   // Export for HPC (ProjectExport)
   Q_INVOKABLE QVariantMap exportSummary(bool includeMesh) const;
   Q_INVOKABLE QString exportScript(bool includeMesh) const;
-  Q_INVOKABLE bool exportProject(const QString &folder, bool includeMesh);
+  // With zip, <folder>/<name>-hpc.zip holds the export, and the folder is not kept
+  Q_INVOKABLE bool exportProject(const QString &folder, bool includeMesh, bool zip = false);
 
 signals:
   void changed();

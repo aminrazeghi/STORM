@@ -72,6 +72,47 @@ TEST_F(ProjectExportTest, AllrunRunsTheMeshCommandsButNotTheGeometryTabs) {
   EXPECT_FALSE(m_history.exportProject(m_dir.filePath("export"), false));
 }
 
+TEST_F(ProjectExportTest, AZippedExportUnzipsToTheSameFolderWithAllrunExecutable) {
+  createProject();
+  importStl();
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  const QString folder = m_dir.filePath("zipped");
+  // An earlier export as a folder does not stop a zip, and stays
+  QDir().mkpath(folder + "/box-hpc");
+  ASSERT_TRUE(m_history.exportProject(folder, false, true)) << m_errors.join('\n').toStdString();
+  const QString zip = folder + "/box-hpc.zip";
+  ASSERT_TRUE(QFile::exists(zip));
+  // Only the zip is added
+  EXPECT_EQ(QDir(folder).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden), (QStringList{"box-hpc", "box-hpc.zip"}));
+
+  // Python's zipfile reads it back: each CRC, and the files with their modes
+  QProcess python;
+  python.start("python3", {"-I", "-c", R"(
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+assert z.testzip() is None
+z.extractall(sys.argv[2])
+for info in z.infolist():
+    print(info.filename, oct(info.external_attr >> 16))
+)", zip, m_dir.filePath("unzipped")});
+  ASSERT_TRUE(python.waitForFinished());
+  if (python.error() == QProcess::FailedToStart)
+    GTEST_SKIP() << "python3 is not available";
+  const QString listing = QString::fromUtf8(python.readAllStandardOutput());
+  ASSERT_EQ(python.exitCode(), 0) << python.readAllStandardError().toStdString();
+  // Executable by its owner, as written (the rest follows the umask)
+  EXPECT_TRUE(listing.contains(QRegularExpression("box-hpc/Allrun 0o1007[0-7][0-7]\\n"))) << listing.toStdString();
+  EXPECT_TRUE(listing.contains("box-hpc/case/system/ ")) << listing.toStdString();
+  const QString root = m_dir.filePath("unzipped/box-hpc");
+  EXPECT_TRUE(QFile::exists(root + "/case/system/snappyHexMeshDict"));
+  EXPECT_TRUE(readFile(root + "/Allrun").contains("run snappyHexMesh -overwrite"));
+  EXPECT_EQ(readFile(root + "/geometry/part.stl"), readFile(m_dir.filePath("box/geometry/part.stl")));
+
+  // Not over an earlier zip
+  EXPECT_FALSE(m_history.exportProject(folder, false, true));
+}
+
 TEST_F(ProjectExportTest, OnlyTheLastMeshCountsAndAnUndoneOneNot) {
   createProject();
   importStl();

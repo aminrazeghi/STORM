@@ -146,6 +146,7 @@ qt_add_qml_module(appRyujin
         icons/app-close.svg
         icons/app-new.svg
         icons/app-open.svg
+        icons/app-terminal.svg
 )
 
 set_target_properties(appRyujin PROPERTIES

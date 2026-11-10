@@ -177,7 +177,7 @@ ApplicationWindow {
                 ReadSTL.read(workspaceArea.vtkViewport, path)
             }
             onUndoRequested: mainWindow.undo()
-            onExportRequested: exportDialog.open()
+            onExportRequested: exportDialog.openWith(false)
             onNewProjectRequested: {
                 welcomeScreen.show()
                 welcomeScreen.startNew()
@@ -235,7 +235,6 @@ ApplicationWindow {
             meshInfo: mainWindow.meshInfo
             chosen: mainWindow.chosenItem
             onItemChosen: function(item) { mainWindow.chooseItem(item) }
-            onImportRequested: titleBar.chooseStl()
             onRenameStlRequested: function(id, newId) { propertiesPanel.renameStl(id, newId) }
             onRenamePatchRequested: function(patch) { workspaceArea.renamePatch(patch) }
             onStlSectionRequested: function(tool, id) { mainWindow.showStlTool(tool, id) }
@@ -330,6 +329,8 @@ ApplicationWindow {
             onSaveAsRequested: titleBar.chooseSaveAs()
             onPreferencesRequested: titleBar.showPreferences()
             onAboutRequested: titleBar.showAbout()
+            // From a previous project's menu, once it is open
+            onExportRequested: function(zip) { exportDialog.openWith(zip) }
         }
 
         WindowEdges {
@@ -583,9 +584,12 @@ ApplicationWindow {
         function onStlPatchesChanged() {
             mainWindow.showPatchGroups()
         }
-        // Shown after the unit question, which is what came first
+        // Shown after the unit question, which is what came first, and only when the
+        // surface has a problem: a closed one is reported in the Console alone
         function onStlClosureReported(id, message, closed) {
-            mainWindow.pendingClosureNotice = { heading: closed ? qsTr("STL checked") : qsTr("STL is not closed"), message: message }
+            if (closed)
+                return
+            mainWindow.pendingClosureNotice = { heading: qsTr("STL is not closed"), message: message }
             if (!stlUnitDialog.visible)
                 mainWindow.showPendingClosureNotice()
         }

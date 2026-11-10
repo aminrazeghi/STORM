@@ -18,6 +18,12 @@ Dialog {
 
     property string folder: ""
     property bool includeMesh: false
+    // One .zip file instead of a folder; set before opening
+    property bool zip: false
+    function openWith(zipped) {
+        zip = zipped
+        open()
+    }
     property var summary: ({})
     property string script: ""
 
@@ -41,7 +47,7 @@ Dialog {
             wrapMode: Text.Wrap
             color: Style.textColor
             font.pixelSize: 11
-            text: qsTr("Writes %1-hpc into the folder: the case, the project's STLs as they are now, and Allrun, the OpenFOAM commands Ryujin ran, to run with standard OpenFOAM, such as on a cluster. Geometry edits are not in Allrun: their result, the final STLs, is exported.")
+            text: qsTr("Writes %1-hpc (or %1-hpc.zip) into the folder: the case, the project's STLs as they are now, and Allrun, the OpenFOAM commands Ryujin ran, to run with standard OpenFOAM, such as on a cluster. Geometry edits are not in Allrun: their result, the final STLs, is exported.")
                   .arg(ProjectManager.projectName)
         }
         RowLayout {
@@ -63,10 +69,15 @@ Dialog {
             }
         }
         AppCheckBox {
-            text: qsTr("Include the mesh files (Allrun still has the meshing commands)")
+            text: qsTr("Include the mesh files")
             checked: root.includeMesh
             enabled: root.summary.hasMesh === true
             onToggled: root.includeMesh = checked
+        }
+        AppCheckBox {
+            text: qsTr("Zip it: %1-hpc.zip, with Allrun still executable once unzipped").arg(ProjectManager.projectName)
+            checked: root.zip
+            onToggled: root.zip = checked
         }
         Repeater {
             model: root.summary.notes || []
@@ -107,7 +118,7 @@ Dialog {
             text: qsTr("Export")
             enabled: root.folder !== ""
             DialogButtonBox.buttonRole: DialogButtonBox.ApplyRole
-            onClicked: History.exportProject(root.folder, root.includeMesh)
+            onClicked: History.exportProject(root.folder, root.includeMesh, root.zip)
         }
         Button { text: qsTr("Cancel"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
     }

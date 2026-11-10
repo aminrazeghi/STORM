@@ -1,6 +1,7 @@
 #include "ProjectManager.h"
 #include "ConfigManager.h"
 #include "Logger.h"
+#include "TerminalLauncher.h"
 #include "cfdengine/history/History.h"
 #include "cfdengine/history/Operations.h"
 #include "cfdengine/history/Snapshot.h"
@@ -133,6 +134,59 @@ bool ProjectManager::newProject(const QString &parentDir,
     Logger::info(QStringLiteral("Project created: ") + path);
     Logger::info(QStringLiteral("OpenFOAM case: ") + caseDir);
     return true;
+}
+
+QUrl ProjectManager::folderUrl(const QString &filePath) const {
+  const QString file = filePath.isEmpty() ? m_filePath : filePath;
+  if (file.isEmpty())
+    return {};
+  return QUrl::fromLocalFile(QFileInfo(file).absolutePath());
+}
+
+bool ProjectManager::openTerminal(const QString &filePath) {
+  const QString file = filePath.isEmpty() ? m_filePath : filePath;
+  if (file.isEmpty())
+    return false;
+  const QString folder = QFileInfo(file).absolutePath();
+  const QString terminal = TerminalLauncher::open(folder);
+  if (terminal.isEmpty()) {
+    emit errorOccurred(tr("No terminal was found to open in %1. On Linux, set TERMINAL to the one you use.").arg(folder));
+    return false;
+  }
+  Logger::info(tr("Opened %1 in %2").arg(terminal, folder));
+  return true;
+}
+
+bool ProjectManager::deleteProject(const QString &filePath, bool permanently) {
+  const QFileInfo file(filePath);
+  const QDir folder = file.absoluteDir();
+  if (!file.exists()) {
+    emit errorOccurred(tr("%1 no longer exists.").arg(filePath));
+    return false;
+  }
+  if (!m_filePath.isEmpty() && QFileInfo(m_filePath).absoluteDir() == folder) {
+    emit errorOccurred(tr("%1 is open. Open another project first, then delete it.").arg(file.completeBaseName()));
+    return false;
+  }
+  if (folder.dirName() != file.completeBaseName()) {
+    emit errorOccurred(tr("%1 is not in a folder of its own name, so its folder may hold other things. Delete it from the file browser instead.")
+                  .arg(filePath));
+    return false;
+  }
+  if (permanently) {
+    if (!QDir(folder.absolutePath()).removeRecursively()) {
+      emit errorOccurred(tr("Could not delete all of %1.").arg(folder.absolutePath()));
+      return false;
+    }
+    Logger::info(tr("Deleted the project %1").arg(folder.absolutePath()));
+    return true;
+  }
+  if (!QFile::moveToTrash(folder.absolutePath())) {
+    emit trashFailed(filePath);
+    return false;
+  }
+  Logger::info(tr("Moved the project %1 to the Trash").arg(folder.absolutePath()));
+  return true;
 }
 
 bool ProjectManager::openProject(const QString &filePath) {
