@@ -24,6 +24,8 @@ list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetup.h
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetup.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetupViews.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ResidualHistory.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ResidualHistory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ResultsView.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ResultsView.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/RyujinBanner.h

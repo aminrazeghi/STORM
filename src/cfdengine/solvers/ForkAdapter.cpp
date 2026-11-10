@@ -60,6 +60,10 @@ public:
     // A function object's library by name (pimpleFoam/RAS/TJunction: libs (solverFunctionObjects))
     if (symbol == QLatin1String("libs"))
       return {{QStringLiteral("libs"), QStringLiteral("(%1)").arg(value)}};
+    // Each equation's residuals (etc/caseDicts/postProcessing/numerical/solverInfo.cfg),
+    // in postProcessing/<name>/<start>/solverInfo.dat
+    if (symbol == QLatin1String("residuals.type"))
+      return {{QStringLiteral("type"), QStringLiteral("solverInfo")}};
     // multiRegionHeaterRadiation's changeDictionaryDicts: kappaMethod fluidThermo or solidThermo
     if (symbol == QLatin1String("coupledTemperature"))
       return {{QStringLiteral("type"), QStringLiteral("compressible::turbulentTemperatureCoupledBaffleMixed")},
@@ -169,6 +173,9 @@ public:
     // (etc/caseDicts/functions/solvers/scalarTransport.cfg: libs ("libsolverFunctionObjects.so"))
     if (symbol == QLatin1String("libs"))
       return {{QStringLiteral("libs"), QStringLiteral("(\"lib%1.so\")").arg(value)}};
+    // etc/caseDicts/functions/numerical/residuals.cfg, in postProcessing/<name>/<start>/residuals.dat
+    if (symbol == QLatin1String("residuals.type"))
+      return {{QStringLiteral("type"), QStringLiteral("residuals")}};
     // multiRegion/CHT/heatedDuct's 0/*/T: the thermal conductivity comes from each region
     if (symbol == QLatin1String("coupledTemperature"))
       return {{QStringLiteral("type"), QStringLiteral("coupledTemperature")}};

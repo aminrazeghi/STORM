@@ -23,6 +23,8 @@ public:
   // Returns whether a time step or residual was read
   bool feed(const QString &text);
   void reset();
+  // Starts from earlier runs' residuals (ResidualHistory), which what is fed then follows
+  void setHistory(const QMap<QString, QVector<QPointF>> &series, const QStringList &order);
 
   QStringList fields() const { return m_order; }
   // (time, initial residual) of a field, by time step
@@ -30,7 +32,10 @@ public:
   // The latest initial residual of each field
   QMap<QString, double> latest() const;
   double time() const { return m_time; }
+  // The time steps read from the output
   int steps() const { return m_steps; }
+  // With those of the earlier runs setHistory was given, as a continued run counts them
+  int totalSteps() const { return m_historySteps + m_steps; }
   double courantMax() const { return m_courantMax; }
   bool converged() const { return m_converged; }
   bool ended() const { return m_ended; }
@@ -46,6 +51,7 @@ private:
   QStringList m_solvedThisStep;
   double m_time = 0;
   int m_steps = 0;
+  int m_historySteps = 0;
   double m_courantMax = -1;
   bool m_converged = false;
   bool m_ended = false;

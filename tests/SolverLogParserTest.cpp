@@ -57,3 +57,20 @@ TEST(SolverLogParserTest, ConvergenceAndFatalErrorsAreRead) {
   failing.feed("Time = 1\n\n--> FOAM FATAL ERROR: (openfoam-2606)\nMaximum number of iterations exceeded\n\n    From something\n");
   EXPECT_EQ(failing.fatal(), QStringLiteral("Maximum number of iterations exceeded"));
 }
+
+TEST(SolverLogParserTest, AContinuedRunCountsTheStepsOfTheRunsBeforeIt) {
+  // 500 steps already run, the p and Ux residuals of each
+  QVector<QPointF> earlier;
+  for (int step = 1; step <= 500; ++step)
+    earlier.append(QPointF(step, 0.1));
+  SolverLogParser parser;
+  parser.setHistory({{"p", earlier}, {"Ux", earlier}}, {"Ux", "p"});
+  EXPECT_DOUBLE_EQ(parser.time(), 500);
+  parser.feed("Time = 501\n\nsmoothSolver:  Solving for Ux, Initial residual = 9e-06, Final residual = 1e-07, No Iterations 2\n"
+              "Time = 502\n\nsmoothSolver:  Solving for Ux, Initial residual = 8e-06, Final residual = 1e-07, No Iterations 2\n"
+              "\nSIMPLE solution converged in 502 iterations\n");
+  EXPECT_TRUE(parser.converged());
+  EXPECT_EQ(parser.steps(), 2);
+  EXPECT_EQ(parser.totalSteps(), 502);
+  EXPECT_EQ(parser.series("Ux").size(), 502);
+}

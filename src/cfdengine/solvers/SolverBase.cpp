@@ -1,5 +1,7 @@
 #include "SolverBase.h"
 
+#include "../ResidualHistory.h"
+
 #include "BlueprintInterpreter.h"
 #include "DictTemplate.h"
 #include "FieldWriter.h"
@@ -58,8 +60,9 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
     for (const auto &[name, solver] : m_adapter.regionSolvers(regions))
       control.sub(QStringLiteral("regionSolvers")).set(name, solver);
   }
-  // startTime, or latestTime to continue a run from its last write
-  control.set(QStringLiteral("startFrom"), effective.caseValue(QStringLiteral("time/startFrom"), QStringLiteral("startTime")).toString())
+  // The latest time, so a run goes on from its last write, in Ryujin or out of it; a run
+  // from the start deletes the times first
+  control.set(QStringLiteral("startFrom"), effective.caseValue(QStringLiteral("time/startFrom"), QStringLiteral("latestTime")).toString())
       .set(QStringLiteral("startTime"), 0)
       .set(QStringLiteral("stopAt"), QStringLiteral("endTime"))
       .set(QStringLiteral("endTime"), timeValue(QStringLiteral("endTime"), isSteady ? 2000 : 1))
@@ -73,6 +76,22 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
       .set(QStringLiteral("timeFormat"), QStringLiteral("general"))
       .set(QStringLiteral("timePrecision"), 6)
       .set(QStringLiteral("runTimeModifiable"), QStringLiteral("true"));
+
+  // Each equation's initial residual at every step, kept in postProcessing, so the plot
+  // of a run continued from its latest time goes on from the runs before (ResidualHistory)
+  if (!layout.multiRegion() && !effective.regions.isEmpty()) {
+    QStringList fields;
+    for (const QString &field : effective.regions.first().fieldNames()) {
+      if (field != QLatin1String("nut") && field != QLatin1String("alphat"))
+        fields << field;
+    }
+    DictNode &residuals = control.sub(QStringLiteral("functions")).sub(ResidualHistory::functionName());
+    for (const auto &[key, value] : m_adapter.keywordEntries(QStringLiteral("residuals.type"), {}))
+      residuals.set(key, value);
+    for (const auto &[key, value] : m_adapter.keywordEntries(QStringLiteral("libs"), QStringLiteral("utilityFunctionObjects")))
+      residuals.set(key, value);
+    residuals.set(QStringLiteral("fields"), QStringLiteral("(%1)").arg(fields.join(QLatin1Char(' '))));
+  }
 
   const int count = processors(effective);
   if (count > 1) {

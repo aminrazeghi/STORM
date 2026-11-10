@@ -40,6 +40,7 @@ qt_add_executable(ryujinTests
     HistoryTest.cpp
     NumericsOverridesTest.cpp
     SolverLogParserTest.cpp
+    ResidualHistoryTest.cpp
     SimulationRunnerTest.cpp
     ResultsViewTest.cpp
     ProjectExportTest.cpp

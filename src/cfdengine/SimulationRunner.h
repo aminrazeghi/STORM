@@ -5,6 +5,8 @@
 #include "solvers/StepPipeline.h"
 
 #include <QObject>
+
+#include <limits>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -95,7 +97,11 @@ signals:
   void caseStatusChanged();
 
 private:
-  bool write(bool overwrite, const QString &startFrom, bool sync = false);
+  // controlDict starts from the latest time, so Continue, and a run outside Ryujin, go on
+  // from the last solution written; a run from the start deletes the times first
+  bool write(bool overwrite, bool sync = false);
+  // The residuals earlier runs wrote, up to upTo, for the plot to go on from
+  void loadResidualHistory(double upTo = std::numeric_limits<double>::infinity());
   void syncCase();
   void setCaseStatus(const QString &status);
   StepPipeline pipeline(const CaseSetup &setup) const;

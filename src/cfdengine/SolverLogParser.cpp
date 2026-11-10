@@ -1,6 +1,7 @@
 #include "SolverLogParser.h"
 
 #include <QRegularExpression>
+#include <QSet>
 
 bool SolverLogParser::feed(const QString &text) {
   const int before = m_steps;
@@ -21,6 +22,21 @@ bool SolverLogParser::feed(const QString &text) {
 }
 
 void SolverLogParser::reset() { *this = SolverLogParser(); }
+
+void SolverLogParser::setHistory(const QMap<QString, QVector<QPointF>> &series, const QStringList &order) {
+  reset();
+  m_series = series;
+  m_order = order;
+  // A step is a time any field was solved at
+  QSet<double> times;
+  for (const auto &points : series) {
+    for (const QPointF &point : points)
+      times.insert(point.x());
+    if (!points.isEmpty())
+      m_time = qMax(m_time, points.last().x());
+  }
+  m_historySteps = int(times.size());
+}
 
 QMap<QString, double> SolverLogParser::latest() const {
   QMap<QString, double> values;

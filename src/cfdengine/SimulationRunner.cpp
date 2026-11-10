@@ -3,6 +3,7 @@
 #include "CaseWriter.h"
 #include "DictRenderer.h"
 #include "FoamJobRunner.h"
+#include "ResidualHistory.h"
 #include "../Logger.h"
 #include "../ProjectManager.h"
 #include "history/History.h"
@@ -55,11 +56,10 @@ SimulationRunner::SimulationRunner(ProjectManager *project, FoamJobRunner *runne
       emit residualsChanged();
     }
   });
+  // A project opens with its last runs' residuals
   connect(m_project, &ProjectManager::projectOpened, this, [this] {
-    m_parser.reset();
-    ++m_revision;
     setState(QStringLiteral("idle"));
-    emit residualsChanged();
+    loadResidualHistory();
   });
   // The steps' states follow the settings
   connect(m_project, &ProjectManager::isModifiedChanged, this, &SimulationRunner::stateChanged);
@@ -101,6 +101,27 @@ QString SimulationRunner::blockedReason() const {
 
 bool SimulationRunner::hasResults() const {
   return m_project->hasCase() && !resultDirectories(m_project->caseDirectory()).isEmpty();
+}
+
+void SimulationRunner::loadResidualHistory(double upTo) {
+  if (m_project->hasCase()) {
+    const ResidualHistory::Series history = ResidualHistory::read(m_project->caseDirectory(), upTo);
+    // The order the plot already has, so each field keeps its colour; the file's for the rest
+    QStringList order;
+    for (const QString &field : m_parser.fields()) {
+      if (history.points.contains(field))
+        order << field;
+    }
+    for (const QString &field : history.order) {
+      if (!order.contains(field))
+        order << field;
+    }
+    m_parser.setHistory(history.points, order);
+  } else {
+    m_parser.reset();
+  }
+  ++m_revision;
+  emit residualsChanged();
 }
 
 QVariantMap SimulationRunner::latestResiduals() const {
@@ -157,7 +178,7 @@ QVariantList SimulationRunner::steps() const {
 bool SimulationRunner::writeCase(bool overwrite) {
   if (isRunning())
     return false;
-  return write(overwrite, QStringLiteral("startTime"));
+  return write(overwrite);
 }
 
 void SimulationRunner::setCaseStatus(const QString &status) {
@@ -176,10 +197,10 @@ void SimulationRunner::setAutoSync(bool enabled) {
 void SimulationRunner::syncCase() {
   if (!m_autoSync || isRunning() || m_runner->isRunning() || !m_project->hasCase() || m_project->solver().isEmpty())
     return;
-  write(false, QStringLiteral("startTime"), true);
+  write(false, true);
 }
 
-bool SimulationRunner::write(bool overwrite, const QString &startFrom, bool sync) {
+bool SimulationRunner::write(bool overwrite, bool sync) {
   // Kept in step with the settings: refused quietly, with the reason in caseStatus
   const auto refuse = [&](const QString &message) {
     if (sync)
@@ -199,8 +220,7 @@ bool SimulationRunner::write(bool overwrite, const QString &startFrom, bool sync
   const auto solver = registry.createSolver(m_project->solver(), *adapter);
   if (!solver)
     return refuse(tr("%1 cannot run on this OpenFOAM.").arg(m_project->solver()));
-  CaseSetup setup = m_project->caseModel().setup;
-  setup.values.set(QStringLiteral("case/time/startFrom"), startFrom);
+  const CaseSetup &setup = m_project->caseModel().setup;
   DictBuilder builder;
   const QList<Issue> issues = solver->generate(solver->interpret(setup), builder);
   if (hasErrors(issues)) {
@@ -292,7 +312,7 @@ void SimulationRunner::run(bool fromLatest) {
     return;
   }
   m_pendingRun = fromLatest ? 1 : 0;
-  if (!write(false, fromLatest ? QStringLiteral("latestTime") : QStringLiteral("startTime")))
+  if (!write(false))
     return;
   m_pendingRun = -1;
   m_continuing = fromLatest && hasResults();
@@ -306,11 +326,18 @@ void SimulationRunner::run(bool fromLatest) {
       continue;
     m_queue.append(step);
   }
-  if (!m_continuing)
+  if (m_continuing) {
+    // The plot goes on from the runs before, up to the time this one starts from
+    double latest = 0;
+    for (const QString &time : resultDirectories(m_project->caseDirectory()))
+      latest = qMax(latest, time.toDouble());
+    loadResidualHistory(latest);
+  } else {
     removeResults();
-  m_parser.reset();
-  ++m_revision;
-  emit residualsChanged();
+    m_parser.reset();
+    ++m_revision;
+    emit residualsChanged();
+  }
   m_operationChanged = false;
   m_operation = m_history ? m_history->begin(std::make_unique<SolveOperation>()) : nullptr;
   setState(QStringLiteral("running"), tr("Starting"));
@@ -325,7 +352,7 @@ void SimulationRunner::postProcess() {
     return;
   }
   // The results' own start: the function objects as set now, on every time saved
-  if (!write(false, QStringLiteral("startTime")))
+  if (!write(false))
     return;
   const FoamEnvironment *environment = m_runner->environment();
   SolverRegistry registry;
@@ -341,7 +368,7 @@ void SimulationRunner::postProcess() {
 
 void SimulationRunner::confirmOverwrite() {
   const int pending = m_pendingRun;
-  if (!write(true, pending == 1 ? QStringLiteral("latestTime") : QStringLiteral("startTime")))
+  if (!write(true))
     return;
   if (pending >= 0)
     run(pending == 1);
@@ -422,8 +449,8 @@ void SimulationRunner::onJobStateChanged() {
       setState(QStringLiteral("completed"), tr("Post-processed the saved times."));
     else if (m_parser.converged())
       setState(QStringLiteral("converged"),
-               tr("The residuals fell below their criteria after %1 iterations. That alone does not show the solution is right.")
-                   .arg(m_parser.steps()));
+               tr("The residuals fell below their criteria after %1 iterations.")
+                   .arg(m_parser.totalSteps()));
     else
       setState(QStringLiteral("completed"), tr("Ran to the end time, %1.").arg(m_parser.time()));
     Logger::info(tr("%1 finished: %2").arg(m_project->solver(), m_message));

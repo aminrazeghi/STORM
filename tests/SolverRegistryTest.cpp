@@ -1,6 +1,7 @@
 #include "FakeFoamInstall.h"
 #include "SolverCases.h"
 
+#include "cfdengine/ResidualHistory.h"
 #include "cfdengine/CaseWriter.h"
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/solvers/ForkAdapter.h"
@@ -227,6 +228,11 @@ TEST(SolverRegistryTest, SimpleFoamGeneratesPitzDailysFilesOnEsi) {
                                      "system/fvSolution"}));
   EXPECT_EQ(entry(builder, "system/controlDict", {}, "application"), QStringLiteral("simpleFoam"));
   EXPECT_FALSE(node(builder, "system/controlDict", {})->contains("solver"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "startFrom"), QStringLiteral("latestTime"));
+  // Each equation's residuals, kept for a continued run's plot; nut is not solved for
+  EXPECT_EQ(entry(builder, "system/controlDict", {"functions", "residuals"}, "type"), QStringLiteral("solverInfo"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {"functions", "residuals"}, "libs"), QStringLiteral("(utilityFunctionObjects)"));
+  EXPECT_FALSE(entry(builder, "system/controlDict", {"functions", "residuals"}, "fields").contains("nut"));
   EXPECT_EQ(entry(builder, "constant/transportProperties", {}, "transportModel"), QStringLiteral("Newtonian"));
   EXPECT_EQ(entry(builder, "constant/transportProperties", {}, "nu"), QStringLiteral("1e-05"));
   EXPECT_EQ(entry(builder, "constant/turbulenceProperties", {}, "simulationType"), QStringLiteral("RAS"));
@@ -292,6 +298,9 @@ TEST(SolverRegistryTest, SimpleFoamGeneratesPitzDailySteadysFilesOnFoundation) {
   EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE"}, "consistent"), QStringLiteral("yes"));
   EXPECT_EQ(entry(builder, "system/fvSchemes", {"wallDist"}, "method"), QStringLiteral("meshWave"));
   EXPECT_EQ(entry(builder, "0/omega", {"boundaryField", "upperWall"}, "type"), QStringLiteral("omegaWallFunction"));
+  // etc/caseDicts/functions/numerical/residuals.cfg
+  EXPECT_EQ(entry(builder, "system/controlDict", {"functions", "residuals"}, "type"), QStringLiteral("residuals"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {"functions", "residuals"}, "libs"), QStringLiteral("(\"libutilityFunctionObjects.so\")"));
   EXPECT_EQ(solver->runSteps(effective).last(), (Command{"foamRun", {"-solver", "incompressibleFluid"}, {}, false}));
 }
 
@@ -406,6 +415,11 @@ void runPitzDaily(const QString &bashrc, FoamEnvironment::Variant variant, const
         << step.program.toStdString() << ": " << readFile(runner.logFilePath()).right(2000).toStdString();
   }
   EXPECT_TRUE(QFile::exists(dir.filePath("5/U")));
+  // The residuals function object wrote each step's, by component as the log has them
+  const ResidualHistory::Series residuals = ResidualHistory::read(dir.path());
+  EXPECT_EQ(residuals.points.value("p").size(), 5) << residuals.order.join(' ').toStdString();
+  EXPECT_EQ(residuals.points.value("Ux").size(), 5);
+  EXPECT_EQ(residuals.points.value(turbulence == "kEpsilon" ? "epsilon" : "omega").size(), 5);
 }
 
 } // namespace

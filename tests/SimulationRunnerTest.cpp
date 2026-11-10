@@ -34,6 +34,15 @@ protected:
                                                   "echo \"$(grep startFrom system/controlDict)\" > startFrom\n"
                                                   "cat '" RYUJIN_TEST_LOGS_DIR "/esi-simpleFoam.log'\n"
                                                   "test -f slow && sleep 30\n"
+                                                  // The residuals function object, as v2606's solverInfo writes
+                                                  // them: from the time it started at, one row a step
+                                                  "start=$(ls -d [1-9]* 2>/dev/null | sort -n | tail -1)\n"
+                                                  "out=postProcessing/residuals/${start:-0}\n"
+                                                  "mkdir -p $out\n"
+                                                  "printf '# Solver information\\n# Time        \\tp_solver      \\tp_initial     "
+                                                  "\\tp_final       \\tp_iters       \\tp_converged   \\n' > $out/solverInfo.dat\n"
+                                                  "for t in 1 2 3 4 5; do printf '%s\\tGAMG\\t0.%s\\t0.001\\t3\\tfalse\\n' "
+                                                  "$(( ${start:-0} + t )) $t >> $out/solverInfo.dat; done\n"
                                                   "mkdir -p 4 && cp 0/U 4/U\n"));
     // Sets a patch's type in the mesh, as the real one does with -set
     m_install.addProgram("foamDictionary", "test -f \"$1\" || exit 2\necho \"$3 $5\" >> patchTypes\n");
@@ -116,7 +125,9 @@ TEST_F(SimulationRunnerTest, ARunReportsItsResidualsAndCanBeUndone) {
   EXPECT_EQ(m_simulation.residualSeries("p").size(), 4);
   EXPECT_DOUBLE_EQ(m_simulation.currentTime(), 4);
   EXPECT_TRUE(m_simulation.hasResults());
-  EXPECT_TRUE(readFile(casePath("startFrom")).contains("startTime"));
+  // Always from the latest time: a run from the start has deleted the others first
+  EXPECT_TRUE(readFile(casePath("startFrom")).contains("latestTime"));
+  EXPECT_TRUE(readFile(casePath("system/controlDict")).contains("solverInfo"));
   // Each patch's mesh type, from its role, before the solver
   EXPECT_TRUE(readFile(casePath("patchTypes")).contains("entry0/walls/type wall"));
   EXPECT_TRUE(readFile(casePath("patchTypes")).contains("entry0/frontAndBack/type empty"));
@@ -127,10 +138,24 @@ TEST_F(SimulationRunnerTest, ARunReportsItsResidualsAndCanBeUndone) {
   }
   EXPECT_EQ(solveState, QStringLiteral("done"));
 
-  // Continuing starts from the latest time and keeps the results
+  // Continuing starts from the latest time and keeps the results, and the plot goes on
+  // from the residuals the first run wrote up to that time (5 was after it, so it goes)
   m_simulation.run(true);
   ASSERT_TRUE(waitForRun());
   EXPECT_TRUE(readFile(casePath("startFrom")).contains("latestTime"));
+  const QVariantList pressure = m_simulation.residualSeries("p");
+  ASSERT_EQ(pressure.size(), 8);
+  EXPECT_DOUBLE_EQ(pressure.first().toMap().value("x").toDouble(), 1);
+  EXPECT_DOUBLE_EQ(pressure.first().toMap().value("y").toDouble(), 0.1);
+  EXPECT_DOUBLE_EQ(pressure.at(3).toMap().value("x").toDouble(), 4);
+  // Its steps count from the first run's: 4 before it, 4 of its own
+  EXPECT_EQ(m_simulation.parser().totalSteps(), 8);
+
+  // Opened again, the project shows both runs' residuals: the first up to 4, then the second's
+  ASSERT_TRUE(m_project.openProject(m_project.filePath()));
+  const QVariantList reopened = m_simulation.residualSeries("p");
+  ASSERT_EQ(reopened.size(), 9);
+  EXPECT_DOUBLE_EQ(reopened.last().toMap().value("x").toDouble(), 9);
 
   // Undoing a run asks, then deletes the solution
   EXPECT_FALSE(m_history.undoWarning().isEmpty());
