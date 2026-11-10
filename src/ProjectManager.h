@@ -74,10 +74,13 @@ public:
     Q_INVOKABLE QStringList geometryFiles() const;
 
     // Called from QML
-    // Creates <parentDir>/<name>/<name>.foam and the case in <parentDir>/<name>/case
+    // Creates <parentDir>/<name>/<name>.foam and the case in <parentDir>/<name>/case.
+    // The process counts are snappyHexMesh's and the solver's; 1 runs serially.
     Q_INVOKABLE bool newProject(const QString &parentDir,
                                 const QString &name,
-                                const QString &solver);
+                                const QString &solver,
+                                int meshProcessors = 1,
+                                int solverProcessors = 1);
     Q_INVOKABLE bool openProject(const QString &filePath);
     Q_INVOKABLE bool saveProject();
     Q_INVOKABLE bool saveProjectAs(const QString &filePath);

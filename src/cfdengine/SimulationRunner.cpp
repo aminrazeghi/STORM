@@ -300,7 +300,9 @@ void SimulationRunner::run(bool fromLatest) {
   const StepPipeline steps = pipeline(m_project->caseModel().setup);
   m_queue.clear();
   for (const PipelineStep &step : steps.steps()) {
-    if (step.stage == QLatin1String("mesh") || (m_continuing && step.stage != QLatin1String("solve")))
+    // Continuing runs the solver alone, and reconstructs a parallel run's times after it
+    if (step.stage == QLatin1String("mesh") ||
+        (m_continuing && step.stage != QLatin1String("solve") && step.stage != QLatin1String("post")))
       continue;
     m_queue.append(step);
   }
@@ -370,7 +372,12 @@ void SimulationRunner::startNext() {
   m_current = m_queue.takeFirst();
   m_ownsJob = true;
   setState(QStringLiteral("running"), tr("Running %1").arg(m_current.command.program));
-  if (!m_runner->run(m_current.command.program, m_current.command.arguments, m_project->caseDirectory())) {
+  // The solver of a decomposed case runs on every process, with MPI
+  const int processors =
+      m_current.command.parallelizable && m_current.command.arguments.contains(QLatin1String("-parallel"))
+          ? qMax(1, m_project->caseModel().setup.values.value(QStringLiteral("case/run/processors")).toInt())
+          : 1;
+  if (!m_runner->run(m_current.command.program, m_current.command.arguments, m_project->caseDirectory(), processors)) {
     m_ownsJob = false;
     m_queue.clear();
     endOperation(false);

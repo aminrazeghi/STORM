@@ -139,6 +139,30 @@ TEST_F(SimulationRunnerTest, ARunReportsItsResidualsAndCanBeUndone) {
   EXPECT_TRUE(QFile::exists(casePath("0/U")));
 }
 
+TEST_F(SimulationRunnerTest, AParallelRunDecomposesSolvesWithMpiAndReconstructs) {
+  // Each records itself; mpirun runs the program once, as MeshWorkflowTest's does
+  m_install.addProgram("decomposePar", "test -f system/decomposeParDict || exit 3\necho \"decomposePar $*\" >> ran\n");
+  m_install.addProgram("reconstructPar", "echo reconstructPar >> ran\n");
+  m_install.addProgram("mpirun", "echo \"mpirun $3 $(basename $4) $5\" >> ran\nshift 3\nexec \"$@\"\n");
+  addMesh();
+  // As a project created to solve on 2 processes has it
+  ASSERT_TRUE(m_physics.setValue("case/run/processors", 2));
+  m_simulation.run();
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  ASSERT_TRUE(waitForRun());
+  EXPECT_EQ(m_simulation.state(), QStringLiteral("completed")) << m_simulation.message().toStdString();
+  EXPECT_TRUE(readFile(casePath("system/decomposeParDict")).contains("numberOfSubdomains 2;"));
+  EXPECT_EQ(QString::fromUtf8(readFile(casePath("ran"))).split('\n', Qt::SkipEmptyParts),
+            (QStringList{"decomposePar -force", "mpirun 2 simpleFoam -parallel", "reconstructPar"}));
+
+  // Continuing solves and reconstructs again, without decomposing
+  QFile::remove(casePath("ran"));
+  m_simulation.run(true);
+  ASSERT_TRUE(waitForRun());
+  EXPECT_EQ(QString::fromUtf8(readFile(casePath("ran"))).split('\n', Qt::SkipEmptyParts),
+            (QStringList{"mpirun 2 simpleFoam -parallel", "reconstructPar"}));
+}
+
 TEST_F(SimulationRunnerTest, AFailedRunSaysWhyAndAStoppedOneCanContinue) {
   addMesh();
   ASSERT_TRUE(QFile(casePath("failnext")).open(QIODevice::WriteOnly));
@@ -163,7 +187,7 @@ namespace {
 
 // pitzDaily meshed with the tutorial's blockMeshDict, set up and run through
 // SimulationRunner with a real installation
-void runPitzDaily(const QString &bashrc, const QString &tutorial) {
+void runPitzDaily(const QString &bashrc, const QString &tutorial, int processors = 1) {
   QTemporaryDir dir;
   ProjectManager project;
   FoamJobRunner runner;
@@ -175,7 +199,7 @@ void runPitzDaily(const QString &bashrc, const QString &tutorial) {
   QObject::connect(&simulation, &SimulationRunner::errorOccurred, [&](const QString &message) { errors << message; });
   const auto finish = [&] { return pumpUntil([&] { return !simulation.isRunning() && !runner.isRunning(); }, 300000); };
 
-  ASSERT_TRUE(project.newProject(dir.path(), "pitz", ""));
+  ASSERT_TRUE(project.newProject(dir.path(), "pitz", "", 1, processors));
   const FoamEnvironment *environment = runner.environment();
   ASSERT_TRUE(environment);
   const QString caseDirectory = project.caseDirectory();
@@ -203,6 +227,11 @@ void runPitzDaily(const QString &bashrc, const QString &tutorial) {
   EXPECT_EQ(simulation.residualSeries("p").size(), 10);
   EXPECT_TRUE(QFile::exists(caseDirectory + "/10/static(p)"));
   EXPECT_TRUE(QDir(caseDirectory + "/postProcessing/probe1").exists());
+  // In parallel, solved on each process and reconstructed
+  if (processors > 1) {
+    EXPECT_TRUE(QFile::exists(caseDirectory + QStringLiteral("/processor%1/10/U").arg(processors - 1)));
+    EXPECT_TRUE(QFile::exists(caseDirectory + "/10/U"));
+  }
 
   // Pa again for the saved times, without solving
   QFile::remove(caseDirectory + "/5/static(p)");
@@ -226,6 +255,20 @@ TEST(SimulationRunnerInstallTest, PitzDailyRunsFromTheProjectOnFoundation) {
   if (bashrc.isEmpty())
     GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
   runPitzDaily(bashrc, "incompressibleFluid/pitzDailySteady");
+}
+
+TEST(SimulationRunnerInstallTest, PitzDailyRunsInParallelOnEsi) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+  runPitzDaily(bashrc, "incompressible/simpleFoam/pitzDaily", 2);
+}
+
+TEST(SimulationRunnerInstallTest, PitzDailyRunsInParallelOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+  runPitzDaily(bashrc, "incompressibleFluid/pitzDailySteady", 2);
 }
 
 // With auto sync on, as the app has it, a change to a condition reaches 0/ shortly after

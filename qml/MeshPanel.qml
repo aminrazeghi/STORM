@@ -304,7 +304,7 @@ ColumnLayout {
             wrapMode: Text.Wrap
             font.pixelSize: 11
             color: Style.textColor
-            text: qsTr("Each step runs from the Processes section.")
+            text: qsTr("Each step runs from the Steps section.")
         }
         RowLayout {
             Layout.fillWidth: true

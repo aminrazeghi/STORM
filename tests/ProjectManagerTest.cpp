@@ -52,6 +52,18 @@ TEST_F(ProjectManagerTest, NewProjectCreatesMetadataAndCaseSeparately) {
   EXPECT_EQ(json["solver"].toString(), QStringLiteral("simpleFoam"));
 }
 
+TEST_F(ProjectManagerTest, ANewProjectRunsSeriallyOrOnTheProcessesChosen) {
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "serial", ""));
+  EXPECT_EQ(m_manager.caseModel().snappy.processors, 1);
+  EXPECT_FALSE(m_manager.caseModel().setup.values.contains("case/run/processors"));
+
+  // Meshing's and the solver's, saved with the project
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "parallel", "", 3, 6));
+  ASSERT_TRUE(m_manager.openProject(m_dir.filePath("parallel/parallel.foam")));
+  EXPECT_EQ(m_manager.caseModel().snappy.processors, 3);
+  EXPECT_EQ(m_manager.caseModel().setup.values.value("case/run/processors").toInt(), 6);
+}
+
 TEST_F(ProjectManagerTest, ImportedGeometryIsCopiedListedAndFoundOnReopen) {
   const QString source = m_dir.filePath("my part.v2.stl");
   writeFile(source, "solid");

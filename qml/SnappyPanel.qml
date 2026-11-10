@@ -368,14 +368,16 @@ ColumnLayout {
         visible: root.section === "run"
         spacing: 6
 
-        SectionTitle { title: qsTr("Run") }
-        SettingRow {
+        SectionTitle { title: qsTr("Steps") }
+        // Processes are the project's, chosen when it was created
+        Label {
             Layout.fillWidth: true
-            label: qsTr("Processes")
-            hint: qsTr("Above 1, runs with MPI: decomposePar, then snappyHexMesh on this many processes")
-            integer: true; minimum: 1
-            value: root.settings.processors
-            onEdited: function(number) { MeshWorkflow.setSnappyValue("processors", number) }
+            wrapMode: Text.Wrap
+            font.pixelSize: 11
+            color: Style.textColor
+            text: root.settings.processors > 1
+                  ? qsTr("snappyHexMesh runs on %1 processes with MPI, as set when the project was created.").arg(root.settings.processors)
+                  : qsTr("snappyHexMesh runs serially, as set when the project was created.")
         }
         Repeater {
             model: root.settings.separateSteps ? MeshWorkflow.snappySteps : []

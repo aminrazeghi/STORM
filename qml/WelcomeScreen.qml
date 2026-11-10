@@ -26,12 +26,13 @@ Rectangle {
     function startNew() {
         nameField.text = ""
         errorLabel.text = ""
+        options.reset()
         newDialog.open()
         nameField.forceActiveFocus()
     }
     function create() {
         const name = nameField.text.trim()
-        if (name === "")
+        if (name === "" || !options.acceptable)
             return
         if (!ConfigManager.ensureProjectsDirectory()) {
             errorLabel.text = qsTr("Cannot create the folder %1").arg(ConfigManager.projectsDirectory)
@@ -39,7 +40,7 @@ Rectangle {
         }
         errorLabel.text = ""
         newDialog.close()
-        ProjectManager.newProject(ConfigManager.projectsDirectory, name, "")
+        ProjectManager.newProject(ConfigManager.projectsDirectory, name, "", options.meshProcessors, options.solverProcessors)
     }
 
     Component.onCompleted: show()
@@ -207,6 +208,7 @@ Rectangle {
             }
             Label { text: qsTr("New projects are created in:"); color: Style.textColor; font.pixelSize: 11 }
             ProjectsFolderField { Layout.fillWidth: true }
+            NewProjectOptions { id: options; Layout.fillWidth: true; Layout.topMargin: 4 }
             Label {
                 id: errorLabel
                 Layout.fillWidth: true
@@ -223,7 +225,7 @@ Rectangle {
                     text: qsTr("Create")
                     implicitWidth: 80
                     primary: true
-                    enabled: nameField.text.trim() !== ""
+                    enabled: nameField.text.trim() !== "" && options.acceptable
                     onClicked: root.create()
                 }
             }

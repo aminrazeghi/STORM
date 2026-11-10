@@ -1009,7 +1009,7 @@ QVariantList MeshWorkflow::meshingTools() const {
              {"box", tr("Refine Box"), "tool-box"},
              {"layers", tr("Layers"), "patch-layers"},
              {"patches", tr("Patches"), "patch-refinement"},
-             {"run", tr("Processes"), "tool-run"}};
+             {"run", tr("Steps"), "tool-run"}};
     break;
   case MeshingMethod::CfMesh:
     tools = {{"cf-mesh", tr("Mesh"), "tool-domain"},

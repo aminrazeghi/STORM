@@ -76,7 +76,8 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
 
   const int count = processors(effective);
   if (count > 1) {
-    // Along x only: a mesh-aware split comes with parallel runs from the UI. A
+    // Along x only, for now. hierarchicalCoeffs with its order is what Foundation 12
+    // reads (its tutorials; it refuses ESI's plain "coeffs"), and v2606 reads it too. A
     // multi-region case has one for the case and one for each region, as
     // decomposePar -allRegions reads them (multiRegionHeaterRadiation)
     QStringList regions = {QString()};
@@ -88,7 +89,9 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
       const QString path = layout.pathFor(CaseFile::decomposeParDict(), region);
       DictNode &decompose = builder.file(path, QStringLiteral("dictionary"), CaseFile::location(path)).root;
       decompose.set(QStringLiteral("numberOfSubdomains"), count).set(QStringLiteral("method"), QStringLiteral("hierarchical"));
-      decompose.sub(QStringLiteral("coeffs")).set(QStringLiteral("n"), QStringLiteral("(%1 1 1)").arg(count));
+      decompose.sub(QStringLiteral("hierarchicalCoeffs"))
+          .set(QStringLiteral("n"), QStringLiteral("(%1 1 1)").arg(count))
+          .set(QStringLiteral("order"), QStringLiteral("xyz"));
     }
   }
 

@@ -50,7 +50,9 @@ bool ProjectManager::hasCase() const {
 
 bool ProjectManager::newProject(const QString &parentDir,
                                 const QString &name,
-                                const QString &solver) {
+                                const QString &solver,
+                                int meshProcessors,
+                                int solverProcessors) {
     const QString projectName = name.trimmed();
     if (projectName.isEmpty()) {
         emit errorOccurred(QStringLiteral("Project name cannot be empty."));
@@ -100,6 +102,9 @@ bool ProjectManager::newProject(const QString &parentDir,
 
     m_projectName = projectName;
     m_case        = CaseModel{solver, kCaseDirectoryName, {}, {}, {}};
+    m_case.snappy.processors = qMax(1, meshProcessors);
+    if (solverProcessors > 1)
+        m_case.setup.values.set(QStringLiteral("case/run/processors"), solverProcessors);
     m_createdAt   = QDateTime::currentDateTimeUtc();
     m_document    = QJsonObject();
 

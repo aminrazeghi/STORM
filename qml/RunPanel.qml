@@ -16,7 +16,10 @@ ColumnLayout {
     property var controls: []
     // The convergence criteria: fvSolution's residualControl, one entry per equation
     property var residuals: []
+    // The solver's processes, chosen when the project was created
+    property int processors: 1
     function refresh() {
+        processors = PhysicsSetup.hasSolver ? Math.max(1, Number(PhysicsSetup.value("case/run/processors")) || 1) : 1
         view = PhysicsSetup.hasSolver ? PhysicsSetup.regionView() : ({})
         controls = PhysicsSetup.hasSolver ? PhysicsSetup.runControls() : []
         residuals = PhysicsSetup.hasSolver ? (PhysicsSetup.numerics().residuals || []) : []
@@ -60,6 +63,15 @@ ColumnLayout {
                     visible: root.tool === "controls"
                     spacing: 4
                     SectionTitle { title: qsTr("Run controls") }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: root.processors > 1
+                              ? qsTr("Runs in parallel on %1 processes: decomposePar, the solver with MPI, then reconstructPar. Set when the project was created.").arg(root.processors)
+                              : qsTr("Runs serially, as set when the project was created.")
+                    }
                     Repeater {
                         model: root.controls
                         ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }

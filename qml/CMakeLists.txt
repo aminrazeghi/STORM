@@ -41,6 +41,7 @@ set(APP_QML_SOURCES
     qml/MeshPanel.qml
     qml/WelcomeScreen.qml
     qml/ProjectsFolderField.qml
+    qml/NewProjectOptions.qml
     qml/NumberField.qml
     qml/OverwriteDialog.qml
     qml/PatchNames.qml

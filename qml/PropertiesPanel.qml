@@ -27,7 +27,7 @@ FloatingPanel {
     // Only snappyHexMesh has the block: cfMesh's cells fill the surfaces' bounds
     readonly property bool showsBlock: showsMesh && MeshWorkflow.meshingMethod === "snappyHexMesh"
 
-    // The section's title: the Run tab's run is not snappyHexMesh's processes
+    // The section's title: the Run tab's run is not snappyHexMesh's steps
     readonly property string title: currentTab === "run" && currentTool === "run" ? qsTr("Run") : toolTitles[currentTool] || ""
     readonly property var toolTitles: ({
         "surfaces": qsTr("Geometry"),
@@ -44,7 +44,7 @@ FloatingPanel {
         "box": qsTr("Refinement Box"),
         "layers": qsTr("Boundary Layers"),
         "patches": qsTr("Patches"),
-        "run": qsTr("Processes"),
+        "run": qsTr("Steps"),
         "import": qsTr("Import Mesh"),
         "solver": qsTr("Solver"),
         "fluid": qsTr("Fluid"),
