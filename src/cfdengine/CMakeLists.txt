@@ -1,0 +1,44 @@
+# The CFD engine: OpenFOAM environment and jobs, case files, meshing, physics, running, results.
+# Qt Core only, so the tests compile all of it.
+add_subdirectory(history)
+add_subdirectory(solvers)
+
+list(APPEND RYUJIN_CORE_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/CaseModel.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CaseModel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/CaseWriter.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CaseWriter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/CheckMeshReport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CheckMeshReport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/DictRenderer.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/DictRenderer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/FieldSymbols.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/FluidDomain.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/FluidDomain.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/FoamEnvironment.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/FoamEnvironment.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/FoamJobRunner.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/FoamJobRunner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetup.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetup.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetupViews.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ResultsView.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ResultsView.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/RyujinBanner.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimulationRunner.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimulationRunner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/SolverLogParser.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/SolverLogParser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/StlFile.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/StlFile.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/SurfaceCheckReport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/SurfaceCheckReport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VtmReader.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/VtmReader.cpp
+)
+
+set(RYUJIN_CORE_SOURCES ${RYUJIN_CORE_SOURCES} PARENT_SCOPE)
+set(RYUJIN_SOLVER_DATA ${RYUJIN_SOLVER_DATA} PARENT_SCOPE)
+set(RYUJIN_SOLVER_DATA_BASE ${RYUJIN_SOLVER_DATA_BASE} PARENT_SCOPE)

@@ -28,22 +28,22 @@ QList<Issue> TurbulenceModule::contribute(const ModuleContext &context) const {
   }
 
   // The transported turbulence fields the model gave the region (nut is computed)
-  QStringList solved;
   for (const QString &field : {QStringLiteral("k"), QStringLiteral("epsilon"), QStringLiteral("omega"), QStringLiteral("nuTilda")}) {
     if (!region.hasField(field))
       continue;
     context.schemes()
         .sub(QStringLiteral("divSchemes"))
-        .set(QStringLiteral("div(phi,%1)").arg(field), context.convectionScheme(QStringLiteral("Gauss limitedLinear 1")));
-    solved << field;
+        .set(QStringLiteral("div(phi,%1)").arg(field),
+             context.steady ? context.convectionScheme(QStringLiteral("Gauss upwind")) : QStringLiteral("Gauss limitedLinear 1"));
+    // One entry each, so each field's solver can be changed apart
+    context.linearSolver(field)
+        .set(QStringLiteral("solver"), QStringLiteral("PBiCGStab"))
+        .set(QStringLiteral("preconditioner"), QStringLiteral("DILU"))
+        .set(QStringLiteral("tolerance"), 1e-06)
+        .set(QStringLiteral("relTol"), 0.1)
+        .set(QStringLiteral("maxIter"), 100);
   }
   if (kind == QLatin1String("rans"))
     context.schemes().sub(QStringLiteral("wallDist")).set(QStringLiteral("method"), QStringLiteral("meshWave"));
-  if (!solved.isEmpty())
-    context.linearSolver(QStringLiteral("\"(%1)\"").arg(solved.join(QLatin1Char('|'))))
-        .set(QStringLiteral("solver"), QStringLiteral("smoothSolver"))
-        .set(QStringLiteral("smoother"), QStringLiteral("symGaussSeidel"))
-        .set(QStringLiteral("tolerance"), 1e-05)
-        .set(QStringLiteral("relTol"), 0.1);
   return {};
 }

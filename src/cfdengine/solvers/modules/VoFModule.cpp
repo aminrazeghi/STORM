@@ -60,6 +60,8 @@ QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
       .set(QStringLiteral("preconditioner"), QStringLiteral("DIC"))
       .set(QStringLiteral("tolerance"), 1e-07)
       .set(QStringLiteral("relTol"), 0.05);
+  // damBreak's, in place of the single fluid's
+  context.solution().sub(QStringLiteral("solvers")).remove(QStringLiteral("U"));
   context.linearSolver(QStringLiteral("U"))
       .set(QStringLiteral("solver"), QStringLiteral("smoothSolver"))
       .set(QStringLiteral("smoother"), QStringLiteral("symGaussSeidel"))

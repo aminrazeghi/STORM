@@ -232,13 +232,22 @@ TEST(SolverRegistryTest, SimpleFoamGeneratesPitzDailysFilesOnEsi) {
   EXPECT_EQ(entry(builder, "constant/turbulenceProperties", {}, "simulationType"), QStringLiteral("RAS"));
   EXPECT_EQ(entry(builder, "constant/turbulenceProperties", {"RAS"}, "RASModel"), QStringLiteral("kEpsilon"));
   EXPECT_EQ(entry(builder, "system/fvSchemes", {"ddtSchemes"}, "default"), QStringLiteral("steadyState"));
-  EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,U)"), QStringLiteral("bounded Gauss linearUpwind grad(U)"));
-  EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,epsilon)"), QStringLiteral("bounded Gauss limitedLinear 1"));
+  // Ryujin's steady defaults, from a case that converges where pitzDaily's schemes did not
+  EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "default"), QStringLiteral("bounded Gauss upwind"));
+  EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,U)"), QStringLiteral("bounded Gauss upwind"));
+  EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,epsilon)"), QStringLiteral("bounded Gauss upwind"));
   EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE"}, "consistent"), QStringLiteral("yes"));
-  EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE", "residualControl"}, "p"), QStringLiteral("0.01"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE"}, "nNonOrthogonalCorrectors"), QStringLiteral("1"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE", "residualControl"}, "p"), QStringLiteral("0.0001"));
   EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "p"}, "solver"), QStringLiteral("GAMG"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "p"}, "relTol"), QStringLiteral("0.01"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "p"}, "agglomerator"), QStringLiteral("faceAreaPair"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "U"}, "solver"), QStringLiteral("PBiCGStab"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "epsilon"}, "preconditioner"), QStringLiteral("DILU"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "fields"}, "p"), QStringLiteral("0.75"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "epsilon"), QStringLiteral("0.5"));
   EXPECT_EQ(node(builder, "system/fvSolution", {"solvers", "pcorr"}), nullptr);
-  EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "U"), QStringLiteral("0.9"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "U"), QStringLiteral("0.75"));
   EXPECT_FALSE(node(builder, "system/fvSolution", {"SIMPLE"})->contains("pRefCell"));
   EXPECT_EQ(entry(builder, "0/U", {"boundaryField", "inlet"}, "type"), QStringLiteral("fixedValue"));
   EXPECT_EQ(entry(builder, "0/U", {"boundaryField", "upperWall"}, "type"), QStringLiteral("noSlip"));
@@ -298,7 +307,8 @@ TEST(SolverRegistryTest, TransientAndParallelCasesGetTheirBlocksAndSteps) {
   ASSERT_FALSE(hasErrors(pimple->generate(effective, builder)));
   EXPECT_EQ(entry(builder, "system/fvSolution", {"PIMPLE"}, "nOuterCorrectors"), QStringLiteral("1"));
   EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "pFinal"}, "relTol"), QStringLiteral("0"));
-  EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "\"(k|epsilon)Final\""}, "solver"), QStringLiteral("smoothSolver"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "epsilonFinal"}, "solver"), QStringLiteral("PBiCGStab"));
+  EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "default"), QStringLiteral("none"));
   EXPECT_EQ(entry(builder, "system/controlDict", {}, "adjustTimeStep"), QStringLiteral("yes"));
   EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,U)"), QStringLiteral("Gauss linearUpwind grad(U)"));
   EXPECT_EQ(entry(builder, "system/decomposeParDict", {}, "numberOfSubdomains"), QStringLiteral("4"));

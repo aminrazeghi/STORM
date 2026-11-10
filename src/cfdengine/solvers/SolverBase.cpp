@@ -116,7 +116,9 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
     DictNode &schemes = builder.file(schemesPath, QStringLiteral("dictionary"), CaseFile::location(schemesPath)).root;
     schemes.sub(QStringLiteral("ddtSchemes")).set(QStringLiteral("default"), isSteady ? QStringLiteral("steadyState") : QStringLiteral("Euler"));
     schemes.sub(QStringLiteral("gradSchemes")).set(QStringLiteral("default"), QStringLiteral("Gauss linear"));
-    schemes.sub(QStringLiteral("divSchemes")).set(QStringLiteral("default"), QStringLiteral("none"));
+    // Steady: any term no module names is bounded upwind, as with the convection terms
+    schemes.sub(QStringLiteral("divSchemes"))
+        .set(QStringLiteral("default"), isSteady ? QStringLiteral("bounded Gauss upwind") : QStringLiteral("none"));
     schemes.sub(QStringLiteral("laplacianSchemes")).set(QStringLiteral("default"), QStringLiteral("Gauss linear corrected"));
     schemes.sub(QStringLiteral("interpolationSchemes")).set(QStringLiteral("default"), QStringLiteral("linear"));
     schemes.sub(QStringLiteral("snGradSchemes")).set(QStringLiteral("default"), QStringLiteral("corrected"));

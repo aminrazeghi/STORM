@@ -174,26 +174,8 @@ endif()
 # The solver registry and the catalogs, read by SolverRegistry and Catalog
 qt_add_resources(appRyujin "solvers"
     PREFIX "/ryujin/solvers"
-    BASE src/cfdengine/solvers
-    FILES
-        src/cfdengine/solvers/solvers.json
-        src/cfdengine/solvers/solvers.schema.json
-        src/cfdengine/solvers/catalog/addons.json
-        src/cfdengine/solvers/catalog/addons.schema.json
-        src/cfdengine/solvers/catalog/bcPresets.json
-        src/cfdengine/solvers/catalog/bcPresets.schema.json
-        src/cfdengine/solvers/catalog/bcTypes.json
-        src/cfdengine/solvers/catalog/bcTypes.schema.json
-        src/cfdengine/solvers/catalog/common.schema.json
-        src/cfdengine/solvers/catalog/fields.json
-        src/cfdengine/solvers/catalog/fields.schema.json
-        src/cfdengine/solvers/catalog/materials.json
-        src/cfdengine/solvers/catalog/numerics.json
-        src/cfdengine/solvers/catalog/numerics.schema.json
-        src/cfdengine/solvers/catalog/materials.schema.json
-        src/cfdengine/solvers/catalog/modules.json
-        src/cfdengine/solvers/catalog/modules.schema.json
-        src/cfdengine/solvers/catalog/selectors.schema.json
+    BASE ${RYUJIN_SOLVER_DATA_BASE}
+    FILES ${RYUJIN_SOLVER_DATA}
 )
 
 target_link_libraries(appRyujin

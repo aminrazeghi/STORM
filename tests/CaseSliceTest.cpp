@@ -81,11 +81,11 @@ TEST(CaseSliceTest, TurbulenceInletsAndOneEntryPerEquation) {
     EXPECT_EQ(entry(builder, "0/omega", {"boundaryField", "inlet"}, "fluctuationScale"), QStringLiteral("0.1"));
     EXPECT_EQ(entry(builder, "0/omega", {"boundaryField", "inlet"}, "value"), QStringLiteral("uniform 1"));
     // k and omega apart, in residualControl and relaxation alike
-    EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE", "residualControl"}, "k"), QStringLiteral("0.001"));
-    EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE", "residualControl"}, "omega"), QStringLiteral("0.001"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE", "residualControl"}, "k"), QStringLiteral("0.0001"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE", "residualControl"}, "omega"), QStringLiteral("0.0001"));
     EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE", "residualControl"}, "\"(k|omega)\""), QString());
-    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "U"), QStringLiteral("0.9"));
-    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "omega"), QStringLiteral("0.9"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "U"), QStringLiteral("0.75"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "omega"), QStringLiteral("0.5"));
     EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "\".*\""), QString());
   }
 }

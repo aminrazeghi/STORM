@@ -72,7 +72,7 @@
   "algorithms": {
     "SIMPLE": [
       { "key": "consistent", "type": "bool", "label": "Consistent (SIMPLEC)", "default": true, "level": "basic" },
-      { "key": "nNonOrthogonalCorrectors", "type": "integer", "label": "Non-orthogonal correctors", "default": 0, "min": 0, "level": "basic" }
+      { "key": "nNonOrthogonalCorrectors", "type": "integer", "label": "Non-orthogonal correctors", "default": 1, "min": 0, "level": "basic" }
     ],
     "PISO": [
       { "key": "nCorrectors", "type": "integer", "label": "Pressure correctors", "default": 2, "min": 1, "level": "basic" },

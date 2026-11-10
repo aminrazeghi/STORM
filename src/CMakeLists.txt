@@ -1,140 +1,43 @@
-# Sources for the QML module (excludes main.cpp / Application which live in qt_add_executable)
-set(APP_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/ResidualPlot.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/ResidualPlot.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/VtkResults.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/VtkResults.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.cpp
+# Sources of the app's QML module, gathered from each subdirectory's CMakeLists.txt.
+# main.cpp and Application are in the root CMakeLists.txt's qt_add_executable.
+#
+#   RYUJIN_CORE_SOURCES   Qt Core only; the tests compile these too
+#   RYUJIN_GUI_SOURCES    VTK and Qt Quick; the app only
+#   APP_SOURCES           both, for qt_add_qml_module
+#   RYUJIN_SOLVER_DATA    solvers.json and the catalogs, bundled under :/ryujin/solvers
+#                         relative to RYUJIN_SOLVER_DATA_BASE
+add_subdirectory(cfdengine)
+
+list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/ConfigManager.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ConfigManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Logger.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/Logger.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.cpp
+)
+
+set(RYUJIN_GUI_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/CurrentProject.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CurrentProject.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectViewItemModel.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectViewItemModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ReadSTL.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ReadSTL.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/Logger.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/Logger.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamEnvironment.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamEnvironment.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamJobRunner.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FoamJobRunner.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseModel.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseModel.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/DictRenderer.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/DictRenderer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseWriter.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CaseWriter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CheckMeshReport.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SurfaceCheckReport.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/CheckMeshReport.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SurfaceCheckReport.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/StlFile.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/StlFile.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/VtmReader.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/VtmReader.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FluidDomain.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FluidDomain.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/MeshWorkflow.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/FieldSymbols.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetup.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetup.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/PhysicsSetupViews.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SimulationRunner.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SimulationRunner.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SolverLogParser.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/SolverLogParser.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/ResultsView.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/ResultsView.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Blueprint.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Blueprint.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/BlueprintInterpreter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/BlueprintInterpreter.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/CaseLayouts.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/CaseLayouts.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Command.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Condition.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Condition.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/DictBuilder.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/DictBuilder.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/DictTemplate.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/DictTemplate.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/EffectiveCase.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/EffectiveCase.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/FieldWriter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/FieldWriter.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ForkAdapter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ForkAdapter.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ICaseLayout.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/InitializationWriter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/InitializationWriter.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/IPhysicsModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ISolver.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Issue.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/JsonSchema.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/JsonSchema.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ModuleContext.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ModuleContext.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ModuleFactory.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/ModuleFactory.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Selector.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/Selector.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverBase.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverBase.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverDefinition.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverDefinition.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverFamilies.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverFamilies.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverRegistry.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/SolverRegistry.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/StepPipeline.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/StepPipeline.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/NumericsOverrides.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/NumericsOverrides.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Snapshot.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Snapshot.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Operation.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Operation.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Operations.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/Operations.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/History.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/History.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ProjectExport.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ProjectExport.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ZipArchive.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/history/ZipArchive.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/RyujinBanner.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/catalog/Catalog.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/catalog/Catalog.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/CompressibleFlowModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/DriftFluxModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/EnergyModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/GravityModule.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/GravityModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/IncompressibleFlowModule.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/IncompressibleFlowModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/MultiphaseEulerModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/RheologyModule.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/RheologyModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/SolidEnergyModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/TurbulenceModule.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/TurbulenceModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/VoFModule.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/modules/VoFModule.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/CaseSetup.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/CaseSetup.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/ScopePath.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/ScopeTree.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/ScopeTree.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/ValueStore.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/cfdengine/solvers/scope/ValueStore.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ResidualPlot.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ResidualPlot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VtkResults.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/VtkResults.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.cpp
 )
-set(APP_SOURCES ${APP_SOURCES} PARENT_SCOPE)
+
+set(RYUJIN_CORE_SOURCES ${RYUJIN_CORE_SOURCES} PARENT_SCOPE)
+set(RYUJIN_GUI_SOURCES ${RYUJIN_GUI_SOURCES} PARENT_SCOPE)
+set(APP_SOURCES ${RYUJIN_CORE_SOURCES} ${RYUJIN_GUI_SOURCES} PARENT_SCOPE)
+set(RYUJIN_SOLVER_DATA ${RYUJIN_SOLVER_DATA} PARENT_SCOPE)
+set(RYUJIN_SOLVER_DATA_BASE ${RYUJIN_SOLVER_DATA_BASE} PARENT_SCOPE)

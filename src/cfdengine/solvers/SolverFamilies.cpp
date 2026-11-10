@@ -46,17 +46,22 @@ QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective,
   DictNode &relaxation = solution.sub(QStringLiteral("relaxationFactors")).sub(QStringLiteral("equations"));
 
   if (algorithm == QLatin1String("simple")) {
-    block.setDefault(QStringLiteral("nNonOrthogonalCorrectors"), 0).setDefault(QStringLiteral("consistent"), QStringLiteral("yes"));
+    block.setDefault(QStringLiteral("consistent"), QStringLiteral("yes")).setDefault(QStringLiteral("nNonOrthogonalCorrectors"), 1);
     DictNode &residuals = block.sub(QStringLiteral("residualControl"));
+    DictNode &fieldRelaxation = solution.sub(QStringLiteral("relaxationFactors")).sub(QStringLiteral("fields"));
     for (const QString &field : fields) {
-      if (field == QLatin1String("p") || field == QLatin1String("p_rgh"))
-        residuals.set(field, 1e-2);
+      if (field == QLatin1String("p") || field == QLatin1String("p_rgh")) {
+        residuals.set(field, 1e-4);
+        fieldRelaxation.set(field, 0.75);
+      }
     }
-    for (const QString &field : std::as_const(equations))
-      residuals.set(field, 1e-3);
-    // SIMPLEC (consistent) takes high relaxation
-    for (const QString &field : std::as_const(equations))
-      relaxation.set(field, 0.9);
+    // The momentum and other equations at 0.75, the turbulence fields at 0.5
+    for (const QString &field : std::as_const(equations)) {
+      residuals.set(field, 1e-4);
+      const bool turbulence = field == QLatin1String("k") || field == QLatin1String("epsilon") ||
+                              field == QLatin1String("omega") || field == QLatin1String("nuTilda");
+      relaxation.set(field, turbulence ? 0.5 : 0.75);
+    }
   } else {
     // PISO is PIMPLE with one outer corrector; a module's own choices stay
     block.setDefault(QStringLiteral("nOuterCorrectors"), 1)
