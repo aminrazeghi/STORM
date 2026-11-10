@@ -1,7 +1,10 @@
 #include "ProjectManager.h"
 #include "cfdengine/ResultsView.h"
 
+#include <QDeadlineTimer>
 #include <QDir>
+#include <QFile>
+#include <QThread>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -29,7 +32,57 @@ TEST(ResultsViewTest, TheSavedTimesAreReadInOrderAndParaViewIsFoundOrNot) {
   results.refresh();
   EXPECT_EQ(results.times(), (QStringList{"0", "50"}));
 
+  // Neither the path set nor PATH has one
+  const QByteArray path = qgetenv("PATH");
+  qputenv("PATH", dir.filePath("empty").toUtf8());
   results.setParaviewPath(dir.filePath("no/such/paraview"));
   EXPECT_FALSE(results.paraviewProblem().isEmpty());
   EXPECT_FALSE(results.openInParaView());
+  qputenv("PATH", path);
+}
+
+TEST(ResultsViewTest, ParaViewStartsFromAPathWithItsNewlineOrFromPathWithoutRyujinsStyle) {
+  QTemporaryDir dir;
+  ProjectManager project;
+  ASSERT_TRUE(project.newProject(dir.path(), "run", "simpleFoam"));
+  ResultsView results(&project);
+  // A ParaView that records what it was given and whether Ryujin's style reached it
+  QDir().mkpath(dir.filePath("bin"));
+  const QString paraview = dir.filePath("bin/paraview");
+  QFile script(paraview);
+  ASSERT_TRUE(script.open(QIODevice::WriteOnly));
+  script.write(QString("#!/bin/sh\necho \"$1 style=$QT_QUICK_CONTROLS_STYLE\" >> '%1'\n").arg(dir.filePath("opened")).toUtf8());
+  script.close();
+  script.setPermissions(script.permissions() | QFileDevice::ExeOwner);
+  const auto opened = [&](int lines) {
+    QDeadlineTimer deadline(5000);
+    QStringList read;
+    while (!deadline.hasExpired()) {
+      QFile file(dir.filePath("opened"));
+      if (file.open(QIODevice::ReadOnly))
+        read = QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
+      if (read.size() >= lines)
+        break;
+      QThread::msleep(20);
+    }
+    return read;
+  };
+  qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
+  const QString marker = QDir(project.caseDirectory()).filePath("case.foam");
+
+  // As pasted from `which paraview`
+  results.setParaviewPath(paraview + "\n");
+  EXPECT_EQ(results.paraviewProblem(), "");
+  EXPECT_TRUE(results.openInParaView());
+  EXPECT_EQ(opened(1), (QStringList{marker + " style="}));
+
+  // A path that no longer works falls back to PATH
+  const QByteArray path = qgetenv("PATH");
+  qputenv("PATH", dir.filePath("bin").toUtf8());
+  results.setParaviewPath(dir.filePath("moved/paraview"));
+  EXPECT_EQ(results.paraviewProgram(), paraview);
+  EXPECT_TRUE(results.openInParaView());
+  EXPECT_EQ(opened(2).size(), 2);
+  qputenv("PATH", path);
+  qunsetenv("QT_QUICK_CONTROLS_STYLE");
 }

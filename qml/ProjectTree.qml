@@ -63,8 +63,8 @@ FloatingPanel {
                 implicitWidth: 26
                 enabled: ProjectManager.hasProject
                 icon.source: "../icons/app-terminal.svg"
-                tip: qsTr("Open a terminal in the project's folder")
-                onClicked: ProjectManager.openTerminal()
+                tip: qsTr("Open a terminal in the project's folder, with OpenFOAM loaded")
+                onClicked: ProjectManager.openTerminal("", ConfigManager.activeOpenFoamPath)
             }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }

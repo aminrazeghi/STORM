@@ -227,8 +227,10 @@ QString ConfigManager::paraviewPath() const
     return m_paraviewPath;
 }
 
-void ConfigManager::setParaviewPath(const QString &paraviewPath)
+void ConfigManager::setParaviewPath(const QString &path)
 {
+    // A path pasted from a terminal (`which paraview`) brings its newline
+    const QString paraviewPath = path.trimmed();
     if (m_paraviewPath != paraviewPath) {
         m_paraviewPath = paraviewPath;
         emit paraviewPathChanged();
@@ -336,7 +338,7 @@ void ConfigManager::load()
         m_useShippedOpenFoam = jsonObj["useShippedOpenFoam"].toBool(true);
         emit activeOpenFoamPathChanged();
         if (jsonObj.contains("paraviewPath")) {
-            m_paraviewPath = jsonObj["paraviewPath"].toString();
+            m_paraviewPath = jsonObj["paraviewPath"].toString().trimmed();
             emit paraviewPathChanged();
         }
         if (jsonObj.contains("projectsDirectory")) {

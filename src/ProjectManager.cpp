@@ -143,17 +143,18 @@ QUrl ProjectManager::folderUrl(const QString &filePath) const {
   return QUrl::fromLocalFile(QFileInfo(file).absolutePath());
 }
 
-bool ProjectManager::openTerminal(const QString &filePath) {
+bool ProjectManager::openTerminal(const QString &filePath, const QString &openFoamPath) {
   const QString file = filePath.isEmpty() ? m_filePath : filePath;
   if (file.isEmpty())
     return false;
   const QString folder = QFileInfo(file).absolutePath();
-  const QString terminal = TerminalLauncher::open(folder);
+  const QString terminal = TerminalLauncher::open(folder, openFoamPath);
   if (terminal.isEmpty()) {
     emit errorOccurred(tr("No terminal was found to open in %1. On Linux, set TERMINAL to the one you use.").arg(folder));
     return false;
   }
-  Logger::info(tr("Opened %1 in %2").arg(terminal, folder));
+  const bool withFoam = !TerminalLauncher::foamBashrc(openFoamPath).isEmpty();
+  Logger::info(withFoam ? tr("Opened %1 in %2, with OpenFOAM loaded").arg(terminal, folder) : tr("Opened %1 in %2").arg(terminal, folder));
   return true;
 }
 

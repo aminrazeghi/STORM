@@ -87,8 +87,9 @@ public:
     // for Qt.openUrlExternally
     Q_INVOKABLE QUrl folderUrl(const QString &filePath = QString()) const;
     // Opens the system's terminal in the folder of a project file (the open project's
-    // with none given); reports an error when no terminal could be started
-    Q_INVOKABLE bool openTerminal(const QString &filePath = QString());
+    // with none given), with OpenFOAM loaded when openFoamPath (an install's directory or
+    // its etc/bashrc) has one; reports an error when no terminal could be started
+    Q_INVOKABLE bool openTerminal(const QString &filePath = QString(), const QString &openFoamPath = QString());
     // Moves a project's folder to the Trash, or deletes it with permanently. Refused for
     // the open project, and for a project file not in a folder of its own name
     // (<name>/<name>.foam), whose folder may hold other things. A folder that cannot go

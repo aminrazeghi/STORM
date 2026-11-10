@@ -24,6 +24,8 @@ public:
   QStringList times() const { return m_times; }
   bool hasResults() const { return m_times.size() > 1 || (m_times.size() == 1 && m_times.first() != QLatin1String("0")); }
   QString paraviewProblem() const;
+  // The ParaView that Open in ParaView starts, or empty
+  QString paraviewProgram() const;
   void setParaviewPath(const QString &path);
 
   // Reads the times again, after a run

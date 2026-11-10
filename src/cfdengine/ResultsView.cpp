@@ -2,8 +2,10 @@
 
 #include "../Logger.h"
 #include "../ProjectManager.h"
+#include "../TerminalLauncher.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
@@ -52,12 +54,21 @@ void ResultsView::setParaviewPath(const QString &path) {
   emit changed();
 }
 
+QString ResultsView::paraviewProgram() const {
+  // The path set in Preferences, or paraview on PATH when that is unset or unusable
+  const QString chosen = m_paraviewPath.trimmed();
+  const QFileInfo info(chosen);
+  if (!chosen.isEmpty() && info.isFile() && info.isExecutable())
+    return info.absoluteFilePath();
+  return QStandardPaths::findExecutable(QStringLiteral("paraview"));
+}
+
 QString ResultsView::paraviewProblem() const {
   if (!m_project->hasCase())
     return tr("Open a project with a case first.");
-  const QString program = m_paraviewPath.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("paraview")) : m_paraviewPath;
-  if (program.isEmpty() || !QFileInfo(program).isExecutable())
-    return tr("ParaView was not found: set its path in Preferences.");
+  if (paraviewProgram().isEmpty())
+    return m_paraviewPath.trimmed().isEmpty() ? tr("ParaView was not found: set its path in Preferences.")
+                                              : tr("ParaView was not found at %1, nor on PATH: set its path in Preferences.").arg(m_paraviewPath.trimmed());
   return {};
 }
 
@@ -66,12 +77,21 @@ bool ResultsView::openInParaView() {
     emit errorOccurred(problem);
     return false;
   }
-  const QString program = m_paraviewPath.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("paraview")) : m_paraviewPath;
+  const QString program = paraviewProgram();
   const QString marker = QDir(m_project->caseDirectory()).filePath(QStringLiteral("case.foam"));
-  if (!QProcess::startDetached(program, {marker}, m_project->caseDirectory())) {
+  if (!QFile::exists(marker)) {
+    // An empty file, as ParaView picks its reader by the extension
+    QFile file(marker);
+    if (!file.open(QIODevice::WriteOnly)) {
+      emit errorOccurred(tr("Cannot write %1, which ParaView opens: %2").arg(marker, file.errorString()));
+      return false;
+    }
+  }
+  // Without what Ryujin set for itself, such as its Qt Quick style
+  if (!TerminalLauncher::startDetached(program, {marker}, m_project->caseDirectory())) {
     emit errorOccurred(tr("Cannot start ParaView: %1").arg(program));
     return false;
   }
-  Logger::info(tr("Opened the case in ParaView"));
+  Logger::info(tr("Opened the case in ParaView (%1)").arg(program));
   return true;
 }

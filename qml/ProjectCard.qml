@@ -74,7 +74,7 @@ Rectangle {
         id: menu
         MenuItem { text: qsTr("Open"); onTriggered: ProjectManager.openProject(root.modelData.file) }
         MenuItem { text: qsTr("Open Project Folder"); onTriggered: Qt.openUrlExternally(ProjectManager.folderUrl(root.modelData.file)) }
-        MenuItem { text: qsTr("Open Terminal"); onTriggered: ProjectManager.openTerminal(root.modelData.file) }
+        MenuItem { text: qsTr("Open Terminal"); onTriggered: ProjectManager.openTerminal(root.modelData.file, ConfigManager.activeOpenFoamPath) }
         MenuSeparator {}
         MenuItem { text: qsTr("Export for HPC Run…"); onTriggered: root.exportRequested(root.modelData.file, false) }
         MenuItem { text: qsTr("Export for HPC Run and Zip…"); onTriggered: root.exportRequested(root.modelData.file, true) }
