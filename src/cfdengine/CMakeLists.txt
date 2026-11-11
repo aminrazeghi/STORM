@@ -40,6 +40,10 @@ list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/SimulationRunner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SolverLogParser.h
     ${CMAKE_CURRENT_SOURCE_DIR}/SolverLogParser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PolyMeshFiles.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/PolyMeshFiles.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/WriteSettings.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/WriteSettings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/StlFile.h
     ${CMAKE_CURRENT_SOURCE_DIR}/StlFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SurfaceCheckReport.h

@@ -1,3 +1,4 @@
+#include "cfdengine/WriteSettings.h"
 #include "ProjectManager.h"
 #include "ConfigManager.h"
 #include "Logger.h"
@@ -53,7 +54,8 @@ bool ProjectManager::newProject(const QString &parentDir,
                                 const QString &name,
                                 const QString &solver,
                                 int meshProcessors,
-                                int solverProcessors) {
+                                int solverProcessors,
+                                const QVariantMap &writeSettings) {
     const QString projectName = name.trimmed();
     if (projectName.isEmpty()) {
         emit errorOccurred(QStringLiteral("Project name cannot be empty."));
@@ -106,6 +108,7 @@ bool ProjectManager::newProject(const QString &parentDir,
     m_case.snappy.processors = qMax(1, meshProcessors);
     if (solverProcessors > 1)
         m_case.setup.values.set(QStringLiteral("case/run/processors"), solverProcessors);
+    WriteSettings::apply(m_case.setup.values, writeSettings);
     m_createdAt   = QDateTime::currentDateTimeUtc();
     m_document    = QJsonObject();
 

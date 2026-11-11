@@ -143,6 +143,7 @@ qt_add_qml_module(appRyujin
         icons/app-undo.svg
         icons/app-export.svg
         icons/app-settings.svg
+        icons/project-settings.svg
         icons/app-help.svg
         icons/app-minimize.svg
         icons/app-maximize.svg

@@ -81,6 +81,9 @@ ColumnLayout {
         text: root.title
         checked: root.value === true
         onToggled: root.write(checked)
+        ToolTip.text: root.spec.description || ""
+        ToolTip.visible: hovered && ToolTip.text !== ""
+        ToolTip.delay: 500
     }
     ChoiceSettingRow {
         Layout.fillWidth: true

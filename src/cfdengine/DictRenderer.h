@@ -38,7 +38,9 @@ QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domai
 
 // The minimum blockMesh and checkMesh need in order to start. Phase 3 replaces
 // these with dictionaries configured for the solver.
-QByteArray renderDefaultControlDict(const QString &solver);
+// Meshing's controlDict, with the project's write settings (WriteSettings::controlDictLines);
+// without them, as meshing wrote it before it had them
+QByteArray renderDefaultControlDict(const QString &solver, const QString &writeEntries = QString());
 QByteArray renderDefaultFvSchemes();
 QByteArray renderDefaultFvSolution();
 

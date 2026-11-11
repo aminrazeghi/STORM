@@ -1,3 +1,4 @@
+#include "cfdengine/WriteSettings.h"
 #include "SolverBase.h"
 
 #include "../ResidualHistory.h"
@@ -68,14 +69,13 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
       .set(QStringLiteral("endTime"), timeValue(QStringLiteral("endTime"), isSteady ? 2000 : 1))
       .set(QStringLiteral("deltaT"), timeValue(QStringLiteral("deltaT"), isSteady ? 1 : 1e-3))
       .set(QStringLiteral("writeControl"), isSteady ? QStringLiteral("timeStep") : QStringLiteral("adjustableRunTime"))
-      .set(QStringLiteral("writeInterval"), timeValue(QStringLiteral("writeInterval"), isSteady ? 100 : 0.1))
-      .set(QStringLiteral("purgeWrite"), 0)
-      .set(QStringLiteral("writeFormat"), QStringLiteral("ascii"))
-      .set(QStringLiteral("writePrecision"), 6)
-      .set(QStringLiteral("writeCompression"), QStringLiteral("off"))
-      .set(QStringLiteral("timeFormat"), QStringLiteral("general"))
-      .set(QStringLiteral("timePrecision"), 6)
-      .set(QStringLiteral("runTimeModifiable"), QStringLiteral("true"));
+      .set(QStringLiteral("writeInterval"), timeValue(QStringLiteral("writeInterval"), isSteady ? 100 : 0.1));
+  // The project's write settings, which meshing's controlDict has too
+  const WriteSettings::Lookup lookup = [&effective](const QString &path) {
+    return effective.caseValues.value(path, QJsonValue(QJsonValue::Undefined));
+  };
+  for (const auto &[key, value] : WriteSettings::entries(lookup))
+    control.set(key, value);
 
   // Each equation's initial residual at every step, kept in postProcessing, so the plot
   // of a run continued from its latest time goes on from the runs before (ResidualHistory)

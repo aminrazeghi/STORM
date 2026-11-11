@@ -1,6 +1,8 @@
 
 #include "VtkViewport.h"
 #include "Logger.h"
+#include "ReadCounter.h"
+#include "cfdengine/PolyMeshFiles.h"
 #include "cfdengine/StlFile.h"
 #include "cfdengine/VtmReader.h"
 #include "VtkResults.h"
@@ -10,6 +12,8 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <vector>
 #include <vtkActor.h>
 #include <vtkAlgorithm.h>
@@ -73,6 +77,67 @@
 #include <QStringList>
 #include <QVector>
 
+// A file being read for the scene, as far as the GUI can tell: the worker starts its
+// counter as it starts reading, and names each step after that. Most of a load is the
+// reading (26 of 28.5 s for a 532 MB STL, nearly all of a mesh), so reading is the
+// first 90%, by the bytes read against the files' size.
+struct LoadTask {
+  static constexpr double kReadShare = 0.9;
+
+  QString title;
+  qint64 totalBytes = 0;
+
+  // On the worker, as it starts reading
+  void startReading() {
+    std::lock_guard<std::mutex> lock(mutex);
+    counter = ReadCounter::forCurrentThread();
+  }
+  // On the worker: the reading is over, and this is what is being done
+  void setStep(const QString &text, double fraction) {
+    std::lock_guard<std::mutex> lock(mutex);
+    step = text;
+    done = fraction;
+  }
+  // How far (0 to 1, or -1 if not known) and the step's text
+  std::pair<double, QString> state() {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (done >= 0)
+      return {done, step};
+    if (!counter)
+      return {0, QObject::tr("Waiting")};
+    const qint64 bytes = counter->bytesRead();
+    if (bytes < 0 || totalBytes <= 0)
+      return {-1, QObject::tr("Reading")};
+    // A reader may read some files twice: the share stays below what follows
+    const double read = qMin(1.0, double(bytes) / double(totalBytes));
+    return {kReadShare * read * 0.99, QObject::tr("Reading %1 of %2").arg(sizeText(qMin(bytes, totalBytes)), sizeText(totalBytes))};
+  }
+
+  static QString sizeText(qint64 bytes) {
+    if (bytes >= (qint64(1) << 30))
+      return QStringLiteral("%1 GB").arg(double(bytes) / double(qint64(1) << 30), 0, 'f', 1);
+    return QStringLiteral("%1 MB").arg(double(bytes) / double(1 << 20), 0, 'f', bytes < (qint64(10) << 20) ? 1 : 0);
+  }
+
+private:
+  std::mutex mutex;
+  std::optional<ReadCounter> counter;
+  QString step;
+  double done = -1;
+};
+
+// What a worker thread makes of a mesh's boundary, ready to be put in the scene
+struct LoadedMesh {
+  struct Patch {
+    QString name;
+    vtkSmartPointer<vtkPolyData> surface;
+  };
+  QString error;
+  std::vector<Patch> patches;
+  qint64 cells = 0;
+  double bounds[6] = {};
+};
+
 // What a worker thread makes of an STL file, ready to be put in the scene: nothing in
 // it is shared with the scene until then
 struct LoadedStl {
@@ -94,13 +159,15 @@ namespace {
 // reader labels each solid block and one part can have several, under one name. Each
 // triangle gets its own three points, as colours by cell do not show on a lit surface
 // here, so parts are coloured by vertex.
-std::shared_ptr<LoadedStl> readStlForScene(const QString &filePath) {
+std::shared_ptr<LoadedStl> readStlForScene(const QString &filePath, LoadTask &task) {
   auto loaded = std::make_shared<LoadedStl>();
   vtkNew<vtkSTLReader> reader;
   reader->SetFileName(filePath.toStdString().c_str());
   // Labels each cell with the solid it is in
   reader->SetScalarTags(true);
+  task.startReading();
   reader->Update();
+  task.setStep(QObject::tr("Preparing the view"), LoadTask::kReadShare);
   vtkPolyData *polyData = reader->GetOutput();
   if (reader->GetErrorCode() != 0 || !polyData || polyData->GetNumberOfPoints() == 0) {
     loaded->error = QStringLiteral("could not read ") + filePath;
@@ -142,6 +209,7 @@ std::shared_ptr<LoadedStl> readStlForScene(const QString &filePath) {
   loaded->surface->SetPolys(triangles);
   loaded->surface->GetPointData()->SetScalars(loaded->colors);
 
+  task.setStep(QObject::tr("Finding sharp edges"), 0.93);
   vtkNew<vtkFeatureEdges> sharp;
   sharp->SetInputData(polyData);
   sharp->SetFeatureAngle(30);
@@ -154,12 +222,78 @@ std::shared_ptr<LoadedStl> readStlForScene(const QString &filePath) {
   loaded->edges = vtkSmartPointer<vtkPolyData>::New();
   loaded->edges->ShallowCopy(sharp->GetOutput());
 
+  task.setStep(QObject::tr("Preparing for picking"), 0.97);
   loaded->locator = vtkSmartPointer<vtkCellLocator>::New();
   loaded->locator->SetDataSet(loaded->surface);
   loaded->locator->BuildLocator();
   return loaded;
 }
 
+// Reads a mesh's boundary off the render and GUI threads: not the cells inside, nor
+// zones or fields, which nothing here shows. The cell count comes from owner instead.
+std::shared_ptr<LoadedMesh> readMeshForScene(const QString &caseDirectory, LoadTask &task) {
+  auto loaded = std::make_shared<LoadedMesh>();
+  const QDir directory(caseDirectory);
+  const QString marker = directory.filePath(QStringLiteral("case.foam"));
+  if (!QFile::exists(marker)) {
+    loaded->error = QStringLiteral("Cannot display the mesh: missing ") + marker;
+    return loaded;
+  }
+  const bool decomposed = !directory.exists(QStringLiteral("constant/polyMesh/boundary")) &&
+                          directory.exists(QStringLiteral("processor0/constant/polyMesh/boundary"));
+  vtkSmartPointer<vtkOpenFOAMReader> reader;
+  if (decomposed) {
+    // Reads every processor directory when it has no other processes to share with
+    auto parallelReader = vtkSmartPointer<vtkPOpenFOAMReader>::New();
+    parallelReader->SetCaseType(vtkPOpenFOAMReader::DECOMPOSED_CASE);
+    reader = parallelReader;
+  } else {
+    reader = vtkSmartPointer<vtkOpenFOAMReader>::New();
+  }
+  task.startReading();
+  reader->SetFileName(QFile::encodeName(marker).constData());
+  reader->SetCreateCellToPoint(0);
+  reader->SetReadZones(0);
+  reader->UpdateInformation();
+  reader->EnableAllPatchArrays();
+  reader->SetPatchArrayStatus("internalMesh", 0);
+  reader->DisableAllCellArrays();
+  reader->DisableAllPointArrays();
+  reader->DisableAllLagrangianArrays();
+  reader->Update();
+  task.setStep(QObject::tr("Preparing the view"), LoadTask::kReadShare);
+
+  vtkMultiBlockDataSet *output = reader->GetOutput();
+  for (unsigned int i = 0; output && i < output->GetNumberOfBlocks(); ++i) {
+    const char *name = output->GetMetaData(i)->Get(vtkCompositeDataSet::NAME());
+    if (!name || QLatin1String(name) != QLatin1String("boundary"))
+      continue;
+    auto *boundary = vtkMultiBlockDataSet::SafeDownCast(output->GetBlock(i));
+    for (unsigned int j = 0; boundary && j < boundary->GetNumberOfBlocks(); ++j) {
+      auto *polyData = vtkPolyData::SafeDownCast(boundary->GetBlock(j));
+      const char *patchName = boundary->GetMetaData(j)->Get(vtkCompositeDataSet::NAME());
+      // Faces between processes are not a boundary of the mesh
+      if (!polyData || !patchName || polyData->GetNumberOfCells() == 0 ||
+          QLatin1String(patchName).startsWith(QLatin1String("procBoundary")))
+        continue;
+      double b[6];
+      polyData->GetBounds(b);
+      const bool first = loaded->patches.empty();
+      for (int axis = 0; axis < 3; ++axis) {
+        loaded->bounds[2 * axis] = first ? b[2 * axis] : std::min(loaded->bounds[2 * axis], b[2 * axis]);
+        loaded->bounds[2 * axis + 1] = first ? b[2 * axis + 1] : std::max(loaded->bounds[2 * axis + 1], b[2 * axis + 1]);
+      }
+      loaded->patches.push_back({QString::fromUtf8(patchName), polyData});
+    }
+  }
+  if (loaded->patches.empty()) {
+    loaded->error = QStringLiteral("Cannot display the mesh: no boundary patches found in ") + marker;
+    return loaded;
+  }
+  task.setStep(QObject::tr("Counting cells"), 0.95);
+  loaded->cells = PolyMeshFiles::caseCells(caseDirectory);
+  return loaded;
+}
 
 struct ActorEntry {
   vtkSmartPointer<vtkActor> actor;
@@ -1129,6 +1263,54 @@ VtkViewport::VtkViewport(QQuickItem *parent) : QQuickVTKItem(parent) {
   m_cameraTimer->setInterval(16);
   connect(m_cameraTimer, &QTimer::timeout, this,
           &VtkViewport::onCameraTimerTick);
+  m_progressTimer = new QTimer(this);
+  m_progressTimer->setInterval(200);
+  connect(m_progressTimer, &QTimer::timeout, this, &VtkViewport::updateLoadProgress);
+}
+
+std::shared_ptr<LoadTask> VtkViewport::startTask(quint64 ticket, const QString &title, qint64 bytes) {
+  auto task = std::make_shared<LoadTask>();
+  task->title = title;
+  task->totalBytes = bytes;
+  m_tasks.insert(ticket, task);
+  if (!m_progressTimer->isActive())
+    m_progressTimer->start();
+  updateLoadProgress();
+  return task;
+}
+
+void VtkViewport::endTask(quint64 ticket) {
+  if (m_tasks.remove(ticket) == 0)
+    return;
+  if (m_tasks.isEmpty())
+    m_progressTimer->stop();
+  updateLoadProgress();
+}
+
+// Every load together, each counting by its files' size, so a large mesh is most of a
+// project's opening; a load whose progress cannot be told makes the whole unknown
+void VtkViewport::updateLoadProgress() {
+  double weighted = 0;
+  double weights = 0;
+  bool unknown = false;
+  QString detail;
+  for (const auto &task : std::as_const(m_tasks)) {
+    const auto [fraction, step] = task->state();
+    const double weight = double(qMax<qint64>(task->totalBytes, 1));
+    unknown = unknown || fraction < 0;
+    weighted += weight * qMax(0.0, fraction);
+    weights += weight;
+    detail = step;
+  }
+  m_loadProgress = m_tasks.isEmpty() ? 0 : unknown ? -1 : weighted / weights;
+  if (m_tasks.size() == 1) {
+    m_loadTitle = m_tasks.cbegin().value()->title;
+    m_loadDetail = detail;
+  } else {
+    m_loadTitle = m_tasks.isEmpty() ? QString() : tr("Loading %1 files").arg(m_tasks.size());
+    m_loadDetail.clear();
+  }
+  emit loadProgressChanged();
 }
 
 VtkViewport::~VtkViewport() {
@@ -1281,6 +1463,8 @@ void VtkViewport::showProjectStl(const QString &path) {
 }
 
 void VtkViewport::clearActors() {
+  for (const quint64 ticket : std::as_const(m_loading))
+    endTask(ticket);
   m_loading.clear();
   dispatch_async([this](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
@@ -1306,10 +1490,15 @@ void VtkViewport::clearActors() {
 // renaming forgets the loads under way (see m_loading).
 void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newImport) {
   const quint64 ticket = ++m_nextLoad;
+  // An older load of this id is no longer waited for
+  if (m_loading.contains(id))
+    endTask(m_loading.value(id));
   m_loading[id] = ticket;
+  std::shared_ptr<LoadTask> task = startTask(ticket, tr("Loading %1").arg(QFileInfo(filePath).fileName()),
+                                             QFileInfo(filePath).size());
   QTimer *receiver = m_cameraTimer;
-  m_loadPool.start([this, receiver, filePath, newImport, ticket] {
-    std::shared_ptr<LoadedStl> loaded = readStlForScene(filePath);
+  m_loadPool.start([this, receiver, filePath, newImport, ticket, task] {
+    std::shared_ptr<LoadedStl> loaded = readStlForScene(filePath, *task);
     // Through the timer: queued calls to a QQuickVTKItem are not delivered. The
     // destructor waits for this pool, so the timer is still there.
     QMetaObject::invokeMethod(receiver, [this, filePath, newImport, ticket, loaded] {
@@ -1320,6 +1509,7 @@ void VtkViewport::loadStl(const QString &id, const QString &filePath, bool newIm
 
 void VtkViewport::finishStlLoad(quint64 ticket, const QString &filePath, bool newImport,
                                 const std::shared_ptr<LoadedStl> &loaded) {
+  endTask(ticket);
   const QString id = m_loading.key(ticket);
   if (id.isEmpty())
     return;
@@ -1395,7 +1585,8 @@ void VtkViewport::finishStlLoad(quint64 ticket, const QString &filePath, bool ne
 }
 
 void VtkViewport::removeActor(const QString &id) {
-  m_loading.remove(id);
+  if (m_loading.contains(id))
+    endTask(m_loading.take(id));
   dispatch_async([this, id](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (vtk)
@@ -1480,15 +1671,32 @@ void VtkViewport::requestActorList() {
 }
 
 void VtkViewport::loadMesh(const QString &caseDirectory) {
-  const QDir directory(caseDirectory);
-  const QString marker = directory.filePath(QStringLiteral("case.foam"));
-  const bool decomposed = !directory.exists(QStringLiteral("constant/polyMesh/boundary")) &&
-                          directory.exists(QStringLiteral("processor0/constant/polyMesh/boundary"));
   if (!m_meshVisible) {
     m_meshVisible = true;
     emit displayChanged();
   }
-  dispatch_async([this, marker, decomposed](vtkRenderWindow *renderWindow, vtkUserData userData) {
+  // A newer mesh replaces one still being read, which then finishes unseen
+  endTask(m_meshTicket);
+  const quint64 ticket = m_meshTicket = ++m_nextLoad;
+  std::shared_ptr<LoadTask> task = startTask(ticket, tr("Loading mesh"), PolyMeshFiles::caseMeshBytes(caseDirectory));
+  QTimer *receiver = m_cameraTimer;
+  m_loadPool.start([this, receiver, caseDirectory, ticket, task] {
+    std::shared_ptr<LoadedMesh> loaded = readMeshForScene(caseDirectory, *task);
+    // Through the timer, as for an STL; the destructor waits for this pool
+    QMetaObject::invokeMethod(receiver, [this, ticket, loaded] { finishMeshLoad(ticket, loaded); },
+                              Qt::QueuedConnection);
+  });
+}
+
+void VtkViewport::finishMeshLoad(quint64 ticket, const std::shared_ptr<LoadedMesh> &loaded) {
+  if (ticket != m_meshTicket || !m_tasks.contains(ticket))
+    return;
+  endTask(ticket);
+  if (!loaded->error.isEmpty()) {
+    emit meshLoadFailed(loaded->error);
+    return;
+  }
+  dispatch_async([this, loaded](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
@@ -1497,80 +1705,33 @@ void VtkViewport::loadMesh(const QString &caseDirectory) {
     vtk->meshVisible = true;
     vtk->hiddenPatches.clear();
 
-    if (!QFile::exists(marker)) {
-      renderWindow->Render();
-      emit meshLoadFailed(QStringLiteral("Cannot display the mesh: missing ") + marker);
-      return;
-    }
-
-    // A new reader each time: the mesh on disk has changed
-    vtkSmartPointer<vtkOpenFOAMReader> reader;
-    if (decomposed) {
-      // Reads every processor directory when it has no other processes to share with
-      auto parallelReader = vtkSmartPointer<vtkPOpenFOAMReader>::New();
-      parallelReader->SetCaseType(vtkPOpenFOAMReader::DECOMPOSED_CASE);
-      reader = parallelReader;
-    } else {
-      reader = vtkSmartPointer<vtkOpenFOAMReader>::New();
-    }
-    reader->SetFileName(QFile::encodeName(marker).constData());
-    reader->SetCreateCellToPoint(0);
-    reader->UpdateInformation();
-    reader->EnableAllPatchArrays();
-    reader->Update();
-
-    vtkMultiBlockDataSet *output = reader->GetOutput();
-    vtkIdType cells = 0;
     QVariantList patches;
-    for (unsigned int i = 0; output && i < output->GetNumberOfBlocks(); ++i) {
-      const char *name = output->GetMetaData(i)->Get(vtkCompositeDataSet::NAME());
-      if (name && QLatin1String(name) == QLatin1String("internalMesh")) {
-        if (auto *internal = vtkDataSet::SafeDownCast(output->GetBlock(i)))
-          cells = internal->GetNumberOfCells();
-      } else if (name && QLatin1String(name) == QLatin1String("boundary")) {
-        auto *boundary = vtkMultiBlockDataSet::SafeDownCast(output->GetBlock(i));
-        for (unsigned int j = 0; boundary && j < boundary->GetNumberOfBlocks(); ++j) {
-          auto *polyData = vtkPolyData::SafeDownCast(boundary->GetBlock(j));
-          const char *patchName = boundary->GetMetaData(j)->Get(vtkCompositeDataSet::NAME());
-          // Faces between processes are not a boundary of the mesh
-          if (!polyData || !patchName || polyData->GetNumberOfCells() == 0 ||
-              QLatin1String(patchName).startsWith(QLatin1String("procBoundary")))
-            continue;
-
-          vtkNew<vtkPolyDataMapper> mapper;
-          mapper->SetInputData(polyData);
-          mapper->ScalarVisibilityOff();
-          vtkNew<vtkActor> actor;
-          actor->SetMapper(mapper);
-          // See-through, so geometry inside stays visible; not pickable, so
-          // clicks reach that geometry
-          actor->SetPickable(false);
-          setMeshPatchColor(vtk, QString::fromUtf8(patchName), actor);
-          actor->GetProperty()->SetEdgeVisibility(true);
-          actor->GetProperty()->SetEdgeColor(0.1, 0.1, 0.1);
-          applyMeshDisplay(vtk, QString::fromUtf8(patchName), actor);
-          vtk->renderer->AddActor(actor);
-          vtk->meshPatches[QString::fromUtf8(patchName)] = actor;
-
-          patches.append(QVariantMap{{QStringLiteral("name"), QString::fromUtf8(patchName)},
-                                     {QStringLiteral("faces"), polyData->GetNumberOfCells()}});
-        }
-      }
+    for (const LoadedMesh::Patch &patch : loaded->patches) {
+      vtkNew<vtkPolyDataMapper> mapper;
+      mapper->SetInputData(patch.surface);
+      mapper->ScalarVisibilityOff();
+      vtkNew<vtkActor> actor;
+      actor->SetMapper(mapper);
+      // See-through, so geometry inside stays visible; not pickable, so clicks reach
+      // that geometry
+      actor->SetPickable(false);
+      setMeshPatchColor(vtk, patch.name, actor);
+      actor->GetProperty()->SetEdgeVisibility(true);
+      actor->GetProperty()->SetEdgeColor(0.1, 0.1, 0.1);
+      applyMeshDisplay(vtk, patch.name, actor);
+      // Results showing keep it hidden until they are cleared
+      if (vtk->showingResults)
+        actor->SetVisibility(false);
+      vtk->renderer->AddActor(actor);
+      vtk->meshPatches[patch.name] = actor;
+      patches.append(QVariantMap{{QStringLiteral("name"), patch.name},
+                                 {QStringLiteral("faces"), patch.surface->GetNumberOfCells()}});
     }
-
-    if (vtk->meshPatches.isEmpty()) {
-      renderWindow->Render();
-      emit meshLoadFailed(QStringLiteral("Cannot display the mesh: no boundary patches found in ") + marker);
-      return;
-    }
-
     vtk->renderer->ResetCamera();
-    renderWindow->Render();
 
-    double b[6];
-    output->GetBounds(b);
-    Logger::info(QStringLiteral("Mesh loaded: %1 cells, %2 patches").arg(cells).arg(patches.size()));
-    emit meshLoaded({{QStringLiteral("cells"), cells},
+    const double *b = loaded->bounds;
+    Logger::info(QStringLiteral("Mesh loaded: %1 cells, %2 patches").arg(loaded->cells).arg(patches.size()));
+    emit meshLoaded({{QStringLiteral("cells"), loaded->cells},
                      {QStringLiteral("bounds"), QVariantList{b[0], b[1], b[2], b[3], b[4], b[5]}},
                      {QStringLiteral("patches"), patches}});
   });
@@ -1743,6 +1904,7 @@ void VtkViewport::clearResults() {
 }
 
 void VtkViewport::clearMesh() {
+  endTask(m_meshTicket);
   dispatch_async([this](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
@@ -1757,6 +1919,8 @@ void VtkViewport::setBlockPreview(const QVariantMap &divisions) {
   // Only the newest is drawn: a drag asks for one per move. The GUI thread waits
   // while dispatched work runs, so the lambda can read these.
   m_previewDivisions = divisions;
+  // Drawn in place of the mesh, as it would replace one already shown
+  endTask(m_meshTicket);
   if (m_previewQueued)
     return;
   m_previewQueued = true;

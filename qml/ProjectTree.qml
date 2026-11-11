@@ -66,6 +66,14 @@ FloatingPanel {
                 tip: qsTr("Open a terminal in the project's folder, with OpenFOAM loaded")
                 onClicked: ProjectManager.openTerminal("", ConfigManager.activeOpenFoamPath)
             }
+            TitleBarButton {
+                implicitHeight: 24
+                implicitWidth: 26
+                enabled: ProjectManager.hasProject
+                icon.source: "../icons/project-settings.svg"
+                tip: qsTr("Project settings: how its meshes, fields, and times are written")
+                onClicked: projectSettings.open()
+            }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
         Text {
@@ -168,7 +176,7 @@ FloatingPanel {
                 TreeHeader {
                     Layout.fillWidth: true
                     label: qsTr("Mesh")
-                    summary: root.meshInfo ? qsTr("%1 cells").arg(root.meshInfo.cells)
+                    summary: root.meshInfo ? qsTr("%1 cells").arg(Number(root.meshInfo.cells).toLocaleString(Qt.locale(), "f", 0))
                                            : MeshWorkflow.hasMesh ? qsTr("Not shown") : qsTr("Not generated")
                     iconSource: "../icons/tool-cells.svg"
                     expanded: root.meshOpen
@@ -224,4 +232,6 @@ FloatingPanel {
             }
         }
     }
+
+    ProjectSettingsDialog { id: projectSettings }
 }

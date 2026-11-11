@@ -26,6 +26,9 @@ qt_add_executable(ryujinTests
     ShellRunnerTest.cpp
     GeometryConverterTest.cpp
     SystemMemoryTest.cpp
+    ReadCounterTest.cpp
+    WriteSettingsTest.cpp
+    PolyMeshFilesTest.cpp
     ConfigManagerTest.cpp
     FoamEnvironmentTest.cpp
     FoamJobRunnerTest.cpp

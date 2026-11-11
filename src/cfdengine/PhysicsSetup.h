@@ -109,6 +109,9 @@ public:
   Q_INVOKABLE bool setMaterialProperty(const QString &ownerPath, const QString &key, double value);
   // The case's run controls for this solver: {key, label, unit, type, path, value}
   Q_INVOKABLE QVariantList runControls() const;
+  // The project's write settings (WriteSettings), for ParameterField, written by
+  // setValueJson; with defaults true, every one at its default, for a new project
+  Q_INVOKABLE QVariantList writeSettings(bool defaults = false) const;
   // A field's or term's name with Greek letters, for display: epsilon → ε (FieldSymbols.h)
   Q_INVOKABLE QString symbol(const QString &name) const;
 

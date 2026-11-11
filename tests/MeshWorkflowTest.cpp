@@ -17,6 +17,7 @@
 #include <QTemporaryDir>
 
 #include <cmath>
+#include <cstring>
 
 #include <gtest/gtest.h>
 
@@ -514,6 +515,38 @@ TEST_F(MeshWorkflowTest, MeshingLeavesExistingSolverFilesAlone) {
   EXPECT_EQ(readFile(controlDict), QByteArray("mine\n"));
   EXPECT_TRUE(QFile::exists(m_project.caseDirectory() + "/system/fvSchemes"));
   EXPECT_TRUE(m_conflicts.isEmpty());
+}
+
+// Binary meshes read several times faster; an older placeholder Ryujin wrote and nobody
+// edited asks for them too, and follows the project's settings, while one the user
+// edited stays as it is
+TEST_F(MeshWorkflowTest, MeshesAreWrittenInBinary) {
+  createProject();
+  importStl();
+  const QString controlDict = m_project.caseDirectory() + "/system/controlDict";
+  // As meshing wrote it before it had write settings
+  const QByteArray older = renderDefaultControlDict("simpleFoam");
+  writeFile(controlDict, older);
+  m_project.recordGeneratedFile("system/controlDict", contentHash(older));
+
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(readFile(controlDict).contains("writeFormat     binary;"));
+  EXPECT_TRUE(m_conflicts.isEmpty());
+
+  // Changing the project's settings changes meshing's controlDict at the next mesh
+  CaseSetup setup = m_project.caseModel().setup;
+  setup.values.set("case/write/writeFormat", "ascii");
+  m_project.setSetup(setup);
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_TRUE(readFile(controlDict).contains("writeFormat     ascii;"));
+
+  const QByteArray edited = older + "// mine\n";
+  writeFile(controlDict, edited);
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(readFile(controlDict), edited);
 }
 
 TEST_F(MeshWorkflowTest, BlockMeshFailureIsReportedAndNoMeshIsLoaded) {
@@ -2328,12 +2361,19 @@ TEST(MeshWorkflowInstallTest, GeneratedCaseIsAcceptedByRealBlockMeshAndCheckMesh
   EXPECT_EQ(report["boundingBox"].toString(), QStringLiteral("(-1.4 0.4 -0.2) (3.4 1.6 2.2)"));
 
   // The preview draws divisions where the real mesh has them
+  // Written in binary: a count, then that many triples of doubles between parentheses
   const QByteArray points = readFile(project.caseDirectory() + "/constant/polyMesh/points");
-  const QRegularExpression point(QStringLiteral(R"(^\((\S+) (\S+) (\S+)\)$)"),
-                                 QRegularExpression::MultilineOption);
+  ASSERT_TRUE(points.contains("format      binary;"));
+  const QRegularExpressionMatch count = QRegularExpression(QStringLiteral(R"(\n(\d+)\n\()")).match(QString::fromLatin1(points));
+  ASSERT_TRUE(count.hasMatch());
+  const qsizetype start = points.indexOf(count.captured(0).toLatin1()) + count.captured(0).size();
   QSet<double> meshX;
-  for (auto it = point.globalMatch(QString::fromLatin1(points)); it.hasNext();)
-    meshX.insert(it.next().captured(1).toDouble());
+  for (qint64 i = 0; i < count.captured(1).toLongLong(); ++i) {
+    double x;
+    std::memcpy(&x, points.constData() + start + i * 3 * sizeof(double), sizeof(double));
+    // Full precision, where text rounded to six digits: the same x up to rounding
+    meshX.insert(std::round(x * 1e6) / 1e6);
+  }
   const QVariantList previewX = workflow.preview()["x"].toList();
   ASSERT_EQ(meshX.size(), previewX.size());
   for (const QVariant &x : previewX) {

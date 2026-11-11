@@ -95,7 +95,15 @@ Rectangle {
         onHomeClicked: vtkView.setCameraView("home")
     }
 
+    LoadProgress {
+        anchors.bottom: tray.top
+        anchors.bottomMargin: 10
+        anchors.horizontalCenter: parent.horizontalCenter
+        viewport: vtkView
+    }
+
     ViewportTray {
+        id: tray
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 14
         anchors.horizontalCenter: parent.horizontalCenter

@@ -3,6 +3,7 @@
 // the catalog's description of it (label, type, unit, choices) and its scope path, so
 // the panels draw a ParameterField from it and write back with setValue.
 
+#include "WriteSettings.h"
 #include "PhysicsSetup.h"
 
 #include "../ProjectManager.h"
@@ -616,6 +617,12 @@ QVariantList PhysicsSetup::runControls() const {
     control(QStringLiteral("maxCo"), tr("Maximum Courant number"), {}, 1);
   }
   return list;
+}
+
+QVariantList PhysicsSetup::writeSettings(bool defaults) const {
+  if (defaults)
+    return WriteSettings::view([](const QString &) { return QJsonValue(QJsonValue::Undefined); });
+  return WriteSettings::view(WriteSettings::lookupIn(m_project->caseModel().setup.values));
 }
 
 QString PhysicsSetup::symbol(const QString &name) const { return fieldSymbol(name); }

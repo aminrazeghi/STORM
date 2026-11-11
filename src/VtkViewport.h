@@ -16,6 +16,8 @@
 #include <memory>
 
 struct LoadedStl;
+struct LoadedMesh;
+struct LoadTask;
 
 struct ResultsScene;
 
@@ -35,6 +37,13 @@ class VtkViewport : public QQuickVTKItem {
   Q_PROPERTY(bool orthographic READ orthographic NOTIFY displayChanged)
   Q_PROPERTY(QString selectedStl READ selectedStl NOTIFY partSelectionChanged)
   Q_PROPERTY(QStringList selectedParts READ selectedParts NOTIFY partSelectionChanged)
+  // Files being read for the scene, STLs and meshes: whether any are, how far they are
+  // together (0 to 1, or -1 where this system cannot tell), what is being loaded, and
+  // the step under way
+  Q_PROPERTY(bool loading READ loading NOTIFY loadProgressChanged)
+  Q_PROPERTY(double loadProgress READ loadProgress NOTIFY loadProgressChanged)
+  Q_PROPERTY(QString loadTitle READ loadTitle NOTIFY loadProgressChanged)
+  Q_PROPERTY(QString loadDetail READ loadDetail NOTIFY loadProgressChanged)
 
 public:
   explicit VtkViewport(QQuickItem *parent = nullptr);
@@ -77,6 +86,11 @@ public:
   // "solid", "shaded", "wireframe", or "transparent"
   Q_INVOKABLE void setMeshStyle(const QString &style);
 
+  bool loading() const { return !m_tasks.isEmpty(); }
+  double loadProgress() const { return m_loadProgress; }
+  QString loadTitle() const { return m_loadTitle; }
+  QString loadDetail() const { return m_loadDetail; }
+
   QString selectedStl() const { return m_selectedStl; }
   QStringList selectedParts() const { return m_selectedParts; }
   // While on, a click selects the solid under it, and Ctrl+click adds or removes one.
@@ -99,7 +113,9 @@ public:
   Q_INVOKABLE void requestActorList();
 
   // The OpenFOAM mesh is kept apart from the imported geometry. A case whose mesh
-  // is only in processor* is read from there.
+  // is only in processor* is read from there. Only its boundary is read, on a worker;
+  // the mesh shown stays until the new one is ready, and meshLoaded or meshLoadFailed
+  // follows. A newer load, clearMesh, or a block preview drops one under way.
   Q_INVOKABLE void loadMesh(const QString &caseDirectory);
   Q_INVOKABLE void clearMesh();
   // Shows the feature edges and surfaces of .vtm files from FMSToVTK, which names its
@@ -146,6 +162,7 @@ signals:
   void actorBoundsChanged(QVariantMap bounds);
   // {cells, bounds, patches: [{name, faces}]}
   void meshLoaded(QVariantMap mesh);
+  void loadProgressChanged();
   void meshUnloaded();
   void meshLoadFailed(QString message);
   // An arrow of the block preview is being dragged, in the order xMin, xMax, yMin,
@@ -165,6 +182,11 @@ private slots:
 
 private:
   void loadStl(const QString &id, const QString &filePath, bool newImport);
+  void finishMeshLoad(quint64 ticket, const std::shared_ptr<LoadedMesh> &loaded);
+  // A file being read, shown in the progress until endTask
+  std::shared_ptr<LoadTask> startTask(quint64 ticket, const QString &title, qint64 bytes);
+  void endTask(quint64 ticket);
+  void updateLoadProgress();
   void finishResults(quint64 ticket, const std::shared_ptr<ResultsScene> &scene);
   quint64 m_resultsTicket = 0;
   // On the GUI thread, once a worker has read the file
@@ -177,6 +199,13 @@ private:
   // Each id's newest load; a load whose ticket is no longer here is dropped
   QHash<QString, quint64> m_loading;
   quint64 m_nextLoad = 0;
+  // The mesh load under way, if its ticket is in m_tasks
+  quint64 m_meshTicket = 0;
+  QHash<quint64, std::shared_ptr<LoadTask>> m_tasks;
+  QTimer *m_progressTimer = nullptr;
+  double m_loadProgress = 0;
+  QString m_loadTitle;
+  QString m_loadDetail;
 
   struct PendingDrag {
     int index = -1;

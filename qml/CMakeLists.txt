@@ -18,6 +18,9 @@ set(APP_QML_SOURCES
     qml/GeometryPanel.qml
     qml/BoxFields.qml
     qml/StatusLine.qml
+    qml/LoadProgress.qml
+    qml/WriteSettingsForm.qml
+    qml/ProjectSettingsDialog.qml
     qml/WelcomeSideItem.qml
     qml/WelcomeCard.qml
     qml/ProjectCard.qml

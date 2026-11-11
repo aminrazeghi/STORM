@@ -1,3 +1,4 @@
+#include "WriteSettings.h"
 #include "MeshWorkflow.h"
 
 #include "CaseWriter.h"
@@ -1753,6 +1754,36 @@ void MeshWorkflow::finishSnappy() {
   emit snappySurfacesChanged();
 }
 
+// What a placeholder controlDict says besides its write settings and solver, from
+// FoamFile on, as the comment above it has changed between versions
+static QByteArray placeholderBody(const QByteArray &contents) {
+  QStringList skipped = {QStringLiteral("application")};
+  for (const WriteSettings::Setting &setting : WriteSettings::all())
+    skipped << setting.key;
+  QByteArrayList kept;
+  for (const QByteArray &line : contents.mid(qMax(qsizetype(0), contents.indexOf("FoamFile"))).split('\n')) {
+    const QByteArray key = line.trimmed().split(' ').first();
+    if (!skipped.contains(QString::fromLatin1(key)))
+      kept << line;
+  }
+  return kept.join('\n');
+}
+
+// Meshing's own controlDict, unchanged since it wrote it, whose write settings are not
+// the project's now: it is replaced, so a new mesh is written as the project says. A
+// solver's controlDict follows them itself.
+static bool isOutdatedPlaceholder(const QString &caseDirectory, const QString &path, const CaseModel &model,
+                                  const QByteArray &wanted) {
+  if (path != QLatin1String("system/controlDict"))
+    return false;
+  QFile file(QDir(caseDirectory).filePath(path));
+  if (!file.open(QIODevice::ReadOnly))
+    return false;
+  const QByteArray contents = file.readAll();
+  return contents != wanted && model.generatedFiles.value(path) == contentHash(contents) &&
+         placeholderBody(contents) == placeholderBody(wanted);
+}
+
 bool MeshWorkflow::writeSupportingFiles() {
   const QString caseDirectory = m_project->caseDirectory();
   const CaseModel &model = m_project->caseModel();
@@ -1760,11 +1791,12 @@ bool MeshWorkflow::writeSupportingFiles() {
   // Needed for the tools to start. Only ever created, so meshing never touches
   // a solver setup that exists already.
   const std::pair<QString, QByteArray> supporting[] = {
-      {QStringLiteral("system/controlDict"), renderDefaultControlDict(model.solver)},
+      {QStringLiteral("system/controlDict"),
+       renderDefaultControlDict(model.solver, WriteSettings::controlDictLines(WriteSettings::lookupIn(model.setup.values)))},
       {QStringLiteral("system/fvSchemes"), renderDefaultFvSchemes()},
       {QStringLiteral("system/fvSolution"), renderDefaultFvSolution()}};
   for (const auto &[path, contents] : supporting) {
-    if (QFile::exists(QDir(caseDirectory).filePath(path)))
+    if (QFile::exists(QDir(caseDirectory).filePath(path)) && !isOutdatedPlaceholder(caseDirectory, path, model, contents))
       continue;
     if (!writeCaseFile(caseDirectory, path, contents, &error)) {
       emit errorOccurred(error);

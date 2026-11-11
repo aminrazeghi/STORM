@@ -631,11 +631,11 @@ QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domai
   return render("decomposeParDict", kDecomposeParDict, data);
 }
 
-QByteArray renderDefaultControlDict(const QString &solver) {
+QByteArray renderDefaultControlDict(const QString &solver, const QString &writeEntries) {
   inja::json data;
   // Before a solver is chosen: meshing's tools read controlDict but not this entry
   data["solver"] = solver.isEmpty() ? std::string("simpleFoam") : solver.toStdString();
-  return render("controlDict", kControlDict, data);
+  return render("controlDict", kControlDict + writeEntries.toStdString(), data);
 }
 
 QByteArray renderDefaultFvSchemes() { return render("fvSchemes", kFvSchemes); }

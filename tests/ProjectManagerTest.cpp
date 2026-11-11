@@ -52,6 +52,19 @@ TEST_F(ProjectManagerTest, NewProjectCreatesMetadataAndCaseSeparately) {
   EXPECT_EQ(json["solver"].toString(), QStringLiteral("simpleFoam"));
 }
 
+// Only the write settings chosen are stored, and survive reopening; others stay defaults
+TEST_F(ProjectManagerTest, ANewProjectKeepsTheWriteSettingsChosen) {
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "written", "", 1, 1,
+                                   {{"writeFormat", "ascii"}, {"timePrecision", 8}, {"notASetting", 1}}));
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(m_manager.filePath()));
+  const ValueStore &values = reopened.caseModel().setup.values;
+  EXPECT_EQ(values.value("case/write/writeFormat").toString(), QStringLiteral("ascii"));
+  EXPECT_EQ(values.value("case/write/timePrecision").toInt(), 8);
+  EXPECT_FALSE(values.contains("case/write/notASetting"));
+  EXPECT_FALSE(values.contains("case/write/writeCompression"));
+}
+
 TEST_F(ProjectManagerTest, ANewProjectRunsSeriallyOrOnTheProcessesChosen) {
   ASSERT_TRUE(m_manager.newProject(m_dir.path(), "serial", ""));
   EXPECT_EQ(m_manager.caseModel().snappy.processors, 1);

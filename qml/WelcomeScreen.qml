@@ -49,7 +49,7 @@ Rectangle {
         }
         errorLabel.text = ""
         newDialog.close()
-        ProjectManager.newProject(ConfigManager.projectsDirectory, name, "", options.meshProcessors, options.solverProcessors)
+        ProjectManager.newProject(ConfigManager.projectsDirectory, name, "", options.meshProcessors, options.solverProcessors, options.writeSettings)
     }
 
     Component.onCompleted: show()

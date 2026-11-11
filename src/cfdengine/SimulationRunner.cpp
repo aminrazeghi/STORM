@@ -1,3 +1,4 @@
+#include "WriteSettings.h"
 #include "SimulationRunner.h"
 
 #include "CaseWriter.h"
@@ -235,10 +236,15 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
   // What would replace a file edited outside Ryujin; meshing's placeholders are Ryujin's
   const QString caseDirectory = m_project->caseDirectory();
   // controlDict's names the solver the project had when meshing wrote it
+  // with the write settings or, as older ones were, without
+  const QString writeEntries = WriteSettings::controlDictLines(WriteSettings::lookupIn(m_project->caseModel().setup.values));
   const QMultiMap<QString, QByteArray> placeholders = {
       {QStringLiteral("system/controlDict"), renderDefaultControlDict(m_project->solver())},
       {QStringLiteral("system/controlDict"), renderDefaultControlDict(QStringLiteral("simpleFoam"))},
       {QStringLiteral("system/controlDict"), renderDefaultControlDict(QString())},
+      {QStringLiteral("system/controlDict"), renderDefaultControlDict(m_project->solver(), writeEntries)},
+      {QStringLiteral("system/controlDict"), renderDefaultControlDict(QStringLiteral("simpleFoam"), writeEntries)},
+      {QStringLiteral("system/controlDict"), renderDefaultControlDict(QString(), writeEntries)},
       {QStringLiteral("system/fvSchemes"), renderDefaultFvSchemes()},
       {QStringLiteral("system/fvSolution"), renderDefaultFvSolution()}};
   QStringList conflicts;

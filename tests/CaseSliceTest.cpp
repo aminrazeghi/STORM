@@ -54,7 +54,30 @@ TEST(CaseSliceTest, SimpleFoamWithAPassiveScalar) {
     EXPECT_EQ(entry(builder, "0/s", {"boundaryField", "outlet"}, "type"), QStringLiteral("zeroGradient"));
     EXPECT_EQ(entry(builder, "0/s", {"boundaryField", "frontAndBack"}, "type"), QStringLiteral("empty"));
     EXPECT_EQ(entry(builder, "0/s", {}, "dimensions"), QStringLiteral("[0 0 0 0 0 0 0]"));
+    EXPECT_EQ(entry(builder, "system/controlDict", {}, "writeFormat"), QStringLiteral("binary"));
   }
+}
+
+TEST(CaseSliceTest, TheProjectsWriteSettingsAreControlDicts) {
+  SolverRegistry registry;
+  const auto solver = registry.createSolver("simpleFoam", *esi());
+  CaseSetup setup = pitzDaily("kEpsilon");
+  setup.values.set(QStringLiteral("case/write/writeFormat"), QStringLiteral("ascii"));
+  setup.values.set(QStringLiteral("case/write/writeCompression"), QStringLiteral("on"));
+  setup.values.set(QStringLiteral("case/write/timePrecision"), 9);
+  setup.values.set(QStringLiteral("case/write/purgeWrite"), 3);
+  setup.values.set(QStringLiteral("case/write/runTimeModifiable"), false);
+  // Not one it can take: the default
+  setup.values.set(QStringLiteral("case/write/timeFormat"), QStringLiteral("hex"));
+  DictBuilder builder;
+  ASSERT_FALSE(hasErrors(solver->generate(solver->interpret(setup), builder)));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "writeFormat"), QStringLiteral("ascii"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "writeCompression"), QStringLiteral("on"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "timePrecision"), QStringLiteral("9"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "purgeWrite"), QStringLiteral("3"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "runTimeModifiable"), QStringLiteral("false"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "timeFormat"), QStringLiteral("general"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "writePrecision"), QStringLiteral("6"));
 }
 
 TEST(CaseSliceTest, TurbulenceInletsAndOneEntryPerEquation) {

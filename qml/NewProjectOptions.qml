@@ -4,8 +4,8 @@ import QtQuick.Layouts
 import "."
 
 // How a new project runs: serially, or in parallel with a number of processes for
-// meshing and for the solver; and the numerical precision, which only the OpenFOAM
-// build decides
+// meshing and for the solver; the numerical precision, which only the OpenFOAM build
+// decides; and, under Advanced, how its files are written
 ColumnLayout {
     id: root
 
@@ -16,11 +16,16 @@ ColumnLayout {
     readonly property int solverProcessors: parallel ? count(solverField) : 1
     readonly property bool acceptable: !parallel || (meshField.acceptableInput && solverField.acceptableInput)
 
+    // How its files are written, {key: value}: only what was changed from the defaults
+    readonly property var writeSettings: writeForm.chosen
+
     function count(field) { return field.acceptableInput ? parseInt(field.text) : 1 }
     function reset() {
         serialBox.checked = true
         meshField.text = "4"
         solverField.text = "4"
+        advanced.open = false
+        writeForm.reset()
     }
 
     spacing: 4
@@ -76,5 +81,22 @@ ColumnLayout {
         font.pixelSize: 10
         color: Style.mutedText
         text: qsTr("Fixed by the OpenFOAM build in use. Another precision needs other OpenFOAM binaries, which Ryujin does not ship yet.")
+    }
+
+    AdvancedSection {
+        id: advanced
+        Layout.topMargin: 8
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font.pixelSize: 10
+            color: Style.mutedText
+            text: qsTr("How meshes, fields, and time directories are written. They can be changed later from the gear in the project panel.")
+        }
+        WriteSettingsForm {
+            id: writeForm
+            Layout.fillWidth: true
+            writes: false
+        }
     }
 }

@@ -77,11 +77,13 @@ public:
     // Called from QML
     // Creates <parentDir>/<name>/<name>.foam and the case in <parentDir>/<name>/case.
     // The process counts are snappyHexMesh's and the solver's; 1 runs serially.
+    // writeSettings holds WriteSettings' choices, {key: value}; others are defaults.
     Q_INVOKABLE bool newProject(const QString &parentDir,
                                 const QString &name,
                                 const QString &solver,
                                 int meshProcessors = 1,
-                                int solverProcessors = 1);
+                                int solverProcessors = 1,
+                                const QVariantMap &writeSettings = {});
     Q_INVOKABLE bool openProject(const QString &filePath);
     // The folder holding a project file (the open project's with none given), as a URL
     // for Qt.openUrlExternally

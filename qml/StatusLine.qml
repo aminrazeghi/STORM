@@ -49,7 +49,7 @@ RowLayout {
     }
     Item { Layout.fillWidth: true; visible: !ProjectManager.hasCase }
     Text {
-        text: root.meshInfo ? qsTr("Mesh: %1 cells").arg(root.meshInfo.cells)
+        text: root.meshInfo ? qsTr("Mesh: %1 cells").arg(Number(root.meshInfo.cells).toLocaleString(Qt.locale(), "f", 0))
                             : MeshWorkflow.hasMesh ? qsTr("Mesh: not shown") : qsTr("Mesh: not generated")
         color: MeshWorkflow.hasMesh ? Style.mutedText : Style.warningColor
         font.pixelSize: 9
