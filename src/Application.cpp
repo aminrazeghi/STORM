@@ -15,6 +15,7 @@
 #include "ProjectViewItemModel.h"
 #include "ReadSTL.h"
 #include "ShellRunner.h"
+#include "SystemMemory.h"
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/MeshWorkflow.h"
 #include "cfdengine/PhysicsSetup.h"
@@ -201,6 +202,10 @@ void Application::registerQmlTypes() {
         QObject::connect(&ProjectManager::instance(), &ProjectManager::projectSaved, config, remember);
         return config;
       });
+  // The status line's memory
+  qmlRegisterSingletonType<SystemMemory>(
+      "SystemMemory", 1, 0, "SystemMemory",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * { return new SystemMemory(3000, engine); });
   qmlRegisterSingletonType<ReadSTL>(
       "ReadSTL", 1, 0, "ReadSTL",
       [](QQmlEngine *engine, QJSEngine *) -> QObject * {

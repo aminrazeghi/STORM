@@ -17,6 +17,8 @@ list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/SystemMemory.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/SystemMemory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.h
     ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.cpp
 )

@@ -189,11 +189,10 @@ ApplicationWindow {
         WorkspaceArea {
             id: workspaceArea
             anchors.left: projectTree.right
-            anchors.right: propertiesPanel.left
+            anchors.right: parent.right
             anchors.top: ribbon.bottom
             anchors.bottom: consolePanel.top
             anchors.leftMargin: -6
-            anchors.rightMargin: -6
             anchors.topMargin: -2
             anchors.bottomMargin: -2
             locationKeysEnabled: propertiesPanel.snappyShowing && propertiesPanel.showLocationArrows
@@ -254,11 +253,12 @@ ApplicationWindow {
 
         PropertiesPanel {
             id: propertiesPanel
-            anchors.right: parent.right
+            anchors.left: projectTree.right
             anchors.top: ribbon.bottom
-            anchors.bottom: consolePanel.top
             anchors.margins: 6
             width: mainWindow.propertiesWidth
+            // As tall as its section, up to the console
+            height: Math.min(wantedHeight, consolePanel.y - y - 6)
             vtkViewport: workspaceArea.vtkViewport
             chosen: mainWindow.chosenItem
             stlBounds: mainWindow.stlBounds
@@ -274,11 +274,11 @@ ApplicationWindow {
             PanelResizeHandle {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                anchors.left: parent.left
-                anchors.leftMargin: -3
+                anchors.right: parent.right
+                anchors.rightMargin: -3
                 width: 6
                 onDragged: function(delta) {
-                    mainWindow.propertiesWidth = Math.max(240, Math.min(650, mainWindow.propertiesWidth - delta))
+                    mainWindow.propertiesWidth = Math.max(240, Math.min(650, mainWindow.propertiesWidth + delta))
                 }
             }
         }

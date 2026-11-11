@@ -5,9 +5,16 @@ import AppConfig
 import MeshWorkflow
 import "."
 
-// The right panel: the settings of the tab's chosen section
+// Beside the project tree, over the view: the settings of the tab's chosen section, as
+// tall as they are up to the room there is (Main.qml), and collapsible to its header
 FloatingPanel {
     id: root
+
+    property bool collapsed: false
+    // The height the section wants, with the header; collapsed, the header's
+    readonly property real wantedHeight: (collapsed ? header.implicitHeight : layout.implicitHeight) + 2
+    // Choosing a section shows it
+    onCurrentToolChanged: collapsed = false
 
     property string currentTab: "geometry"
     property string currentTool: "surfaces"
@@ -193,87 +200,114 @@ FloatingPanel {
     }
 
     ColumnLayout {
+        id: layout
         anchors.fill: parent
         anchors.margins: 1
         spacing: 0
 
-        RowLayout {
+        ColumnLayout {
+            id: header
             Layout.fillWidth: true
-            Layout.leftMargin: 10
-            Layout.rightMargin: 10
-            Layout.topMargin: 8
-            Text { text: qsTr("PROPERTIES"); color: Style.white; font.bold: true; font.pixelSize: 11 }
-        }
-        Text {
-            Layout.fillWidth: true
-            Layout.leftMargin: 10
-            Layout.rightMargin: 10
-            Layout.topMargin: 6
-            Layout.bottomMargin: 6
-            text: root.title
-            color: Style.accentText
-            font.pixelSize: 15
-            font.bold: true
-            elide: Text.ElideRight
-        }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
+            spacing: 0
 
-        GeometryPanel {
-            id: geometryPanel
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: root.showsGeometry
-            chosen: root.chosen
-            actorModel: actorModel
-            viewport: root.vtkViewport
-            bounds: root.stlBounds
-            tool: root.currentTool
-            onCreatePatchRequested: root.createPatchRequested()
-            onStlEditRequested: function(kind, id) { root.stlEditRequested(kind, id) }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 10
+                Layout.rightMargin: 4
+                Layout.topMargin: 4
+                Text { text: qsTr("PROPERTIES"); color: Style.white; font.bold: true; font.pixelSize: 11 }
+                Item { Layout.fillWidth: true }
+                ToolButton {
+                    implicitWidth: 26
+                    implicitHeight: 24
+                    text: root.collapsed ? "▸" : "▾"
+                    font.pixelSize: 14
+                    palette.buttonText: Style.textColor
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: root.collapsed ? qsTr("Expand") : qsTr("Collapse")
+                    onClicked: root.collapsed = !root.collapsed
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                Layout.leftMargin: 10
+                Layout.rightMargin: 10
+                Layout.bottomMargin: 6
+                text: root.title
+                color: Style.accentText
+                font.pixelSize: 15
+                font.bold: true
+                elide: Text.ElideRight
+            }
+            TapHandler { onDoubleTapped: root.collapsed = !root.collapsed }
         }
-        PhysicsPanel {
+
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.currentTab === "physics"
-            tool: root.currentTool
-        }
-        BoundaryPanel {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: root.currentTab === "boundaries"
-            tool: root.currentTool
-            treePatch: root.chosen.kind === "bcPatch" ? root.chosen.id : ""
-        }
-        NumericsPanel {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: root.currentTab === "numerics"
-            tool: root.currentTool
-        }
-        RunPanel {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: root.currentTab === "run"
-            tool: root.currentTool
-        }
-        ResultsPanel {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: root.currentTab === "results"
-            active: root.currentTab === "results"
-            tool: root.currentTool
-            viewport: root.vtkViewport
-            meshInfo: root.meshInfo
-        }
-        MeshPanel {
-            id: meshPanel
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: root.showsMesh
-            onRenameStlRequested: function(id, newId) { root.renameStl(id, newId) }
-            vtkViewport: root.vtkViewport
-            active: root.showsMesh
-            tool: root.currentTool
+            visible: !root.collapsed
+            spacing: 0
+
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
+
+            GeometryPanel {
+                id: geometryPanel
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: root.showsGeometry
+                chosen: root.chosen
+                actorModel: actorModel
+                viewport: root.vtkViewport
+                bounds: root.stlBounds
+                tool: root.currentTool
+                onCreatePatchRequested: root.createPatchRequested()
+                onStlEditRequested: function(kind, id) { root.stlEditRequested(kind, id) }
+            }
+            PhysicsPanel {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: root.currentTab === "physics"
+                tool: root.currentTool
+            }
+            BoundaryPanel {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: root.currentTab === "boundaries"
+                tool: root.currentTool
+                treePatch: root.chosen.kind === "bcPatch" ? root.chosen.id : ""
+            }
+            NumericsPanel {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: root.currentTab === "numerics"
+                tool: root.currentTool
+            }
+            RunPanel {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: root.currentTab === "run"
+                tool: root.currentTool
+            }
+            ResultsPanel {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: root.currentTab === "results"
+                active: root.currentTab === "results"
+                tool: root.currentTool
+                viewport: root.vtkViewport
+                meshInfo: root.meshInfo
+            }
+            MeshPanel {
+                id: meshPanel
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: root.showsMesh
+                onRenameStlRequested: function(id, newId) { root.renameStl(id, newId) }
+                vtkViewport: root.vtkViewport
+                active: root.showsMesh
+                tool: root.currentTool
+            }
         }
     }
 }

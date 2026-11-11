@@ -103,6 +103,7 @@ Types are registered in `Application::registerQmlTypes()` (`src/Application.cpp`
 | `Results` | `ResultsView` | `Results` | Singleton; the saved times, Open in ParaView |
 | `ResidualPlot` | `ResidualPlot` | `Ryujin 1.0` | `QML_ELEMENT`; a run's residuals, painted |
 | `History` | `History` | `History` | Singleton, made with `MeshWorkflow`; the undo history and Export for HPC |
+| `SystemMemory` | `SystemMemory` | `SystemMemory` | Singleton; the status line's memory |
 | `ReadSTL` | `ReadSTL` | `ReadSTL` | Singleton; `read(viewport, filename)` |
 | `VtkViewport` | `VtkViewport` | `Ryujin 1.0` | `QML_ELEMENT`; no manual registration |
 
@@ -116,15 +117,15 @@ ApplicationWindow (frameless; WindowEdges resizes it)
 ├── Ribbon: tabs and their commands, search over all commands
 ├── ProjectTree (left): buttons that open the project's folder in the system's file browser (`ProjectManager.folderUrl`) and a terminal in it (`ProjectManager.openTerminal`, `src/TerminalLauncher.h/cpp`: `$TERMINAL`, the desktop's own, `x-terminal-emulator`, then common ones on Linux, where it runs `bash --rcfile` with a file in the cache that reads `~/.bashrc` and then the active OpenFOAM's `etc/bashrc`, so OpenFOAM's commands and aliases work whatever the user's shell; Terminal.app on macOS and Windows Terminal, then cmd, on Windows, both without OpenFOAM), STLs with their patches (or parts, while they have none), mesh and patches; choosing one opens its section; double-clicking a name renames it
 ├── WorkspaceArea: VTK viewport, tray, gizmo, a label of the current section
-├── PropertiesPanel (right): GeometryPanel or MeshPanel (with SnappyPanel), one section at a time
+├── PropertiesPanel (beside the tree, over the view): the chosen section's settings, one at a time; as tall as they are up to the console, and collapsible to its header (its button, or a double click on the header; choosing a section expands it)
 ├── Console: collapsible log, job status, Abort
-├── StatusLine
+├── StatusLine: the project, its case directory (elided in the middle, whole in a tooltip), the mesh, the solver, and the memory in use (`SystemMemory`, `src/SystemMemory.h/cpp`: the system's used and total, from `/proc/meminfo`'s MemAvailable or `GlobalMemoryStatusEx`, and Ryujin's resident size, every 3 s; amber from 85% in use, red from 95%; hidden where neither is known, such as macOS)
 ├── WelcomeScreen: covers all but the title bar at start, and for File → Welcome Screen
 ├── OverwriteDialog: confirms replacing a generated file edited outside Ryujin
 └── ErrorDialog: shows ProjectManager and ConfigManager errors
 ```
 
-Panels are `FloatingPanel`s, which keep pointer events from the view. `WorkspaceArea` is anchored between them and reaches a few pixels behind each, not under them, so fitting the view and picking need no offset, and the window's colour matches the view in the gaps. The tree, right panel, and console resize by their inner edge, for the session.
+Panels are `FloatingPanel`s, which keep pointer events from the view. `WorkspaceArea` reaches from the tree to the window's right edge and a few pixels behind the tree and console; the properties panel floats over its left side, so fitting the view centres the scene in the whole view, partly behind that panel. The window's colour matches the view in the gaps. The tree, properties panel, and console resize by their inner edge (the properties panel by its right one), for the session.
 
 **Tabs**: Geometry (`geometry`), Meshing (`mesh`), and Physics (`physics`, with a project); Boundary Conditions (`boundaries`), Numerics (`numerics`), Run (`run`), and Postprocessing (`results` in code) open once a solver is chosen, and their tooltips say so. `Main.showTool(tab, tool)` is the one way to change section, and each tab comes back to its last one. **A ribbon tool is a section or an action.** A section shows only its settings in the right panel; an action (`Main.runAction`) acts at once. Edits apply immediately: there is no Apply. A panel's main action is a blue `AppButton` at its bottom, less common settings sit behind a blue `AdvancedSection`, expanded in place per section, and other buttons are outlined.
 

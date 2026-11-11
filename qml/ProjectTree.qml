@@ -223,33 +223,5 @@ FloatingPanel {
                 }
             }
         }
-
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 48
-            visible: ProjectManager.hasCase
-            color: Style.panelAltColor
-            radius: 4
-            Column {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.margins: 8
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 3
-                Text { text: qsTr("CASE DIRECTORY"); color: Style.mutedText; font.pixelSize: 9 }
-                Text {
-                    width: parent.width
-                    text: ProjectManager.caseDirectory
-                    color: Style.textColor
-                    font.family: "monospace"
-                    font.pixelSize: 10
-                    elide: Text.ElideMiddle
-                    HoverHandler { id: pathHover }
-                    ToolTip.text: text
-                    ToolTip.visible: pathHover.hovered
-                    ToolTip.delay: 500
-                }
-            }
-        }
     }
 }

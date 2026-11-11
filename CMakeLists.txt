@@ -160,6 +160,8 @@ if(WIN32)
     # The icon in the executable; windows.h must leave min and max alone
     target_sources(appRyujin PRIVATE packaging/windows/ryujin.rc)
     target_compile_definitions(appRyujin PRIVATE NOMINMAX)
+    # SystemMemory's GetProcessMemoryInfo
+    target_link_libraries(appRyujin PRIVATE psapi)
     if(MSVC)
         target_compile_options(appRyujin PRIVATE /utf-8)
     endif()

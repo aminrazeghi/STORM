@@ -24,6 +24,7 @@ qt_standard_project_setup()
 # the main app target.
 qt_add_executable(ryujinTests
     ShellRunnerTest.cpp
+    SystemMemoryTest.cpp
     ConfigManagerTest.cpp
     FoamEnvironmentTest.cpp
     FoamJobRunnerTest.cpp
@@ -70,6 +71,9 @@ target_link_libraries(ryujinTests
     PRIVATE Qt6::Core
     PRIVATE pantor::inja
 )
+if(WIN32)
+    target_link_libraries(ryujinTests PRIVATE psapi)
+endif()
 if(RYUJIN_HAS_FLUIDX)
     target_link_libraries(ryujinTests PRIVATE ryujin_fluidx)
 endif()
