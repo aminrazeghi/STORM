@@ -440,6 +440,15 @@ ApplicationWindow {
 
     // The report of an imported STL's surface, from MeshWorkflow.reportStlClosure
     property var pendingClosureNotice: null
+    // An OBJ or STEP file that could not become an STL
+    Connections {
+        target: ReadSTL
+        function onConversionFailed(message) {
+            errorDialog.text = message
+            errorDialog.open()
+        }
+    }
+
     function showPendingClosureNotice() {
         if (!pendingClosureNotice)
             return
@@ -502,7 +511,9 @@ ApplicationWindow {
             ProjectManager.importGeometry(path)
             if (ProjectManager.hasProject) {
                 const id = path.split("/").pop().replace(/\.[^.]*$/, "")
-                stlUnitDialog.start(id, mainWindow.stlBounds[id])
+                // A STEP file says its units, and its STL is in metres already
+                if (!ReadSTL.unitsKnown(path))
+                    stlUnitDialog.start(id, mainWindow.stlBounds[id])
                 MeshWorkflow.reportStlClosure(id)
             }
         }

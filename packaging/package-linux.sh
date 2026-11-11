@@ -411,6 +411,15 @@ cp "$ROOT/third-party/inja/third_party/include/nlohmann/LICENSE.MIT" "$licenses/
 # fluidx's dependencies, compiled into the app (Geometry's Fluid Domain)
 cp "$ROOT/third-party/fluidx/third_party/pmp-library/LICENSE.txt" "$licenses/PMP/"
 cp "$ROOT/third-party/fluidx/third_party/eigen/COPYING.MPL2" "$licenses/Eigen/"
+# OpenCASCADE, when the build found it (STEP import)
+occt_line=""
+if compgen -G "$LIBDIR/libTKernel.so*" >/dev/null; then
+    mkdir -p "$licenses/OpenCASCADE"
+    occt_copyright="$(find /usr/share/doc -maxdepth 2 -path '*libocct-foundation*' -name copyright 2>/dev/null | head -1 || true)"
+    [ -n "$occt_copyright" ] && cp "$occt_copyright" "$licenses/OpenCASCADE/"
+    occt_line="  OpenCASCADE Technology                 LGPL-2.1 with the OCCT exception (STEP import)
+      Source: https://github.com/Open-Cascade-SAS/OCCT"
+fi
 cat > "$licenses/README.txt" <<EOF
 $APP_NAME $VERSION bundles third-party software under its own licenses:
 
@@ -425,6 +434,7 @@ $APP_NAME $VERSION bundles third-party software under its own licenses:
   PMP-Library 3.0.0                      MIT
   Eigen 3.4.0 (headers, unmodified)      MPL-2.0
       Source: https://gitlab.com/libeigen/eigen
+${occt_line}
 
 Each directory here holds the license or copyright file of the corresponding component.
 Other libraries in usr/lib, usr/openfoam and usr/openmpi come from the build system's distribution packages.

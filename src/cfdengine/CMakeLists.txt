@@ -3,6 +3,11 @@
 add_subdirectory(history)
 add_subdirectory(solvers)
 
+# STEP needs OpenCASCADE (cmake/Occt.cmake); without it GeometryConverter refuses STEP
+if(RYUJIN_HAS_OCCT)
+    list(APPEND RYUJIN_CORE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/StepToStl.cpp)
+endif()
+
 list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/CaseModel.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CaseModel.cpp
@@ -19,6 +24,8 @@ list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FoamEnvironment.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/FoamJobRunner.h
     ${CMAKE_CURRENT_SOURCE_DIR}/FoamJobRunner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/GeometryConverter.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/GeometryConverter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.h
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetup.h

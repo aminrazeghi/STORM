@@ -26,6 +26,7 @@ This file separates three things, so keep them separate when you update it:
 | Build | CMake 3.16+ (CMake 3.21+ to use presets) |
 | Tests | GoogleTest 1.14 (via `FetchContent`) and CTest |
 | Templating | inja (git submodule in `third-party/inja`); used by `DictRenderer` |
+| CAD import | OpenCASCADE (optional, `cmake/Occt.cmake`): STEP to STL; OBJ needs nothing |
 | Fluid domains | fluidx's STL backend: a copy in `third-party/fluidx`, with nlohmann/json, Eigen, and PMP as submodules, built by `cmake/Fluidx.cmake` |
 | App settings | `~/.config/Ryujin/config.json` (`ConfigManager`) |
 | Project metadata | `.foam` JSON file (`ProjectManager`), separate from the OpenFOAM case directory |
@@ -104,7 +105,7 @@ Types are registered in `Application::registerQmlTypes()` (`src/Application.cpp`
 | `ResidualPlot` | `ResidualPlot` | `Ryujin 1.0` | `QML_ELEMENT`; a run's residuals, painted |
 | `History` | `History` | `History` | Singleton, made with `MeshWorkflow`; the undo history and Export for HPC |
 | `SystemMemory` | `SystemMemory` | `SystemMemory` | Singleton; the status line's memory |
-| `ReadSTL` | `ReadSTL` | `ReadSTL` | Singleton; `read(viewport, filename)` |
+| `ReadSTL` | `ReadSTL` | `ReadSTL` | Singleton; `read(viewport, filename)`, converting OBJ and STEP first |
 | `VtkViewport` | `VtkViewport` | `Ryujin 1.0` | `QML_ELEMENT`; no manual registration |
 
 `ProjectViewItemModel` is a context property in `Application::setupQmlEngine()`. No QML uses it. `Logger` is C++ only.
@@ -281,9 +282,19 @@ Geometry's Fluid Domain section (also in an STL's ⋮ menu and its Advanced list
 - **Location in mesh** (on by default): fluidx's own point lies just inside a cap, in a cell the cap cuts, and snappyHexMesh then kept the outside (seen on v2606 with a valve). So `deepLocation` goes from each cap inward along its normal to the wall opposite, takes the middle (on the bore's axis), checks it is inside the closed surface, and keeps the one with the most room; fluidx's is the fallback. Once the domain fits the new STL the point goes through `moveLocation`, off every level's cell faces, as a symmetric part's middle is often on one.
 - **Not yet**: STEP input (fluidx's OpenCASCADE backend), showing found openings before extracting (fluidx's `detectOpenings`), and patches made from the openings. Packages now build fluidx, as CI checks out submodules, and ship PMP's (MIT) and Eigen's (MPL-2.0) licenses beside nlohmann/json's (MIT); no package with it has been built yet.
 
+### Importing OBJ and STEP (`GeometryConverter`, `ReadSTL`)
+
+The import dialog (`ReadSTL.nameFilters`) takes STL, OBJ, and, where this build has OpenCASCADE, STEP (`.step`, `.stp`, any case). `ReadSTL::read` turns an OBJ or STEP file into an ASCII STL in a temporary folder of the app's, on a thread of its own (the status line says "Converting geometry to STL…"), then imports that STL as usual under the source's base name; a failure is shown by `ErrorDialog` (`conversionFailed`). `src/cfdengine/GeometryConverter.h/cpp` (Qt Core, tested in `GeometryConverterTest`):
+
+- **OBJ**: `v` and `f` (any of `v/vt/vn`, negative indices), polygons as fans; each `o` or `g` name is a solid, faces before any is the file's name. No units: the units question follows as for an STL.
+- **STEP** (`StepToStl.cpp`, compiled only with `RYUJIN_HAS_OCCT`): `STEPCAFControl_Reader` into an XCAF document whose length unit is the metre, so the file's own units are converted and the units question is skipped (`ReadSTL.unitsKnown`). Each body of the assemblies, placed by them, is a solid named by its instance's or part's name; a body stored as one compound stays one solid. `BRepMesh_IncrementalMesh` with a linear deflection of 0.05% of the model's diagonal and 0.25 rad; reversed faces are flipped, and faces it cannot triangulate are left out with a warning. A 100 MB machine took about 27 s on this machine.
+- **Names**: `partName` makes OpenFOAM words, unique within the file.
+- **Build**: OpenCASCADE 7.8+ (`TKDESTEP`) or older (`TKSTEP`, `TKXDESTEP`), found by `find_package(OpenCASCADE CONFIG)`; `-DRYUJIN_WITH_STEP=OFF` leaves it out. The Linux CI installs Ubuntu's OCCT (7.6, not yet built in CI), and the package bundles its libraries and copyright; Windows has none yet, so its build offers no STEP.
+- **Not yet**: choosing the tessellation, one part per face or per solid of a compound, and IGES.
+
 ### Units of an imported STL (`qml/StlUnitDialog.qml`, `MeshWorkflow::setStlUnit`)
 
-The ribbon's Import STL, the project tree's button, Ctrl+I, and the File menu share one file dialog. Every new import into a project then opens "Imported Geometry Units" (`qml/StlUnitDialog.qml`, with `UnitButtonRow` and `SizeBox`): what the file's numbers mean as a row of buttons, mm, cm, m (default), in, ft, and the size along x, y, and z in metres for the unit chosen. It cannot be dismissed without an answer. `setStlUnit` is `scaleStl` with that unit's factor to metres, so m runs nothing and any other unit replaces the project's copy with an ASCII file, and the domain autosizes as after any scale. The original file is not changed, the unit is not saved, and OK waits while a job runs, which would refuse the scale. Reloading a project does not ask again.
+The ribbon's Import Geometry, the project tree's button, Ctrl+I, and the File menu share one file dialog. Every new import into a project, except one converted from STEP, then opens "Imported Geometry Units" (`qml/StlUnitDialog.qml`, with `UnitButtonRow` and `SizeBox`): what the file's numbers mean as a row of buttons, mm, cm, m (default), in, ft, and the size along x, y, and z in metres for the unit chosen. It cannot be dismissed without an answer. `setStlUnit` is `scaleStl` with that unit's factor to metres, so m runs nothing and any other unit replaces the project's copy with an ASCII file, and the domain autosizes as after any scale. The original file is not changed, the unit is not saved, and OK waits while a job runs, which would refuse the scale. Reloading a project does not ask again.
 
 ### Patches of an STL (`StlPatch` in `CaseModel`, `src/cfdengine/StlFile.h/cpp`, `qml/StlPatchDialog.qml`)
 

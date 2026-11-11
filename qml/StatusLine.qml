@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import AppConfig
 import MeshWorkflow
+import ReadSTL
 import SystemMemory
 import "."
 
@@ -25,6 +26,12 @@ RowLayout {
         visible: ProjectManager.hasProject
         text: qsTr(" | Case: %1").arg(ProjectManager.projectName)
         color: Style.mutedText
+        font.pixelSize: 9
+    }
+    Text {
+        visible: ReadSTL.converting
+        text: qsTr(" | Converting geometry to STL…")
+        color: Style.highlightColor
         font.pixelSize: 9
     }
     Text {

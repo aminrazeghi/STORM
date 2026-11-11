@@ -38,6 +38,8 @@ set(QT_QML_GENERATE_QMLLS_INI ON)
 set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/PhysicsText.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
+include(cmake/Occt.cmake)
+
 add_subdirectory(qml)
 add_subdirectory(src)
 
@@ -188,6 +190,7 @@ target_link_libraries(appRyujin
 if(RYUJIN_HAS_FLUIDX)
     target_link_libraries(appRyujin PRIVATE ryujin_fluidx)
 endif()
+ryujin_link_occt(appRyujin)
 
 vtk_module_autoinit(
     TARGETS appRyujin

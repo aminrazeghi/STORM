@@ -37,7 +37,10 @@ $SUDO apt-get install -y -q --no-install-recommends \
     libxcb1 libxcb-cursor0 libxcb-glx0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
     libxcb-render0 libxcb-render-util0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 \
     libxcb-xinerama0 libxcb-xkb1 libxcb-util1 \
-    libwayland-client0 libwayland-cursor0 libwayland-egl1
+    libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+    libocct-data-exchange-dev libocct-ocaf-dev
+# OpenCASCADE (above) reads STEP files for Geometry's import; package-linux.sh bundles its
+# libraries like any other non-host library
 
 # ---------------------------------------------------------------------------------------------
 log "OpenFOAM v$OPENFOAM_VERSION (OpenCFD repository)"

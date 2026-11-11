@@ -6,6 +6,7 @@ import QtQuick.Window
 import AppConfig
 import FoamJobRunner
 import History
+import ReadSTL
 import "."
 
 // The window's own title bar, and the file actions it and the welcome screen share
@@ -152,7 +153,7 @@ Rectangle {
             onTriggered: root.undoRequested()
         }
         MenuSeparator {}
-        ShortcutMenuItem { hint: "Ctrl+I"; text: qsTr("&Import STL"); onTriggered: root.chooseStl() }
+        ShortcutMenuItem { hint: "Ctrl+I"; text: qsTr("&Import Geometry…"); onTriggered: root.chooseStl() }
         MenuItem { text: qsTr("&Export for HPC…"); enabled: ProjectManager.hasCase; onTriggered: root.exportRequested() }
         MenuSeparator {}
         MenuItem { text: qsTr("&Preferences"); onTriggered: root.showPreferences() }
@@ -175,8 +176,9 @@ Rectangle {
 
     FileDialog {
         id: stlFileDialog
-        title: qsTr("Please choose an STL file")
-        nameFilters: ["STL files (*.stl)", "All files (*)"]
+        title: qsTr("Import Geometry")
+        // OBJ and STEP become STLs on import; STEP only where this build has OpenCASCADE
+        nameFilters: ReadSTL.nameFilters
         onAccepted: root.importStlRequested(selectedFile.toString())
     }
     FileDialog {

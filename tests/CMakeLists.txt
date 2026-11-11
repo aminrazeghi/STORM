@@ -24,6 +24,7 @@ qt_standard_project_setup()
 # the main app target.
 qt_add_executable(ryujinTests
     ShellRunnerTest.cpp
+    GeometryConverterTest.cpp
     SystemMemoryTest.cpp
     ConfigManagerTest.cpp
     FoamEnvironmentTest.cpp
@@ -77,6 +78,7 @@ endif()
 if(RYUJIN_HAS_FLUIDX)
     target_link_libraries(ryujinTests PRIVATE ryujin_fluidx)
 endif()
+ryujin_link_occt(ryujinTests)
 
 # ── CTest discovery ───────────────────────────────────────────────────────────
 include(GoogleTest)

@@ -71,7 +71,7 @@ FloatingPanel {
                   why: Results.paraviewProblem, separatorBefore: true }
             ],
             "geometry": [
-                { id: "import-stl", label: qsTr("Import STL"), icon: icon("tool-import"), action: true, enabled: true },
+                { id: "import-stl", label: qsTr("Import Geometry"), icon: icon("tool-import"), action: true, enabled: true },
                 { id: "surfaces", label: qsTr("Surfaces"), icon: icon("tool-list"), enabled: true },
                 { id: "fluid-domain", label: qsTr("Fluid Domain"), icon: icon("tool-extract"), enabled: true },
                 { id: "split", label: qsTr("Split by Angle"), icon: icon("tool-split"), enabled: true },
