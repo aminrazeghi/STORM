@@ -58,6 +58,8 @@ public:
   // What a left drag does: "rotate", "pan", or "zoom"
   Q_INVOKABLE void setMouseMode(const QString &mode);
   Q_INVOKABLE void setGridVisible(bool visible);
+  // The view's background, grid, and labels in the light or the dark theme
+  Q_INVOKABLE void setLightTheme(bool light);
   // Keeps the scene about the same size on screen
   Q_INVOKABLE void setOrthographic(bool orthographic);
   QString mouseMode() const { return m_mouseMode; }
@@ -199,6 +201,7 @@ private:
   QString m_geometryStyle = QStringLiteral("shaded");
   QString m_mouseMode = QStringLiteral("rotate");
   bool m_gridVisible = true;
+  bool m_lightTheme = false;
   bool m_orthographic = true;
   QString m_meshStyle = QStringLiteral("transparent");
 

@@ -61,12 +61,13 @@ QtObject {
     readonly property color sidebarLine:     "#3d6a98"
     readonly property color sidebarMuted:    "#6f93ba"
 
-    // The 3D view is the same dark in every theme, and so is what floats over it
-    readonly property color viewBackground:   "#2a303a"
-    readonly property color viewTray:         Qt.rgba(0.14, 0.16, 0.21, 0.92)
-    readonly property color viewTrayBorder:   Qt.rgba(1, 1, 1, 0.08)
-    readonly property color viewIcon:         "#c3c9d4"
-    readonly property color viewActive:       "#2b4a7a"
-    readonly property color viewActiveIcon:   "#5b9dfa"
-    readonly property color viewHover:        Qt.rgba(1, 1, 1, 0.09)
+    // The 3D view and what floats over it; VtkViewport.cpp's ViewPalette has the view's own
+    readonly property color viewBackground:   isDark ? "#2a303a" : "#e4e7ec"
+    readonly property color viewTray:         isDark ? Qt.rgba(0.14, 0.16, 0.21, 0.92) : Qt.rgba(1, 1, 1, 0.94)
+    readonly property color viewTrayBorder:   isDark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0.12, 0.15, 0.2, 0.14)
+    readonly property color viewIcon:         isDark ? "#c3c9d4" : "#4a5361"
+    readonly property color viewText:         isDark ? "#e4e7ec" : "#1f2630"
+    readonly property color viewActive:       isDark ? "#2b4a7a" : "#d6e6fa"
+    readonly property color viewActiveIcon:   isDark ? "#5b9dfa" : "#2f7de1"
+    readonly property color viewHover:        isDark ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(0.12, 0.15, 0.2, 0.07)
 }

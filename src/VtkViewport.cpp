@@ -231,9 +231,35 @@ struct MyVtkData : vtkObject {
   // patches are hidden while they show
   std::vector<vtkSmartPointer<vtkProp>> resultProps;
   bool showingResults = false;
+
+  // The light theme's view: light background, dark grid, text, and preview lines
+  bool lightTheme = false;
+  // What of the block preview follows the theme
+  std::vector<vtkSmartPointer<vtkBillboardTextActor3D>> previewLabels;
+  vtkSmartPointer<vtkActor> previewEdges;
+  vtkSmartPointer<vtkActor> previewDivisions;
 };
 
 vtkStandardNewMacro(MyVtkData);
+
+// The view's colours in each theme, as Style.qml's view colours are
+struct ViewPalette {
+  double top[3];
+  double bottom[3];
+  unsigned char grid[3];
+  double gridAlpha;
+  double text[3];
+  double edges[3];
+  double divisions[3];
+};
+
+const ViewPalette &viewPalette(const MyVtkData *vtk) {
+  static const ViewPalette dark{{0.165, 0.188, 0.227}, {0.165, 0.188, 0.227}, {255, 255, 255}, 60,
+                                {0.9, 0.9, 0.9},       {1, 1, 1},             {0.8, 0.82, 0.86}};
+  static const ViewPalette light{{0.965, 0.969, 0.976}, {0.84, 0.855, 0.878}, {64, 74, 90}, 70,
+                                 {0.13, 0.15, 0.19},    {0.2, 0.23, 0.28},    {0.35, 0.39, 0.45}};
+  return vtk->lightTheme ? light : dark;
+}
 
 void removeResultProps(MyVtkData *vtk) {
   for (const auto &prop : vtk->resultProps)
@@ -752,7 +778,9 @@ void updateBackdrop(MyVtkData *vtk) {
   const int count = static_cast<int>(std::round(half / step));
   const auto gridPoint = [&](double x, double y) {
     const double fade = std::max(0.0, 1 - std::hypot(x, y) / half);
-    return addPoint(x, y, 0, 255, 255, 255, static_cast<unsigned char>(60 * fade));
+    const ViewPalette &palette = viewPalette(vtk);
+    return addPoint(x, y, 0, palette.grid[0], palette.grid[1], palette.grid[2],
+                    static_cast<unsigned char>(palette.gridAlpha * fade));
   };
   for (int line = -count; line <= count; ++line) {
     for (int along = -count; along < count; ++along) {
@@ -845,6 +873,9 @@ void removeBlockPreview(MyVtkData *vtk) {
   for (const auto &prop : vtk->previewProps)
     vtk->renderer->RemoveViewProp(prop);
   vtk->previewProps.clear();
+  vtk->previewLabels.clear();
+  vtk->previewEdges = nullptr;
+  vtk->previewDivisions = nullptr;
   vtk->previewHandles = {};
 }
 
@@ -909,7 +940,9 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3], const
     label->GetTextProperty()->SetFontSize(14);
     label->GetTextProperty()->SetBold(true);
     label->GetTextProperty()->SetJustificationToCentered();
+    label->GetTextProperty()->SetColor(viewPalette(vtk).text[0], viewPalette(vtk).text[1], viewPalette(vtk).text[2]);
     addPreviewProp(vtk, label);
+    vtk->previewLabels.emplace_back(label);
 
     double onSide[3];
     for (int axis = 0; axis < 3; ++axis)
@@ -952,10 +985,11 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3], const
   edgesData->SetPoints(corners);
   edgesData->SetLines(edges);
   auto edgesActor = previewActor(edgesData);
-  edgesActor->GetProperty()->SetColor(1, 1, 1);
+  edgesActor->GetProperty()->SetColor(viewPalette(vtk).edges[0], viewPalette(vtk).edges[1], viewPalette(vtk).edges[2]);
   edgesActor->GetProperty()->SetLineWidth(3);
   edgesActor->GetProperty()->SetLighting(false);
   addPreviewProp(vtk, edgesActor);
+  vtk->previewEdges = edgesActor;
 
   // Where the cell divisions meet each side
   vtkNew<vtkPoints> linePoints;
@@ -982,9 +1016,32 @@ void addBlockPreview(MyVtkData *vtk, const std::vector<double> (&axes)[3], const
   linesData->SetPoints(linePoints);
   linesData->SetLines(lines);
   auto linesActor = previewActor(linesData);
-  linesActor->GetProperty()->SetColor(0.8, 0.82, 0.86);
+  linesActor->GetProperty()->SetColor(viewPalette(vtk).divisions[0], viewPalette(vtk).divisions[1], viewPalette(vtk).divisions[2]);
   linesActor->GetProperty()->SetLighting(false);
   addPreviewProp(vtk, linesActor);
+  vtk->previewDivisions = linesActor;
+}
+
+// The background, grid, preview, and legend in the theme's colours
+void applyViewPalette(MyVtkData *vtk) {
+  const ViewPalette &palette = viewPalette(vtk);
+  vtk->backdrop->SetBackground(palette.bottom[0], palette.bottom[1], palette.bottom[2]);
+  vtk->backdrop->SetBackground2(palette.top[0], palette.top[1], palette.top[2]);
+  vtk->backdrop->SetGradientBackground(vtk->lightTheme);
+  // Rebuilt in the new colour on the next render
+  vtk->gridStep = 0;
+  for (const auto &label : vtk->previewLabels)
+    label->GetTextProperty()->SetColor(palette.text[0], palette.text[1], palette.text[2]);
+  if (vtk->previewEdges)
+    vtk->previewEdges->GetProperty()->SetColor(palette.edges[0], palette.edges[1], palette.edges[2]);
+  if (vtk->previewDivisions)
+    vtk->previewDivisions->GetProperty()->SetColor(palette.divisions[0], palette.divisions[1], palette.divisions[2]);
+  for (const auto &prop : vtk->resultProps) {
+    if (auto *legend = vtkScalarBarActor::SafeDownCast(prop)) {
+      legend->GetTitleTextProperty()->SetColor(palette.text[0], palette.text[1], palette.text[2]);
+      legend->GetLabelTextProperty()->SetColor(palette.text[0], palette.text[1], palette.text[2]);
+    }
+  }
 }
 
 } // namespace
@@ -1002,13 +1059,14 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   vtkNew<vtkRenderer> backdrop;
   backdrop->SetLayer(0);
   backdrop->SetInteractive(false);
-  backdrop->SetBackground(0.165, 0.188, 0.227);
   // Otherwise the window is see-through wherever nothing covers it
   backdrop->SetBackgroundAlpha(1.0);
   renderWindow->AddRenderer(backdrop);
   vtk->backdrop = backdrop;
   vtk->grid = backdropActor(vtk, 1);
   vtk->axes = backdropActor(vtk, 1.5);
+  vtk->lightTheme = m_lightTheme;
+  applyViewPalette(vtk);
 
   // Looking along a diagonal, with z up
   vtkCamera *camera = renderer->GetActiveCamera();
@@ -1654,8 +1712,8 @@ void VtkViewport::finishResults(quint64 ticket, const std::shared_ptr<ResultsSce
     legend->SetPosition(0.30, 0.13);
     legend->SetWidth(0.40);
     legend->SetHeight(0.09);
-    legend->GetTitleTextProperty()->SetColor(0.9, 0.9, 0.9);
-    legend->GetLabelTextProperty()->SetColor(0.9, 0.9, 0.9);
+    legend->GetTitleTextProperty()->SetColor(viewPalette(vtk).text[0], viewPalette(vtk).text[1], viewPalette(vtk).text[2]);
+    legend->GetLabelTextProperty()->SetColor(viewPalette(vtk).text[0], viewPalette(vtk).text[1], viewPalette(vtk).text[2]);
     legend->GetTitleTextProperty()->SetFontSize(12);
     legend->GetLabelTextProperty()->SetFontSize(11);
     legend->SetUnconstrainedFontSize(true);
@@ -1912,6 +1970,19 @@ void VtkViewport::setGridVisible(bool visible) {
       return;
     vtk->grid->SetVisibility(visible);
     renderWindow->Render();
+  });
+}
+
+void VtkViewport::setLightTheme(bool light) {
+  if (light == m_lightTheme)
+    return;
+  m_lightTheme = light;
+  dispatch_async([light](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->backdrop)
+      return;
+    vtk->lightTheme = light;
+    applyViewPalette(vtk);
   });
 }
 

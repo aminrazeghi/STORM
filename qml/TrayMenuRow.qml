@@ -37,7 +37,7 @@ Rectangle {
             text: root.text
             font.pixelSize: 12
             font.bold: root.checked
-            color: root.checked ? Style.viewActiveIcon : "#e4e7ec"
+            color: root.checked ? Style.viewActiveIcon : Style.viewText
         }
         Text {
             visible: root.checked

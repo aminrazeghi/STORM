@@ -13,6 +13,9 @@ Rectangle {
     VtkViewport {
         id: vtkView
         anchors.fill: parent
+        readonly property bool lightTheme: !Style.isDark
+        onLightThemeChanged: setLightTheme(lightTheme)
+        Component.onCompleted: setLightTheme(lightTheme)
 
         // Passive, so VTK still gets a right drag, which zooms
         TapHandler {
