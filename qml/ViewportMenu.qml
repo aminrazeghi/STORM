@@ -1,129 +1,163 @@
 import QtQuick
 import QtQuick.Controls
+import AppConfig
+import History
 import MeshWorkflow
 import "."
 
-// The viewport's right-click menu: what to show, how to draw it, and from where
-Menu {
+// The viewport's right-click menu: the selection, the camera, what to show and how, and undo
+ViewMenu {
     id: root
 
     required property var viewport
     signal createPatchRequested()
+    signal undoRequested()
 
-    palette.window: Style.panelColor
-    palette.base: Style.panelColor
-    palette.button: Style.panelColor
-    palette.text: Style.textColor
-    palette.windowText: Style.textColor
-    palette.buttonText: Style.textColor
-    palette.highlight: Style.highlightColor
-    palette.highlightedText: "#ffffff"
-    palette.mid: Style.headerColor
+    readonly property bool hasSelection: root.viewport.selectedParts.length > 0
 
-    ShortcutMenuItem {
+    ViewMenuItem {
         text: qsTr("Create Patch…")
+        iconSource: "../icons/tool-patch.svg"
         hint: "Ctrl+P"
-        enabled: root.viewport.selectedParts.length > 0
+        enabled: root.hasSelection
         onTriggered: root.createPatchRequested()
     }
-    MenuItem {
-        text: qsTr("Clear Selection")
-        enabled: root.viewport.selectedParts.length > 0
+    ViewMenuItem {
+        text: qsTr("Remove Selection")
+        iconSource: "../icons/select-clear.svg"
+        enabled: root.hasSelection
         onTriggered: root.viewport.clearPartSelection()
     }
-    MenuSeparator {}
+    ViewMenuSeparator {}
 
-    Menu {
+    // What a left drag does, as the tray's first buttons
+    ViewMenuItem {
+        text: qsTr("Pan")
+        iconSource: "../icons/view-pan.svg"
+        checked: root.viewport.mouseMode === "pan"
+        onTriggered: root.viewport.setMouseMode("pan")
+    }
+    ViewMenuItem {
+        text: qsTr("Zoom")
+        iconSource: "../icons/view-zoom.svg"
+        checked: root.viewport.mouseMode === "zoom"
+        onTriggered: root.viewport.setMouseMode("zoom")
+    }
+    ViewMenuItem {
+        text: qsTr("Orbit")
+        iconSource: "../icons/view-rotate.svg"
+        checked: root.viewport.mouseMode === "rotate"
+        onTriggered: root.viewport.setMouseMode("rotate")
+    }
+    ViewMenuItem {
+        text: qsTr("Fit")
+        iconSource: "../icons/view-fit.svg"
+        onTriggered: root.viewport.fitView()
+    }
+    ViewMenuItem {
+        text: qsTr("Home View")
+        iconSource: "../icons/view-home.svg"
+        onTriggered: root.viewport.setCameraView("home")
+    }
+    ViewMenuSeparator {}
+
+    ViewMenu {
         title: qsTr("Geometry")
-        palette: root.palette
-        MenuItem {
+        icon.source: "../icons/view-solid.svg"
+        ViewMenuItem {
             text: qsTr("Show")
             checkable: true
             checked: root.viewport.geometryVisible
             onTriggered: root.viewport.setGeometryVisible(checked)
         }
-        MenuSeparator {}
-        MenuItem {
+        ViewMenuSeparator {}
+        ViewMenuItem {
             text: qsTr("Solid")
-            checkable: true
+            iconSource: "../icons/view-solid.svg"
             checked: root.viewport.geometryStyle === "solid"
             onTriggered: root.viewport.setGeometryStyle("solid")
         }
-        MenuItem {
+        ViewMenuItem {
             text: qsTr("Shaded Solid")
-            checkable: true
+            iconSource: "../icons/view-shaded.svg"
             checked: root.viewport.geometryStyle === "shaded"
             onTriggered: root.viewport.setGeometryStyle("shaded")
         }
-        MenuItem {
+        ViewMenuItem {
             text: qsTr("Wireframe")
-            checkable: true
+            iconSource: "../icons/view-wireframe.svg"
             checked: root.viewport.geometryStyle === "wireframe"
             onTriggered: root.viewport.setGeometryStyle("wireframe")
         }
     }
 
-    Menu {
+    ViewMenu {
         id: meshMenu
         title: qsTr("Mesh")
-        palette: root.palette
+        icon.source: "../icons/tool-cells.svg"
         enabled: MeshWorkflow.meshViews.length > 0
-        MenuItem {
+        ViewMenuItem {
             text: qsTr("Show")
             checkable: true
             checked: root.viewport.meshVisible
             onTriggered: root.viewport.setMeshVisible(checked)
         }
-        MenuSeparator {}
+        ViewMenuSeparator {}
         // The meshes on offer go here, after the two items above
         Instantiator {
             model: MeshWorkflow.meshViews
-            delegate: MenuItem {
+            delegate: ViewMenuItem {
                 required property var modelData
                 text: modelData.label
-                checkable: true
                 checked: MeshWorkflow.shownMeshView === modelData.id
                 onTriggered: MeshWorkflow.showMeshView(modelData.id)
             }
             onObjectAdded: function(index, object) { meshMenu.insertItem(2 + index, object) }
             onObjectRemoved: function(index, object) { meshMenu.removeItem(object) }
         }
-        MenuSeparator {}
-        MenuItem {
+        ViewMenuSeparator {}
+        ViewMenuItem {
             text: qsTr("Solid")
-            checkable: true
+            iconSource: "../icons/view-solid.svg"
             checked: root.viewport.meshStyle === "solid"
             onTriggered: root.viewport.setMeshStyle("solid")
         }
-        MenuItem {
+        ViewMenuItem {
             text: qsTr("Shaded Solid")
-            checkable: true
+            iconSource: "../icons/view-shaded.svg"
             checked: root.viewport.meshStyle === "shaded"
             onTriggered: root.viewport.setMeshStyle("shaded")
         }
-        MenuItem {
+        ViewMenuItem {
             text: qsTr("Wireframe")
-            checkable: true
+            iconSource: "../icons/view-wireframe.svg"
             checked: root.viewport.meshStyle === "wireframe"
             onTriggered: root.viewport.setMeshStyle("wireframe")
         }
-        MenuItem {
+        ViewMenuItem {
             text: qsTr("See-through")
-            checkable: true
             checked: root.viewport.meshStyle === "transparent"
             onTriggered: root.viewport.setMeshStyle("transparent")
         }
     }
 
-    Menu {
-        title: qsTr("View")
-        palette: root.palette
-        MenuItem { text: qsTr("Home"); onTriggered: root.viewport.setCameraView("home") }
-        MenuItem { text: qsTr("Top"); onTriggered: root.viewport.setCameraView("top") }
-        MenuItem { text: qsTr("Bottom"); onTriggered: root.viewport.setCameraView("bottom") }
-        MenuItem { text: qsTr("Front"); onTriggered: root.viewport.setCameraView("front") }
-        MenuItem { text: qsTr("Back"); onTriggered: root.viewport.setCameraView("back") }
-        MenuItem { text: qsTr("Left"); onTriggered: root.viewport.setCameraView("left") }
-        MenuItem { text: qsTr("Right"); onTriggered: root.viewport.setCameraView("right") }
+    ViewMenu {
+        title: qsTr("View From")
+        icon.source: "../icons/view-perspective.svg"
+        ViewMenuItem { text: qsTr("Top"); iconSource: "../icons/view-top.svg"; onTriggered: root.viewport.setCameraView("top") }
+        ViewMenuItem { text: qsTr("Bottom"); iconSource: "../icons/view-bottom.svg"; onTriggered: root.viewport.setCameraView("bottom") }
+        ViewMenuItem { text: qsTr("Front"); iconSource: "../icons/view-front.svg"; onTriggered: root.viewport.setCameraView("front") }
+        ViewMenuItem { text: qsTr("Back"); iconSource: "../icons/view-rear.svg"; onTriggered: root.viewport.setCameraView("back") }
+        ViewMenuItem { text: qsTr("Left"); iconSource: "../icons/view-left.svg"; onTriggered: root.viewport.setCameraView("left") }
+        ViewMenuItem { text: qsTr("Right"); iconSource: "../icons/view-right.svg"; onTriggered: root.viewport.setCameraView("right") }
+    }
+    ViewMenuSeparator {}
+
+    ViewMenuItem {
+        text: History.canUndo ? qsTr("Undo %1").arg(History.undoLabel) : qsTr("Undo")
+        iconSource: "../icons/app-undo.svg"
+        hint: "Ctrl+Z"
+        enabled: ProjectManager.hasProject && History.canUndo
+        onTriggered: root.undoRequested()
     }
 }

@@ -8,6 +8,7 @@ Rectangle {
     property alias vtkViewport: vtkView
     property bool locationKeysEnabled: false
     property string infoText: ""
+    signal undoRequested()
     color: Style.viewBackground
 
     VtkViewport {
@@ -37,6 +38,7 @@ Rectangle {
             id: viewportMenu
             viewport: vtkView
             onCreatePatchRequested: patchDialog.start()
+            onUndoRequested: root.undoRequested()
         }
 
         LocationKeys {

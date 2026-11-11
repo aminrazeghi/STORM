@@ -107,6 +107,7 @@ qt_add_qml_module(appRyujin
         icons/view-wireframe.svg
         icons/view-display.svg
         icons/view-grid.svg
+        icons/select-clear.svg
         icons/view-orthographic.svg
         icons/tool-import.svg
         icons/tool-clean.svg

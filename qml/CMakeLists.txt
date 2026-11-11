@@ -64,6 +64,9 @@ set(APP_QML_SOURCES
     qml/PatchTableRow.qml
     qml/StepField.qml
     qml/ViewportMenu.qml
+    qml/ViewMenu.qml
+    qml/ViewMenuItem.qml
+    qml/ViewMenuSeparator.qml
     qml/ViewportTray.qml
     qml/TrayButton.qml
     qml/TrayMenuRow.qml

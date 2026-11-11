@@ -200,6 +200,7 @@ ApplicationWindow {
             anchors.topMargin: -2
             anchors.bottomMargin: -2
             locationKeysEnabled: propertiesPanel.snappyShowing && propertiesPanel.showLocationArrows
+            onUndoRequested: mainWindow.undo()
             infoText: {
                 if (!ProjectManager.hasProject)
                     return ""
