@@ -221,6 +221,8 @@ struct MyVtkData : vtkObject {
   std::array<vtkSmartPointer<vtkActor>, 3> locationHandles;
   int draggedLocationAxis = -1;
   bool locationArrowsVisible = true;
+  vtkSmartPointer<vtkActor> locationSphere;
+  bool locationSphereVisible = true;
   bool previewVisible = false;
   // While set, a click picks a point on this STL instead of selecting its parts: the
   // pickDepth-th surface along the click, 1 being the nearest
@@ -1808,6 +1810,7 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
       vtk->renderer->RemoveActor(marker);
     vtk->snappyMarkers.clear();
     vtk->locationHandles = {};
+    vtk->locationSphere = nullptr;
 
     const auto addMarker = [vtk](vtkAlgorithmOutput *port, double red, double green, double blue) {
       vtkNew<vtkPolyDataMapper> mapper;
@@ -1829,7 +1832,8 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
       sphere->SetThetaResolution(16);
       sphere->SetPhiResolution(16);
       sphere->Update();
-      addMarker(sphere->GetOutputPort(), 0.9, 0.75, 0.2);
+      vtk->locationSphere = addMarker(sphere->GetOutputPort(), 0.9, 0.75, 0.2);
+      vtk->locationSphere->SetVisibility(vtk->locationSphereVisible);
 
       // The source points along +x. Rebuilt while dragged, so the style tracks the
       // arrow by its axis.
@@ -1842,7 +1846,7 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
         arrow->Update();
         vtkActor *handle = addMarker(arrow->GetOutputPort(), 1, 1, 1);
         handle->SetPosition(location[0], location[1], location[2]);
-        handle->SetScale(6 * markers.value(QStringLiteral("radius")).toDouble());
+        handle->SetScale(markers.value(QStringLiteral("arrowLength"), 6 * markers.value(QStringLiteral("radius")).toDouble()).toDouble());
         handle->SetOrientation(orientations[axis][0], orientations[axis][1], orientations[axis][2]);
         handle->SetPickable(true);
         handle->SetVisibility(vtk->locationArrowsVisible);
@@ -1935,6 +1939,17 @@ void VtkViewport::setLocationArrowsVisible(bool visible) {
         handle->SetVisibility(visible);
     }
     renderWindow->Render();
+  });
+}
+
+void VtkViewport::setLocationSphereVisible(bool visible) {
+  dispatch_async([visible](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk)
+      return;
+    vtk->locationSphereVisible = visible;
+    if (vtk->locationSphere)
+      vtk->locationSphere->SetVisibility(visible);
   });
 }
 

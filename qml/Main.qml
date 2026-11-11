@@ -174,7 +174,11 @@ ApplicationWindow {
             anchors.top: parent.top
             window: mainWindow
             onImportStlRequested: function(path) {
-                ReadSTL.read(workspaceArea.vtkViewport, path)
+                // A STEP file's tessellation is asked first
+                if (ReadSTL.isStep(path))
+                    stepImportDialog.start(path)
+                else
+                    ReadSTL.read(workspaceArea.vtkViewport, path)
             }
             onUndoRequested: mainWindow.undo()
             onExportRequested: exportDialog.openWith(false)
@@ -356,6 +360,11 @@ ApplicationWindow {
 
     ErrorDialog {
         id: errorDialog
+    }
+
+    StepImportDialog {
+        id: stepImportDialog
+        onImportRequested: function(file, options) { ReadSTL.read(workspaceArea.vtkViewport, file, options) }
     }
 
     StlUnitDialog {

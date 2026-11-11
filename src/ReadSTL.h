@@ -17,7 +17,11 @@ class ReadSTL : public QObject {
 
 public:
   explicit ReadSTL(QObject *parent = nullptr);
-  Q_INVOKABLE void read(VtkViewport *viewport, const QString &filename);
+  // `options` sets a STEP file's tessellation: deviation, deviationUnit ("%" of the model's
+  // diagonal, or "mm"), and angle (degrees); any left out keep StepOptions' defaults
+  Q_INVOKABLE void read(VtkViewport *viewport, const QString &filename, const QVariantMap &options = {});
+  // Whether this file is one read() tessellates, so that its settings are asked first
+  Q_INVOKABLE bool isStep(const QString &filename) const;
 
   bool converting() const { return m_converting > 0; }
   bool stepSupported() const;

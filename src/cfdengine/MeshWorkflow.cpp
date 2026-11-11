@@ -1148,7 +1148,8 @@ QVariantMap MeshWorkflow::snappyMarkers() const {
   for (int axis = 0; axis < 3; ++axis)
     diagonal += std::pow(domain.max[axis] - domain.min[axis], 2);
   QVariantMap markers{{QStringLiteral("location"), toList(model.snappy.effectiveLocation(domain))},
-                      {QStringLiteral("radius"), 0.02 * std::sqrt(diagonal)}};
+                      {QStringLiteral("radius"), 0.01 * std::sqrt(diagonal)},
+                      {QStringLiteral("arrowLength"), 0.12 * std::sqrt(diagonal)}};
   if (model.snappy.hasRegion) {
     markers[QStringLiteral("regionMin")] = toList(model.snappy.regionMin);
     markers[QStringLiteral("regionMax")] = toList(model.snappy.regionMax);

@@ -15,6 +15,8 @@ ColumnLayout {
     required property string section
     property bool arrowsShown: true
     signal arrowsToggled(bool shown)
+    property bool sphereShown: true
+    signal sphereToggled(bool shown)
     signal renameStlRequested(string id, string newId)
 
     // The rows stay when only a patch's values change, so a field keeps its focus and
@@ -213,6 +215,12 @@ ColumnLayout {
             hint: qsTr("Hidden, the arrows and keys do not move it. Turns off when a mesh finishes.")
             checked: root.arrowsShown
             onToggled: root.arrowsToggled(checked)
+        }
+        SnappyOption {
+            text: qsTr("Show location sphere")
+            hint: qsTr("Display only: the point stays where it is.")
+            checked: root.sphereShown
+            onToggled: root.sphereToggled(checked)
         }
         Label {
             Layout.fillWidth: true

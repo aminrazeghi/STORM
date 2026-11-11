@@ -120,6 +120,8 @@ public:
   Q_INVOKABLE void setGeometryFaded(bool faded);
   // The location in mesh's arrows; hidden ones cannot be dragged. Its sphere stays.
   Q_INVOKABLE void setLocationArrowsVisible(bool visible);
+  // The location in mesh's sphere, for display only
+  Q_INVOKABLE void setLocationSphereVisible(bool visible);
   // While id is set, a click picks a point on that STL and reports it through
   // pointPicked, instead of selecting parts: the depth-th surface along the click,
   // 1 being the nearest, so a wall behind another can be reached. Empty turns it off.

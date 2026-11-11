@@ -23,7 +23,7 @@ struct StepOptions {
   double linearDeflection = 0;
   double relativeDeflection = 0.0005;
   // Largest angle between neighbouring triangles' normals on a curved face, in radians
-  double angularDeflection = 0.25;
+  double angularDeflection = 0.2618; // 15 degrees
 };
 
 // "obj", "step", or "stp" (any case)

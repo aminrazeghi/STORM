@@ -75,6 +75,7 @@ set(APP_QML_SOURCES
     qml/PointFields.qml
     qml/StlEditDialog.qml
     qml/StlUnitDialog.qml
+    qml/StepImportDialog.qml
     qml/UnitButtonRow.qml
     qml/SizeBox.qml
     qml/LocationKeys.qml

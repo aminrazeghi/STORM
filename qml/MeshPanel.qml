@@ -41,9 +41,13 @@ ColumnLayout {
     // Off once a snappy mesh exists, as the point has done its job
     property bool showLocationArrows: true
     onShowLocationArrowsChanged: updateMarkers()
+    // The location's sphere, for the session
+    property bool showLocationSphere: true
+    onShowLocationSphereChanged: updateMarkers()
     function updateMarkers() {
         if (vtkViewport) {
             vtkViewport.setLocationArrowsVisible(showLocationArrows)
+            vtkViewport.setLocationSphereVisible(showLocationSphere)
             vtkViewport.setSnappyMarkers(snappyShowing ? MeshWorkflow.snappyMarkers : ({}))
             vtkViewport.setGeometryFaded(snappyShowing)
         }
@@ -210,6 +214,8 @@ ColumnLayout {
                     domain: root.domain
                     section: root.tool
                     arrowsShown: root.showLocationArrows
+                    sphereShown: root.showLocationSphere
+                    onSphereToggled: function(shown) { root.showLocationSphere = shown }
                     onRenameStlRequested: function(id, newId) { root.renameStlRequested(id, newId) }
                     onArrowsToggled: function(shown) {
                         root.showLocationArrows = shown
