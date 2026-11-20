@@ -50,6 +50,28 @@ bool ProjectManager::hasCase() const {
     return !dir.isEmpty() && QFileInfo(dir).isDir();
 }
 
+QString ProjectManager::newProjectProblem(const QString &parentDir, const QString &name) {
+    const QString projectName = name.trimmed();
+    if (projectName.isEmpty())
+        return QStringLiteral("Project name cannot be empty.");
+    // Used as a directory and file name, and OpenFOAM tools dislike unusual ones
+    static const QRegularExpression validName(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_.-]*$"));
+    if (!validName.match(projectName).hasMatch())
+        return QStringLiteral("Project names can only contain letters, digits, '_', '-', and '.', "
+                              "and must start with a letter or digit.");
+    const QDir parent(parentDir);
+    if (parentDir.isEmpty() || !parent.exists())
+        return QStringLiteral("Directory does not exist: ") + parentDir;
+    const QString projectDir = parent.filePath(projectName);
+    if (QFileInfo::exists(projectDir))
+        return QStringLiteral("Already exists, choose another name or location: ") + projectDir;
+    const QString absoluteDir = QFileInfo(projectDir).absoluteFilePath();
+    if (const QString problem = foamPathProblem(absoluteDir); !problem.isEmpty())
+        return QStringLiteral("OpenFOAM cannot use this location: %1 %2. Choose a folder without them.")
+            .arg(absoluteDir, problem);
+    return {};
+}
+
 bool ProjectManager::newProject(const QString &parentDir,
                                 const QString &name,
                                 const QString &solver,
@@ -57,35 +79,11 @@ bool ProjectManager::newProject(const QString &parentDir,
                                 int solverProcessors,
                                 const QVariantMap &writeSettings) {
     const QString projectName = name.trimmed();
-    if (projectName.isEmpty()) {
-        emit errorOccurred(QStringLiteral("Project name cannot be empty."));
+    if (const QString problem = newProjectProblem(parentDir, projectName); !problem.isEmpty()) {
+        emit errorOccurred(problem);
         return false;
     }
-    // Used as a directory and file name, and OpenFOAM tools dislike unusual ones
-    static const QRegularExpression validName(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_.-]*$"));
-    if (!validName.match(projectName).hasMatch()) {
-        emit errorOccurred(QStringLiteral("Project names can only contain letters, digits, '_', '-', and '.', "
-                                          "and must start with a letter or digit."));
-        return false;
-    }
-    QDir parent(parentDir);
-    if (parentDir.isEmpty() || !parent.exists()) {
-        emit errorOccurred(QStringLiteral("Directory does not exist: ") + parentDir);
-        return false;
-    }
-
-    const QString projectDir = parent.filePath(projectName);
-    if (QFileInfo::exists(projectDir)) {
-        emit errorOccurred(QStringLiteral("Already exists, choose another name or location: ") + projectDir);
-        return false;
-    }
-
-    const QString absoluteDir = QFileInfo(projectDir).absoluteFilePath();
-    if (const QString problem = foamPathProblem(absoluteDir); !problem.isEmpty()) {
-        emit errorOccurred(QStringLiteral("OpenFOAM cannot use this location: %1 %2. Choose a folder without them.")
-                               .arg(absoluteDir, problem));
-        return false;
-    }
+    const QString projectDir = QDir(parentDir).filePath(projectName);
 
     Logger::info(QStringLiteral("Creating project '%1' (solver: %2) in %3")
                      .arg(projectName, solver.isEmpty() ? QStringLiteral("not chosen yet") : solver, projectDir));

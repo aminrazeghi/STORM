@@ -92,8 +92,8 @@ ApplicationWindow {
     }
     // Asks first when the mesh in the case came from the other method
     property string pendingMethod: ""
-    // A geometry file given on the command line (Application.cpp), imported into the first
-    // project created or opened
+    // A geometry file given on the command line (Application.cpp), imported into the project
+    // it asked for, or else the first project created or opened
     property string pendingGeometry: startupGeometry
     function importGeometryFile(path) {
         // A STEP file's tessellation is asked first
@@ -103,8 +103,11 @@ ApplicationWindow {
             ReadSTL.read(workspaceArea.vtkViewport, path)
     }
     Component.onCompleted: Qt.callLater(function() {
-        if (startupGeometryError !== "") {
-            errorDialog.notify(qsTr("Cannot Open File"), startupGeometryError)
+        if (startupError !== "") {
+            errorDialog.notify(qsTr("Cannot Start As Asked"), startupError)
+        } else if (startupProject.name) {
+            // Serial, with default write settings; a refusal is shown as any is
+            ProjectManager.newProject(startupProject.parent, startupProject.name, "")
         } else if (mainWindow.pendingGeometry !== "") {
             // A new project, named after the file, is the usual reason to start with one
             const base = mainWindow.pendingGeometry.split("/").pop().replace(/\.[^.]*$/, "")

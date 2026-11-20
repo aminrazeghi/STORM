@@ -78,6 +78,8 @@ public:
     // Creates <parentDir>/<name>/<name>.foam and the case in <parentDir>/<name>/case.
     // The process counts are snappyHexMesh's and the solver's; 1 runs serially.
     // writeSettings holds WriteSettings' choices, {key: value}; others are defaults.
+    // Why newProject would refuse <parentDir>/<name>, or an empty string
+    static QString newProjectProblem(const QString &parentDir, const QString &name);
     Q_INVOKABLE bool newProject(const QString &parentDir,
                                 const QString &name,
                                 const QString &solver,

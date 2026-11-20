@@ -19,19 +19,20 @@ int main(int argc, char *argv[]) {
       freopen("CONOUT$", "w", stderr);
     }
 #endif
-    // No window yet, so no display is needed for --help or --version. Gone before the
+    // No window yet, so no display is needed for --help, --version, or a mistake. Gone before the
     // window's application is made, as there is one at a time.
     {
       QCoreApplication app(argc, argv);
       QTextStream out(stdout);
       QTextStream err(stderr);
       const CommandLine::Command command = CommandLine::parse(app.arguments().mid(1));
-      if (command.kind != CommandLine::Command::Open)
+      if (command.kind != CommandLine::Command::Window)
         return CommandLine::run(command, out, err);
-      // A file the window could not import is said here, where it was asked for
-      const QString problem = CommandLine::geometryFileProblem(command.file);
+      // A file the window could not import, or a project it could not create, is said
+      // here, where it was asked for
+      const QString problem = CommandLine::windowProblem(command);
       if (!problem.isEmpty()) {
-        err << "ryujin: " << problem << "\n";
+        err << "ryujin: " << QString(problem).replace('\n', "\nryujin: ") << "\n";
         return 2;
       }
     }

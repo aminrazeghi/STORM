@@ -3,6 +3,7 @@
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QVariantMap>
 
 class Application {
 public:
@@ -19,6 +20,7 @@ private:
   QGuiApplication *m_app;
   QQmlApplicationEngine *m_engine;
   QString m_startupGeometry;
+  QVariantMap m_startupProject;
   QString m_startupError;
 };
 

@@ -48,13 +48,19 @@ Application::Application(int argc, char *argv[])
 
   m_engine = new QQmlApplicationEngine();
 
-  // A geometry file on the command line, after Qt took its own options; anything else is left
-  // alone here (RYUJIN_CLI reads those)
+  // A new project and a geometry file on the command line, after Qt took its own options;
+  // anything else is left alone here (RYUJIN_CLI reads those)
   const CommandLine::Command command = CommandLine::parse(m_app->arguments().mid(1));
-  if (command.kind == CommandLine::Command::Open) {
-    m_startupError = CommandLine::geometryFileProblem(command.file);
-    if (m_startupError.isEmpty())
-      m_startupGeometry = QFileInfo(command.file).absoluteFilePath();
+  if (command.kind == CommandLine::Command::Window) {
+    m_startupError = CommandLine::windowProblem(command);
+    if (m_startupError.isEmpty()) {
+      if (!command.file.isEmpty())
+        m_startupGeometry = QFileInfo(command.file).absoluteFilePath();
+      if (!command.project.isEmpty()) {
+        const CommandLine::ProjectPath path = CommandLine::projectPath(command.project);
+        m_startupProject = QVariantMap{{"parent", path.parent}, {"name", path.name}};
+      }
+    }
   }
 
   registerQmlTypes();
@@ -229,9 +235,11 @@ void Application::setupQmlEngine() {
   QStandardItemModel *model = new QStandardItemModel(m_engine);
   ProjectViewItemModel::setup(model);
   m_engine->rootContext()->setContextProperty("ProjectViewItemModel", model);
-  // The file to import into the next project, or why it cannot be (Main.qml)
+  // The project to create ({parent, name}, or empty), the file to import into it or the
+  // next project, or why they cannot be (Main.qml)
   m_engine->rootContext()->setContextProperty("startupGeometry", m_startupGeometry);
-  m_engine->rootContext()->setContextProperty("startupGeometryError", m_startupError);
+  m_engine->rootContext()->setContextProperty("startupProject", m_startupProject);
+  m_engine->rootContext()->setContextProperty("startupError", m_startupError);
 
   QObject::connect(
       m_engine, &QQmlApplicationEngine::objectCreationFailed, m_app,
