@@ -39,7 +39,13 @@ QString helpText() {
       "                        new project, or the project created or opened next\n"
       "  <file>                The same as --open <file>\n"
       "\n"
-      "Example: ryujin --new ~/Ryujin-Projects/wing wing.stl\n")
+      "For --new only, as a project's process counts are set when it is created\n"
+      "(1, the default, runs serially; more runs with MPI):\n"
+      "  -p, --processors <n>          For meshing and the solver\n"
+      "      --mesh-processors <n>     For snappyHexMesh (cfMesh runs serially)\n"
+      "      --solver-processors <n>   For the solver\n"
+      "\n"
+      "Example: ryujin --new ~/Ryujin-Projects/wing -p 8 wing.stl\n")
       .arg(GeometryConverter::stepSupported() ? QStringLiteral("an STL, OBJ or STEP") : QStringLiteral("an STL or OBJ"));
 }
 
@@ -68,38 +74,81 @@ Command parse(const QStringList &arguments) {
 
   Command command;
   command.kind = Command::Window;
-  // Sets one of the two once; a second time is a mistake
-  const auto set = [&](QString &target, const QString &value, const QString &what) {
-    if (value.isEmpty())
-      return QStringLiteral("%1 needs a %2").arg(what == "file" ? "--open" : "--new", what);
-    if (!target.isEmpty())
-      return QStringLiteral("one %1 at a time, not %2 and %3").arg(what, target, value);
-    target = value;
-    return QString();
+  // The options that take a value: their long and short names, and what the value is
+  struct Option {
+    QString name;
+    QString shortName;
+    QString what;
   };
+  static const QList<Option> options = {
+      {"--new", "-n", "folder"},
+      {"--open", "-o", "file"},
+      {"--processors", "-p", "count"},
+      {"--mesh-processors", "", "count"},
+      {"--solver-processors", "", "count"},
+  };
+  QStringList seen;
+  int both = 0;
   for (int i = 0; i < arguments.size(); ++i) {
     const QString &argument = arguments.at(i);
-    QString problem;
-    if (argument == "--open" || argument == "-o" || argument == "--new" || argument == "-n") {
-      const bool isNew = argument == "--new" || argument == "-n";
-      if (i + 1 >= arguments.size())
-        return error(QStringLiteral("%1 needs a %2").arg(argument, isNew ? "folder" : "file"));
-      const QString value = arguments.at(++i);
-      problem = isNew ? set(command.project, value, "folder") : set(command.file, value, "file");
-    } else if (argument.startsWith("--open=")) {
-      problem = set(command.file, argument.mid(7), "file");
-    } else if (argument.startsWith("--new=")) {
-      problem = set(command.project, argument.mid(6), "folder");
-    } else if (argument == "--help" || argument == "-h" || argument == "--version" || argument == "-v") {
-      problem = QStringLiteral("%1 goes alone").arg(argument);
-    } else if (argument.startsWith('-')) {
-      problem = QStringLiteral("unknown option: ") + argument;
-    } else {
-      problem = set(command.file, argument, "file");
+    if (argument == "--help" || argument == "-h" || argument == "--version" || argument == "-v")
+      return error(QStringLiteral("%1 goes alone").arg(argument));
+
+    // The option, and its value from "--name=value" or the next argument
+    const Option *option = nullptr;
+    QString value;
+    for (const Option &candidate : options) {
+      if (argument == candidate.name || (!candidate.shortName.isEmpty() && argument == candidate.shortName)) {
+        if (i + 1 >= arguments.size())
+          return error(QStringLiteral("%1 needs a %2").arg(argument, candidate.what));
+        option = &candidate;
+        value = arguments.at(++i);
+      } else if (argument.startsWith(candidate.name + '=')) {
+        option = &candidate;
+        value = argument.mid(candidate.name.size() + 1);
+      }
+      if (option)
+        break;
     }
-    if (!problem.isEmpty())
-      return error(problem);
+    if (!option) {
+      if (argument.startsWith('-'))
+        return error(QStringLiteral("unknown option: ") + argument);
+      option = &options.at(1); // a file alone
+      value = argument;
+    }
+    if (value.isEmpty())
+      return error(QStringLiteral("%1 needs a %2").arg(option->name, option->what));
+    if (seen.contains(option->name))
+      return error(option->name == "--open" ? QStringLiteral("one file at a time")
+                                            : QStringLiteral("%1 is given twice").arg(option->name));
+    seen << option->name;
+
+    if (option->what == "count") {
+      bool ok = false;
+      const int count = value.toInt(&ok);
+      if (!ok || count < 1)
+        return error(QStringLiteral("%1 needs a whole number from 1, not %2").arg(option->name, value));
+      if (option->name == "--processors")
+        both = count;
+      else if (option->name == "--mesh-processors")
+        command.meshProcessors = count;
+      else
+        command.solverProcessors = count;
+    } else if (option->name == "--new") {
+      command.project = value;
+    } else {
+      command.file = value;
+    }
   }
+  // The one for both, unless the other says otherwise
+  if (both > 0) {
+    if (command.meshProcessors == 0)
+      command.meshProcessors = both;
+    if (command.solverProcessors == 0)
+      command.solverProcessors = both;
+  }
+  if ((command.meshProcessors > 0 || command.solverProcessors > 0) && command.project.isEmpty())
+    return error(QStringLiteral("the processor counts are a new project's, so they need --new"));
   return command;
 }
 

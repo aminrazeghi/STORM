@@ -66,6 +66,9 @@ TEST(CommandLineTest, HelpListsTheOptions) {
     EXPECT_TRUE(r.out.contains("--version"));
     EXPECT_TRUE(r.out.contains("--open <file>"));
     EXPECT_TRUE(r.out.contains("--new <folder>"));
+    EXPECT_TRUE(r.out.contains("--processors <n>"));
+    EXPECT_TRUE(r.out.contains("--mesh-processors <n>"));
+    EXPECT_TRUE(r.out.contains("--solver-processors <n>"));
     EXPECT_TRUE(r.out.contains("RYUJIN_CLI"));
     EXPECT_EQ(r.out.contains("STEP"), GeometryConverter::stepSupported());
     EXPECT_TRUE(r.err.isEmpty());
@@ -158,4 +161,31 @@ TEST(CommandLineTest, TheWindowIsOnlyAskedForWhatItCanDo) {
   const QString both = problem({"--new", dir.filePath("missing/wing"), dir.filePath("none.stl")});
   EXPECT_TRUE(both.contains("does not exist: "));
   EXPECT_TRUE(both.contains("none.stl does not exist"));
+}
+
+TEST(CommandLineTest, ProcessorCountsGoWithANewProject) {
+  const auto counts = [](const QStringList &arguments) {
+    const Command command = CommandLine::parse(arguments);
+    EXPECT_EQ(command.kind, Command::Window) << arguments.join(' ').toStdString() << ": "
+                                             << command.error.toStdString();
+    return std::make_pair(command.meshProcessors, command.solverProcessors);
+  };
+  // Not given: 0, which the window takes as 1
+  EXPECT_EQ(counts({"--new", "wing"}), std::make_pair(0, 0));
+  EXPECT_EQ(counts({"--new", "wing", "-p", "8"}), std::make_pair(8, 8));
+  EXPECT_EQ(counts({"--processors=8", "--new=wing"}), std::make_pair(8, 8));
+  EXPECT_EQ(counts({"--new", "wing", "--mesh-processors", "6"}), std::make_pair(6, 0));
+  EXPECT_EQ(counts({"--new", "wing", "--solver-processors=2"}), std::make_pair(0, 2));
+  // The particular one wins over the one for both, in either order
+  EXPECT_EQ(counts({"--new", "wing", "--solver-processors", "2", "-p", "8"}), std::make_pair(8, 2));
+  EXPECT_EQ(counts({"-p", "8", "--mesh-processors", "1", "--new", "wing", "wing.stl"}), std::make_pair(1, 8));
+
+  for (const QStringList &arguments :
+       {QStringList{"-p", "4"}, QStringList{"wing.stl", "--solver-processors", "4"},
+        QStringList{"--new", "wing", "-p", "0"}, QStringList{"--new", "wing", "-p", "-2"},
+        QStringList{"--new", "wing", "-p", "four"}, QStringList{"--new", "wing", "-p", "2.5"},
+        QStringList{"--new", "wing", "-p"}, QStringList{"--new", "wing", "-p", "2", "-p", "4"}})
+    EXPECT_EQ(CommandLine::parse(arguments).kind, Command::Error) << arguments.join(' ').toStdString();
+  EXPECT_TRUE(CommandLine::parse({"-p", "4"}).error.contains("--new"));
+  EXPECT_TRUE(CommandLine::parse({"--new", "wing", "-p", "0"}).error.contains("whole number from 1"));
 }

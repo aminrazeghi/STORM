@@ -58,7 +58,10 @@ Application::Application(int argc, char *argv[])
         m_startupGeometry = QFileInfo(command.file).absoluteFilePath();
       if (!command.project.isEmpty()) {
         const CommandLine::ProjectPath path = CommandLine::projectPath(command.project);
-        m_startupProject = QVariantMap{{"parent", path.parent}, {"name", path.name}};
+        m_startupProject = QVariantMap{{"parent", path.parent},
+                                       {"name", path.name},
+                                       {"meshProcessors", qMax(1, command.meshProcessors)},
+                                       {"solverProcessors", qMax(1, command.solverProcessors)}};
       }
     }
   }
@@ -235,7 +238,7 @@ void Application::setupQmlEngine() {
   QStandardItemModel *model = new QStandardItemModel(m_engine);
   ProjectViewItemModel::setup(model);
   m_engine->rootContext()->setContextProperty("ProjectViewItemModel", model);
-  // The project to create ({parent, name}, or empty), the file to import into it or the
+  // The project to create ({parent, name, meshProcessors, solverProcessors}, or empty), the file to import into it or the
   // next project, or why they cannot be (Main.qml)
   m_engine->rootContext()->setContextProperty("startupGeometry", m_startupGeometry);
   m_engine->rootContext()->setContextProperty("startupProject", m_startupProject);

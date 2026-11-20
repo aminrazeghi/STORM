@@ -106,8 +106,9 @@ ApplicationWindow {
         if (startupError !== "") {
             errorDialog.notify(qsTr("Cannot Start As Asked"), startupError)
         } else if (startupProject.name) {
-            // Serial, with default write settings; a refusal is shown as any is
-            ProjectManager.newProject(startupProject.parent, startupProject.name, "")
+            // Default write settings; a refusal is shown as any is
+            ProjectManager.newProject(startupProject.parent, startupProject.name, "",
+                                      startupProject.meshProcessors, startupProject.solverProcessors)
         } else if (mainWindow.pendingGeometry !== "") {
             // A new project, named after the file, is the usual reason to start with one
             const base = mainWindow.pendingGeometry.split("/").pop().replace(/\.[^.]*$/, "")
