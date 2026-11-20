@@ -92,6 +92,25 @@ ApplicationWindow {
     }
     // Asks first when the mesh in the case came from the other method
     property string pendingMethod: ""
+    // A geometry file given on the command line (Application.cpp), imported into the first
+    // project created or opened
+    property string pendingGeometry: startupGeometry
+    function importGeometryFile(path) {
+        // A STEP file's tessellation is asked first
+        if (ReadSTL.isStep(path))
+            stepImportDialog.start(path)
+        else
+            ReadSTL.read(workspaceArea.vtkViewport, path)
+    }
+    Component.onCompleted: Qt.callLater(function() {
+        if (startupGeometryError !== "") {
+            errorDialog.notify(qsTr("Cannot Open File"), startupGeometryError)
+        } else if (mainWindow.pendingGeometry !== "") {
+            // A new project, named after the file, is the usual reason to start with one
+            const base = mainWindow.pendingGeometry.split("/").pop().replace(/\.[^.]*$/, "")
+            welcomeScreen.startNew(base.replace(/[^A-Za-z0-9_.-]/g, "_"))
+        }
+    })
     function chooseMethod(method) {
         const warning = MeshWorkflow.methodSwitchWarning(method)
         if (warning !== "") {
@@ -173,13 +192,7 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.top: parent.top
             window: mainWindow
-            onImportStlRequested: function(path) {
-                // A STEP file's tessellation is asked first
-                if (ReadSTL.isStep(path))
-                    stepImportDialog.start(path)
-                else
-                    ReadSTL.read(workspaceArea.vtkViewport, path)
-            }
+            onImportStlRequested: function(path) { mainWindow.importGeometryFile(path) }
             onUndoRequested: mainWindow.undo()
             onExportRequested: exportDialog.openWith(false)
             onNewProjectRequested: {
@@ -330,6 +343,8 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.top: titleBar.bottom
             anchors.bottom: parent.bottom
+            pendingFile: mainWindow.pendingGeometry
+            onPendingFileDropped: mainWindow.pendingGeometry = ""
             onOpenRequested: titleBar.chooseProject()
             onSaveAsRequested: titleBar.chooseSaveAs()
             onPreferencesRequested: titleBar.showPreferences()
@@ -445,6 +460,12 @@ ApplicationWindow {
             workspaceArea.vtkViewport.setGeometryVisible(true)
             workspaceArea.vtkViewport.setMeshStyle("transparent")
             mainWindow.hideGeometryWithMesh = MeshWorkflow.hasMesh
+            // After the project's own STLs, as any import is
+            if (mainWindow.pendingGeometry !== "") {
+                const path = mainWindow.pendingGeometry
+                mainWindow.pendingGeometry = ""
+                Qt.callLater(function() { mainWindow.importGeometryFile(path) })
+            }
         }
     }
 

@@ -18,6 +18,8 @@ private:
 
   QGuiApplication *m_app;
   QQmlApplicationEngine *m_engine;
+  QString m_startupGeometry;
+  QString m_startupError;
 };
 
 #endif // APPLICATION_H

@@ -108,6 +108,7 @@ set(APP_QML_SOURCES
     qml/NumericsPanel.qml
     qml/OperatingConditions.qml
     qml/ParameterField.qml
+    qml/PendingImportNote.qml
     qml/PatchEditor.qml
     qml/PatchListField.qml
     qml/PhaseCollection.qml

@@ -40,6 +40,16 @@ set_source_files_properties(qml/PhysicsText.qml PROPERTIES QT_QML_SINGLETON_TYPE
 
 include(cmake/Occt.cmake)
 
+# The release version, kept in one place: the About dialog, which a release tag must match
+file(STRINGS qml/AboutDialog.qml RYUJIN_VERSION_LINE REGEX "readonly property string version:")
+string(REGEX REPLACE ".*version: \"([^\"]*)\".*" "\\1" RYUJIN_VERSION "${RYUJIN_VERSION_LINE}")
+if(NOT RYUJIN_VERSION MATCHES "^[0-9]")
+    message(FATAL_ERROR "No version found in qml/AboutDialog.qml")
+endif()
+add_compile_definitions(RYUJIN_VERSION="${RYUJIN_VERSION}")
+# Re-read it when the dialog changes
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS qml/AboutDialog.qml)
+
 add_subdirectory(qml)
 add_subdirectory(src)
 

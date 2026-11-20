@@ -110,6 +110,10 @@ Types are registered in `Application::registerQmlTypes()` (`src/Application.cpp`
 
 `ProjectViewItemModel` is a context property in `Application::setupQmlEngine()`. No QML uses it. `Logger` is C++ only.
 
+### Command line (`src/CommandLine.h/cpp`, `src/main.cpp`)
+
+`CommandLine::parse` reads one of `--help`/`-h`, `--version`/`-v`, `--open <file>` (`-o <file>`, `--open=<file>`), or a file alone. With `RYUJIN_CLI` set to `1` or `true` (any case), `main` parses the arguments in a `QCoreApplication`, before any window or display: help and version print to stdout and exit 0; no argument prints the help to stderr, and an unknown option, more than one, or a file the window could not import (`geometryFileProblem`: missing, unreadable, or not STL, OBJ, or, where this build reads it, STEP) says so; these exit 2. A good file starts the window. Without `RYUJIN_CLI` the window always starts, and `Application` takes a file the same way, after Qt has removed its own options, leaving other arguments alone. The file reaches QML as the context properties `startupGeometry` (absolute) and `startupGeometryError`: `Main.qml` shows the error, or opens New Project named after the file (characters a project name cannot have become `_`), with a note on the welcome screen (`qml/PendingImportNote.qml`, whose ✕ drops it) that it goes into the next project created or opened; once one is, it is imported as through Import Geometry (`importGeometryFile`: the STEP tessellation dialog, or the units question). The version is `RYUJIN_VERSION`, a compile definition CMake reads from `qml/AboutDialog.qml`'s `version`, the one the release tag must match; reconfiguring follows a change there. On Windows the CLI attaches to the parent's console, as the app is a GUI program (not yet run there). Tested in `CommandLineTest`; the window's part was checked by hand on Xvfb (an STL, a STEP file, a missing file).
+
 ### UI layout (`qml/Main.qml`)
 
 ```

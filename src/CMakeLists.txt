@@ -9,6 +9,8 @@
 add_subdirectory(cfdengine)
 
 list(APPEND RYUJIN_CORE_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/CommandLine.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CommandLine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ConfigManager.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ConfigManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Logger.h

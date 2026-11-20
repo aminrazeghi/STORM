@@ -10,6 +10,9 @@ Rectangle {
     color: Style.backgroundColor
 
     property var projects: []
+    // A geometry file from the command line, for the next project
+    property string pendingFile: ""
+    signal pendingFileDropped()
     signal openRequested()
     signal saveAsRequested()
     signal preferencesRequested()
@@ -32,8 +35,9 @@ Rectangle {
         refresh()
         forceActiveFocus()
     }
-    function startNew() {
-        nameField.text = ""
+    // A name to start from, such as the pending file's
+    function startNew(name) {
+        nameField.text = name || ""
         errorLabel.text = ""
         options.reset()
         newDialog.open()
@@ -152,6 +156,14 @@ Rectangle {
                         color: Style.textColor
                         font.pixelSize: 13
                         Layout.topMargin: 8
+                    }
+                    PendingImportNote {
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: 560
+                        Layout.topMargin: 16
+                        visible: root.pendingFile !== ""
+                        file: root.pendingFile
+                        onDropRequested: root.pendingFileDropped()
                     }
 
                     Text { text: qsTr("New"); color: Style.white; font.pixelSize: 14; font.bold: true; Layout.topMargin: 28 }

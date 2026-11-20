@@ -1,5 +1,6 @@
 #include "Application.h"
 
+#include <QFileInfo>
 #include <QIcon>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -8,6 +9,7 @@
 
 #include <QVTKRenderWindowAdapter.h>
 
+#include "CommandLine.h"
 #include "ConfigManager.h"
 #include "Logger.h"
 #include "CurrentProject.h"
@@ -45,6 +47,15 @@ Application::Application(int argc, char *argv[])
   m_app->setWindowIcon(icon);
 
   m_engine = new QQmlApplicationEngine();
+
+  // A geometry file on the command line, after Qt took its own options; anything else is left
+  // alone here (RYUJIN_CLI reads those)
+  const CommandLine::Command command = CommandLine::parse(m_app->arguments().mid(1));
+  if (command.kind == CommandLine::Command::Open) {
+    m_startupError = CommandLine::geometryFileProblem(command.file);
+    if (m_startupError.isEmpty())
+      m_startupGeometry = QFileInfo(command.file).absoluteFilePath();
+  }
 
   registerQmlTypes();
   setupQmlEngine();
@@ -218,6 +229,9 @@ void Application::setupQmlEngine() {
   QStandardItemModel *model = new QStandardItemModel(m_engine);
   ProjectViewItemModel::setup(model);
   m_engine->rootContext()->setContextProperty("ProjectViewItemModel", model);
+  // The file to import into the next project, or why it cannot be (Main.qml)
+  m_engine->rootContext()->setContextProperty("startupGeometry", m_startupGeometry);
+  m_engine->rootContext()->setContextProperty("startupGeometryError", m_startupError);
 
   QObject::connect(
       m_engine, &QQmlApplicationEngine::objectCreationFailed, m_app,
