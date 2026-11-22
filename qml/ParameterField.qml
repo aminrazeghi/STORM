@@ -34,6 +34,9 @@ ColumnLayout {
     readonly property bool isVector: type === "vector" || ((type === "fieldValue" || type === "function1")
                                                            && (fieldKind === "vector" || (valueList !== null && valueList.length === 3)))
     readonly property string title: (spec.label || spec.key || "") + (spec.unit ? " (" + spec.unit + ")" : "")
+    // What a patch, field, or monitor setting offers, from the view: [{value, label}]
+    readonly property var choices: list(spec.choices) || []
+    readonly property bool isChoice: type === "patch" || type === "field" || type === "monitor"
 
     function holds(condition) {
         if (!condition)
@@ -92,6 +95,7 @@ ColumnLayout {
         hint: root.spec.description || ""
         value: root.value !== undefined && root.value !== null ? String(root.value) : ""
         choices: (root.spec.enum || []).map(function(entry) { return typeof entry === "string" ? entry : entry.value })
+        labels: (root.spec.enum || []).map(function(entry) { return typeof entry === "string" ? entry : (entry.label || entry.value) })
         onEdited: function(text) { root.write(text) }
     }
     TextSettingRow {
@@ -111,11 +115,34 @@ ColumnLayout {
         points: root.list(root.value) !== null ? root.list(root.value).map(function(point) { return root.list(point) || [0, 0, 0] }) : []
         onEdited: function(points) { root.write(points) }
     }
+    ChoiceSettingRow {
+        Layout.fillWidth: true
+        visible: root.isChoice
+        label: root.title
+        hint: root.spec.description || ""
+        value: root.value !== undefined && root.value !== null ? String(root.value) : ""
+        emptyLabel: qsTr("Choose…")
+        choices: root.choices.map(function(choice) { return choice.value })
+        labels: root.choices.map(function(choice) { return choice.label || choice.value })
+        onEdited: function(text) { root.write(text) }
+    }
+    Label {
+        Layout.fillWidth: true
+        visible: root.isChoice && root.choices.length === 0
+        wrapMode: Text.Wrap
+        font.pixelSize: 10
+        color: Style.mutedText
+        text: root.type === "patch" ? qsTr("The mesh has no patches yet.")
+              : root.type === "monitor" ? qsTr("Add a patch or volume value, a flow rate, a uniformity index, or force coefficients first.")
+              : qsTr("The case has no fields to choose from.")
+    }
     PatchListField {
         Layout.fillWidth: true
-        visible: root.type === "patches"
+        visible: root.type === "patches" || root.type === "fields"
         title: root.title
-        patchNames: root.patchNames
+        patchNames: root.choices.length > 0 ? root.choices.map(function(choice) { return choice.value }) : root.patchNames
+        labels: root.choices.map(function(choice) { return choice.label || choice.value })
+        emptyText: root.type === "fields" ? qsTr("The case has no fields to choose from.") : qsTr("The mesh has no patches yet.")
         chosen: root.list(root.value) || []
         onEdited: function(patches) { root.write(patches) }
     }

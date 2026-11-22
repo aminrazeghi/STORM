@@ -84,6 +84,16 @@ public:
               {QStringLiteral("rhoInf"), value}};
     if (symbol == QLatin1String("pressure.pRef"))
       return {{QStringLiteral("pRef"), value}};
+    // Monitors, each run on v2606 with pitzDaily (MonitorsInstallTest). patchProbes reads a
+    // list of patches (src/sampling/probes/patchProbes.C)
+    if (symbol == QLatin1String("patchProbes.patch"))
+      return {{QStringLiteral("patches"), QStringLiteral("(%1)").arg(value)}};
+    // volFieldValue over every cell (etc/caseDicts/postProcessing/minMax/cellMinMax.cfg)
+    if (symbol == QLatin1String("volFieldValue.all"))
+      return {{QStringLiteral("regionType"), QStringLiteral("all")}};
+    // A field's minimum or maximum: fieldMinMax does both here, so these are unused
+    if (symbol == QLatin1String("volFieldValue.min") || symbol == QLatin1String("volFieldValue.max"))
+      return {{QStringLiteral("operation"), symbol.section(QLatin1Char('.'), -1)}};
     return IForkAdapter::keywordEntries(symbol, value);
   }
 
@@ -112,6 +122,15 @@ public:
     // compression flux
     if (feature == QLatin1String("vof:cAlpha"))
       return true;
+    // Monitors Foundation has no function object for: present in the sources of v2306
+    // to v2606, and run on v2606 (MonitorsInstallTest) but for heatTransferCoeff, as no
+    // solver Ryujin writes solves energy yet. surfaceFieldValue's uniformity and
+    // weightedUniformity (src/functionObjects/field/fieldValues/surfaceFieldValue),
+    // continuityError, valueAverage, and heatTransferCoeff (src/functionObjects/field)
+    static const QStringList kMonitors = {QStringLiteral("monitor:uniformity"), QStringLiteral("monitor:continuityError"),
+                                          QStringLiteral("monitor:valueAverage"), QStringLiteral("monitor:heatTransferCoeff")};
+    if (kMonitors.contains(feature))
+      return m_version.isNull() || m_version >= QVersionNumber(2306);
     const auto it = kSince.constFind(feature);
     return it != kSince.cend() && (m_version.isNull() || m_version >= *it);
   }
@@ -194,6 +213,19 @@ public:
     // 12 reads pRef only with calcTotal: static pressure has no offset there
     if (symbol == QLatin1String("pressure.pRef"))
       return {};
+    // Monitors, each run on 12 with pitzDailySteady (MonitorsInstallTest). patchProbes
+    // reads one patch, patchName (src/sampling/probes/patchProbes.C, 12 and 13)
+    if (symbol == QLatin1String("patchProbes.patch"))
+      return {{QStringLiteral("patchName"), value}};
+    // volFieldValue requires select (src/functionObjects/field/fieldValues/volFieldValue)
+    if (symbol == QLatin1String("volFieldValue.all"))
+      return {{QStringLiteral("select"), QStringLiteral("all")}};
+    // A field's minimum or maximum with its location, as 12 has no fieldMinMax: a
+    // vector's by its magnitude, value is the field's kind
+    if (symbol == QLatin1String("volFieldValue.min") || symbol == QLatin1String("volFieldValue.max")) {
+      const QString operation = symbol.section(QLatin1Char('.'), -1);
+      return {{QStringLiteral("operation"), value == QLatin1String("vector") ? operation + QStringLiteral("Mag") : operation}};
+    }
     return IForkAdapter::keywordEntries(symbol, value);
   }
 
@@ -224,6 +256,20 @@ public:
         QStringLiteral("vof:interfaceCompression"),
     };
     return kFeatures.contains(feature);
+  }
+
+  QString missingFeatureReason(const QString &feature) const override {
+    // Checked in the sources of 12 and 13
+    if (feature == QLatin1String("monitor:uniformity"))
+      return QStringLiteral("%1's surfaceFieldValue has no uniformity operation.").arg(releaseName());
+    if (feature == QLatin1String("monitor:continuityError"))
+      return QStringLiteral("%1 has no continuityError function object; the solver's log still prints the continuity errors.")
+          .arg(releaseName());
+    if (feature == QLatin1String("monitor:valueAverage"))
+      return QStringLiteral("%1 has no valueAverage function object.").arg(releaseName());
+    if (feature == QLatin1String("monitor:heatTransferCoeff"))
+      return QStringLiteral("%1 has wallHeatTransferCoeff instead, which Ryujin does not set up yet.").arg(releaseName());
+    return IForkAdapter::missingFeatureReason(feature);
   }
 };
 
@@ -259,6 +305,21 @@ std::unique_ptr<IForkAdapter> IForkAdapter::create(FoamEnvironment::Variant vari
 QList<QPair<QString, QString>> IForkAdapter::keywordEntries(const QString &symbol, const QString &value) const {
   // A keyword no fork changes is itself
   return {{symbol.section(QLatin1Char('.'), -1), value}};
+}
+
+QString IForkAdapter::missingFeatureReason(const QString &feature) const {
+  Q_UNUSED(feature)
+  if (forkKey() == QLatin1String("esi") && !m_version.isNull() && m_version < QVersionNumber(2306))
+    return QStringLiteral("%1 is older than v2306, the oldest release this was checked in.").arg(releaseName());
+  return QStringLiteral("%1 does not offer this.").arg(releaseName());
+}
+
+QString IForkAdapter::releaseName() const {
+  if (forkKey() == QLatin1String("esi"))
+    return m_version.isNull() ? QStringLiteral("OpenFOAM (OpenCFD)") : QStringLiteral("OpenFOAM v%1").arg(m_version.toString());
+  if (forkKey() == QLatin1String("foundation"))
+    return m_version.isNull() ? QStringLiteral("OpenFOAM (Foundation)") : QStringLiteral("OpenFOAM %1").arg(m_version.toString());
+  return QStringLiteral("This OpenFOAM");
 }
 
 QString IForkAdapter::targetFile(const QString &target) const {

@@ -28,9 +28,14 @@ list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/GeometryConverter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.h
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/MonitorFiles.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/MonitorFiles.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/MonitorView.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/MonitorView.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetup.h
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetup.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetupViews.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PlotPalette.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ResidualHistory.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ResidualHistory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ResultsView.h

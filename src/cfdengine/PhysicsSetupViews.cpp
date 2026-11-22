@@ -83,16 +83,12 @@ QString bcLabel(const Catalog &catalog, const QString &type) {
 
 } // namespace
 
-bool PhysicsSetup::addonApplies(const QString &addonId, const EffectiveRegion &region) const {
+QString PhysicsSetup::addonReason(const QString &addonId, const EffectiveRegion &region) const {
   const SolverDefinition *definition = m_registry.definition(solver());
-  const QJsonObject appliesTo = m_registry.catalog().addon(addonId).value(QStringLiteral("appliesTo")).toObject();
-  bool applies = !appliesTo.contains(QStringLiteral("modules"));
-  for (const QJsonValue &module : appliesTo.value(QStringLiteral("modules")).toArray())
-    applies = applies || region.hasModule(module.toString());
-  const QJsonObject tags = appliesTo.value(QStringLiteral("tags")).toObject();
-  for (auto it = tags.begin(); definition && it != tags.end(); ++it)
-    applies = applies && definition->tags.value(it.key()).contains(it.value().toString());
-  return applies;
+  if (!definition)
+    return QStringLiteral("no solver is chosen.");
+  return BlueprintInterpreter::addonUnavailableReason(m_registry.catalog(), m_registry.catalog().addon(addonId), *definition, region,
+                                                      m_adapter.get());
 }
 
 QVariantMap PhysicsSetup::regionView(const QString &name) const {
@@ -237,6 +233,45 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
                                    {QStringLiteral("pairs"), pairs}});
   }
 
+  // What a patch, field, or monitor parameter offers: the region's patches, its fields by
+  // kind (shown with Greek letters), and the monitors another can average
+  QVariantList patchChoices;
+  for (const EffectivePatch &patch : region->patches)
+    patchChoices.append(QVariantMap{{QStringLiteral("value"), patch.name}, {QStringLiteral("label"), patch.name}});
+  const auto fieldChoices = [&](const QJsonObject &spec) {
+    QVariantList choices;
+    const QJsonArray kinds = spec.value(QStringLiteral("fieldKinds")).toArray();
+    for (const EffectiveField &field : region->fields) {
+      if (kinds.isEmpty() || kinds.contains(QJsonValue(field.kind())))
+        choices.append(QVariantMap{{QStringLiteral("value"), field.name},
+                                   {QStringLiteral("label"), fieldSymbol(field.name)},
+                                   {QStringLiteral("kind"), field.kind()},
+                                   {QStringLiteral("unit"), field.spec.value(QStringLiteral("unit")).toString()}});
+    }
+    return choices;
+  };
+  const auto withChoices = [&](QVariantList params, const QString &self) {
+    for (QVariant &paramValue : params) {
+      QVariantMap param = paramValue.toMap();
+      const QString type = param.value(QStringLiteral("type")).toString();
+      if (type == QLatin1String("patch") || type == QLatin1String("patches"))
+        param.insert(QStringLiteral("choices"), patchChoices);
+      else if (type == QLatin1String("field") || type == QLatin1String("fields"))
+        param.insert(QStringLiteral("choices"), fieldChoices(QJsonObject::fromVariantMap(param)));
+      else if (type == QLatin1String("monitor")) {
+        QVariantList monitors;
+        for (const EffectiveAddon &other : region->addons) {
+          if (other.item != self && !catalog.addon(other.addon).value(QStringLiteral("monitor")).toObject().value(QStringLiteral("results")).toArray().isEmpty())
+            monitors.append(QVariantMap{{QStringLiteral("value"), other.item},
+                                        {QStringLiteral("label"), QStringLiteral("%1 (%2)").arg(other.item, catalog.addon(other.addon).value(QStringLiteral("label")).toString())}});
+        }
+        param.insert(QStringLiteral("choices"), monitors);
+      }
+      paramValue = param;
+    }
+    return params;
+  };
+
   // Addons: monitors, Pa output, passive scalars, MRF; each instance with its settings
   QVariantMap addons;
   for (const QString &id : catalog.addonIds()) {
@@ -254,12 +289,31 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
       instances.append(QVariantMap{
           {QStringLiteral("item"), instance.item},
           {QStringLiteral("path"), ScopePath::item(region->name, QStringLiteral("addons.") + id, instance.item)},
-          {QStringLiteral("params"), parameters(addon.value(QStringLiteral("params")).toArray(), values,
-                                                ScopePath::item(region->name, QStringLiteral("addons.") + id, instance.item))}});
+          {QStringLiteral("params"), withChoices(parameters(addon.value(QStringLiteral("params")).toArray(), values,
+                                                            ScopePath::item(region->name, QStringLiteral("addons.") + id, instance.item)),
+                                                 instance.item)}});
     }
+    // An instance the solver cannot use is dormant, so not among the instances: listed
+    // apart, as a monitor's card still shows why it is not written
+    QStringList dormant;
+    for (const RegionScope &scope : setup.tree.regions) {
+      if (scope.name != region->name)
+        continue;
+      for (const QString &item : scope.items(QStringLiteral("addons.") + id)) {
+        const bool used = std::any_of(region->addons.cbegin(), region->addons.cend(),
+                                      [&](const EffectiveAddon &instance) { return instance.addon == id && instance.item == item; });
+        if (!used)
+          dormant << item;
+      }
+    }
+    const QString reason = addonReason(id, *region);
     addons.insert(id, QVariantMap{{QStringLiteral("label"), addon.value(QStringLiteral("label")).toString()},
                                   {QStringLiteral("multiplicity"), addon.value(QStringLiteral("multiplicity")).toString()},
-                                  {QStringLiteral("available"), addonApplies(id, *region)},
+                                  {QStringLiteral("available"), reason.isEmpty()},
+                                  {QStringLiteral("reason"), reason},
+                                  {QStringLiteral("category"), addon.value(QStringLiteral("category")).toString()},
+                                  {QStringLiteral("monitor"), addon.value(QStringLiteral("monitor")).toObject().toVariantMap()},
+                                  {QStringLiteral("dormant"), dormant},
                                   {QStringLiteral("collection"), regionPath + QStringLiteral("/addons.") + id},
                                   {QStringLiteral("instances"), instances}});
   }

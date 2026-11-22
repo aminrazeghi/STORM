@@ -54,20 +54,16 @@ ColumnLayout {
                 id: row
                 required property var modelData
                 width: parent.width
-                indent: 10
+                indent: 30
                 badge: modelData.badge
                 editable: false
                 name: modelData.label
                 active: root.isChosen(modelData.tool)
                 onTapped: root.choose(modelData.tool)
 
-                AppCheckBox {
-                    implicitWidth: 18
-                    checked: row.modelData.shown
-                    ToolTip.text: checked ? qsTr("Hide") : qsTr("Show")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 400
-                    onToggled: row.modelData.toggle(checked)
+                EyeToggle {
+                    shown: row.modelData.shown
+                    onSwitched: function(shown) { row.modelData.toggle(shown) }
                 }
             }
         }

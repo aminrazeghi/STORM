@@ -105,6 +105,11 @@ public:
   // Whether a version-dependent feature exists here: "fvSolution:pcorr", or a ◐ tag
   // of solvers.json as "<solverId>:<facet>:<tag>"
   virtual bool supports(const QString &feature) const = 0;
+  // Why this OpenFOAM lacks a feature supports() denies, for people: "OpenFOAM 12's
+  // surfaceFieldValue has no uniformity operation."
+  virtual QString missingFeatureReason(const QString &feature) const;
+  // "OpenFOAM v2606", "OpenFOAM 12"
+  QString releaseName() const;
 
 protected:
   QVersionNumber m_version;

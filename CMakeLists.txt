@@ -123,6 +123,9 @@ qt_add_qml_module(appRyujin
         icons/tool-import.svg
         icons/tool-clean.svg
         icons/tool-inspect.svg
+        icons/tool-graphs.svg
+        icons/view-eye.svg
+        icons/view-eye-off.svg
         icons/tool-list.svg
         icons/tool-patch.svg
         icons/tool-domain.svg

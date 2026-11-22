@@ -118,6 +118,36 @@ FoamEnvironment::Variant FoamEnvironment::variant() const {
 	return Variant::Unknown;
 }
 
+bool FoamEnvironment::peekRelease(const QString &path, Variant &variant, QVersionNumber &version) {
+	QString text;
+	const QFileInfo info(path);
+	const QString bashrc = info.isDir() ? QDir(path).filePath(QStringLiteral("etc/bashrc")) : path;
+	QFile file(bashrc);
+	if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+		static const QRegularExpression kExport(QStringLiteral("^\\s*export\\s+WM_PROJECT_VERSION=([^\\s;#]+)"),
+		                                        QRegularExpression::MultilineOption);
+		const QRegularExpressionMatch match = kExport.match(QString::fromUtf8(file.readAll()));
+		if (match.hasMatch())
+			text = match.captured(1).remove(QLatin1Char('"')).remove(QLatin1Char('\''));
+	}
+	if (text.isEmpty()) {
+		static const QRegularExpression kDirectory(QStringLiteral("OpenFOAM-(v?\\d+)"));
+		const QRegularExpressionMatch match = kDirectory.match(info.absoluteFilePath());
+		if (match.hasMatch())
+			text = match.captured(1);
+	}
+	static const QRegularExpression esi(QStringLiteral("^v\\d+$"));
+	static const QRegularExpression foundation(QStringLiteral("^\\d+$"));
+	if (esi.match(text).hasMatch())
+		variant = Variant::Esi;
+	else if (foundation.match(text).hasMatch())
+		variant = Variant::Foundation;
+	else
+		return false;
+	version = QVersionNumber::fromString(text.startsWith(QLatin1Char('v')) ? text.mid(1) : text);
+	return true;
+}
+
 QVersionNumber FoamEnvironment::version() const {
 	QString version = m_environment.value(QStringLiteral("WM_PROJECT_VERSION"));
 	if (version.startsWith(QLatin1Char('v')))

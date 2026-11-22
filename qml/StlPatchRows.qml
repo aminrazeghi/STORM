@@ -31,7 +31,7 @@ Column {
             width: root.width
             name: modelData
             badge: "PART"
-            indent: 22
+            indent: 50
             editable: !MeshWorkflow.busy
             active: root.chosen.kind === "part" && root.chosen.stl === root.stlId && root.chosen.name === modelData
             onRenamed: function(newName) { MeshWorkflow.renameStlPart(root.stlId, modelData, newName) }
@@ -54,7 +54,7 @@ Column {
             badge: "PATCH"
             italic: modelData.rest
             swatch: Style.patchColor(modelData.type)
-            indent: 22
+            indent: 50
             active: root.chosen.kind === "patch" && root.chosen.stl === modelData.stl && root.chosen.name === modelData.name
             onRenamed: function(newName) { MeshWorkflow.renameStlPatch(row.modelData.stl, row.modelData.name, newName) }
 

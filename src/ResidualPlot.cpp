@@ -1,6 +1,7 @@
 #include "ResidualPlot.h"
 
 #include "cfdengine/FieldSymbols.h"
+#include "cfdengine/PlotPalette.h"
 
 #include "cfdengine/SimulationRunner.h"
 
@@ -29,13 +30,7 @@ void ResidualPlot::setSource(QObject *source) {
   update();
 }
 
-QColor ResidualPlot::seriesColor(int index) {
-  // Distinct on the dark panel
-  static const QColor colors[] = {QColor(0x4e, 0x9c, 0xf5), QColor(0xf5, 0x8a, 0x4e), QColor(0x5c, 0xd1, 0x7a),
-                                  QColor(0xe0, 0x5a, 0x7a), QColor(0xc0, 0x8c, 0xf0), QColor(0xe8, 0xd0, 0x4a),
-                                  QColor(0x4e, 0xd6, 0xd0), QColor(0xb0, 0xb0, 0xb0)};
-  return colors[index % (sizeof(colors) / sizeof(colors[0]))];
-}
+QColor ResidualPlot::seriesColor(int index) { return QColor(plotColor(index)); }
 
 void ResidualPlot::paint(QPainter *painter) {
   const QRectF area(46, 8, width() - 54, height() - 30);

@@ -24,16 +24,28 @@ ColumnLayout {
     property bool physicsOpen: true
     property bool patchesOpen: true
     property bool monitorsOpen: true
+    property bool graphsShown: true
+    signal graphsToggled()
 
     readonly property var turbulence: (view.options || []).find(function(option) { return option.module === "turbulence" })
+    // Every monitor, with a badge for what it watches; one this solver or OpenFOAM cannot
+    // record is listed too, as its section says why
+    readonly property var badges: ({ points: "POINT", patches: "PATCH", forces: "FORCE", fields: "FIELD",
+                                     solution: "SOLVE", walls: "WALL", heat: "HEAT", averages: "AVG" })
     readonly property var monitors: {
         const list = []
         const addons = view.addons || {}
-        for (const id of ["probes", "slice", "forces"]) {
-            for (const instance of ((addons[id] || {}).instances || []))
-                list.push({ name: instance.item, badge: id === "slice" ? "SLICE" : id.toUpperCase(), tool: "monitors" })
+        for (const id in addons) {
+            const addon = addons[id]
+            if (addon.category !== "monitor")
+                continue
+            const badge = badges[(addon.monitor || {}).group] || "MON"
+            for (const instance of (addon.instances || []))
+                list.push({ name: instance.item, badge: badge, tool: "monitors" })
+            for (const name of (addon.dormant || []))
+                list.push({ name: name, badge: badge, tool: "monitors", dormant: true })
         }
-        return list
+        return list.sort(function(a, b) { return a.name.localeCompare(b.name) })
     }
     function section(tab, tool) { return { kind: "section", tab: tab, tool: tool } }
     function isChosen(tab, tool) { return chosen.kind === "section" && chosen.tab === tab && chosen.tool === tool }
@@ -56,8 +68,8 @@ ColumnLayout {
         visible: root.physicsOpen
         PatchTableRow {
             width: parent.width
-            indent: 10
-            badge: "MODEL"
+            indent: 30
+            badge: "TURBULENCE"
             editable: false
             visible: root.turbulence !== undefined
             name: root.turbulence ? String(root.turbulence.value) : ""
@@ -66,7 +78,7 @@ ColumnLayout {
         }
         PatchTableRow {
             width: parent.width
-            indent: 10
+            indent: 30
             badge: "MAT"
             editable: false
             visible: ((root.view.material || {}).name || "") !== ""
@@ -94,7 +106,7 @@ ColumnLayout {
             PatchTableRow {
                 required property var modelData
                 width: parent.width
-                indent: 10
+                indent: 30
                 badge: (modelData.role || "?").toUpperCase().slice(0, 5)
                 editable: false
                 swatch: Style.patchColor(modelData.role === "opening" ? "outlet" : modelData.role)
@@ -132,6 +144,13 @@ ColumnLayout {
         selected: root.isChosen("run", "monitors")
         onToggled: root.monitorsOpen = !root.monitorsOpen
         onTapped: root.itemChosen(root.section("run", "monitors"))
+
+        // The graphs panel, shown on the Run tab
+        EyeToggle {
+            shown: root.graphsShown
+            what: qsTr("the monitor graphs")
+            onSwitched: root.graphsToggled()
+        }
     }
     Column {
         Layout.fillWidth: true
@@ -141,11 +160,13 @@ ColumnLayout {
             PatchTableRow {
                 required property var modelData
                 width: parent.width
-                indent: 10
+                indent: 30
                 badge: modelData.badge
                 editable: false
                 name: modelData.name
-                onTapped: root.itemChosen(root.section("run", modelData.tool))
+                active: root.chosen.monitor === modelData.name && root.isChosen("run", "monitors")
+                opacity: modelData.dormant ? 0.6 : 1
+                onTapped: root.itemChosen({ kind: "section", tab: "run", tool: "monitors", monitor: modelData.name })
             }
         }
     }

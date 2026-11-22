@@ -1,0 +1,146 @@
+#include "MonitorPlot.h"
+
+#include "cfdengine/MonitorView.h"
+
+#include <QPainter>
+#include <QPainterPath>
+
+#include <cmath>
+#include <limits>
+
+MonitorPlot::MonitorPlot(QQuickItem *parent) : QQuickPaintedItem(parent) {
+  setAntialiasing(true);
+  connect(this, &MonitorPlot::styleChanged, this, [this] { update(); });
+}
+
+QObject *MonitorPlot::source() const { return m_source; }
+
+void MonitorPlot::setSource(QObject *source) {
+  auto *view = qobject_cast<MonitorView *>(source);
+  if (view == m_source)
+    return;
+  if (m_source)
+    disconnect(m_source, nullptr, this, nullptr);
+  m_source = view;
+  if (m_source)
+    connect(m_source, &MonitorView::changed, this, [this] { update(); });
+  emit sourceChanged();
+  update();
+}
+
+QVector<double> MonitorPlot::ticks(double low, double high, int count) {
+  QVector<double> list;
+  if (!(high > low) || count < 1)
+    return list;
+  // 1, 2, or 5 times a power of ten
+  const double rough = (high - low) / count;
+  const double power = std::pow(10, std::floor(std::log10(rough)));
+  double step = power;
+  for (const double factor : {1.0, 2.0, 5.0, 10.0}) {
+    step = factor * power;
+    if (step >= rough)
+      break;
+  }
+  for (double value = std::ceil(low / step) * step; value <= high + step * 1e-9; value += step)
+    list << (std::abs(value) < step * 1e-9 ? 0.0 : value);
+  return list;
+}
+
+void MonitorPlot::paint(QPainter *painter) {
+  QFont font = painter->font();
+  font.setPixelSize(10);
+  painter->setFont(font);
+  const QFontMetrics metrics(font);
+
+  const MonitorFiles::Series *series = m_source ? m_source->series(m_monitor) : nullptr;
+  double tMin = std::numeric_limits<double>::infinity();
+  double tMax = -tMin;
+  double vMin = tMin;
+  double vMax = -tMin;
+  if (series) {
+    for (const MonitorFiles::Curve &curve : series->curves) {
+      if (!m_shown.contains(curve.name))
+        continue;
+      for (const QPointF &point : curve.points) {
+        if (!std::isfinite(point.y()))
+          continue;
+        tMin = std::min(tMin, point.x());
+        tMax = std::max(tMax, point.x());
+        vMin = std::min(vMin, point.y());
+        vMax = std::max(vMax, point.y());
+      }
+    }
+  }
+  const bool any = std::isfinite(tMin);
+  if (!any) {
+    tMin = 0;
+    tMax = 1;
+    vMin = 0;
+    vMax = 1;
+  }
+  if (tMax <= tMin)
+    tMax = tMin + 1;
+  // A constant value sits mid-height
+  if (vMax - vMin <= std::abs(vMax) * 1e-12 + 1e-300) {
+    const double pad = std::abs(vMax) > 0 ? std::abs(vMax) * 0.1 : 1;
+    vMin -= pad;
+    vMax += pad;
+  } else {
+    const double pad = (vMax - vMin) * 0.05;
+    vMin -= pad;
+    vMax += pad;
+  }
+
+  const QVector<double> valueTicks = ticks(vMin, vMax, std::max(3, int(height() / 30)));
+  int labelWidth = 0;
+  for (const double tick : valueTicks)
+    labelWidth = std::max(labelWidth, metrics.horizontalAdvance(QString::number(tick, 'g', 4)));
+  const QRectF area(labelWidth + 8, 6, width() - labelWidth - 14, height() - 22);
+  if (area.width() < 20 || area.height() < 20)
+    return;
+  const auto x = [&](double t) { return area.left() + (t - tMin) / (tMax - tMin) * area.width(); };
+  const auto y = [&](double v) { return area.bottom() - (v - vMin) / (vMax - vMin) * area.height(); };
+
+  for (const double tick : valueTicks) {
+    const double at = y(tick);
+    painter->setPen(QPen(m_gridColor, 1));
+    painter->drawLine(QPointF(area.left(), at), QPointF(area.right(), at));
+    painter->setPen(m_textColor);
+    painter->drawText(QRectF(0, at - 7, area.left() - 4, 14), Qt::AlignRight | Qt::AlignVCenter, QString::number(tick, 'g', 4));
+  }
+  painter->setPen(QPen(m_gridColor, 1));
+  painter->drawRect(area);
+  painter->setPen(m_textColor);
+  painter->drawText(QRectF(area.left(), area.bottom() + 3, area.width(), 14), Qt::AlignLeft, QString::number(tMin, 'g', 5));
+  painter->drawText(QRectF(area.left(), area.bottom() + 3, area.width(), 14), Qt::AlignRight, QString::number(tMax, 'g', 5));
+  if (!any) {
+    painter->drawText(area, Qt::AlignCenter | Qt::TextWordWrap,
+                      series && !series->isEmpty() ? tr("Every curve is hidden") : tr("Values appear here as the solver runs"));
+    return;
+  }
+
+  painter->setClipRect(area.adjusted(-1, -1, 1, 1));
+  for (int i = 0; series && i < series->curves.size(); ++i) {
+    const MonitorFiles::Curve &curve = series->curves.at(i);
+    if (!m_shown.contains(curve.name))
+      continue;
+    const QColor colour(m_source->curveColor(i));
+    QPainterPath path;
+    bool started = false;
+    for (const QPointF &point : curve.points) {
+      if (!std::isfinite(point.y()))
+        continue;
+      const QPointF at(x(point.x()), y(point.y()));
+      started ? path.lineTo(at) : path.moveTo(at);
+      started = true;
+    }
+    painter->setPen(QPen(colour, 1.5));
+    painter->drawPath(path);
+    // A single value, as after one step, is a dot
+    if (curve.points.size() == 1) {
+      painter->setBrush(colour);
+      painter->drawEllipse(QPointF(x(curve.points.first().x()), y(curve.points.first().y())), 2.5, 2.5);
+      painter->setBrush(Qt::NoBrush);
+    }
+  }
+}

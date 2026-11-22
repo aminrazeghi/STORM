@@ -147,17 +147,61 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
   return {};
 }
 
+DictTemplate::Vars SolverBase::addonVars(const EffectiveRegion &region, const EffectiveAddon &addon) const {
+  // A parameter may default to the region's material, such as its density
+  DictTemplate::Vars vars{{QStringLiteral("item"), addon.item},
+                          {QStringLiteral("materialRho"), DictTemplate::foamValue(region.material.value(QStringLiteral("rho")).toDouble(1))}};
+  for (auto it = addon.params.begin(); it != addon.params.end(); ++it)
+    vars.insert(it.key(), DictTemplate::fill(DictTemplate::foamValue(it.value()), vars));
+  for (const QJsonValue &paramValue : m_catalog.addon(addon.addon).value(QStringLiteral("params")).toArray()) {
+    const QJsonObject param = paramValue.toObject();
+    const QString key = param.value(QStringLiteral("key")).toString();
+    const QString type = param.value(QStringLiteral("type")).toString();
+    // A field's kind, ${fieldKind}: Foundation's minimum of a vector is its minMag
+    if (type == QLatin1String("field")) {
+      const EffectiveField *field = region.field(addon.params.value(key).toString());
+      vars.insert(key + QStringLiteral("Kind"), field ? field->kind() : QString());
+    }
+    // The values another monitor stores, ${monitorResults}, which valueAverage averages
+    if (type == QLatin1String("monitor")) {
+      QStringList results;
+      for (const EffectiveAddon &source : region.addons) {
+        if (source.item != addon.params.value(key).toString() || &source == &addon)
+          continue;
+        // Only a monitor with results, so two averages cannot name each other forever
+        const QJsonArray names = m_catalog.addon(source.addon).value(QStringLiteral("monitor")).toObject().value(QStringLiteral("results")).toArray();
+        if (names.isEmpty())
+          continue;
+        const DictTemplate::Vars sourceVars = addonVars(region, source);
+        for (const QJsonValue &result : names)
+          results << DictTemplate::fill(result.toString(), sourceVars);
+      }
+      vars.insert(key + QStringLiteral("Results"), QStringLiteral("(%1)").arg(results.join(QLatin1Char(' '))));
+    }
+  }
+  return vars;
+}
+
 QList<Issue> SolverBase::writeAddons(const EffectiveRegion &region, const ICaseLayout &layout, DictBuilder &builder) const {
   QList<Issue> issues;
-  for (const EffectiveAddon &addon : region.addons) {
-    // A parameter may default to the region's material, such as its density
-    DictTemplate::Vars vars{{QStringLiteral("item"), addon.item},
-                            {QStringLiteral("materialRho"),
-                             DictTemplate::foamValue(region.material.value(QStringLiteral("rho")).toDouble(1))}};
-    for (auto it = addon.params.begin(); it != addon.params.end(); ++it)
-      vars.insert(it.key(), DictTemplate::fill(DictTemplate::foamValue(it.value()), vars));
+  // Those that read others' results, such as valueAverage, after them: function objects
+  // run in the order controlDict lists them
+  QVector<const EffectiveAddon *> ordered;
+  for (const bool last : {false, true}) {
+    for (const EffectiveAddon &addon : region.addons) {
+      if ((m_catalog.addon(addon.addon).value(QStringLiteral("order")).toString() == QLatin1String("last")) == last)
+        ordered << &addon;
+    }
+  }
+  for (const EffectiveAddon *addonPointer : ordered) {
+    const EffectiveAddon &addon = *addonPointer;
+    const DictTemplate::Vars vars = addonVars(region, addon);
     for (const QJsonValue &contributionValue : m_catalog.addon(addon.addon).value(QStringLiteral("contributes")).toArray()) {
       const QJsonObject contribution = contributionValue.toObject();
+      // A contribution for some forks only, where the function objects differ
+      const QJsonArray forks = contribution.value(QStringLiteral("forks")).toArray();
+      if (!forks.isEmpty() && !forks.contains(QJsonValue(m_adapter.forkKey())))
+        continue;
       const QString target = contribution.value(QStringLiteral("target")).toString();
       const QString logical = m_adapter.targetFile(target);
       if (logical.isEmpty()) {

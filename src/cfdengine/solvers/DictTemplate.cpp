@@ -59,6 +59,18 @@ void render(const QJsonObject &entries, const Vars &vars, DictNode &node, const 
       node.remove(key);
       for (const QJsonValue &item : raw.toArray()) {
         const QJsonObject object = item.toObject();
+        // _each repeats the dictionary for each word of a list, "(U p)", as ${each}:
+        // fieldAverage's fields ( U { mean on; } p { mean on; } )
+        if (object.contains(QStringLiteral("_each"))) {
+          QString words = fill(object.value(QStringLiteral("_each")).toString(), vars);
+          words.remove(QLatin1Char('(')).remove(QLatin1Char(')'));
+          for (const QString &word : words.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+            Vars eachVars = vars;
+            eachVars.insert(QStringLiteral("each"), word);
+            render(object, eachVars, node.listItem(key, fill(object.value(QStringLiteral("_keyword")).toString(), eachVars)), adapter);
+          }
+          continue;
+        }
         render(object, vars, node.listItem(key, fill(object.value(QStringLiteral("_keyword")).toString(), vars)), adapter);
       }
       continue;

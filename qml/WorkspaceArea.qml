@@ -8,6 +8,9 @@ Rectangle {
     property alias vtkViewport: vtkView
     property bool locationKeysEnabled: false
     property string infoText: ""
+    // How much of the view's right side a panel covers at its top, which the gizmo moves
+    // clear of
+    property real rightInset: 0
     signal undoRequested()
     color: Style.viewBackground
 
@@ -88,7 +91,7 @@ Rectangle {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 14
-        anchors.rightMargin: 14
+        anchors.rightMargin: 14 + root.rightInset
         viewDirection: vtkView.viewDirection
         viewUp: vtkView.viewUp
         onAxisClicked: function(axis) { vtkView.viewFrom(axis) }

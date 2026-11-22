@@ -20,6 +20,8 @@ FloatingPanel {
     property string currentTool: "surfaces"
     property var vtkViewport: null
     property var chosen: ({})
+    // Whether the Run tab's monitor graphs show
+    property bool graphsShown: true
     property var stlBounds: ({})
     property var meshInfo: null
     readonly property alias actorModel: actorModel
@@ -289,6 +291,9 @@ FloatingPanel {
                 Layout.fillHeight: true
                 visible: root.currentTab === "run"
                 tool: root.currentTool
+                graphsShown: root.graphsShown
+                focusMonitor: root.chosen.kind === "section" && root.chosen.tool === "monitors" ? (root.chosen.monitor || "") : ""
+                onGraphsToggled: root.actionRequested("monitor-graphs")
             }
             ResultsPanel {
                 Layout.fillWidth: true

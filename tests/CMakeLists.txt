@@ -49,6 +49,7 @@ qt_add_executable(ryujinTests
     ResidualHistoryTest.cpp
     SimulationRunnerTest.cpp
     ResultsViewTest.cpp
+    MonitorsTest.cpp
     ProjectExportTest.cpp
     TerminalLauncherTest.cpp
     SolverCases.h
@@ -69,7 +70,8 @@ qt_add_resources(ryujinTests "solvers"
 # The schema is checked against the registry in the tests, from the source tree
 target_compile_definitions(ryujinTests PRIVATE
     RYUJIN_SOLVERS_DIR="${CMAKE_SOURCE_DIR}/src/cfdengine/solvers"
-    RYUJIN_TEST_LOGS_DIR="${CMAKE_SOURCE_DIR}/tests/logs")
+    RYUJIN_TEST_LOGS_DIR="${CMAKE_SOURCE_DIR}/tests/logs"
+    RYUJIN_TEST_MONITORS_DIR="${CMAKE_SOURCE_DIR}/tests/monitors")
 
 target_link_libraries(ryujinTests
     PRIVATE GTest::gtest_main

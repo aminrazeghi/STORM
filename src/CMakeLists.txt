@@ -34,6 +34,8 @@ set(RYUJIN_GUI_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectViewItemModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ReadSTL.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ReadSTL.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/MonitorPlot.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/MonitorPlot.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ResidualPlot.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ResidualPlot.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/VtkResults.h

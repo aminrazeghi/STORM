@@ -8,14 +8,18 @@ MouseArea {
     signal dragged(real delta)
 
     property real startPosition: 0
-    readonly property real position: vertical ? mapToItem(null, mouseX, mouseY).y : mapToItem(null, mouseX, mouseY).x
+    // In the window, read at each event: the handle may move with the edge it drags
+    function windowPosition(mouse) {
+        const point = mapToItem(null, mouse.x, mouse.y)
+        return vertical ? point.y : point.x
+    }
 
     cursorShape: vertical ? Qt.SizeVerCursor : Qt.SizeHorCursor
     preventStealing: true
-    onPressed: startPosition = position
-    onPositionChanged: {
+    onPressed: function(mouse) { startPosition = windowPosition(mouse) }
+    onPositionChanged: function(mouse) {
         if (pressed) {
-            const now = position
+            const now = windowPosition(mouse)
             dragged(now - startPosition)
             startPosition = now
         }

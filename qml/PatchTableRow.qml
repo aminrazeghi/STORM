@@ -12,6 +12,9 @@ Rectangle {
     property bool italic: false
     property bool active: false
     property int indent: 8
+    // In the project tree: a group's items start under its label (30), an item's own
+    // under its name (50), with a line down from their parent
+    readonly property bool nested: indent >= 20
     property bool editable: true
     // Its patch type's colour, or none
     property color swatch: "transparent"
@@ -19,7 +22,7 @@ Rectangle {
     signal renamed(string newName)
     signal tapped()
 
-    implicitHeight: 30
+    implicitHeight: 28
     color: hover.hovered ? Style.hoverColor : active ? Style.accentBackground : "transparent"
 
     HoverHandler { id: hover }
@@ -62,14 +65,26 @@ Rectangle {
         }
         RowLayout {
             id: endRow
+            // A layout would otherwise share the row's room with the name
+            Layout.fillWidth: false
             spacing: 2
         }
+    }
+    // A line down from the group, and a separator under the row from where it starts
+    Rectangle {
+        visible: root.nested
+        x: root.indent - 12
+        width: 1
+        height: parent.height
+        color: Style.handleColor
     }
     Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.leftMargin: root.nested ? root.indent : 0
         anchors.bottom: parent.bottom
         height: 1
         color: Style.handleColor
+        opacity: 0.6
     }
 }

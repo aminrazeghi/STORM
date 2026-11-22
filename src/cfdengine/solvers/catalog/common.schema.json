@@ -16,7 +16,7 @@
       "additionalProperties": false,
       "properties": {
         "key": { "type": "string" },
-        "type": { "enum": ["number", "integer", "string", "word", "bool", "enum", "vector", "fieldValue", "function1", "material", "selector", "words", "points", "patches"] },
+        "type": { "enum": ["number", "integer", "string", "word", "bool", "enum", "vector", "fieldValue", "function1", "material", "selector", "words", "points", "patches", "patch", "field", "fields", "monitor"] },
         "label": { "type": "string" },
         "description": { "type": "string" },
         "default": {},
@@ -26,6 +26,8 @@
         "min": { "type": "number" },
         "max": { "type": "number" },
         "visibleIf": { "$ref": "#/$defs/condition" },
+        "required": { "type": "boolean", "description": "An empty value is an error" },
+        "fieldKinds": { "type": "array", "items": { "enum": ["scalar", "vector"] }, "description": "For field and fields: the kinds of field offered" },
         "filterBySolverTag": { "type": "string", "description": "A facet of solvers.json: only values whose tag the solver supports there are offered" }
       }
     },

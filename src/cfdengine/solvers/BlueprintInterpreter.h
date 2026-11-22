@@ -34,6 +34,12 @@ public:
   static QStringList roles();
   static QStringList constraintRoles();
 
+  // Why an addon of addons.json cannot be used in a region (its modules, the solver's
+  // tags, the region's facets, and what the fork adapter supports), or empty if it can.
+  // Without an adapter, an addon that needs a feature is not available.
+  static QString addonUnavailableReason(const Catalog &catalog, const QJsonObject &addon, const SolverDefinition &solver,
+                                        const EffectiveRegion &region, const IForkAdapter *adapter);
+
 private:
   const Catalog &m_catalog;
   const IForkAdapter *m_adapter;

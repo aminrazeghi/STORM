@@ -17,6 +17,9 @@ FloatingPanel {
     // { kind: "stl" | "patch" | "part" | "mesh", ... } of what was chosen
     property var chosen: ({})
     signal itemChosen(var item)
+    // Whether the Run tab's monitor graphs show, which the Monitors row's eye switches
+    property bool graphsShown: true
+    signal graphsToggled()
     signal renameStlRequested(string id, string newId)
     signal renamePatchRequested(var patch)
     signal stlSectionRequested(string tool, string id)
@@ -118,19 +121,16 @@ FloatingPanel {
 
                             PatchTableRow {
                                 width: parent.width
-                                indent: 10
+                                indent: 30
                                 name: stlEntry.model.actorId
                                 active: root.chosen.kind === "stl" && root.chosen.id === stlEntry.model.actorId
                                 onTapped: root.itemChosen({ kind: "stl", id: stlEntry.model.actorId })
                                 onRenamed: function(newName) { root.renameStlRequested(stlEntry.model.actorId, newName) }
 
-                                AppCheckBox {
-                                    implicitWidth: 18
-                                    checked: stlEntry.model.visible
-                                    ToolTip.text: checked ? qsTr("Hide") : qsTr("Show")
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    onToggled: root.setStlVisible(stlEntry.model.actorId, checked)
+                                EyeToggle {
+                                    shown: stlEntry.model.visible
+                                    what: qsTr("this STL")
+                                    onSwitched: function(shown) { root.setStlVisible(stlEntry.model.actorId, shown) }
                                 }
                                 ToolButton {
                                     id: moreButton
@@ -194,7 +194,7 @@ FloatingPanel {
                             id: meshRow
                             required property var modelData
                             width: parent.width
-                            indent: 10
+                            indent: 30
                             badge: "FOAM"
                             swatch: Style.patchColor(root.patchTypes[modelData.name])
                             // In the case's mesh only: generating again brings back the names it is made with
@@ -208,16 +208,15 @@ FloatingPanel {
                                 color: Style.mutedText
                                 font.pixelSize: 9
                             }
-                            AppCheckBox {
-                                implicitWidth: 18
-                                checked: !root.hiddenPatches[meshRow.modelData.name]
-                                ToolTip.text: qsTr("Show this patch")
-                                ToolTip.visible: hovered
-                                ToolTip.delay: 400
-                                onToggled: {
-                                    root.hiddenPatches[meshRow.modelData.name] = !checked
+                            EyeToggle {
+                                shown: !root.hiddenPatches[meshRow.modelData.name]
+                                what: qsTr("this patch")
+                                onSwitched: function(shown) {
+                                    const copy = Object.assign({}, root.hiddenPatches)
+                                    copy[meshRow.modelData.name] = !shown
+                                    root.hiddenPatches = copy
                                     if (root.viewport)
-                                        root.viewport.setMeshPatchVisible(meshRow.modelData.name, checked)
+                                        root.viewport.setMeshPatchVisible(meshRow.modelData.name, shown)
                                 }
                             }
                         }
@@ -227,6 +226,8 @@ FloatingPanel {
                 PhysicsTreeRows {
                     Layout.fillWidth: true
                     chosen: root.chosen
+                    graphsShown: root.graphsShown
+                    onGraphsToggled: root.graphsToggled()
                     onItemChosen: function(item) { root.itemChosen(item) }
                 }
                 PostTreeRows {

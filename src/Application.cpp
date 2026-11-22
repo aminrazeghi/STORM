@@ -20,6 +20,7 @@
 #include "SystemMemory.h"
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/MeshWorkflow.h"
+#include "cfdengine/MonitorView.h"
 #include "cfdengine/PhysicsSetup.h"
 #include "cfdengine/SimulationRunner.h"
 #include "cfdengine/ResultsView.h"
@@ -208,7 +209,21 @@ void Application::registerQmlTypes() {
         QObject::connect(workflow, &MeshWorkflow::meshReady, physics, sync);
         QObject::connect(&ProjectManager::instance(), &ProjectManager::projectOpened, physics, sync);
         sync();
+        // Which monitors exist depends on the OpenFOAM in use
+        auto *config = engine->singletonInstance<ConfigManager *>("AppConfig", "ConfigManager");
+        physics->setInstallation(config->activeOpenFoamPath());
+        QObject::connect(config, &ConfigManager::activeOpenFoamPathChanged, physics,
+                         [physics, config] { physics->setInstallation(config->activeOpenFoamPath()); });
         return physics;
+      });
+
+  // The run-time monitors and what they recorded, for the Run tab's graphs
+  qmlRegisterSingletonType<MonitorView>(
+      "Monitors", 1, 0, "Monitors",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        auto *physics = engine->singletonInstance<PhysicsSetup *>("PhysicsSetup", "PhysicsSetup");
+        auto *simulation = engine->singletonInstance<SimulationRunner *>("Simulation", "Simulation");
+        return new MonitorView(&ProjectManager::instance(), physics, simulation, engine);
       });
 
   qmlRegisterSingletonType<ConfigManager>(

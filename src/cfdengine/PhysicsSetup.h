@@ -41,6 +41,9 @@ class PhysicsSetup : public QObject {
   Q_PROPERTY(QVariantMap solverInfo READ solverInfo NOTIFY solverChanged)
   // The first region's module settings as the solver uses them, "<module>.<setting>"
   Q_PROPERTY(QVariantMap regionValues READ regionValues NOTIFY regionChanged)
+  // The OpenFOAM the case is set up for, "OpenFOAM v2606": what it offers decides which
+  // monitors can be added
+  Q_PROPERTY(QString openFoamRelease READ openFoamRelease NOTIFY regionChanged)
 
 public:
   explicit PhysicsSetup(ProjectManager *project, QObject *parent = nullptr);
@@ -52,6 +55,14 @@ public:
   bool hasSolver() const;
   QVariantMap solverInfo() const;
   QVariantMap regionValues() const;
+  QString openFoamRelease() const { return m_adapter->releaseName(); }
+  // The installation the case runs with, from its etc/bashrc (read, not sourced); one
+  // that does not say keeps the newest ESI release's names and features
+  void setInstallation(const QString &path);
+  const IForkAdapter &adapter() const { return *m_adapter; }
+  const Catalog &catalog() const { return m_registry.catalog(); }
+  // What the chosen solver makes of the project now
+  EffectiveCase effective() const;
 
   Q_INVOKABLE QStringList availableTagValues(const QString &facet, const QVariantMap &selectedTags) const;
   Q_INVOKABLE QVariantMap resolveSolver(const QVariantMap &selectedTags) const;
@@ -126,14 +137,15 @@ signals:
 
 private:
   std::unique_ptr<ISolver> createSolver() const;
-  EffectiveCase effective() const;
   QStringList allowedModels(const SolverDefinition &definition, const QString &module) const;
-  bool addonApplies(const QString &addonId, const EffectiveRegion &region) const;
+  // Why an addon cannot be added to a region, or empty
+  QString addonReason(const QString &addonId, const EffectiveRegion &region) const;
   void store(const CaseSetup &setup, bool solverInfoChanged);
 
   ProjectManager *m_project;
   SolverRegistry m_registry;
-  // Ryujin runs ESI releases; the newest's names and features
+  // The installation's names and features (setInstallation); the newest ESI release's
+  // until it is known
   std::unique_ptr<IForkAdapter> m_adapter;
 };
 

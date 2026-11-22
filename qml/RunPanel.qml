@@ -11,6 +11,10 @@ ColumnLayout {
 
     // "controls", "monitors", or "run"
     property string tool: "controls"
+    property bool graphsShown: true
+    // A monitor chosen in the project tree
+    property string focusMonitor: ""
+    signal graphsToggled()
 
     property var view: ({})
     property var controls: []
@@ -31,15 +35,6 @@ ColumnLayout {
         function onRegionChanged() { root.refresh() }
         function onSolverChanged() { root.refresh() }
     }
-    // Each kind of monitor, all in the one section
-    readonly property var monitors: [
-        { addon: "probes", title: qsTr("Probes"), placeholder: qsTr("e.g. outletProbes"),
-          about: qsTr("Record fields at points every time step, in postProcessing/<name>/.") },
-        { addon: "slice", title: qsTr("Slices"), placeholder: qsTr("e.g. midPlane"),
-          about: qsTr("Write the fields on a plane at each write time, as VTK surfaces in postProcessing/<name>/.") },
-        { addon: "forces", title: qsTr("Forces"), placeholder: qsTr("e.g. bodyForces"),
-          about: qsTr("Sum pressure and viscous forces over patches every time step, in postProcessing/<name>/.") }
-    ]
 
     spacing: 0
 
@@ -93,31 +88,13 @@ ColumnLayout {
                     }
                 }
 
-                Repeater {
-                    model: root.tool === "monitors" ? root.monitors : []
-                    ColumnLayout {
-                        id: monitor
-                        required property var modelData
-                        required property int index
-                        Layout.fillWidth: true
-                        Layout.topMargin: index > 0 ? 8 : 0
-                        spacing: 6
-                        SectionTitle { title: monitor.modelData.title }
-                        Label {
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            font.pixelSize: 11
-                            color: Style.textColor
-                            text: monitor.modelData.about
-                        }
-                        AddonInstances {
-                            Layout.fillWidth: true
-                            addonId: monitor.modelData.addon
-                            addon: (root.view.addons || {})[monitor.modelData.addon] || ({})
-                            patchNames: (root.view.patches || []).map(function(patch) { return patch.name })
-                            placeholder: monitor.modelData.placeholder
-                        }
-                    }
+                MonitorList {
+                    Layout.fillWidth: true
+                    visible: root.tool === "monitors"
+                    view: root.view
+                    graphsShown: root.graphsShown
+                    focusName: root.focusMonitor
+                    onGraphsToggled: root.graphsToggled()
                 }
 
                 SimulationPanel {

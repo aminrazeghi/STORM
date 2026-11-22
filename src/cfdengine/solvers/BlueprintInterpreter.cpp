@@ -7,6 +7,7 @@
 #include "catalog/Catalog.h"
 #include "scope/ScopePath.h"
 
+#include <QHash>
 #include <QJsonArray>
 #include <QRegularExpression>
 
@@ -72,6 +73,25 @@ QJsonValue resolveDefault(const QJsonValue &given, const QJsonValue &roleDefault
   return filled.replace(QStringLiteral("${regionType}"), regionType);
 }
 
+// A tag as people write it: rans → RANS
+QString tagText(const QString &tag) {
+  static const QHash<QString, QString> kTexts = {{QStringLiteral("rans"), QStringLiteral("RANS")},
+                                                 {QStringLiteral("les"), QStringLiteral("LES")}};
+  return kTexts.value(tag, tag);
+}
+
+QStringList tagTexts(const QJsonValue &wanted) {
+  QStringList texts;
+  for (const QString &tag : wanted.isArray() ? strings(wanted) : QStringList{wanted.toString()})
+    texts << tagText(tag);
+  return texts;
+}
+
+bool isEmptyValue(const QJsonValue &value) {
+  return value.isNull() || value.isUndefined() || (value.isString() && value.toString().trimmed().isEmpty()) ||
+         (value.isArray() && value.toArray().isEmpty());
+}
+
 QString countText(int count) { return count == Blueprint::kUnlimited ? QStringLiteral("any number") : QString::number(count); }
 
 // One interpretation: the solver, the setup, and the result being built
@@ -105,6 +125,8 @@ private:
   void patches(const RegionScope *scope, EffectiveRegion &region);
   EffectiveBc condition(const EffectiveRegion &region, const EffectivePatch &patch, const EffectiveField &field);
   void checks(const EffectiveRegion &region);
+  // Each addon's required settings, and the patches, fields, and monitors it names
+  void addonChecks(const EffectiveRegion &region);
 
   const SolverDefinition &m_solver;
   const CaseSetup &m_setup;
@@ -321,18 +343,16 @@ void Run::addons(const RegionScope &scope, EffectiveRegion &region) {
     if (items.isEmpty())
       continue;
     const QJsonObject addon = m_catalog.addon(id);
-    const QJsonObject appliesTo = addon.value(QStringLiteral("appliesTo")).toObject();
-    bool applies = !appliesTo.contains(QStringLiteral("modules"));
-    for (const QString &module : strings(appliesTo.value(QStringLiteral("modules"))))
-      applies = applies || region.hasModule(module);
-    if (appliesTo.contains(QStringLiteral("tags")))
-      applies = applies && conditionHolds(appliesTo.value(QStringLiteral("tags")).toObject(), [&](const QString &facet) {
-                  const QStringList tags = m_solver.tags.value(facet);
-                  return tags.isEmpty() ? QJsonValue(QJsonValue::Undefined) : QJsonValue(tags.first());
-                });
-    // An addon this solver cannot use stays in the project, dormant
-    if (!applies)
+    // An addon this solver cannot use stays in the project, dormant. A monitor says so,
+    // as the user added it to see its graph
+    const QString reason = BlueprintInterpreter::addonUnavailableReason(m_catalog, addon, m_solver, region, m_adapter);
+    if (!reason.isEmpty()) {
+      if (addon.value(QStringLiteral("category")).toString() == QLatin1String("monitor")) {
+        for (const QString &item : items)
+          warning(QStringLiteral("The monitor %1 is not written: %2").arg(item, reason), ScopePath::item(scope.name, kAddonPrefix + id, item));
+      }
       continue;
+    }
     if (addon.value(QStringLiteral("multiplicity")).toString() == QLatin1String("single") && items.size() > 1)
       error(QStringLiteral("A region takes one %1; %2 has %3.").arg(addon.value(QStringLiteral("label")).toString(), scope.name)
                 .arg(items.size()));
@@ -680,6 +700,7 @@ EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &
 }
 
 void Run::checks(const EffectiveRegion &region) {
+  addonChecks(region);
   for (const EffectivePatch &patch : region.patches) {
     if (patch.role != QLatin1String("inlet"))
       continue;
@@ -705,7 +726,122 @@ void Run::checks(const EffectiveRegion &region) {
   }
 }
 
+void Run::addonChecks(const EffectiveRegion &region) {
+  QStringList patchNames;
+  for (const EffectivePatch &patch : region.patches)
+    patchNames << patch.name;
+  const QStringList fieldNames = region.fieldNames();
+  // controlDict's functions by name: the residuals Ryujin always writes, and each addon's
+  QSet<QString> functionNames = {QStringLiteral("residuals")};
+  for (const EffectiveAddon &instance : region.addons) {
+    const QJsonObject addon = m_catalog.addon(instance.addon);
+    const QString label = addon.value(QStringLiteral("label")).toString();
+    const QString itemPath = ScopePath::item(region.name, kAddonPrefix + instance.addon, instance.item);
+    bool isFunction = false;
+    for (const QJsonValue &contribution : addon.value(QStringLiteral("contributes")).toArray())
+      isFunction = isFunction || contribution.toObject().value(QStringLiteral("target")).toString() == QLatin1String("controlDict");
+    if (isFunction && functionNames.contains(instance.item))
+      error(QStringLiteral("Two of controlDict's functions would be named %1; remove one of them and add it under another name.").arg(instance.item),
+            itemPath);
+    if (isFunction)
+      functionNames.insert(instance.item);
+    for (const QJsonValue &paramValue : addon.value(QStringLiteral("params")).toArray()) {
+      const QJsonObject param = paramValue.toObject();
+      const QString key = param.value(QStringLiteral("key")).toString();
+      const QString type = param.value(QStringLiteral("type")).toString();
+      const QString what = param.value(QStringLiteral("label")).toString(key).toLower();
+      const QJsonValue value = instance.params.value(key);
+      const QString path = itemPath + QLatin1Char('/') + key;
+      if (isEmptyValue(value)) {
+        if (param.value(QStringLiteral("required")).toBool())
+          error(QStringLiteral("%1 %2: choose its %3.").arg(label, instance.item, what), path);
+        continue;
+      }
+      const QStringList names = value.isArray() ? strings(value) : QStringList{value.toString()};
+      if (type == QLatin1String("patch") || type == QLatin1String("patches")) {
+        // Before a mesh, the region has no patches to check against
+        for (const QString &name : names) {
+          if (!patchNames.isEmpty() && !patchNames.contains(name))
+            error(QStringLiteral("%1 %2: the mesh has no patch %3.").arg(label, instance.item, name), path);
+        }
+      } else if (type == QLatin1String("field") || type == QLatin1String("fields")) {
+        const QStringList kinds = strings(param.value(QStringLiteral("fieldKinds")));
+        for (const QString &name : names) {
+          const EffectiveField *field = region.field(name);
+          if (!field)
+            error(QStringLiteral("%1 %2: this case has no field %3; it has %4.")
+                      .arg(label, instance.item, name, fieldNames.join(QStringLiteral(", "))),
+                  path);
+          else if (!kinds.isEmpty() && !kinds.contains(field->kind()))
+            error(QStringLiteral("%1 %2: %3 is a %4 field; choose a %5 one.")
+                      .arg(label, instance.item, name, field->kind(), kinds.join(QStringLiteral(" or "))),
+                  path);
+        }
+      } else if (type == QLatin1String("monitor")) {
+        const EffectiveAddon *source = nullptr;
+        for (const EffectiveAddon &other : region.addons) {
+          if (other.item == names.first() && &other != &instance)
+            source = &other;
+        }
+        if (!source)
+          error(QStringLiteral("%1 %2: there is no monitor %3.").arg(label, instance.item, names.first()), path);
+        else if (m_catalog.addon(source->addon).value(QStringLiteral("monitor")).toObject().value(QStringLiteral("results")).toArray().isEmpty())
+          error(QStringLiteral("%1 %2: %3 records nothing it can average; choose a patch or volume value, a flow rate, a "
+                               "uniformity index, or force coefficients.")
+                    .arg(label, instance.item, names.first()),
+                path);
+      }
+    }
+  }
+}
+
 } // namespace
+
+QString BlueprintInterpreter::addonUnavailableReason(const Catalog &catalog, const QJsonObject &addon, const SolverDefinition &solver,
+                                                     const EffectiveRegion &region, const IForkAdapter *adapter) {
+  const QJsonObject appliesTo = addon.value(QStringLiteral("appliesTo")).toObject();
+  const QStringList modules = strings(appliesTo.value(QStringLiteral("modules")));
+  bool hasModule = modules.isEmpty();
+  for (const QString &module : modules)
+    hasModule = hasModule || region.hasModule(module);
+  if (!hasModule) {
+    QStringList labels;
+    for (const QString &module : modules)
+      labels << catalog.module(module).value(QStringLiteral("label")).toString(module).toLower();
+    return QStringLiteral("only for a solver with %1, which %2 does not have.").arg(labels.join(QStringLiteral(" or ")), solver.id);
+  }
+  // A solver's tags, or what the region's settings choose where they choose: simpleFoam
+  // takes laminar and RANS, and its turbulence model picks one
+  const QJsonObject tags = appliesTo.value(QStringLiteral("tags")).toObject();
+  for (auto it = tags.begin(); it != tags.end(); ++it) {
+    const QStringList has = region.facets.contains(it.key()) ? QStringList{region.facets.value(it.key())} : solver.tags.value(it.key());
+    bool matches = false;
+    for (const QString &tag : has)
+      matches = matches || valueMatches(QJsonValue(tag), it.value());
+    if (!matches) {
+      QStringList hasTexts;
+      for (const QString &tag : has)
+        hasTexts << tagText(tag);
+      return QStringLiteral("only for %1 solvers; %2 is %3.")
+          .arg(tagTexts(it.value()).join(QStringLiteral(" or ")), solver.id, hasTexts.join(QStringLiteral(", ")));
+    }
+  }
+  const QJsonObject facets = appliesTo.value(QStringLiteral("facets")).toObject();
+  for (auto it = facets.begin(); it != facets.end(); ++it) {
+    const QString tag = region.facets.value(it.key());
+    if (!valueMatches(QJsonValue(tag), it.value()))
+      return QStringLiteral("only with %1 %2; this case's is %3.")
+          .arg(tagTexts(it.value()).join(QStringLiteral(" or ")), it.key(), tag.isEmpty() ? QStringLiteral("none") : tagText(tag));
+  }
+  const QString feature = addon.value(QStringLiteral("monitor")).toObject().value(QStringLiteral("feature")).toString();
+  if (!feature.isEmpty()) {
+    if (!adapter)
+      return QStringLiteral("which OpenFOAM will run it is not known.");
+    if (!adapter->supports(feature))
+      return adapter->missingFeatureReason(feature);
+  }
+  return {};
+}
 
 BlueprintInterpreter::BlueprintInterpreter(const Catalog &catalog, const IForkAdapter *adapter)
     : m_catalog(catalog), m_adapter(adapter) {}

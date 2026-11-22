@@ -63,12 +63,13 @@
       "_todo": "verify: both forks' explicitPorositySource keywords"
     },
     "probes": {
-      "label": "Probes",
+      "label": "Point probe",
+      "category": "monitor",
       "appliesTo": {},
       "multiplicity": "list",
       "params": [
-        { "key": "fields", "type": "words", "label": "Fields", "default": ["p", "U"], "level": "basic" },
-        { "key": "points", "type": "points", "label": "Points", "unit": "m", "default": [[0, 0, 0]], "level": "basic" },
+        { "key": "fields", "type": "fields", "label": "Fields", "default": ["p", "U"], "required": true, "level": "basic" },
+        { "key": "points", "type": "points", "label": "Points", "unit": "m", "default": [[0, 0, 0]], "required": true, "level": "basic" },
         { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
       ],
       "contributes": [
@@ -76,16 +77,18 @@
           "entries": { "type": "probes", "libs": "(\"libsampling.so\")", "writeControl": "timeStep", "writeInterval": "${writeInterval}",
                        "fields": "${fields}", "probeLocations": "${points}" } }
       ],
+      "monitor": { "group": "points", "about": "Records the chosen fields at each point every time step.", "output": "series", "unit": "${fields}" },
       "_comment": "etc/caseDicts/postProcessing/probes/probes.cfg (v2606) and etc/caseDicts/functions/probes/probes.cfg (12): both read probeLocations"
     },
     "slice": {
-      "label": "Slice",
+      "label": "Plane slice",
+      "category": "monitor",
       "appliesTo": {},
       "multiplicity": "list",
       "params": [
         { "key": "point", "type": "vector", "label": "Point on the plane", "unit": "m", "default": [0, 0, 0], "level": "basic" },
         { "key": "normal", "type": "vector", "label": "Normal", "default": [0, 0, 1], "level": "basic" },
-        { "key": "fields", "type": "words", "label": "Fields", "default": ["p", "U"], "level": "basic" }
+        { "key": "fields", "type": "fields", "label": "Fields", "default": ["p", "U"], "required": true, "level": "basic" }
       ],
       "contributes": [
         { "target": "controlDict", "path": "functions/${item}",
@@ -93,14 +96,20 @@
                        "interpolationScheme": "cellPoint", "fields": "${fields}",
                        "surfaces": [ { "_keyword": "${item}", "@cutPlane.point": "${point}", "@cutPlane.normal": "${normal}", "interpolate": "true" } ] } }
       ],
+      "monitor": {
+        "group": "fields",
+        "about": "Writes the chosen fields on a plane at each write time, as VTK surfaces for ParaView. It has no graph.",
+        "output": "surfaces"
+      },
       "_comment": "v2606 visualization/surfaces.cfg: cuttingPlane with pointAndNormalDict; 12 surface/cutPlaneSurface.cfg: cutPlane with point and normal. Written each write time as VTK in postProcessing/<item>/"
     },
     "forces": {
-      "label": "Forces",
+      "label": "Forces and moments",
+      "category": "monitor",
       "appliesTo": { "tags": { "compressibility": "incompressible", "phases": "single-phase" } },
       "multiplicity": "list",
       "params": [
-        { "key": "patches", "type": "patches", "label": "Patches", "default": [], "level": "basic" },
+        { "key": "patches", "type": "patches", "label": "Patches", "default": [], "required": true, "level": "basic" },
         { "key": "rhoInf", "type": "number", "label": "Density", "unit": "kg/m³", "default": "${materialRho}", "min": 0, "level": "basic" },
         { "key": "CofR", "type": "vector", "label": "Centre of rotation", "unit": "m", "default": [0, 0, 0], "level": "advanced" }
       ],
@@ -109,7 +118,698 @@
           "entries": { "type": "forces", "libs": "(\"libforces.so\")", "writeControl": "timeStep", "writeInterval": 1,
                        "patches": "${patches}", "rho": "rhoInf", "rhoInf": "${rhoInf}", "CofR": "${CofR}" } }
       ],
+      "monitor": {
+        "group": "forces",
+        "about": "Sums the pressure and viscous forces on the patches, and their moments about the centre of rotation, every time step.",
+        "output": "series",
+        "unit": "N",
+        "curveUnits": { "moment*": "N·m", "*moments*": "N·m" },
+        "show": ["force total_*", "moment total_*", "|forces *|", "|moments *|"]
+      },
       "_comment": "forces/forcesIncompressible(.cfg) of both forks: kinematic pressure, scaled by rhoInf"
+    },
+    "patchProbes": {
+      "label": "Patch probe",
+      "category": "monitor",
+      "appliesTo": {},
+      "multiplicity": "list",
+      "params": [
+        { "key": "patch", "type": "patch", "label": "Patch", "default": "", "required": true, "level": "basic" },
+        { "key": "fields", "type": "fields", "label": "Fields", "default": ["p", "U"], "required": true, "level": "basic" },
+        {
+          "key": "points",
+          "type": "points",
+          "label": "Points near the patch",
+          "unit": "m",
+          "default": [[0, 0, 0]],
+          "required": true,
+          "level": "basic",
+          "description": "Each point is moved to the centre of the patch's nearest face."
+        },
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "patchProbes",
+            "libs": "(\"libsampling.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "@patchProbes.patch": "${patch}",
+            "fields": "${fields}",
+            "probeLocations": "${points}"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "patches",
+        "about": "Records the chosen fields on the patch's faces nearest to each point, every time step.",
+        "output": "series",
+        "unit": "${fields}"
+      },
+      "_comment": "v2606 src/sampling/probes/patchProbes: patches (list); 12 and 13: patchName (one). Run on both."
+    },
+    "forceCoeffs": {
+      "label": "Lift, drag, and moment coefficients",
+      "category": "monitor",
+      "appliesTo": { "tags": { "compressibility": "incompressible", "phases": "single-phase" }},
+      "multiplicity": "list",
+      "params": [
+        { "key": "patches", "type": "patches", "label": "Patches", "default": [], "required": true, "level": "basic" },
+        { "key": "magUInf", "type": "number", "label": "Free-stream speed", "unit": "m/s", "default": 1, "min": 1e-09, "level": "basic" },
+        {
+          "key": "Aref",
+          "type": "number",
+          "label": "Reference area",
+          "unit": "m²",
+          "default": 1,
+          "min": 1e-12,
+          "level": "basic",
+          "description": "The area the coefficients are divided by, such as a wing's planform or a car's frontal area."
+        },
+        {
+          "key": "lRef",
+          "type": "number",
+          "label": "Reference length",
+          "unit": "m",
+          "default": 1,
+          "min": 1e-12,
+          "level": "basic",
+          "description": "The length the moment coefficients are divided by, such as a chord."
+        },
+        {
+          "key": "dragDir",
+          "type": "vector",
+          "label": "Drag direction",
+          "default": [1, 0, 0],
+          "level": "basic",
+          "description": "Along the free stream."
+        },
+        {
+          "key": "liftDir",
+          "type": "vector",
+          "label": "Lift direction",
+          "default": [0, 0, 1],
+          "level": "basic",
+          "description": "Normal to the free stream."
+        },
+        { "key": "pitchAxis", "type": "vector", "label": "Pitch axis", "default": [0, 1, 0], "level": "basic" },
+        { "key": "CofR", "type": "vector", "label": "Moment centre", "unit": "m", "default": [0, 0, 0], "level": "advanced" },
+        { "key": "rhoInf", "type": "number", "label": "Density", "unit": "kg/m³", "default": "${materialRho}", "min": 0, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "forceCoeffs",
+            "libs": "(\"libforces.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": 1,
+            "patches": "${patches}",
+            "rho": "rhoInf",
+            "rhoInf": "${rhoInf}",
+            "CofR": "${CofR}",
+            "magUInf": "${magUInf}",
+            "lRef": "${lRef}",
+            "Aref": "${Aref}",
+            "liftDir": "${liftDir}",
+            "dragDir": "${dragDir}",
+            "pitchAxis": "${pitchAxis}"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "forces",
+        "about": "Divides the force on the patches by ½ ρ U² A, and the moment by ½ ρ U² A L, along the directions given: drag Cd, lift Cl, and the pitching moment.",
+        "output": "series",
+        "unit": "",
+        "show": ["Cd", "Cl", "CmPitch", "Cm"],
+        "results": ["Cd", "Cl", "CmPitch"]
+      },
+      "_comment": "forceCoeffsIncompressible of both forks: liftDir, dragDir, pitchAxis, magUInf, lRef, Aref. Run on v2606 (coefficient.dat) and 12 (forceCoeffs.dat)."
+    },
+    "volumeFlowRate": {
+      "label": "Volume flow rate",
+      "category": "monitor",
+      "appliesTo": { "tags": { "compressibility": "incompressible", "phases": "single-phase" }},
+      "multiplicity": "list",
+      "params": [
+        { "key": "patch", "type": "patch", "label": "Patch", "default": "", "required": true, "level": "basic" },
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "surfaceFieldValue",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "regionType": "patch",
+            "name": "${patch}",
+            "writeFields": "no",
+            "operation": "sum",
+            "fields": "(phi)"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "patches",
+        "about": "Sums the volumetric flux through the patch: positive out of the domain, negative into it.",
+        "output": "series",
+        "unit": "m³/s",
+        "results": ["sum(${patch},phi)"]
+      },
+      "_comment": "flowRatePatch.cfg (v2606): surfaceFieldValue sum of phi; 12 reads regionType and name too. Run on both."
+    },
+    "massFlowRate": {
+      "label": "Mass flow rate",
+      "category": "monitor",
+      "appliesTo": { "tags": { "compressibility": "incompressible", "phases": "single-phase" }},
+      "multiplicity": "list",
+      "params": [
+        { "key": "patch", "type": "patch", "label": "Patch", "default": "", "required": true, "level": "basic" },
+        { "key": "rhoInf", "type": "number", "label": "Density", "unit": "kg/m³", "default": "${materialRho}", "min": 0, "level": "basic" },
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "surfaceFieldValue",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "regionType": "patch",
+            "name": "${patch}",
+            "writeFields": "no",
+            "operation": "sum",
+            "fields": "(phi)",
+            "scaleFactor": "${rhoInf}"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "patches",
+        "about": "The volume flow rate through the patch times the density: positive out of the domain, negative into it.",
+        "output": "series",
+        "unit": "kg/s",
+        "results": ["sum(${patch},phi)"]
+      },
+      "_comment": "scaleFactor of surfaceFieldValue, read by v2306 to v2606 and 12. Run on both."
+    },
+    "patchValue": {
+      "label": "Patch field value",
+      "category": "monitor",
+      "appliesTo": {},
+      "multiplicity": "list",
+      "params": [
+        { "key": "patch", "type": "patch", "label": "Patch", "default": "", "required": true, "level": "basic" },
+        { "key": "field", "type": "field", "label": "Field", "default": "p", "required": true, "level": "basic" },
+        {
+          "key": "operation",
+          "type": "enum",
+          "label": "Value",
+          "default": "areaAverage",
+          "level": "basic",
+          "enum": [
+            { "value": "areaAverage", "label": "Area average" },
+            { "value": "average", "label": "Average of the faces" },
+            { "value": "areaIntegrate", "label": "Area integral" },
+            { "value": "min", "label": "Minimum" },
+            { "value": "max", "label": "Maximum" }
+          ]
+        },
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "surfaceFieldValue",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "regionType": "patch",
+            "name": "${patch}",
+            "writeFields": "no",
+            "operation": "${operation}",
+            "fields": "(${field})"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "patches",
+        "about": "One value of a field over the patch every time step: its area average, plain average, area integral, minimum, or maximum. For how even it is, add a uniformity index.",
+        "output": "series",
+        "unit": "${field}",
+        "unitByOperation": { "areaIntegrate": "${field}·m²" },
+        "results": ["${operation}(${patch},${field})"]
+      },
+      "_comment": "surfaceFieldValue operations of both forks. Run on both."
+    },
+    "uniformity": {
+      "label": "Uniformity index",
+      "category": "monitor",
+      "appliesTo": {},
+      "multiplicity": "list",
+      "params": [
+        { "key": "patch", "type": "patch", "label": "Patch", "default": "", "required": true, "level": "basic" },
+        { "key": "field", "type": "field", "label": "Field", "default": "U", "required": true, "level": "basic" },
+        {
+          "key": "weighting",
+          "type": "enum",
+          "label": "Weighting",
+          "default": "uniformity",
+          "level": "advanced",
+          "enum": [{"value": "uniformity", "label": "By face area"}, {"value": "weightedUniformity", "label": "By the flux through each face"}],
+          "description": "By the flux, faces carrying more flow count more."
+        },
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "surfaceFieldValue",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "regionType": "patch",
+            "name": "${patch}",
+            "writeFields": "no",
+            "operation": "${weighting}",
+            "weightField": "phi",
+            "fields": "(${field})"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "patches",
+        "feature": "monitor:uniformity",
+        "about": "How evenly a field is spread over a patch: 1 when it is the same on every face, lower the more it varies. A common check of a flow's quality at an outlet or before a catalyst.",
+        "output": "series",
+        "unit": "",
+        "explain": "Uniformity index of ${field} on ${patch}: 1 means the same value on every face, lower values a less even one.",
+        "results": ["${weighting}(${patch},${field})"]
+      },
+      "_comment": "surfaceFieldValue's uniformity and weightedUniformity (v2306 to v2606, run on v2606); Foundation 12 and 13 have neither."
+    },
+    "fieldMinMax": {
+      "label": "Field minimum and maximum",
+      "category": "monitor",
+      "appliesTo": {},
+      "multiplicity": "list",
+      "params": [
+        { "key": "field", "type": "field", "label": "Field", "default": "p", "required": true, "level": "basic" },
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "forks": ["esi"],
+          "entries": {
+            "type": "fieldMinMax",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "fields": "(${field})",
+            "location": "yes",
+            "mode": "magnitude"
+          }
+        },
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "forks": ["foundation"],
+          "entries": {
+            "type": "volFieldValue",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "@volFieldValue.all": "",
+            "@volFieldValue.max": "${fieldKind}",
+            "writeLocation": "yes",
+            "fields": "(${field})",
+            "writeFields": "no"
+          }
+        },
+        {
+          "target": "controlDict",
+          "path": "functions/${item}_min",
+          "forks": ["foundation"],
+          "entries": {
+            "type": "volFieldValue",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "@volFieldValue.all": "",
+            "@volFieldValue.min": "${fieldKind}",
+            "writeLocation": "yes",
+            "fields": "(${field})",
+            "writeFields": "no"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "fields",
+        "about": "The smallest and largest value of a field in the domain every time step, with where they are. A vector's magnitude.",
+        "output": "series",
+        "unit": "${field}",
+        "dirs": ["${item}", "${item}_min"]
+      },
+      "_comment": "v2606: fieldMinMax with location; 12 has none, so volFieldValue min and max (minMag and maxMag for a vector) with writeLocation. Run on both."
+    },
+    "volumeValue": {
+      "label": "Volume field value",
+      "category": "monitor",
+      "appliesTo": {},
+      "multiplicity": "list",
+      "params": [
+        { "key": "field", "type": "field", "label": "Field", "default": "p", "required": true, "level": "basic" },
+        {
+          "key": "operation",
+          "type": "enum",
+          "label": "Value",
+          "default": "volAverage",
+          "level": "basic",
+          "enum": [
+            { "value": "volAverage", "label": "Volume average" },
+            { "value": "average", "label": "Average of the cells" },
+            { "value": "volIntegrate", "label": "Volume integral" },
+            { "value": "min", "label": "Minimum" },
+            { "value": "max", "label": "Maximum" }
+          ]
+        },
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "volFieldValue",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "@volFieldValue.all": "",
+            "operation": "${operation}",
+            "fields": "(${field})",
+            "writeFields": "no"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "fields",
+        "about": "One value of a field over the whole domain every time step: its volume average, plain average, volume integral, minimum, or maximum.",
+        "output": "series",
+        "unit": "${field}",
+        "unitByOperation": { "volIntegrate": "${field}·m³" },
+        "results": ["${operation}(${field})"]
+      },
+      "_comment": "volFieldValue: regionType all (v2606), select all (12). Run on both."
+    },
+    "continuityError": {
+      "label": "Continuity error",
+      "category": "monitor",
+      "appliesTo": {},
+      "multiplicity": "single",
+      "params": [],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": { "type": "continuityError", "libs": "(\"libfieldFunctionObjects.so\")", "writeControl": "timeStep", "writeInterval": 1}
+        }
+      ],
+      "monitor": {
+        "group": "solution",
+        "feature": "monitor:continuityError",
+        "about": "How far each step's fluxes are from conserving mass: local, global, and the global error summed over the run. Small, steady values are what to look for.",
+        "output": "series",
+        "unit": ""
+      },
+      "_comment": "v2306 to v2606 src/functionObjects/field/continuityError (run on v2606); Foundation 12 and 13 have none (their solvers still print it to the log)."
+    },
+    "courant": {
+      "label": "Courant number",
+      "category": "monitor",
+      "appliesTo": { "tags": { "time": "transient" }},
+      "multiplicity": "single",
+      "params": [],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}_Co",
+          "entries": {
+            "type": "CourantNo",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "executeControl": "timeStep",
+            "writeControl": "writeTime",
+            "result": "${item}_Co"
+          }
+        },
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "forks": ["esi"],
+          "entries": {
+            "type": "fieldMinMax",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": 1,
+            "fields": "(${item}_Co)",
+            "location": "yes",
+            "mode": "magnitude"
+          }
+        },
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "forks": ["foundation"],
+          "entries": {
+            "type": "volFieldValue",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": 1,
+            "@volFieldValue.all": "",
+            "operation": "max",
+            "writeLocation": "yes",
+            "fields": "(${item}_Co)",
+            "writeFields": "no"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "solution",
+        "about": "The largest Courant number in the domain every time step, and where it is: how many cells the flow crosses in one step. Above about 1 an explicit scheme can become unstable.",
+        "output": "series",
+        "unit": "",
+        "show": ["* max", "max(*"]
+      },
+      "_comment": "CourantNo with result, then its maximum, as fieldMinMax (v2606) or volFieldValue (12). Run on both."
+    },
+    "wallShearStress": {
+      "label": "Wall shear stress",
+      "category": "monitor",
+      "appliesTo": { "tags": { "compressibility": "incompressible", "phases": "single-phase" }},
+      "multiplicity": "list",
+      "params": [
+        { "key": "patches", "type": "patches", "label": "Walls", "default": [], "required": true, "level": "basic" },
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "wallShearStress",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "executeControl": "timeStep",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "patches": "${patches}",
+            "writeFields": "no"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "walls",
+        "about": "The smallest and largest shear stress on each wall, every time step: kinematic, divided by the density.",
+        "output": "series",
+        "unit": "m²/s²"
+      },
+      "_comment": "wallShearStress of both forks: patches, min and max per patch. Run on both."
+    },
+    "yPlus": {
+      "label": "y+",
+      "category": "monitor",
+      "appliesTo": { "facets": { "turbulence": ["rans", "les"]}},
+      "multiplicity": "single",
+      "params": [{"key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced"}],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "yPlus",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "executeControl": "timeStep",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "writeFields": "no"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "walls",
+        "about": "The dimensionless distance of the first cell centre from each wall: its minimum, maximum, and average on every wall. Wall functions want about 30 to 300, resolving the wall below 1.",
+        "output": "series",
+        "unit": "",
+        "show": ["* average", "* max"]
+      },
+      "_comment": "yPlus of both forks, every wall. Run on both."
+    },
+    "wallHeatFlux": {
+      "label": "Wall heat flux",
+      "category": "monitor",
+      "appliesTo": { "modules": ["energy"]},
+      "multiplicity": "list",
+      "params": [
+        { "key": "patches", "type": "patches", "label": "Walls", "default": [], "required": true, "level": "basic" },
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "wallHeatFlux",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "executeControl": "timeStep",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "patches": "${patches}",
+            "writeFields": "no"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "heat",
+        "about": "The heat flux through each wall every time step: its minimum, maximum, and integral.",
+        "output": "series",
+        "unit": "W/m²"
+      },
+      "_todo": "verify: no solver Ryujin writes solves energy yet, so this has not run (v2606 and 12 sources: patches, min, max, integral)"
+    },
+    "heatTransferCoeff": {
+      "label": "Heat-transfer coefficient",
+      "category": "monitor",
+      "appliesTo": { "modules": ["energy"]},
+      "multiplicity": "list",
+      "params": [
+        { "key": "patches", "type": "patches", "label": "Walls", "default": [], "required": true, "level": "basic" },
+        { "key": "Tref", "type": "number", "label": "Reference temperature", "unit": "K", "default": 300, "min": 0, "level": "basic" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "heatTransferCoeff",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "field": "T",
+            "patches": "${patches}",
+            "htcModel": "fixedReferenceTemperature",
+            "Tref": "${Tref}",
+            "executeControl": "timeStep",
+            "writeControl": "writeTime"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "heat",
+        "feature": "monitor:heatTransferCoeff",
+        "about": "The heat-transfer coefficient on the walls from the wall heat flux and a reference temperature, written as a field at each write time. It has no graph.",
+        "output": "fields"
+      },
+      "_todo": "verify: no solver Ryujin writes solves energy yet (v2606 heatTransferCoeff, htcModel fixedReferenceTemperature with Tref)"
+    },
+    "timeAverage": {
+      "label": "Time-averaged fields",
+      "category": "monitor",
+      "appliesTo": {},
+      "multiplicity": "list",
+      "params": [
+        { "key": "fields", "type": "fields", "label": "Fields", "default": ["U", "p"], "required": true, "level": "basic" },
+        { "key": "prime2Mean", "type": "bool", "label": "Also their variance (prime2Mean)", "default": false, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "fieldAverage",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "writeTime",
+            "fields": [{"_each": "${fields}", "_keyword": "${each}", "mean": "on", "prime2Mean": "${prime2Mean}", "base": "time"}]
+          }
+        }
+      ],
+      "monitor": {
+        "group": "averages",
+        "about": "Averages fields over the run, written as <field>Mean at each write time, for the results. It has no graph.",
+        "output": "fields"
+      },
+      "_comment": "fieldAverage of both forks (fields with mean, prime2Mean, base). Run on both."
+    },
+    "monitorAverage": {
+      "label": "Time average of a monitor",
+      "category": "monitor",
+      "order": "last",
+      "appliesTo": {},
+      "multiplicity": "list",
+      "params": [
+        {
+          "key": "monitor",
+          "type": "monitor",
+          "label": "Monitor",
+          "default": "",
+          "required": true,
+          "level": "basic",
+          "description": "A patch or volume value, flow rate, uniformity index, or force coefficients."
+        }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "valueAverage",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": 1,
+            "functionObject": "${monitor}",
+            "fields": "${monitorResults}"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "averages",
+        "feature": "monitor:valueAverage",
+        "about": "The running average over the run of another monitor's values, every time step.",
+        "output": "series",
+        "unit": "${monitorUnit}"
+      },
+      "_comment": "valueAverage (v2306 to v2606, run on v2606); Foundation 12 and 13 have none."
     },
     "pressurePa": {
       "label": "Pressure in Pa",

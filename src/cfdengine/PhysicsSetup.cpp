@@ -51,6 +51,20 @@ PhysicsSetup::PhysicsSetup(ProjectManager *project, QObject *parent)
   connect(m_project, &ProjectManager::projectOpened, this, &PhysicsSetup::regionChanged);
 }
 
+void PhysicsSetup::setInstallation(const QString &path) {
+  FoamEnvironment::Variant variant = FoamEnvironment::Variant::Esi;
+  QVersionNumber version;
+  if (!FoamEnvironment::peekRelease(path, variant, version)) {
+    variant = FoamEnvironment::Variant::Esi;
+    version = {};
+  }
+  if (m_adapter->forkKey() == IForkAdapter::create(variant, version)->forkKey() && m_adapter->version() == version)
+    return;
+  m_adapter = IForkAdapter::create(variant, version);
+  m_registry.setForkAdapter(m_adapter.get());
+  emit regionChanged();
+}
+
 QVariantList PhysicsSetup::facets() const {
   QVariantList list;
   for (const SolverRegistry::Facet &facet : m_registry.facets()) {

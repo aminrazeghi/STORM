@@ -16,6 +16,7 @@ FloatingPanel {
     property string currentTool: ""
     property bool meshImported: false
     property bool searchEnabled: true
+    property bool graphsShown: true
     signal tabSelected(string tab)
     signal toolSelected(string tab, string tool)
     signal actionTriggered(string action)
@@ -60,7 +61,9 @@ FloatingPanel {
             "run": [
                 { id: "controls", label: qsTr("Controls"), icon: icon("tool-numerics"), enabled: true },
                 { id: "monitors", label: qsTr("Monitors"), icon: icon("tool-location"), enabled: true, separatorBefore: true },
-                { id: "run", label: qsTr("Run"), icon: icon("tool-run"), enabled: true, separatorBefore: true }
+                { id: "run", label: qsTr("Run"), icon: icon("tool-run"), enabled: true, separatorBefore: true },
+                { id: "monitor-graphs", label: root.graphsShown ? qsTr("Hide Graphs") : qsTr("Show Graphs"), icon: icon("tool-graphs"),
+                  action: true, enabled: true, separatorBefore: true }
             ],
             "results": [
                 { id: "fields", label: qsTr("Fields"), icon: icon("tool-fields"), enabled: true },

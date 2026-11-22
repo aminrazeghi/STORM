@@ -153,6 +153,11 @@ ApplicationWindow {
             break
         case "delete-mesh": propertiesPanel.requestDeleteMesh(); break
         case "paraview": Results.openInParaView(); break
+        case "monitor-graphs":
+            graphsShown = !graphsShown
+            if (graphsShown && propertiesPanel.currentTab !== "run")
+                showTool("run", lastTools["run"] || "monitors")
+            break
         }
     }
     function chooseItem(item) {
@@ -187,6 +192,16 @@ ApplicationWindow {
     property real treeWidth: 250
     property real propertiesWidth: 310
     property real consoleHeight: 150
+    // The Run tab's monitor graphs, for the session: shown, their width and height (0 for
+    // down to the console), how far from the right edge and below the ribbon, which
+    // graphs are folded, and the curves shown or hidden by hand
+    property bool graphsShown: true
+    property real graphsWidth: 360
+    property real graphsHeight: 0
+    property real graphsRight: 0
+    property real graphsTop: 0
+    property var graphsCollapsed: ({})
+    property var graphsCurves: ({})
 
     Item {
         anchors.fill: parent
@@ -218,6 +233,8 @@ ApplicationWindow {
             anchors.topMargin: -2
             anchors.bottomMargin: -2
             locationKeysEnabled: propertiesPanel.snappyShowing && propertiesPanel.showLocationArrows
+            // The gizmo moves left of the graphs when they cover the view's top right
+            rightInset: graphsPanel.visible && graphsPanel.y < y + 130 ? Math.max(0, x + width - graphsPanel.x - 6) : 0
             onUndoRequested: mainWindow.undo()
             infoText: {
                 if (!ProjectManager.hasProject)
@@ -238,6 +255,7 @@ ApplicationWindow {
             currentTab: propertiesPanel.currentTab
             currentTool: propertiesPanel.currentTool
             meshImported: mainWindow.meshImported
+            graphsShown: mainWindow.graphsShown
             searchEnabled: !welcomeScreen.visible
             onTabSelected: function(tab) { mainWindow.showTab(tab) }
             onToolSelected: function(tab, tool) { mainWindow.showTool(tab, tool) }
@@ -256,6 +274,8 @@ ApplicationWindow {
             viewport: workspaceArea.vtkViewport
             meshInfo: mainWindow.meshInfo
             chosen: mainWindow.chosenItem
+            graphsShown: mainWindow.graphsShown
+            onGraphsToggled: mainWindow.runAction("monitor-graphs")
             onItemChosen: function(item) { mainWindow.chooseItem(item) }
             onRenameStlRequested: function(id, newId) { propertiesPanel.renameStl(id, newId) }
             onRenamePatchRequested: function(patch) { workspaceArea.renamePatch(patch) }
@@ -284,6 +304,7 @@ ApplicationWindow {
             height: Math.min(wantedHeight, consolePanel.y - y - 6)
             vtkViewport: workspaceArea.vtkViewport
             chosen: mainWindow.chosenItem
+            graphsShown: mainWindow.graphsShown
             stlBounds: mainWindow.stlBounds
             meshInfo: mainWindow.meshInfo
             onCreatePatchRequested: workspaceArea.createPatch()
@@ -306,6 +327,55 @@ ApplicationWindow {
                     mainWindow.propertiesWidth = Math.max(240, Math.min(650, mainWindow.propertiesWidth + delta))
                 }
             }
+        }
+
+        // Right of the properties panel, so the run's controls stay in sight; on a window too
+        // narrow for both, it narrows to its least and then covers the view only
+        MonitorGraphsPanel {
+            id: graphsPanel
+            readonly property real leftLimit: propertiesPanel.x + propertiesPanel.width + 8
+            readonly property real rightLimit: parent.width - 6
+            readonly property real topLimit: ribbon.y + ribbon.height + 6
+            readonly property real bottomLimit: consolePanel.y - 6
+            readonly property real minWidth: 240
+            readonly property real minHeight: 140
+            visible: mainWindow.graphsShown && propertiesPanel.currentTab === "run" && ProjectManager.hasProject
+                     && PhysicsSetup.hasSolver && !welcomeScreen.visible
+            width: Math.max(minWidth, Math.min(mainWindow.graphsWidth, rightLimit - leftLimit))
+            x: Math.max(Math.min(leftLimit, rightLimit - width), rightLimit - width - mainWindow.graphsRight)
+            y: topLimit + Math.max(0, Math.min(mainWindow.graphsTop, bottomLimit - topLimit - minHeight))
+            height: Math.max(minHeight, mainWindow.graphsHeight > 0 ? Math.min(mainWindow.graphsHeight, bottomLimit - y) : bottomLimit - y)
+            collapsed: mainWindow.graphsCollapsed
+            curveChoices: mainWindow.graphsCurves
+            onCollapseChanged: function(name, folded) {
+                const copy = Object.assign({}, mainWindow.graphsCollapsed)
+                copy[name] = folded
+                mainWindow.graphsCollapsed = copy
+            }
+            onAllCollapsed: function(folded) {
+                const copy = { "": folded }
+                for (const name of names)
+                    copy[name] = folded
+                mainWindow.graphsCollapsed = copy
+            }
+            onCurveChoiceChanged: function(key, shown) {
+                const copy = Object.assign({}, mainWindow.graphsCurves)
+                copy[key] = shown
+                mainWindow.graphsCurves = copy
+            }
+            onMoved: function(dx, dy) {
+                // Kept within the room between the properties panel and the right edge
+                const room = Math.max(0, rightLimit - leftLimit - width)
+                mainWindow.graphsRight = Math.max(0, Math.min(room, (rightLimit - width - x) - dx))
+                mainWindow.graphsTop = Math.max(0, Math.min(bottomLimit - topLimit - minHeight, (y - topLimit) + dy))
+            }
+            onResizedLeft: function(delta) {
+                mainWindow.graphsWidth = Math.max(minWidth, Math.min(800, width - delta))
+            }
+            onResizedBottom: function(delta) {
+                mainWindow.graphsHeight = Math.max(minHeight, Math.min(bottomLimit - y, height + delta))
+            }
+            onCloseRequested: mainWindow.graphsShown = false
         }
 
         Console {

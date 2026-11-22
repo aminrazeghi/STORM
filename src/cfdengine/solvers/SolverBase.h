@@ -1,6 +1,7 @@
 #ifndef SOLVERBASE_H
 #define SOLVERBASE_H
 
+#include "DictTemplate.h"
 #include "ISolver.h"
 #include "IPhysicsModule.h"
 #include "SolverDefinition.h"
@@ -53,6 +54,9 @@ protected:
 private:
   QList<Issue> write(const EffectiveCase &effective, DictBuilder &builder) const;
   QList<Issue> writeAddons(const EffectiveRegion &region, const ICaseLayout &layout, DictBuilder &builder) const;
+  // ${item}, ${materialRho}, each parameter, a field's ${<key>Kind}, and a monitor's
+  // ${<key>Results}
+  DictTemplate::Vars addonVars(const EffectiveRegion &region, const EffectiveAddon &addon) const;
 
   SolverDefinition m_definition;
   std::map<QString, std::unique_ptr<IPhysicsModule>> m_modules;

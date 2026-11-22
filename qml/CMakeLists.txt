@@ -117,7 +117,16 @@ set(APP_QML_SOURCES
     qml/PhaseCollection.qml
     qml/PhysicsTreeRows.qml
     qml/PostTreeRows.qml
+    qml/EyeToggle.qml
     qml/IsoValueTable.qml
+    qml/MonitorCard.qml
+    qml/MonitorGraph.qml
+    qml/MonitorGraphsPanel.qml
+    qml/MonitorLegendEntry.qml
+    qml/MonitorList.qml
+    qml/MonitorStateDot.qml
+    qml/MonitorTypeMenu.qml
+    qml/MonitorTypeRow.qml
     qml/ResultsSettings.qml
     qml/PointListField.qml
     qml/PresetForm.qml

@@ -47,6 +47,10 @@ public:
 
 	Variant variant() const;
 	QVersionNumber version() const;
+	// An installation's release without sourcing it: WM_PROJECT_VERSION as its
+	// etc/bashrc exports it, or the version in an OpenFOAM-v<version> directory's name
+	// (Windows). False when neither says.
+	static bool peekRelease(const QString &path, Variant &variant, QVersionNumber &version);
 	QString foamEtcPath() const;
 	QString foamAppBin() const;
 

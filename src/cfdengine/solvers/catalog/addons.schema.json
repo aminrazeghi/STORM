@@ -22,9 +22,12 @@
           "additionalProperties": false,
           "properties": {
             "modules": { "$ref": "common.schema.json#/$defs/stringList" },
-            "tags": { "$ref": "common.schema.json#/$defs/condition" }
+            "tags": { "$ref": "common.schema.json#/$defs/condition" },
+            "facets": { "$ref": "common.schema.json#/$defs/condition", "description": "What the region's settings choose for a facet, such as turbulence: [rans, les]" }
           }
         },
+        "category": { "enum": ["monitor"], "description": "monitor: listed in the Run tab's Monitors, its output read for the graphs" },
+        "order": { "enum": ["last"], "description": "last: written after every other addon, as it reads their results (valueAverage)" },
         "multiplicity": { "enum": ["single", "list"] },
         "requires": { "type": "array", "items": { "enum": ["cellZones"] } },
         "params": { "$ref": "common.schema.json#/$defs/parameters" },
@@ -38,8 +41,27 @@
             "properties": {
               "target": { "enum": ["controlDict", "fvSchemes", "fvSolution", "MRFProperties", "fvModels"] },
               "path": { "type": "string" },
+              "forks": { "type": "array", "items": { "enum": ["esi", "foundation"] }, "description": "Written only for these forks; for every fork when absent" },
               "entries": { "$ref": "common.schema.json#/$defs/template" }
             }
+          }
+        },
+        "monitor": {
+          "type": "object",
+          "required": ["group", "about", "output"],
+          "additionalProperties": false,
+          "properties": {
+            "group": { "enum": ["points", "patches", "forces", "fields", "solution", "walls", "heat", "averages"] },
+            "about": { "type": "string", "description": "What it records, in plain language" },
+            "explain": { "type": "string", "description": "A sentence for its latest value, with ${param}s" },
+            "output": { "enum": ["series", "fields", "surfaces"], "description": "series: .dat files in postProcessing/<dir>/<start>/, drawn as a graph; fields or surfaces: written for the results, no graph" },
+            "unit": { "type": "string", "description": "A unit; ${field}: the unit of that parameter's field; ${fields}: each curve's field's; ${monitorUnit}: the averaged monitor's" },
+            "unitByOperation": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The unit for an operation parameter's value" },
+            "curveUnits": { "type": "object", "additionalProperties": { "type": "string" }, "description": "A curve name pattern (* wildcards) → its unit" },
+            "dirs": { "$ref": "common.schema.json#/$defs/stringList", "description": "Its postProcessing directories; [\"${item}\"] when absent" },
+            "show": { "$ref": "common.schema.json#/$defs/stringList", "description": "Curve name patterns (* wildcards) shown at first; others start hidden" },
+            "feature": { "type": "string", "description": "What the fork adapter must support (IForkAdapter::supports), such as monitor:uniformity" },
+            "results": { "$ref": "common.schema.json#/$defs/stringList", "description": "The names of the values it stores, which valueAverage reads, with ${param}s" }
           }
         }
       }
