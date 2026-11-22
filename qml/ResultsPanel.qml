@@ -7,57 +7,53 @@ import Results
 import Simulation
 import "."
 
-// The Results tab: a saved time's field on the patches, and contours, a slice, and
-// streamlines, drawn in the view (VtkViewport.showResults) while the tab shows
+// The Postprocessing tab: a saved time's field on the patches, and isosurfaces, a contour
+// plane, and streamlines, drawn in the view (VtkViewport.showResults) while the tab shows.
+// What it shows is ResultsSettings, which the project tree also lists and toggles.
 ColumnLayout {
     id: root
 
-    // "fields", "contour", "slice", or "streamlines"
+    // "fields", "isosurfaces", "contour", or "streamlines"
     property string tool: "fields"
     property var viewport: null
     property bool active: false
     // {bounds: [xMin, xMax, ...]} of the mesh shown, for sensible starting places
     property var meshInfo: null
 
-    // What is asked for, kept for the session
-    property string time: ""
-    property string field: "p"
-    property int component: -1
-    property bool autoRange: true
-    property var range: [0, 1]
-    property bool contourOn: false
-    property string contourField: "p"
-    property var contourValues: []
-    property bool sliceOn: false
-    property var sliceOrigin: null
-    property var sliceNormal: [0, 0, 1]
-    property bool streamlinesOn: false
-    property var seedFrom: null
-    property var seedTo: null
-    property int seeds: 20
+    readonly property var settings: ResultsSettings
     // What the view reports back
     property var shown: ({})
     property string error: ""
 
     readonly property var bounds: meshInfo && meshInfo.bounds ? meshInfo.bounds : [0, 1, 0, 1, 0, 1]
     readonly property var centre: [(bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2, (bounds[4] + bounds[5]) / 2]
+    readonly property double diagonal: Math.sqrt(Math.pow(bounds[1] - bounds[0], 2) + Math.pow(bounds[3] - bounds[2], 2) + Math.pow(bounds[5] - bounds[4], 2))
+    readonly property var seedFrom: settings.seedFrom || [bounds[0], bounds[2], centre[2]]
+    readonly property var seedTo: settings.seedTo || [bounds[0], bounds[3], centre[2]]
     readonly property var fields: shown.fields || []
-    readonly property var currentField: fields.find(function(entry) { return entry.name === root.field })
+    readonly property var fieldNames: fields.map(function(entry) { return entry.name })
+    readonly property var fieldLabels: fields.map(function(entry) { return PhysicsSetup.symbol(entry.name) })
+    readonly property var currentField: fields.find(function(entry) { return entry.name === root.settings.field })
     readonly property var paAddon: ((view.addons || {}).pressurePa) || ({})
     property var view: ({})
 
+    function rangeOf(name) {
+        const entry = fields.find(function(item) { return item.name === name })
+        return entry ? entry.range : [0, 1]
+    }
     function request() {
-        const asked = { caseDirectory: ProjectManager.caseDirectory, field: field, component: component }
-        if (time !== "")
-            asked.time = Number(time)
-        if (!autoRange)
-            asked.range = range
-        if (contourOn && contourValues.length > 0)
-            asked.contour = { field: contourField, values: contourValues }
-        if (sliceOn)
-            asked.slice = { origin: sliceOrigin || centre, normal: sliceNormal }
-        if (streamlinesOn)
-            asked.streamlines = { from: seedFrom || [bounds[0], bounds[2], centre[2]], to: seedTo || [bounds[0], bounds[3], centre[2]], seeds: seeds }
+        const asked = { caseDirectory: ProjectManager.caseDirectory, field: settings.field, component: settings.component,
+                        surface: settings.surfaceOn }
+        if (settings.time !== "")
+            asked.time = Number(settings.time)
+        if (!settings.autoRange)
+            asked.range = settings.range
+        if (settings.isoOn && settings.isoValues.length > 0)
+            asked.contour = { field: settings.isoField, values: settings.isoValues }
+        if (settings.contourOn)
+            asked.slice = { origin: settings.contourOrigin || centre, normal: settings.contourNormal, colour: settings.contourField }
+        if (settings.streamlinesOn)
+            asked.streamlines = { from: seedFrom, to: seedTo, seeds: settings.seeds, colour: settings.streamlinesField }
         return asked
     }
     function show() {
@@ -68,6 +64,16 @@ ColumnLayout {
     Timer { id: redraw; interval: 150; onTriggered: root.show() }
     function schedule() { redraw.restart() }
 
+    // The line of seeds, while its section shows or the streamlines do
+    readonly property bool seedLineShown: active && Results.hasResults && (tool === "streamlines" || settings.streamlinesOn)
+    function drawSeedLine() {
+        if (viewport)
+            viewport.setSeedLine(seedLineShown ? { from: seedFrom, to: seedTo, radius: 0.006 * diagonal } : ({}))
+    }
+    onSeedLineShownChanged: drawSeedLine()
+    onSeedFromChanged: drawSeedLine()
+    onSeedToChanged: drawSeedLine()
+
     onActiveChanged: {
         if (active) {
             Results.refresh()
@@ -77,29 +83,35 @@ ColumnLayout {
             viewport.clearResults()
         }
     }
-    onTimeChanged: schedule()
-    onFieldChanged: schedule()
-    onComponentChanged: schedule()
-    onAutoRangeChanged: schedule()
-    onRangeChanged: if (!autoRange) schedule()
-    onContourOnChanged: schedule()
-    onContourValuesChanged: schedule()
-    onContourFieldChanged: schedule()
-    onSliceOnChanged: schedule()
-    onSliceOriginChanged: schedule()
-    onSliceNormalChanged: schedule()
-    onStreamlinesOnChanged: schedule()
-    onSeedFromChanged: schedule()
-    onSeedToChanged: schedule()
-    onSeedsChanged: schedule()
+    Connections {
+        target: ResultsSettings
+        function onTimeChanged() { root.schedule() }
+        function onSurfaceOnChanged() { root.schedule() }
+        function onFieldChanged() { root.schedule() }
+        function onComponentChanged() { root.schedule() }
+        function onAutoRangeChanged() { root.schedule() }
+        function onRangeChanged() { if (!root.settings.autoRange) root.schedule() }
+        function onIsoOnChanged() { root.schedule() }
+        function onIsoFieldChanged() { root.schedule() }
+        function onIsoValuesChanged() { root.schedule() }
+        function onContourOnChanged() { root.schedule() }
+        function onContourOriginChanged() { root.schedule() }
+        function onContourNormalChanged() { root.schedule() }
+        function onContourFieldChanged() { root.schedule() }
+        function onStreamlinesOnChanged() { root.schedule() }
+        function onSeedFromChanged() { root.schedule() }
+        function onSeedToChanged() { root.schedule() }
+        function onSeedsChanged() { root.schedule() }
+        function onStreamlinesFieldChanged() { root.schedule() }
+    }
 
     Connections {
         target: root.viewport
         function onResultsShown(info) {
             root.shown = info
             root.error = ""
-            if (root.autoRange)
-                root.range = info.range
+            if (root.settings.autoRange)
+                root.settings.range = info.range
         }
         function onResultsFailed(message) { root.error = message }
     }
@@ -154,33 +166,41 @@ ColumnLayout {
                     ChoiceSettingRow {
                         Layout.fillWidth: true
                         label: qsTr("Time")
-                        value: root.time !== "" ? root.time : (Results.times.length > 0 ? Results.times[Results.times.length - 1] : "")
+                        value: root.settings.time !== "" ? root.settings.time : (Results.times.length > 0 ? Results.times[Results.times.length - 1] : "")
                         choices: Results.times
-                        onEdited: function(text) { root.time = text }
+                        onEdited: function(text) { root.settings.time = text }
                     }
+                    AppCheckBox { text: qsTr("Show the patches"); checked: root.settings.surfaceOn; onToggled: root.settings.surfaceOn = checked }
                     ChoiceSettingRow {
                         Layout.fillWidth: true
                         label: qsTr("Colour by")
-                        value: root.field
-                        choices: root.fields.map(function(entry) { return entry.name })
-                        labels: root.fields.map(function(entry) { return PhysicsSetup.symbol(entry.name) })
-                        onEdited: function(text) { root.field = text; root.component = -1; root.autoRange = true }
+                        value: root.settings.field
+                        choices: root.fieldNames
+                        labels: root.fieldLabels
+                        onEdited: function(text) { root.settings.field = text; root.settings.component = -1; root.settings.autoRange = true }
                     }
                     ChoiceSettingRow {
                         Layout.fillWidth: true
                         visible: root.currentField !== undefined && root.currentField.components > 1
                         label: qsTr("Component")
-                        value: ["Magnitude", "X", "Y", "Z"][root.component + 1]
+                        value: ["Magnitude", "X", "Y", "Z"][root.settings.component + 1]
                         choices: ["Magnitude", "X", "Y", "Z"]
-                        onEdited: function(text) { root.component = ["Magnitude", "X", "Y", "Z"].indexOf(text) - 1 }
+                        onEdited: function(text) { root.settings.component = ["Magnitude", "X", "Y", "Z"].indexOf(text) - 1 }
                     }
                     AppCheckBox {
                         text: qsTr("Range from the field")
-                        checked: root.autoRange
-                        onToggled: root.autoRange = checked
+                        checked: root.settings.autoRange
+                        onToggled: root.settings.autoRange = checked
                     }
-                    SettingRow { Layout.fillWidth: true; label: qsTr("Minimum"); enabled: !root.autoRange; value: root.range[0]; onEdited: function(n) { root.range = [n, root.range[1]] } }
-                    SettingRow { Layout.fillWidth: true; label: qsTr("Maximum"); enabled: !root.autoRange; value: root.range[1]; onEdited: function(n) { root.range = [root.range[0], n] } }
+                    SettingRow { Layout.fillWidth: true; label: qsTr("Minimum"); enabled: !root.settings.autoRange; value: root.settings.range[0]; onEdited: function(n) { root.settings.range = [n, root.settings.range[1]] } }
+                    SettingRow { Layout.fillWidth: true; label: qsTr("Maximum"); enabled: !root.settings.autoRange; value: root.settings.range[1]; onEdited: function(n) { root.settings.range = [root.settings.range[0], n] } }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 10
+                        color: Style.mutedText
+                        text: qsTr("The isosurfaces are coloured by this field too.")
+                    }
 
                     SectionTitle { title: qsTr("Pressure in Pa"); Layout.topMargin: 8; visible: root.paAddon.available === true }
                     Label {
@@ -206,55 +226,76 @@ ColumnLayout {
                     }
                 }
 
-                // ── Contours: iso-surfaces of a field ──
+                // ── Isosurfaces of a field at values ──
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: root.tool === "contour" && Results.hasResults
+                    visible: root.tool === "isosurfaces" && Results.hasResults
                     spacing: 4
-                    AppCheckBox { text: qsTr("Show contours"); checked: root.contourOn; onToggled: root.contourOn = checked }
+                    AppCheckBox { text: qsTr("Show isosurfaces"); checked: root.settings.isoOn; onToggled: root.settings.isoOn = checked }
                     ChoiceSettingRow {
                         Layout.fillWidth: true
                         label: qsTr("Of")
-                        value: root.contourField
-                        choices: root.fields.map(function(entry) { return entry.name })
-                        labels: root.fields.map(function(entry) { return PhysicsSetup.symbol(entry.name) })
-                        onEdited: function(text) { root.contourField = text }
+                        hint: qsTr("A vector's isosurfaces are of its magnitude")
+                        value: root.settings.isoField
+                        choices: root.fieldNames
+                        labels: root.fieldLabels
+                        onEdited: function(text) { root.settings.isoField = text }
                     }
-                    TextSettingRow {
+                    Label {
                         Layout.fillWidth: true
-                        label: qsTr("Values")
-                        hint: qsTr("Separated by spaces; a vector's magnitude")
-                        value: root.contourValues.join(" ")
-                        onEdited: function(text) {
-                            root.contourValues = text.split(/\s+/).filter(function(word) { return word !== "" && !isNaN(Number(word)) }).map(Number)
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 10
+                        color: Style.mutedText
+                        readonly property var range: root.rangeOf(root.settings.isoField)
+                        text: qsTr("From %1 to %2 at this time.").arg(Number(range[0]).toPrecision(4)).arg(Number(range[1]).toPrecision(4))
+                    }
+                    IsoValueTable {
+                        Layout.fillWidth: true
+                        values: root.settings.isoValues
+                        next: {
+                            const range = root.rangeOf(root.settings.isoField)
+                            return Number(((range[0] + range[1]) / 2).toPrecision(4))
+                        }
+                        onEdited: function(values) {
+                            root.settings.isoValues = values
+                            if (values.length > 0)
+                                root.settings.isoOn = true
                         }
                     }
                     AppButton {
-                        text: qsTr("Five values across the range")
+                        Layout.fillWidth: true
+                        text: qsTr("Five Values Across the Range")
                         onClicked: {
-                            const entry = root.fields.find(function(item) { return item.name === root.contourField })
-                            if (!entry)
-                                return
-                            const low = entry.range[0], high = entry.range[1]
-                            root.contourValues = [1, 2, 3, 4, 5].map(function(i) { return Number((low + (high - low) * i / 6).toPrecision(4)) })
-                            root.contourOn = true
+                            const range = root.rangeOf(root.settings.isoField)
+                            const low = range[0], high = range[1]
+                            root.settings.isoValues = [1, 2, 3, 4, 5].map(function(i) { return Number((low + (high - low) * i / 6).toPrecision(4)) })
+                            root.settings.isoOn = true
                         }
                     }
                 }
 
-                // ── A slice through the domain ──
+                // ── A contour plane through the domain ──
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: root.tool === "slice" && Results.hasResults
+                    visible: root.tool === "contour" && Results.hasResults
                     spacing: 4
-                    AppCheckBox { text: qsTr("Show a slice"); checked: root.sliceOn; onToggled: root.sliceOn = checked }
-                    VectorSettingRow { Layout.fillWidth: true; label: qsTr("Point (m)"); value: root.sliceOrigin || root.centre; onEdited: function(v) { root.sliceOrigin = v } }
-                    VectorSettingRow { Layout.fillWidth: true; label: qsTr("Normal"); value: root.sliceNormal; onEdited: function(v) { root.sliceNormal = v } }
+                    AppCheckBox { text: qsTr("Show the contour plane"); checked: root.settings.contourOn; onToggled: root.settings.contourOn = checked }
+                    ChoiceSettingRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Colour by")
+                        hint: qsTr("A vector by its magnitude, over its range at this time")
+                        value: root.settings.contourField
+                        choices: root.fieldNames
+                        labels: root.fieldLabels
+                        onEdited: function(text) { root.settings.contourField = text }
+                    }
+                    VectorSettingRow { Layout.fillWidth: true; label: qsTr("Point (m)"); value: root.settings.contourOrigin || root.centre; onEdited: function(v) { root.settings.contourOrigin = v } }
+                    VectorSettingRow { Layout.fillWidth: true; label: qsTr("Normal"); value: root.settings.contourNormal; onEdited: function(v) { root.settings.contourNormal = v } }
                     RowLayout {
                         Layout.fillWidth: true
-                        AppButton { text: "X"; onClicked: root.sliceNormal = [1, 0, 0] }
-                        AppButton { text: "Y"; onClicked: root.sliceNormal = [0, 1, 0] }
-                        AppButton { text: "Z"; onClicked: root.sliceNormal = [0, 0, 1] }
+                        AppButton { text: "X"; onClicked: root.settings.contourNormal = [1, 0, 0] }
+                        AppButton { text: "Y"; onClicked: root.settings.contourNormal = [0, 1, 0] }
+                        AppButton { text: "Z"; onClicked: root.settings.contourNormal = [0, 0, 1] }
                     }
                 }
 
@@ -263,16 +304,25 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.tool === "streamlines" && Results.hasResults
                     spacing: 4
-                    AppCheckBox { text: qsTr("Show streamlines of U"); checked: root.streamlinesOn; onToggled: root.streamlinesOn = checked }
-                    VectorSettingRow { Layout.fillWidth: true; label: qsTr("Seeds from (m)"); value: root.seedFrom || [root.bounds[0], root.bounds[2], root.centre[2]]; onEdited: function(v) { root.seedFrom = v } }
-                    VectorSettingRow { Layout.fillWidth: true; label: qsTr("Seeds to (m)"); value: root.seedTo || [root.bounds[0], root.bounds[3], root.centre[2]]; onEdited: function(v) { root.seedTo = v } }
-                    SettingRow { Layout.fillWidth: true; label: qsTr("Seeds"); integer: true; minimum: 1; value: root.seeds; onEdited: function(n) { root.seeds = n } }
+                    AppCheckBox { text: qsTr("Show streamlines of U"); checked: root.settings.streamlinesOn; onToggled: root.settings.streamlinesOn = checked }
+                    ChoiceSettingRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Colour by")
+                        hint: qsTr("A vector by its magnitude, over its range at this time")
+                        value: root.settings.streamlinesField
+                        choices: root.fieldNames
+                        labels: root.fieldLabels
+                        onEdited: function(text) { root.settings.streamlinesField = text }
+                    }
+                    VectorSettingRow { Layout.fillWidth: true; label: qsTr("Seeds from (m)"); value: root.seedFrom; onEdited: function(v) { root.settings.seedFrom = v } }
+                    VectorSettingRow { Layout.fillWidth: true; label: qsTr("Seeds to (m)"); value: root.seedTo; onEdited: function(v) { root.settings.seedTo = v } }
+                    SettingRow { Layout.fillWidth: true; label: qsTr("Seeds"); integer: true; minimum: 1; value: root.settings.seeds; onEdited: function(n) { root.settings.seeds = n } }
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         font.pixelSize: 10
                         color: Style.mutedText
-                        text: qsTr("Coloured by the field chosen in Fields.")
+                        text: qsTr("The seed line is drawn in the view, from its green end to its red one, while this section or the streamlines show.")
                     }
                 }
             }

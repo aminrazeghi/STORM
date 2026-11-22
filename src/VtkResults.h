@@ -12,11 +12,13 @@
 #include <array>
 
 /**
- * What the Results tab asks to see of a case: one time, a field to colour by, and
- * contours, a slice, and streamlines. Read from a QVariantMap (VtkViewport::showResults):
- * {caseDirectory, time, field, component (-1 for a vector's magnitude), range: [min, max]
- * or none for the field's own, contour: {field, values}, slice: {origin, normal},
- * streamlines: {from, to, seeds}}; a feature left out is not drawn.
+ * What the Postprocessing tab asks to see of a case: one time, a field to colour the
+ * patches by, and isosurfaces, a contour plane, and streamlines. Read from a QVariantMap
+ * (VtkViewport::showResults): {caseDirectory, time, field, component (-1 for a vector's
+ * magnitude), range: [min, max] or none for the field's own, surface: false to leave the
+ * patches out, contour: {field, values} (isosurfaces, coloured by field), slice: {origin,
+ * normal, colour} (the contour plane), streamlines: {from, to, seeds, colour}}; a feature
+ * left out is not drawn. A colour that is not a field at the time falls back to field.
  */
 struct ResultsRequest {
   QString caseDirectory;
@@ -25,18 +27,33 @@ struct ResultsRequest {
   int component = -1;
   bool fixedRange = false;
   std::array<double, 2> range = {0, 1};
+  bool surface = true;
   bool contour = false;
   QString contourField;
   QVector<double> contourValues;
   bool slice = false;
   std::array<double, 3> sliceOrigin = {0, 0, 0};
   std::array<double, 3> sliceNormal = {1, 0, 0};
+  QString sliceColour;
   bool streamlines = false;
   std::array<double, 3> seedFrom = {0, 0, 0};
   std::array<double, 3> seedTo = {0, 0, 0};
   int seeds = 20;
+  QString streamlinesColour;
 
   static ResultsRequest fromVariant(const QVariantMap &map);
+};
+
+/** A field colouring part of the scene: a vector by its magnitude or a component. */
+struct ResultsColour {
+  QString field;
+  int component = -1;
+  std::array<double, 2> range = {0, 1};
+  // Of the field: a component is named only for a vector
+  int components = 1;
+  bool operator==(const ResultsColour &other) const {
+    return field == other.field && component == other.component && range == other.range;
+  }
 };
 
 /** What a worker made of a request, for the render thread to put in the scene. */
@@ -52,6 +69,10 @@ struct ResultsScene {
   vtkSmartPointer<vtkPolyData> contour;
   vtkSmartPointer<vtkPolyData> slice;
   vtkSmartPointer<vtkPolyData> streamlines;
+  // How the patches and isosurfaces, the slice, and the streamlines are coloured
+  ResultsColour colour;
+  ResultsColour sliceColour;
+  ResultsColour streamlinesColour;
 };
 
 // Reads the case at the time and builds what was asked for. Slow for a large case: run

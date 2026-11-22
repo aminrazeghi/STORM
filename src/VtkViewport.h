@@ -151,6 +151,10 @@ public:
   Q_INVOKABLE void showResults(const QVariantMap &request);
   // Back to the mesh as it was shown
   Q_INVOKABLE void clearResults();
+  // The streamlines' line of seeds, {from: [x, y, z], to: [x, y, z], radius}: a line with
+  // a green sphere at its start and a red one at its end. Drawn at once, apart from the
+  // results; an empty map removes it.
+  Q_INVOKABLE void setSeedLine(const QVariantMap &line);
 
 signals:
   void cameraChanged();

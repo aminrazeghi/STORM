@@ -62,6 +62,7 @@
 #include <vtkSTLReader.h>
 #include <vtkSmartPointer.h>
 #include <vtkSphereSource.h>
+#include <vtkLineSource.h>
 #include <vtkTextProperty.h>
 #include <vtkUnsignedCharArray.h>
 #include <vtkWeakPointer.h>
@@ -367,6 +368,8 @@ struct MyVtkData : vtkObject {
   // patches are hidden while they show
   std::vector<vtkSmartPointer<vtkProp>> resultProps;
   bool showingResults = false;
+  // The streamlines' line of seeds (setSeedLine)
+  std::vector<vtkSmartPointer<vtkActor>> seedLine;
 
   // The light theme's view: light background, dark grid, text, and preview lines
   bool lightTheme = false;
@@ -1830,25 +1833,56 @@ void VtkViewport::finishResults(quint64 ticket, const std::shared_ptr<ResultsSce
     if (!vtk || !vtk->renderer)
       return;
     removeResultProps(vtk);
-    // Cool to warm, as ParaView's default
-    vtkNew<vtkColorTransferFunction> colours;
-    colours->SetColorSpaceToDiverging();
-    colours->AddRGBPoint(scene->range[0], 0.231, 0.298, 0.753);
-    colours->AddRGBPoint(scene->range[1], 0.706, 0.016, 0.150);
-    if (scene->component < 0)
-      colours->SetVectorModeToMagnitude();
-    else
-      colours->SetVectorModeToComponent(), colours->SetVectorComponent(scene->component);
-    const QByteArray field = scene->field.toUtf8();
+    const auto &palette = viewPalette(vtk);
+    // One colour map and legend for each field shown, cool to warm as ParaView's default;
+    // the legends stack up from the bottom
+    std::vector<std::pair<ResultsColour, vtkSmartPointer<vtkColorTransferFunction>>> maps;
+    const auto mapOf = [&](const ResultsColour &colour) -> vtkColorTransferFunction * {
+      for (const auto &[known, map] : maps) {
+        if (known == colour)
+          return map;
+      }
+      auto map = vtkSmartPointer<vtkColorTransferFunction>::New();
+      map->SetColorSpaceToDiverging();
+      map->AddRGBPoint(colour.range[0], 0.231, 0.298, 0.753);
+      map->AddRGBPoint(colour.range[1], 0.706, 0.016, 0.150);
+      if (colour.component < 0)
+        map->SetVectorModeToMagnitude();
+      else
+        map->SetVectorModeToComponent(), map->SetVectorComponent(colour.component);
+      vtkNew<vtkScalarBarActor> legend;
+      legend->SetLookupTable(map);
+      // A scalar has no component to name
+      const QString title = colour.component < 0 || colour.components < 2
+                                ? colour.field
+                                : QStringLiteral("%1 %2").arg(colour.field).arg(QStringLiteral("xyz")[qMin(colour.component, 2)]);
+      legend->SetTitle(title.toUtf8().constData());
+      legend->SetNumberOfLabels(5);
+      legend->SetOrientationToHorizontal();
+      legend->SetPosition(0.30, 0.13 + 0.11 * double(maps.size()));
+      legend->SetWidth(0.40);
+      legend->SetHeight(0.09);
+      legend->GetTitleTextProperty()->SetColor(palette.text[0], palette.text[1], palette.text[2]);
+      legend->GetLabelTextProperty()->SetColor(palette.text[0], palette.text[1], palette.text[2]);
+      legend->GetTitleTextProperty()->SetFontSize(12);
+      legend->GetLabelTextProperty()->SetFontSize(11);
+      legend->SetUnconstrainedFontSize(true);
+      vtk->renderer->AddViewProp(legend);
+      vtk->resultProps.push_back(legend);
+      maps.emplace_back(colour, map);
+      return map;
+    };
+    const ResultsColour &patchColour = scene->colour;
     const bool overlays = scene->contour || scene->slice || scene->streamlines;
-    const auto add = [&](vtkPolyData *data, double opacity, double lineWidth) {
+    const auto add = [&](vtkPolyData *data, const ResultsColour &colour, double opacity, double lineWidth) {
       if (!data || data->GetNumberOfPoints() == 0)
         return;
+      const QByteArray field = colour.field.toUtf8();
       vtkNew<vtkPolyDataMapper> mapper;
       mapper->SetInputData(data);
       mapper->SetScalarModeToUsePointFieldData();
       mapper->SelectColorArray(field.constData());
-      mapper->SetLookupTable(colours);
+      mapper->SetLookupTable(mapOf(colour));
       mapper->SetUseLookupTableScalarRange(true);
       mapper->ScalarVisibilityOn();
       vtkNew<vtkActor> actor;
@@ -1861,27 +1895,10 @@ void VtkViewport::finishResults(quint64 ticket, const std::shared_ptr<ResultsSce
       vtk->resultProps.push_back(actor);
     };
     // The patches see-through when something inside them is shown
-    add(scene->surface, overlays ? 0.25 : 1.0, 0);
-    add(scene->contour, 1.0, 0);
-    add(scene->slice, 1.0, 0);
-    add(scene->streamlines, 1.0, 2.0);
-
-    vtkNew<vtkScalarBarActor> legend;
-    legend->SetLookupTable(colours);
-    legend->SetTitle(scene->component < 0 || scene->field.isEmpty() ? field.constData()
-                                                                    : QStringLiteral("%1 %2").arg(scene->field).arg(QStringLiteral("xyz")[scene->component]).toUtf8().constData());
-    legend->SetNumberOfLabels(5);
-    legend->SetOrientationToHorizontal();
-    legend->SetPosition(0.30, 0.13);
-    legend->SetWidth(0.40);
-    legend->SetHeight(0.09);
-    legend->GetTitleTextProperty()->SetColor(viewPalette(vtk).text[0], viewPalette(vtk).text[1], viewPalette(vtk).text[2]);
-    legend->GetLabelTextProperty()->SetColor(viewPalette(vtk).text[0], viewPalette(vtk).text[1], viewPalette(vtk).text[2]);
-    legend->GetTitleTextProperty()->SetFontSize(12);
-    legend->GetLabelTextProperty()->SetFontSize(11);
-    legend->SetUnconstrainedFontSize(true);
-    vtk->renderer->AddViewProp(legend);
-    vtk->resultProps.push_back(legend);
+    add(scene->surface, patchColour, overlays ? 0.25 : 1.0, 0);
+    add(scene->contour, patchColour, 1.0, 0);
+    add(scene->slice, scene->sliceColour, 1.0, 0);
+    add(scene->streamlines, scene->streamlinesColour, 1.0, 2.0);
 
     vtk->showingResults = true;
     for (auto &[name, actor] : vtk->meshPatches.toStdMap())
@@ -1900,6 +1917,53 @@ void VtkViewport::clearResults() {
     // The mesh as it was before
     for (auto it = vtk->meshPatches.begin(); it != vtk->meshPatches.end(); ++it)
       it.value()->SetVisibility(vtk->meshVisible && !vtk->hiddenPatches.contains(it.key()));
+  });
+}
+
+void VtkViewport::setSeedLine(const QVariantMap &line) {
+  const std::vector<double> from = doubles(line.value(QStringLiteral("from")));
+  const std::vector<double> to = doubles(line.value(QStringLiteral("to")));
+  const double radius = line.value(QStringLiteral("radius")).toDouble();
+  dispatch_async([from, to, radius](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    for (const auto &actor : vtk->seedLine)
+      vtk->renderer->RemoveActor(actor);
+    vtk->seedLine.clear();
+    if (from.size() != 3 || to.size() != 3)
+      return;
+    const auto keep = [vtk](vtkAlgorithm *source, double red, double green, double blue) {
+      vtkNew<vtkPolyDataMapper> mapper;
+      mapper->SetInputConnection(source->GetOutputPort());
+      vtkNew<vtkActor> actor;
+      actor->SetMapper(mapper);
+      actor->SetPickable(false);
+      actor->GetProperty()->SetColor(red, green, blue);
+      actor->GetProperty()->SetLighting(false);
+      actor->GetProperty()->SetLineWidth(3);
+      vtk->renderer->AddActor(actor);
+      vtk->seedLine.emplace_back(actor.GetPointer());
+    };
+    vtkNew<vtkLineSource> segment;
+    segment->SetPoint1(from[0], from[1], from[2]);
+    segment->SetPoint2(to[0], to[1], to[2]);
+    keep(segment, 0.95, 0.85, 0.3);
+    if (radius > 0) {
+      for (int end = 0; end < 2; ++end) {
+        const std::vector<double> &point = end == 0 ? from : to;
+        vtkNew<vtkSphereSource> sphere;
+        sphere->SetCenter(point[0], point[1], point[2]);
+        sphere->SetRadius(radius);
+        sphere->SetThetaResolution(16);
+        sphere->SetPhiResolution(12);
+        if (end == 0)
+          keep(sphere, 0.2, 0.85, 0.3);
+        else
+          keep(sphere, 0.95, 0.25, 0.2);
+      }
+    }
+    vtk->renderer->ResetCameraClippingRange();
   });
 }
 

@@ -64,8 +64,8 @@ FloatingPanel {
             ],
             "results": [
                 { id: "fields", label: qsTr("Fields"), icon: icon("tool-fields"), enabled: true },
-                { id: "contour", label: qsTr("Contour"), icon: icon("tool-surface"), enabled: true },
-                { id: "slice", label: qsTr("Slice"), icon: icon("tool-split"), enabled: true },
+                { id: "isosurfaces", label: qsTr("Isosurfaces"), icon: icon("tool-surface"), enabled: true },
+                { id: "contour", label: qsTr("Contour"), icon: icon("tool-split"), enabled: true },
                 { id: "streamlines", label: qsTr("Streamlines"), icon: icon("tool-features"), enabled: true },
                 { id: "paraview", label: qsTr("Open in ParaView"), icon: icon("tool-inspect"), action: true, enabled: Results.paraviewProblem === "",
                   why: Results.paraviewProblem, separatorBefore: true }

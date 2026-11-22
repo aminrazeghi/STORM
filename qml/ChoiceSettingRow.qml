@@ -39,6 +39,8 @@ RowLayout {
         ToolTip.visible: hovered && root.hint !== ""
         ToolTip.delay: 500
         currentIndex: root.chosen
+        // A new list resets the box to its first entry: show the value again
+        onModelChanged: currentIndex = Qt.binding(function() { return root.chosen })
         onActivated: function(index) {
             const text = root.options[index]
             root.edited(root.emptyLabel !== "" && index === 0 ? "" : text)

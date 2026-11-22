@@ -37,6 +37,7 @@ set(QT_QML_GENERATE_QMLLS_INI ON)
 
 set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/PhysicsText.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/ResultsSettings.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 include(cmake/Occt.cmake)
 

@@ -71,6 +71,7 @@ ResultsRequest ResultsRequest::fromVariant(const QVariantMap &map) {
     request.fixedRange = true;
     request.range = {range[0].toDouble(), range[1].toDouble()};
   }
+  request.surface = map.value(QStringLiteral("surface"), true).toBool();
   const QVariantMap contour = map.value(QStringLiteral("contour")).toMap();
   if (!contour.isEmpty()) {
     request.contour = true;
@@ -84,6 +85,7 @@ ResultsRequest ResultsRequest::fromVariant(const QVariantMap &map) {
     request.slice = true;
     request.sliceOrigin = vector(slice.value(QStringLiteral("origin")), request.sliceOrigin);
     request.sliceNormal = vector(slice.value(QStringLiteral("normal")), request.sliceNormal);
+    request.sliceColour = slice.value(QStringLiteral("colour")).toString();
   }
   const QVariantMap streamlines = map.value(QStringLiteral("streamlines")).toMap();
   if (!streamlines.isEmpty()) {
@@ -91,6 +93,7 @@ ResultsRequest ResultsRequest::fromVariant(const QVariantMap &map) {
     request.seedFrom = vector(streamlines.value(QStringLiteral("from")), request.seedFrom);
     request.seedTo = vector(streamlines.value(QStringLiteral("to")), request.seedTo);
     request.seeds = qBound(1, streamlines.value(QStringLiteral("seeds"), 20).toInt(), 500);
+    request.streamlinesColour = streamlines.value(QStringLiteral("colour")).toString();
   }
   return request;
 }
@@ -187,7 +190,27 @@ ResultsScene buildResults(const ResultsRequest &request) {
     scene.range = {range[0], range[1] > range[0] ? range[1] : range[0] + 1e-12};
   }
 
-  if (patches > 0) {
+  scene.colour = {scene.field, scene.component, scene.range, colour->GetNumberOfComponents()};
+  // A part coloured by a field of its own: by its magnitude, over its range at this time;
+  // the field the patches show keeps their range
+  const auto colourOf = [&](const QString &name) {
+    ResultsColour own = scene.colour;
+    vtkDataArray *array = name.isEmpty() || name == scene.field ? nullptr : points->GetArray(name.toUtf8().constData());
+    if (!array)
+      return own;
+    double range[2];
+    array->GetRange(range, array->GetNumberOfComponents() > 1 ? -1 : 0);
+    own.field = name;
+    // A scalar's own value: a magnitude would fold its negative values
+    own.component = array->GetNumberOfComponents() > 1 ? -1 : 0;
+    own.components = array->GetNumberOfComponents();
+    own.range = {range[0], range[1] > range[0] ? range[1] : range[0] + 1e-12};
+    return own;
+  };
+  scene.sliceColour = colourOf(request.sliceColour);
+  scene.streamlinesColour = colourOf(request.streamlinesColour);
+
+  if (patches > 0 && request.surface) {
     boundary->Update();
     scene.surface = copyOf(boundary->GetOutput());
   }

@@ -116,6 +116,9 @@ set(APP_QML_SOURCES
     qml/PatchListField.qml
     qml/PhaseCollection.qml
     qml/PhysicsTreeRows.qml
+    qml/PostTreeRows.qml
+    qml/IsoValueTable.qml
+    qml/ResultsSettings.qml
     qml/PointListField.qml
     qml/PresetForm.qml
     qml/ResultsPanel.qml

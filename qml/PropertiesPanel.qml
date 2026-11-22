@@ -72,7 +72,7 @@ FloatingPanel {
         "controls": qsTr("Run Controls"),
         "fields": qsTr("Fields"),
         "contour": qsTr("Contour"),
-        "slice": qsTr("Slice"),
+        "isosurfaces": qsTr("Isosurfaces"),
         "streamlines": qsTr("Streamlines"),
         "monitors": qsTr("Monitors"),
         "cf-mesh": qsTr("Mesh Type and Size"),
