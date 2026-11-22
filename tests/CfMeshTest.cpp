@@ -397,6 +397,33 @@ QStringList toolIds(const QVariantList &tools) {
     ids << tool.toMap()["id"].toString();
   return ids;
 }
+
+// Each section of the setup and the optional ones has the next number, the setup's first,
+// and every section says what it is for
+void expectNumberedInOrder(const QVariantList &tools) {
+  int expected = 1;
+  bool optional = false;
+  for (const QVariant &tool : tools) {
+    const QVariantMap map = tool.toMap();
+    const QString group = map["group"].toString();
+    EXPECT_FALSE(map["summary"].toString().isEmpty()) << map["id"].toString().toStdString();
+    if (group != "setup" && group != "optional") {
+      EXPECT_EQ(map["step"].toInt(), 0) << map["id"].toString().toStdString();
+      continue;
+    }
+    EXPECT_FALSE(optional && group == "setup") << "a needed section after an optional one";
+    optional = optional || group == "optional";
+    EXPECT_EQ(map["step"].toInt(), expected++) << map["id"].toString().toStdString();
+  }
+  EXPECT_GT(expected, 3);
+}
+
+QMap<QString, QString> readinessStates(const QVariantList &items) {
+  QMap<QString, QString> states;
+  for (const QVariant &item : items)
+    states[item.toMap()["id"].toString()] = item.toMap()["state"].toString();
+  return states;
+}
 } // namespace
 
 TEST_F(CfMeshWorkflowTest, MeshingMethodIsSavedAndOlderProjectsStartWithTheMethodOfTheirMesh) {
@@ -424,12 +451,21 @@ TEST_F(CfMeshWorkflowTest, MeshingMethodIsSavedAndOlderProjectsStartWithTheMetho
 }
 
 TEST_F(CfMeshWorkflowTest, EachMethodHasItsOwnToolsAndNoProjectHasNone) {
+  // In the order to go through them: the needed ones, the optional ones, then the rest
   EXPECT_EQ(toolIds(m_workflow.meshingTools()),
-            (QStringList{"background", "surface", "features", "location", "box", "layers", "patches", "run", "quality"}));
+            (QStringList{"background", "surface", "location", "features", "box", "layers", "patches", "run", "quality"}));
+  expectNumberedInOrder(m_workflow.meshingTools());
   ASSERT_TRUE(m_workflow.setMeshingMethod("cfMesh"));
   EXPECT_EQ(toolIds(m_workflow.meshingTools()),
-            (QStringList{"cf-mesh", "cf-refine", "cf-layers", "cf-anisotropic", "cf-cells", "cf-patches", "cf-surfaces",
+            (QStringList{"cf-mesh", "cf-surfaces", "cf-refine", "cf-layers", "cf-patches", "cf-anisotropic", "cf-cells",
                          "cf-improve", "quality"}));
+  expectNumberedInOrder(m_workflow.meshingTools());
+  // Improving acts on the mesh made already, as checking does, not on generating
+  for (const QVariant &tool : m_workflow.meshingTools()) {
+    const QVariantMap map = tool.toMap();
+    if (map["id"] == "cf-improve" || map["id"] == "quality")
+      EXPECT_EQ(map["group"].toString(), QStringLiteral("build")) << map["id"].toString().toStdString();
+  }
 
   ProjectManager none;
   FoamJobRunner runner;
@@ -438,6 +474,43 @@ TEST_F(CfMeshWorkflowTest, EachMethodHasItsOwnToolsAndNoProjectHasNone) {
   EXPECT_TRUE(workflow.meshingTools().isEmpty());
   EXPECT_FALSE(workflow.meshingBlockedReason().isEmpty());
   EXPECT_FALSE(workflow.setMeshingMethod("cfMesh"));
+}
+
+TEST_F(CfMeshWorkflowTest, ReadinessSaysWhatIsMissingAndWhereToFixIt) {
+  using States = QMap<QString, QString>;
+  // Nothing to mesh yet: the geometry is what is missing, and the rest waits for it
+  EXPECT_EQ(readinessStates(m_workflow.meshingReadiness()),
+            (States{{"geometry", "blocked"}, {"domain", "pending"}, {"location", "pending"}, {"mesh", "pending"}}));
+  for (const QVariant &item : m_workflow.meshingReadiness()) {
+    const QVariantMap map = item.toMap();
+    EXPECT_FALSE(map["detail"].toString().isEmpty()) << map["id"].toString().toStdString();
+    EXPECT_FALSE(map["tool"].toString().isEmpty()) << map["id"].toString().toStdString();
+  }
+  addStl(threePatchBox());
+  EXPECT_EQ(readinessStates(m_workflow.meshingReadiness()),
+            (States{{"geometry", "ok"}, {"domain", "ok"}, {"location", "ok"}, {"mesh", "pending"}}));
+  // A point outside the domain is the location's problem, and only blocks that
+  m_workflow.setLocationInMesh(0, 100);
+  EXPECT_EQ(readinessStates(m_workflow.meshingReadiness())["location"], QStringLiteral("blocked"));
+  m_workflow.resetLocationInMesh();
+
+  m_workflow.setCfMeshField("maxCellSize", 0.2);
+  ASSERT_TRUE(m_workflow.setMeshingMethod("cfMesh"));
+  EXPECT_EQ(readinessStates(m_workflow.meshingReadiness()),
+            (States{{"geometry", "ok"}, {"closure", "ok"}, {"sizes", "ok"}, {"mesh", "pending"}}));
+  m_workflow.setCfMeshField("boundaryCellSize", 1.0);
+  EXPECT_EQ(readinessStates(m_workflow.meshingReadiness())["sizes"], QStringLiteral("blocked"));
+  m_workflow.setCfMeshField("boundaryCellSize", 0);
+
+  // While it runs, the job says what it does; then the mesh is there and checked
+  EXPECT_EQ(m_workflow.stepLabel(), QString());
+  m_workflow.generateWithMethod();
+  if (m_workflow.isBusy())
+    EXPECT_FALSE(m_workflow.stepLabel().isEmpty());
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(m_workflow.stepLabel(), QString());
+  EXPECT_EQ(m_workflow.stepsLeft(), 0);
+  EXPECT_NE(readinessStates(m_workflow.meshingReadiness())["mesh"], QStringLiteral("pending"));
 }
 
 TEST_F(CfMeshWorkflowTest, GenerateUsesTheMethodAndSwitchingKeepsTheMeshAndSettings) {

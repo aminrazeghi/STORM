@@ -57,6 +57,17 @@ ColumnLayout {
             largest = Math.max(largest, (domain.max[axis] - domain.min[axis]) / domain.cells[axis])
         return Number((largest / Math.pow(2, level)).toPrecision(3))
     }
+    // A level's cell as a phrase, for comparing a level with the block's cells
+    function sizeText(level) {
+        return hasDomain ? qsTr("cells of %1 m (level %2)").arg(sizeAtLevel(level)).arg(level) : ""
+    }
+    component Note: Label {
+        Layout.fillWidth: true
+        visible: text !== ""
+        wrapMode: Text.Wrap
+        font.pixelSize: 11
+        color: Style.textColor
+    }
 
     spacing: 6
 
@@ -89,8 +100,9 @@ ColumnLayout {
             wrapMode: Text.Wrap
             font.pixelSize: 11
             color: Style.textColor
-            text: qsTr("Cell size: %1 in the block, %2 at the surface")
+            text: qsTr("Cells of %1 m in the block become %2 m at the surface, and down to %3 m where it curves sharply. Each level halves them.")
                   .arg(root.sizeAtLevel(0)).arg(root.sizeAtLevel(root.settings.surfaceLevelMin))
+                  .arg(root.sizeAtLevel(Math.max(root.settings.surfaceLevelMin, root.settings.surfaceLevelMax)))
         }
         SectionTitle { title: qsTr("Surfaces") }
         Repeater {
@@ -132,10 +144,15 @@ ColumnLayout {
 
         SectionTitle { title: qsTr("Feature edges") }
         SnappyOption {
-            text: qsTr("Extract feature edges")
+            text: root.settings.extractFeatures ? qsTr("Extract feature edges: on") : qsTr("Extract feature edges: off")
             hint: qsTr("Runs surfaceFeatureExtract before snappyHexMesh, which refines and snaps to the edges it finds. Otherwise snappyHexMesh looks for edges only while snapping.")
             checked: root.settings.extractFeatures
             onToggled: MeshWorkflow.setSnappyOption("extractFeatures", checked)
+        }
+        Note {
+            text: root.settings.extractFeatures
+                  ? qsTr("Applies to every STL: its sharp edges, and the edges between its solids or patches, are found first, and the mesh is refined along them and snapped onto them, so corners stay sharp.")
+                  : qsTr("Off: snappyHexMesh finds edges only while snapping, so sharp corners may come out rounded.")
         }
         SettingRow {
             Layout.fillWidth: true
@@ -145,6 +162,10 @@ ColumnLayout {
             integer: true; minimum: 0
             value: root.settings.featureLevel
             onEdited: function(number) { MeshWorkflow.setSnappyValue("featureLevel", number) }
+        }
+        Note {
+            visible: root.settings.extractFeatures
+            text: root.sizeText(root.settings.featureLevel) !== "" ? qsTr("Along the edges: %1.").arg(root.sizeText(root.settings.featureLevel)) : ""
         }
         AdvancedSection {
             visible: root.settings.extractFeatures
@@ -191,7 +212,14 @@ ColumnLayout {
         visible: root.section === "location"
         spacing: 6
 
-        SectionTitle { title: qsTr("Location in mesh") }
+        Note {
+            text: qsTr("snappyHexMesh keeps the cells on this point's side of the surfaces and removes the rest, so the point must not sit on a surface.")
+        }
+        Note {
+            text: qsTr("To move it, drag the sphere's arrows in the view, or click the view and use the arrow keys, Page Up and Page Down, with Shift for small steps. Or type it below.")
+            color: Style.mutedText
+        }
+        SectionTitle { title: qsTr("Point (locationInMesh)") }
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
@@ -230,20 +258,15 @@ ColumnLayout {
             color: Style.warningColor
             text: MeshWorkflow.locationWarning
         }
-        AdvancedSection {
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                font.pixelSize: 11
-                color: Style.textColor
-                text: qsTr("The mesh is kept on this point's side of the surfaces: outside the STL for a flow around it. Drag the sphere's arrows, or click the view and use the arrow keys, Page Up and Page Down, with Shift for small steps.")
-            }
-            AppButton {
-                Layout.fillWidth: true
-                visible: root.settings.hasLocation
-                text: qsTr("Use Automatic Location")
-                onClicked: MeshWorkflow.resetLocationInMesh()
-            }
+        Note {
+            text: root.settings.hasLocation ? qsTr("Set by hand.") : qsTr("Automatic: just inside the domain's corner, so outside the geometry. It follows the domain.")
+            color: Style.mutedText
+        }
+        AppButton {
+            Layout.fillWidth: true
+            visible: root.settings.hasLocation
+            text: qsTr("Use Automatic Location")
+            onClicked: MeshWorkflow.resetLocationInMesh()
         }
     }
 
@@ -255,9 +278,14 @@ ColumnLayout {
 
         SectionTitle { title: qsTr("Refinement box") }
         SnappyOption {
-            text: qsTr("Refinement box")
+            text: root.settings.hasRegion ? qsTr("Refinement box: on") : qsTr("Refinement box: off")
             checked: root.settings.hasRegion
             onToggled: MeshWorkflow.setSnappyOption("hasRegion", checked)
+        }
+        Note {
+            text: root.settings.hasRegion
+                  ? qsTr("Every cell inside the box, drawn in the view, is refined to the level below. Min and max corners per axis, in metres:")
+                  : qsTr("Off. Turn it on for smaller cells in a part of the volume away from the surfaces, such as a wake.")
         }
         Repeater {
             model: root.settings.hasRegion ? 3 : 0
@@ -289,6 +317,10 @@ ColumnLayout {
             value: root.settings.regionLevel
             onEdited: function(number) { MeshWorkflow.setSnappyValue("regionLevel", number) }
         }
+        Note {
+            visible: root.settings.hasRegion
+            text: root.sizeText(root.settings.regionLevel) !== "" ? qsTr("In the box: %1.").arg(root.sizeText(root.settings.regionLevel)) : ""
+        }
     }
 
     // ── Layers ──
@@ -299,9 +331,14 @@ ColumnLayout {
 
         SectionTitle { title: qsTr("Boundary layers") }
         SnappyOption {
-            text: qsTr("Add layers")
+            text: root.settings.addLayers ? qsTr("Add layers: on") : qsTr("Add layers: off")
             checked: root.settings.addLayers
             onToggled: MeshWorkflow.setSnappyOption("addLayers", checked)
+        }
+        Note {
+            text: root.settings.addLayers
+                  ? qsTr("Applies to the walls: STL patches of type wall, and STLs without patches. Other patches get none unless given a count in Patches. snappyHexMesh leaves out layers where they would spoil the mesh, so check the result.")
+                  : qsTr("Off. Turn it on to grow thin cells along the walls, for a turbulence model that resolves the boundary layer, or wall forces.")
         }
         SettingRow {
             Layout.fillWidth: true
@@ -362,6 +399,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     patch: root.patchData(modelData)
                     layersAvailable: root.settings.addLayers
+                    sizeAt: root.sizeAtLevel
                     open: root.openPatch === modelData ? root.openKind : ""
                     onOpenRequested: function(kind) { root.toggleOptions(modelData, kind) }
                     onRenameStlRequested: function(id, newId) { root.renameStlRequested(id, newId) }
@@ -376,24 +414,28 @@ ColumnLayout {
         visible: root.section === "run"
         spacing: 6
 
-        SectionTitle { title: qsTr("Steps") }
-        // Processes are the project's, chosen when it was created
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            font.pixelSize: 11
-            color: Style.textColor
-            text: root.settings.processors > 1
-                  ? qsTr("snappyHexMesh runs on %1 processes with MPI, as set when the project was created.").arg(root.settings.processors)
-                  : qsTr("snappyHexMesh runs serially, as set when the project was created.")
+        Note {
+            text: qsTr("Useful for difficult geometry: run Block Mesh, Castellate, Snap, and Add Layers one at a time, look at each step's mesh in the view, and repeat a step with new settings. Merge Steps then makes the last one the case's mesh.")
         }
+        SnappyOption {
+            text: root.settings.separateSteps ? qsTr("Step by step: on") : qsTr("Step by step: off")
+            hint: qsTr("Each step's mesh is kept, so it can be displayed, and a step repeated with new settings")
+            checked: root.settings.separateSteps
+            onToggled: MeshWorkflow.setSnappyOption("separateSteps", checked)
+        }
+        Note {
+            visible: !root.settings.separateSteps
+            color: Style.mutedText
+            text: qsTr("Off: Generate Mesh runs every step in one go, which is what most meshes need.")
+        }
+        SectionTitle { title: qsTr("Steps"); visible: root.settings.separateSteps }
         Repeater {
             model: root.settings.separateSteps ? MeshWorkflow.snappySteps : []
             AppButton {
                 required property var modelData
+                required property int index
                 Layout.fillWidth: true
-                primary: true
-                text: (modelData.done ? "✓ " : "") + modelData.label
+                text: (modelData.done ? "✓ " : (index + 1) + ". ") + modelData.label
                 enabled: modelData.available && MeshWorkflow.snappyBlockedReason === "" && !MeshWorkflow.busy
                 onClicked: MeshWorkflow.runSnappyStep(modelData.id)
             }
@@ -401,6 +443,7 @@ ColumnLayout {
         AppButton {
             Layout.fillWidth: true
             visible: root.settings.separateSteps
+            primary: true
             text: qsTr("Merge Steps into One Mesh")
             enabled: MeshWorkflow.canMergeSteps && !MeshWorkflow.busy
             ToolTip.text: qsTr("Keeps the last step's mesh as the case's mesh, and deletes the copies of the steps")
@@ -408,20 +451,19 @@ ColumnLayout {
             ToolTip.delay: 500
             onClicked: MeshWorkflow.mergeSnappySteps()
         }
-        AdvancedSection {
-            SnappyOption {
-                visible: root.settings.processors > 1 && !root.settings.separateSteps
-                text: qsTr("Reconstruct mesh when done")
-                hint: qsTr("Otherwise the mesh stays in the processor directories")
-                checked: root.settings.reconstruct
-                onToggled: MeshWorkflow.setSnappyOption("reconstruct", checked)
-            }
-            SnappyOption {
-                text: qsTr("Run each step separately")
-                hint: qsTr("Each step's mesh is kept, so it can be displayed, and a step repeated with new settings")
-                checked: root.settings.separateSteps
-                onToggled: MeshWorkflow.setSnappyOption("separateSteps", checked)
-            }
+        SectionTitle { title: qsTr("Processes"); Layout.topMargin: 6 }
+        // Processes are the project's, chosen when it was created
+        Note {
+            text: root.settings.processors > 1
+                  ? qsTr("snappyHexMesh runs on %1 processes with MPI, as set when the project was created.").arg(root.settings.processors)
+                  : qsTr("snappyHexMesh runs serially, as set when the project was created.")
+        }
+        SnappyOption {
+            visible: root.settings.processors > 1 && !root.settings.separateSteps
+            text: qsTr("Reconstruct mesh when done")
+            hint: qsTr("Otherwise the mesh stays in the processor directories")
+            checked: root.settings.reconstruct
+            onToggled: MeshWorkflow.setSnappyOption("reconstruct", checked)
         }
     }
 

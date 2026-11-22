@@ -109,6 +109,9 @@ set(APP_QML_SOURCES
     qml/OperatingConditions.qml
     qml/ParameterField.qml
     qml/PendingImportNote.qml
+    qml/ChecklistRow.qml
+    qml/MeshOverview.qml
+    qml/SectionIntro.qml
     qml/PatchEditor.qml
     qml/PatchListField.qml
     qml/PhaseCollection.qml

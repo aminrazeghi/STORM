@@ -11,6 +11,8 @@ ColumnLayout {
 
     required property var patch
     property bool layersAvailable: false
+    // The cell size at a refinement level, in metres; empty without a domain
+    property var sizeAt: function(level) { return "" }
     // "refine", "layers", or empty
     property string open: ""
     signal openRequested(string kind)
@@ -115,6 +117,16 @@ ColumnLayout {
                         value: root.patch.levelMax
                         onEdited: function(number) { MeshWorkflow.setPatchLevel(root.patch.name, "max", number) }
                     }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 10
+                    color: Style.mutedText
+                    text: root.sizeAt(0) === "" ? ""
+                          : qsTr("Cells of %1 m to %2 m on this patch").arg(root.sizeAt(root.patch.levelMin))
+                            .arg(root.sizeAt(Math.max(root.patch.levelMin, root.patch.levelMax)))
                 }
                 AppButton {
                     Layout.fillWidth: true

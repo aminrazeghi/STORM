@@ -81,18 +81,57 @@ FloatingPanel {
                 { id: "clean", label: qsTr("Clean"), icon: icon("tool-clean"), enabled: true },
                 { id: "subset", label: qsTr("Subset"), icon: icon("tool-subset"), enabled: true }
             ],
-            // The method, the actions every method shares, then the method's own sections
-            "mesh": [
-                { id: "method", kind: "method", label: qsTr("Method"), enabled: ProjectManager.hasCase },
-                { id: "import", label: qsTr("Import Mesh"), icon: icon("tool-fluent"), enabled: true, separatorBefore: true },
-                { id: "generate", label: qsTr("Generate"), icon: icon("tool-generate"), action: true,
-                  enabled: MeshWorkflow.meshingBlockedReason === "" && !MeshWorkflow.busy && !root.meshImported },
-                { id: "check-mesh", label: qsTr("Check"), icon: icon("tool-inspect"), action: true, enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy },
-                { id: "delete-mesh", label: qsTr("Delete Mesh"), icon: icon("tool-delete"), action: true, enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy }
-            ].concat(MeshWorkflow.meshingTools.map(function(tool, index) {
-                return Object.assign({}, tool, { icon: icon(tool.icon), separatorBefore: index === 0 })
-            }))
+            "mesh": root.meshTools(icon)
         }
+    }
+    // Meshing reads as a workflow: the method, the mesh's actions (Generate Mesh the main
+    // one), then the method's sections, numbered in their order, the optional ones, and
+    // the advanced ones. Each group's first tool carries its caption.
+    function meshTools(icon) {
+        const own = MeshWorkflow.meshingTools.map(function(tool) {
+            return Object.assign({}, tool, { icon: icon(tool.icon), hint: tool.summary,
+                                             badge: tool.step > 0 ? String(tool.step) : "" })
+        })
+        const inGroup = function(group) { return own.filter(function(tool) { return tool.group === group }) }
+        const busy = MeshWorkflow.busy
+        const working = busy && MeshWorkflow.stepLabel !== ""
+        const cfMesh = MeshWorkflow.meshingMethod === "cfMesh"
+        const generateHint = MeshWorkflow.meshingBlockedReason !== ""
+            ? MeshWorkflow.meshingBlockedReason
+            : cfMesh ? qsTr("Runs %1 on the closed surfaces, then checkMesh.").arg(MeshWorkflow.cfMesh.method)
+                     : qsTr("Runs blockMesh for the background mesh, then snappyHexMesh (refine, snap%1), then checkMesh.")
+                       .arg(MeshWorkflow.snappy.addLayers ? qsTr(", add layers") : "")
+        const groups = [
+            { caption: qsTr("Method"), tools: [
+                { id: "method", kind: "method", label: qsTr("Method"), enabled: ProjectManager.hasCase },
+                { id: "overview", label: qsTr("Overview"), icon: icon("tool-list"), enabled: ProjectManager.hasCase,
+                  hint: qsTr("What the method needs, what is ready, and the order of its sections") }
+            ] },
+            { caption: qsTr("Mesh"), tools: [
+                { id: "generate", label: working ? MeshWorkflow.stepLabel : qsTr("Generate Mesh"), icon: icon("tool-generate"),
+                  action: true, primary: true, busy: busy, hint: working ? "" : generateHint,
+                  badge: working && MeshWorkflow.stepsLeft > 0 ? "+" + MeshWorkflow.stepsLeft : "",
+                  enabled: MeshWorkflow.meshingBlockedReason === "" && !busy && !root.meshImported },
+                { id: "check-mesh", label: qsTr("Check Mesh"), icon: icon("tool-inspect"), action: true,
+                  enabled: MeshWorkflow.hasMesh && !busy, hint: qsTr("Runs checkMesh on the mesh in the case and shows its report") }
+            ].concat(inGroup("build").filter(function(tool) { return tool.id === "quality" }))
+             .concat(inGroup("build").filter(function(tool) { return tool.id !== "quality" })).concat([
+                { id: "delete-mesh", label: qsTr("Delete Mesh"), icon: icon("tool-delete"), action: true,
+                  enabled: MeshWorkflow.hasMesh && !busy, hint: qsTr("Deletes the mesh from the case; the settings stay") },
+                { id: "import", label: qsTr("Import Mesh"), icon: icon("tool-fluent"), enabled: true,
+                  hint: qsTr("Uses a Fluent mesh instead of generating one") }
+            ]) },
+            { caption: qsTr("Set Up"), tools: inGroup("setup") },
+            { caption: qsTr("Optional"), tools: inGroup("optional") },
+            { caption: qsTr("Advanced"), tools: inGroup("advanced") }
+        ]
+        var list = []
+        for (const group of groups) {
+            group.tools.forEach(function(tool, index) {
+                list.push(index > 0 ? tool : Object.assign({}, tool, { caption: group.caption, separatorBefore: list.length > 0 }))
+            })
+        }
+        return list
     }
     readonly property var allCommands: {
         var all = []
@@ -217,24 +256,48 @@ FloatingPanel {
                         spacing: 4
                         Rectangle {
                             visible: toolCell.modelData.separatorBefore === true
+                            Layout.alignment: Qt.AlignTop
                             implicitWidth: 1
-                            implicitHeight: 48
+                            implicitHeight: toolStrip.height - 2
                             color: Style.handleColor
                         }
-                        MeshMethodButton {
-                            visible: toolCell.modelData.kind === "method"
-                            enabled: toolCell.modelData.enabled
-                            method: MeshWorkflow.meshingMethod
-                            methods: MeshWorkflow.meshingMethods
-                            onChosen: function(method) { root.methodChosen(method) }
-                        }
-                        RibbonTool {
-                            visible: toolCell.modelData.kind !== "method"
-                            label: toolCell.modelData.label
-                            iconSource: toolCell.modelData.icon || ""
-                            enabled: toolCell.modelData.enabled
-                            active: toolCell.modelData.action !== true && root.currentTool === toolCell.modelData.id
-                            onClicked: root.trigger(root.currentTab, toolCell.modelData)
+                        Item {
+                            Layout.alignment: Qt.AlignTop
+                            implicitWidth: toolCell.modelData.kind === "method" ? methodButton.implicitWidth : tool.implicitWidth
+                            implicitHeight: toolStrip.height
+                            MeshMethodButton {
+                                id: methodButton
+                                visible: toolCell.modelData.kind === "method"
+                                enabled: toolCell.modelData.enabled
+                                method: MeshWorkflow.meshingMethod
+                                methods: MeshWorkflow.meshingMethods
+                                onChosen: function(method) { root.methodChosen(method) }
+                            }
+                            RibbonTool {
+                                id: tool
+                                visible: toolCell.modelData.kind !== "method"
+                                label: toolCell.modelData.label
+                                iconSource: toolCell.modelData.icon || ""
+                                hint: toolCell.modelData.hint || ""
+                                badge: toolCell.modelData.badge || ""
+                                primary: toolCell.modelData.primary === true
+                                busy: toolCell.modelData.busy === true
+                                enabled: toolCell.modelData.enabled
+                                active: toolCell.modelData.action !== true && root.currentTool === toolCell.modelData.id
+                                onClicked: root.trigger(root.currentTab, toolCell.modelData)
+                            }
+                            // The group's name, under its first tool
+                            Text {
+                                visible: toolCell.modelData.caption !== undefined
+                                anchors.left: parent.left
+                                anchors.leftMargin: 2
+                                anchors.bottom: parent.bottom
+                                text: toolCell.modelData.caption || ""
+                                color: Style.mutedText
+                                font.pixelSize: 9
+                                font.letterSpacing: 0.5
+                                font.capitalization: Font.AllUppercase
+                            }
                         }
                     }
                 }

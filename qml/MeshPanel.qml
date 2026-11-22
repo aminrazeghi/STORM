@@ -15,6 +15,9 @@ ColumnLayout {
 
     property var vtkViewport: null
     signal renameStlRequested(string id, string newId)
+    // Another section, or an action of the ribbon's, asked for from the panel
+    signal toolRequested(string tab, string tool)
+    signal actionRequested(string action)
     // Whether this panel is the one on display
     property bool active: false
     // Which of the tab's sections shows
@@ -34,10 +37,23 @@ ColumnLayout {
     readonly property bool showsCfMesh: tool.indexOf("cf-") === 0
     readonly property bool showsImport: tool === "import"
     readonly property bool showsQuality: tool === "quality"
-    readonly property bool showsSnappy: !showsHex && !showsCfMesh && !showsImport && !showsQuality
+    readonly property bool showsOverview: tool === "overview"
+    readonly property bool showsSnappy: !showsHex && !showsCfMesh && !showsImport && !showsQuality && !showsOverview
+    // The section's entry of meshingTools, and the one after it in the method's order
+    readonly property var toolEntry: tool === "import"
+        ? { group: "", step: 0, summary: qsTr("Uses a mesh made elsewhere, from an ASCII Fluent .msh file, instead of generating one. It replaces the case's mesh, and the method's sections are off until it is deleted.") }
+        : MeshWorkflow.meshingTools.find(function(entry) { return entry.id === root.tool })
+    readonly property var sequence: MeshWorkflow.meshingTools.filter(function(entry) { return entry.step > 0 })
+    readonly property var nextEntry: toolEntry && toolEntry.step > 0
+                                     ? sequence.find(function(entry) { return entry.step === root.toolEntry.step + 1 }) : undefined
+    // The method's own Generate: not beside Improve, which acts on the mesh made already
+    readonly property bool showsGenerate: showsOverview || (showsCfMesh && tool !== "cf-improve")
+                                          || (showsSnappy && !MeshWorkflow.snappy.separateSteps)
+    readonly property string generateLabel: MeshWorkflow.busy && MeshWorkflow.stepLabel !== ""
+                                            ? MeshWorkflow.stepLabel : qsTr("Generate Mesh")
     // Its markers, and the faded geometry, while the location can be moved
     readonly property bool snappyShowing: active && MeshWorkflow.meshingMethod === "snappyHexMesh"
-                                          && !showsHex && !showsCfMesh && !showsImport
+                                          && !showsHex && !showsCfMesh && !showsImport && !showsOverview
     // Off once a snappy mesh exists, as the point has done its job
     property bool showLocationArrows: true
     onShowLocationArrowsChanged: updateMarkers()
@@ -92,9 +108,22 @@ ColumnLayout {
                 Layout.margins: 10
                 spacing: 6
 
+                SectionIntro {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 2
+                    tool: root.toolEntry || null
+                    setupSteps: root.sequence.filter(function(entry) { return entry.group === "setup" }).length
+                }
+                MeshOverview {
+                    Layout.fillWidth: true
+                    visible: root.showsOverview
+                    onToolRequested: function(tab, tool) { root.toolRequested(tab, tool) }
+                    onActionRequested: function(action) { root.actionRequested(action) }
+                }
+
                 Label {
                     Layout.fillWidth: true
-                    visible: text !== "" && !root.showsImport && !root.showsQuality
+                    visible: text !== "" && !root.showsImport && !root.showsQuality && !root.showsOverview
                     text: root.showsHex ? MeshWorkflow.blockedReason : MeshWorkflow.meshingBlockedReason
                     wrapMode: Text.Wrap
                     font.pixelSize: 11
@@ -281,9 +310,9 @@ ColumnLayout {
             Layout.fillWidth: true
             primary: true
             visible: root.showsHex
-            text: qsTr("Generate Background Mesh")
+            text: qsTr("Generate Background Only")
             enabled: MeshWorkflow.blockedReason === "" && !MeshWorkflow.busy
-            ToolTip.text: qsTr("blockMesh alone. Generate in the ribbon makes this block before snappyHexMesh.")
+            ToolTip.text: qsTr("Runs blockMesh alone, to look at the block. Generate Mesh makes this block itself before snappyHexMesh.")
             ToolTip.visible: hovered
             ToolTip.delay: 500
             onClicked: MeshWorkflow.generateMesh()
@@ -291,26 +320,30 @@ ColumnLayout {
         AppButton {
             Layout.fillWidth: true
             primary: true
-            visible: root.showsCfMesh
-            text: qsTr("Generate")
-            enabled: MeshWorkflow.meshingBlockedReason === "" && !MeshWorkflow.busy
-            onClicked: MeshWorkflow.generateWithMethod()
-        }
-        AppButton {
-            Layout.fillWidth: true
-            primary: true
-            visible: root.showsSnappy && !MeshWorkflow.snappy.separateSteps
-            text: qsTr("Generate")
+            visible: root.showsGenerate
+            text: root.generateLabel
             enabled: MeshWorkflow.meshingBlockedReason === "" && !MeshWorkflow.busy
             onClicked: MeshWorkflow.generateWithMethod()
         }
         Label {
             Layout.fillWidth: true
-            visible: root.showsSnappy && MeshWorkflow.snappy.separateSteps
+            visible: root.showsSnappy && MeshWorkflow.snappy.separateSteps && root.tool !== "run"
             wrapMode: Text.Wrap
             font.pixelSize: 11
             color: Style.textColor
-            text: qsTr("Each step runs from the Steps section.")
+            text: qsTr("Step by step is on: each stage runs from the Step by Step section.")
+        }
+        // On along the method's order
+        Text {
+            Layout.fillWidth: true
+            visible: root.nextEntry !== undefined
+            horizontalAlignment: Text.AlignRight
+            text: root.nextEntry ? qsTr("Next: %1. %2%3 ›").arg(root.nextEntry.step).arg(root.nextEntry.label)
+                                   .arg(root.nextEntry.group === "optional" ? qsTr(" (optional)") : "") : ""
+            color: nextHover.hovered ? Style.accentText : Style.highlightColor
+            font.pixelSize: 11
+            HoverHandler { id: nextHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.toolRequested("mesh", root.nextEntry.id) }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -319,7 +352,7 @@ ColumnLayout {
             AppButton {
                 Layout.fillWidth: true
                 primary: true
-                text: qsTr("Check")
+                text: qsTr("Check Mesh")
                 enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy
                 onClicked: MeshWorkflow.checkMesh()
             }

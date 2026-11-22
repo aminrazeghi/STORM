@@ -19,7 +19,9 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 11
         color: Style.textColor
-        text: qsTr("Moves the points of the mesh on disk to improve its quality, then checks it. Run it on a generated mesh.")
+        text: MeshWorkflow.hasMesh
+              ? qsTr("Runs improveMeshQuality with these options, then checkMesh.")
+              : qsTr("There is no mesh to improve yet: Generate Mesh first. This acts on a mesh already made, not on the settings.")
     }
     CfMeshField {
         Layout.fillWidth: true

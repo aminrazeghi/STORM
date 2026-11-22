@@ -15,17 +15,17 @@ ToolButton {
     readonly property var current: methods.find(function(entry) { return entry.id === root.method })
 
     implicitWidth: 124
-    implicitHeight: 58
+    implicitHeight: 50
     padding: 0
     opacity: enabled ? 1 : 0.4
-    ToolTip.text: qsTr("How the mesh is made: the tools after the actions are this method's")
+    ToolTip.text: (current ? current.summary + "\n\n" : "") + qsTr("The sections under Set Up, Optional, and Advanced are this method's.")
     ToolTip.visible: hovered && !menu.visible
     ToolTip.delay: 500
     onClicked: menu.popup(0, height)
 
     contentItem: Column {
         spacing: 4
-        topPadding: 11
+        topPadding: 8
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("Method")
@@ -69,8 +69,8 @@ ToolButton {
                 checkable: true
                 checked: modelData.id === root.method
                 enabled: modelData.available
-                ToolTip.text: modelData.why
-                ToolTip.visible: hovered && modelData.why !== ""
+                ToolTip.text: modelData.why !== "" ? modelData.why : modelData.summary
+                ToolTip.visible: hovered
                 ToolTip.delay: 300
                 // Checking is the method's to show: it changes only if the switch happens
                 onTriggered: {

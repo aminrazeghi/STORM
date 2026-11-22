@@ -25,6 +25,8 @@ FloatingPanel {
     readonly property alias actorModel: actorModel
     signal createPatchRequested()
     signal stlEditRequested(string kind, string id)
+    signal toolRequested(string tab, string tool)
+    signal actionRequested(string action)
     readonly property alias snappyShowing: meshPanel.snappyShowing
     readonly property alias showLocationArrows: meshPanel.showLocationArrows
     function requestDeleteMesh() { meshPanel.requestDelete() }
@@ -43,15 +45,16 @@ FloatingPanel {
         "check": qsTr("Check STL"),
         "clean": qsTr("Clean STL"),
         "subset": qsTr("Subset STL"),
+        "overview": qsTr("Meshing"),
         "background": qsTr("Background Mesh"),
         "quality": qsTr("Mesh Quality"),
         "surface": qsTr("Surface Refinement"),
         "features": qsTr("Feature Edges"),
-        "location": qsTr("Location in Mesh"),
+        "location": qsTr("Point in the Fluid"),
         "box": qsTr("Refinement Box"),
         "layers": qsTr("Boundary Layers"),
         "patches": qsTr("Patches"),
-        "run": qsTr("Steps"),
+        "run": qsTr("Step-by-Step Meshing"),
         "import": qsTr("Import Mesh"),
         "solver": qsTr("Solver"),
         "fluid": qsTr("Fluid"),
@@ -74,10 +77,10 @@ FloatingPanel {
         "slice": qsTr("Slice"),
         "streamlines": qsTr("Streamlines"),
         "monitors": qsTr("Monitors"),
-        "cf-mesh": qsTr("cfMesh Mesh"),
+        "cf-mesh": qsTr("Mesh Type and Size"),
         "cf-refine": qsTr("Refinement"),
         "cf-layers": qsTr("Boundary Layers"),
-        "cf-anisotropic": qsTr("Anisotropic Sources"),
+        "cf-anisotropic": qsTr("Stretched Cells"),
         "cf-cells": qsTr("Cell Retention"),
         "cf-patches": qsTr("Patch Names and Types"),
         "cf-surfaces": qsTr("Surfaces"),
@@ -304,6 +307,8 @@ FloatingPanel {
                 Layout.fillHeight: true
                 visible: root.showsMesh
                 onRenameStlRequested: function(id, newId) { root.renameStl(id, newId) }
+                onToolRequested: function(tab, tool) { root.toolRequested(tab, tool) }
+                onActionRequested: function(action) { root.actionRequested(action) }
                 vtkViewport: root.vtkViewport
                 active: root.showsMesh
                 tool: root.currentTool

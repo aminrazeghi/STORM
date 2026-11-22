@@ -19,7 +19,7 @@ ColumnLayout {
         return root.settings.options.methods.filter(function(name) { return ConfigManager.hasOpenFoamProgram(name) })
     }
 
-    SectionTitle { title: qsTr("Mesh") }
+    SectionTitle { title: qsTr("Mesher") }
     CfMeshField {
         Layout.fillWidth: true
         label: qsTr("Method")
@@ -31,7 +31,7 @@ ColumnLayout {
     }
     CfMeshField {
         Layout.fillWidth: true
-        label: root.settings.maxAutomatic ? qsTr("Largest cell (automatic)") : qsTr("Largest cell")
+        label: root.settings.maxAutomatic ? qsTr("Largest cell · automatic") : qsTr("Largest cell · set by you")
         hint: qsTr("In metres. Automatic: a twentieth of the largest STL. Type a value to set it")
         kind: "number"
         value: root.settings.maxCellSize
@@ -39,7 +39,7 @@ ColumnLayout {
     }
     CfMeshField {
         Layout.fillWidth: true
-        label: root.settings.boundaryAutomatic ? qsTr("At the surface (automatic)") : qsTr("At the surface")
+        label: root.settings.boundaryAutomatic ? qsTr("At the surface · automatic") : qsTr("At the surface · set by you")
         hint: qsTr("In metres. The size of the cells on the surfaces. Automatic: half the largest cell")
         kind: "number"
         value: root.settings.boundaryCellSize
@@ -59,7 +59,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 11
         color: Style.textColor
-        text: qsTr("cfMesh has no background block: its cells fill the surfaces' bounds, larger away from them and smaller at the surface.")
+        text: qsTr("Sizes in metres. Automatic: the largest cell is a 20th of the largest STL, and the cell at the surface half of that. Type a size to set it, or Automatic Sizes to go back. Halving a size makes about eight times the cells.")
     }
 
     AdvancedSection {
@@ -96,25 +96,24 @@ ColumnLayout {
             value: root.settings.decomposePolyhedra
             onEdited: function(checked) { MeshWorkflow.setCfMeshField("decomposePolyhedra", checked) }
         }
-    }
-
-    SectionTitle { title: qsTr("Workflow") }
-    CfMeshField {
-        Layout.fillWidth: true
-        label: qsTr("Stop after")
-        hint: qsTr("Saves the mesh after this step and stops, to check it. The default runs every step")
-        kind: "choice"
-        value: root.settings.stopAfter
-        choices: root.settings.options.stopPoints
-        emptyLabel: qsTr("All steps")
-        onEdited: function(text) { MeshWorkflow.setCfMeshField("stopAfter", text) }
-    }
-    CfMeshField {
-        Layout.fillWidth: true
-        label: qsTr("Restart from the saved mesh")
-        hint: qsTr("Reads the mesh on disk, and carries on from its latest step")
-        kind: "bool"
-        value: root.settings.restartFromLatestStep
-        onEdited: function(checked) { MeshWorkflow.setCfMeshField("restartFromLatestStep", checked) }
+        SectionTitle { title: qsTr("Workflow"); Layout.topMargin: 6 }
+        CfMeshField {
+            Layout.fillWidth: true
+            label: qsTr("Stop after")
+            hint: qsTr("Saves the mesh after this step and stops, to check it. The default runs every step")
+            kind: "choice"
+            value: root.settings.stopAfter
+            choices: root.settings.options.stopPoints
+            emptyLabel: qsTr("All steps")
+            onEdited: function(text) { MeshWorkflow.setCfMeshField("stopAfter", text) }
+        }
+        CfMeshField {
+            Layout.fillWidth: true
+            label: qsTr("Restart from the saved mesh")
+            hint: qsTr("Reads the mesh on disk, and carries on from its latest step")
+            kind: "bool"
+            value: root.settings.restartFromLatestStep
+            onEdited: function(checked) { MeshWorkflow.setCfMeshField("restartFromLatestStep", checked) }
+        }
     }
 }

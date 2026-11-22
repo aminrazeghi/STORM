@@ -81,14 +81,12 @@ ApplicationWindow {
         showTool(tab, tab === "mesh" && meshImported ? "import" : lastTools[tab])
     }
     // A Meshing section the method in use has: the shared ones, or the method's own;
-    // another method's goes to this one's first
+    // another method's, or none yet, goes to the overview, which shows the method's card
     function meshTool(tool) {
-        const tools = MeshWorkflow.meshingTools
-        const own = tools.find(function(entry) { return entry.id === tool })
-        if (tool === "import" || tool === "quality" || (own && own.enabled))
+        const own = MeshWorkflow.meshingTools.find(function(entry) { return entry.id === tool })
+        if (tool === "import" || tool === "quality" || tool === "overview" || (own && own.enabled))
             return tool
-        const first = tools.find(function(entry) { return entry.enabled && entry.id !== "quality" })
-        return first ? first.id : meshImported ? "import" : "quality"
+        return meshImported ? "import" : "overview"
     }
     // Asks first when the mesh in the case came from the other method
     property string pendingMethod: ""
@@ -286,6 +284,8 @@ ApplicationWindow {
             stlBounds: mainWindow.stlBounds
             meshInfo: mainWindow.meshInfo
             onCreatePatchRequested: workspaceArea.createPatch()
+            onToolRequested: function(tab, tool) { mainWindow.showTool(tab, tool) }
+            onActionRequested: function(action) { mainWindow.runAction(action) }
             onStlEditRequested: function(kind, id) {
                 if (mainWindow.stlTools.indexOf(kind) >= 0)
                     mainWindow.showStlTool(kind, id)

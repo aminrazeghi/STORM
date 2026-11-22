@@ -15,6 +15,7 @@
 
 #include <QCoreApplication>
 #include <QJsonArray>
+#include <QLocale>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -234,6 +235,12 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   connect(this, &MeshWorkflow::stlPatchesChanged, this, &MeshWorkflow::stlPartsChanged);
   connect(this, &MeshWorkflow::snappyChanged, this, &MeshWorkflow::meshingBlockedReasonChanged);
   connect(this, &MeshWorkflow::cfMeshChanged, this, &MeshWorkflow::meshingBlockedReasonChanged);
+  connect(this, &MeshWorkflow::availabilityChanged, this, &MeshWorkflow::stepLabelChanged);
+  connect(m_runner, &FoamJobRunner::outputReceived, this, &MeshWorkflow::onJobOutput);
+  for (auto changed : {&MeshWorkflow::meshingBlockedReasonChanged, &MeshWorkflow::availabilityChanged,
+                       &MeshWorkflow::domainChanged, &MeshWorkflow::checkReportChanged, &MeshWorkflow::stlChanged})
+    connect(this, changed, this, &MeshWorkflow::readinessChanged);
+  connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::readinessChanged);
 }
 
 MeshWorkflow::~MeshWorkflow() {
@@ -983,44 +990,86 @@ MeshingMethod MeshWorkflow::meshingMethod() const {
 }
 
 QVariantList MeshWorkflow::meshingMethods() const {
-  const auto entry = [](MeshingMethod method, const QString &label, bool available, const QString &why) {
+  // Each with what it makes, what it needs, and how it goes, for choosing between them
+  const auto entry = [](MeshingMethod method, const QString &label, bool available, const QString &why,
+                        const QString &summary, const QString &needs, const QString &makes) {
     return QVariantMap{{QStringLiteral("id"), meshingMethodId(method)},
                        {QStringLiteral("label"), label},
                        {QStringLiteral("available"), available},
-                       {QStringLiteral("why"), available ? QString() : why}};
+                       {QStringLiteral("why"), available ? QString() : why},
+                       {QStringLiteral("summary"), summary},
+                       {QStringLiteral("needs"), needs},
+                       {QStringLiteral("makes"), makes}};
   };
-  return {entry(MeshingMethod::SnappyHexMesh, QStringLiteral("snappyHexMesh"), true, {}),
+  return {entry(MeshingMethod::SnappyHexMesh, QStringLiteral("snappyHexMesh"), true, {},
+                tr("Starts from a block of cells around the geometry, refines it near the surfaces, cuts away "
+                   "the side not kept, and snaps the cells to the surfaces."),
+                tr("An STL, a background block around it (sized from its bounds), and a point inside the fluid "
+                   "region to keep."),
+                tr("Mostly hexahedral cells, with optional boundary layers. Runs on several processes if the "
+                   "project was created so.")),
           entry(MeshingMethod::CfMesh, QStringLiteral("cfMesh"), m_cfMeshAvailable,
-                tr("The OpenFOAM in use has no cfMesh. Choose one that has it in Preferences."))};
+                tr("The OpenFOAM in use has no cfMesh. Choose one that has it in Preferences."),
+                tr("Fills the inside of the STLs' closed surface with cells, from the largest size inside down "
+                   "to the size at the surface."),
+                tr("A closed STL surface. Its solids, or the patches made with Create Patch, become the mesh's "
+                   "patches. No background block."),
+                tr("Hexahedra and polyhedra (cartesianMesh), tetrahedra (tetMesh), or polyhedra (pMesh), with "
+                   "optional boundary layers. Runs serially."))};
 }
 
 QVariantList MeshWorkflow::meshingTools() const {
+  // group: setup (in order, needed), optional (in order), advanced, or build (with the
+  // mesh actions); step: its place in the sequence, 0 for none
   struct Tool {
     const char *id;
     QString label;
     const char *icon;
+    const char *group;
+    int step;
+    QString summary;
   };
   QVector<Tool> tools;
   switch (meshingMethod()) {
   case MeshingMethod::SnappyHexMesh:
-    tools = {{"background", tr("Background Mesh"), "tool-domain"},
-             {"surface", tr("Surface"), "tool-surface"},
-             {"features", tr("Features"), "tool-features"},
-             {"location", tr("Location"), "tool-location"},
-             {"box", tr("Refine Box"), "tool-box"},
-             {"layers", tr("Layers"), "patch-layers"},
-             {"patches", tr("Patches"), "patch-refinement"},
-             {"run", tr("Steps"), "tool-run"}};
+    tools = {{"background", tr("Background Mesh"), "tool-domain", "setup", 1,
+              tr("The block of cells snappyHexMesh starts from: its extent is the domain, and its divisions "
+                 "the largest cells.")},
+             {"surface", tr("Surface"), "tool-surface", "setup", 2,
+              tr("How many times the cells next to the STLs' surfaces are halved.")},
+             {"location", tr("Location"), "tool-location", "setup", 3,
+              tr("A point inside the fluid region to keep: outside the STL for a flow around it, inside it "
+                 "for a flow through it.")},
+             {"features", tr("Features"), "tool-features", "optional", 4,
+              tr("The sharp edges of the STLs, which the mesh is refined along and snapped to. On by default.")},
+             {"box", tr("Refine Box"), "tool-box", "optional", 5,
+              tr("A box of smaller cells in the volume, such as a wake behind the geometry. Off by default.")},
+             {"layers", tr("Layers"), "patch-layers", "optional", 6,
+              tr("Thin cells grown along the walls to resolve the boundary layer. Off by default.")},
+             {"patches", tr("Patches"), "patch-refinement", "optional", 7,
+              tr("Refinement and layers patch by patch, instead of the same for every surface.")},
+             {"run", tr("Step by Step"), "tool-run", "advanced", 0,
+              tr("Runs the four stages one at a time, to look at each mesh and repeat one with new settings. "
+                 "Most meshes need only Generate Mesh.")}};
     break;
   case MeshingMethod::CfMesh:
-    tools = {{"cf-mesh", tr("Mesh"), "tool-domain"},
-             {"cf-refine", tr("Refinement"), "patch-refinement"},
-             {"cf-layers", tr("Boundary Layers"), "patch-layers"},
-             {"cf-anisotropic", tr("Anisotropic"), "tool-box"},
-             {"cf-cells", tr("Cell Retention"), "tool-cells"},
-             {"cf-patches", tr("Patches"), "tool-sides"},
-             {"cf-surfaces", tr("Surfaces"), "tool-list"},
-             {"cf-improve", tr("Improve"), "tool-quality"}};
+    tools = {{"cf-mesh", tr("Type and Size"), "tool-domain", "setup", 1,
+              tr("Which cfMesh mesher runs, and the largest cell and the cell at the surface.")},
+             {"cf-surfaces", tr("Surfaces"), "tool-list", "setup", 2,
+              tr("The closed surfaces cfMesh fills, and the patches they give the mesh.")},
+             {"cf-refine", tr("Refinement"), "patch-refinement", "optional", 3,
+              tr("Smaller cells near chosen patches, or inside shapes in the volume.")},
+             {"cf-layers", tr("Boundary Layers"), "patch-layers", "optional", 4,
+              tr("Thin cells grown along the walls to resolve the boundary layer.")},
+             {"cf-patches", tr("Patch Names"), "tool-sides", "optional", 5,
+              tr("New names and types for the mesh's patches, given as it is made.")},
+             {"cf-anisotropic", tr("Stretched Cells"), "tool-box", "advanced", 0,
+              tr("Anisotropic sources: boxes and planes where cells are stretched or squeezed along an axis.")},
+             {"cf-cells", tr("Cell Retention"), "tool-cells", "advanced", 0,
+              tr("Which cells cut by the surface are kept. By default only those fully inside it.")},
+             {"cf-improve", tr("Improve Mesh"), "tool-quality", "build", 0,
+              tr("Moves the points of the mesh in the case to improve its quality. It acts on the mesh made "
+                 "already, not on the settings, and Generate Mesh replaces its result.")}};
     break;
   case MeshingMethod::None:
     return {};
@@ -1032,12 +1081,193 @@ QVariantList MeshWorkflow::meshingTools() const {
     list.append(QVariantMap{{QStringLiteral("id"), QLatin1String(tool.id)},
                             {QStringLiteral("label"), tool.label},
                             {QStringLiteral("icon"), QLatin1String(tool.icon)},
+                            {QStringLiteral("group"), QLatin1String(tool.group)},
+                            {QStringLiteral("step"), tool.step},
+                            {QStringLiteral("summary"), tool.summary},
                             {QStringLiteral("enabled"), !imported}});
   list.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("quality")},
                           {QStringLiteral("label"), tr("Mesh Quality")},
                           {QStringLiteral("icon"), QStringLiteral("tool-quality")},
+                          {QStringLiteral("group"), QStringLiteral("build")},
+                          {QStringLiteral("step"), 0},
+                          {QStringLiteral("summary"), tr("checkMesh's report on the mesh in the case: its cells and "
+                                                         "how far each quality measure is from its limit.")},
                           {QStringLiteral("enabled"), true}});
   return list;
+}
+
+QString MeshWorkflow::stepLabel() const {
+  switch (m_step) {
+  case Step::None:
+    return {};
+  case Step::BlockMesh:
+    return tr("Building background mesh…");
+  case Step::CheckMesh:
+    return tr("Checking mesh…");
+  case Step::ImportMesh:
+    return tr("Importing mesh…");
+  case Step::SurfaceCheck:
+    return m_currentSurface.isEmpty() ? tr("Checking surfaces…") : tr("Checking %1…").arg(m_currentSurface);
+  case Step::FeatureExtract:
+  case Step::FeatureEdges:
+  case Step::FeatureCheck:
+  case Step::FeatureView:
+    return tr("Finding feature edges…");
+  case Step::Decompose:
+    return tr("Decomposing mesh…");
+  case Step::SnappyHexMesh:
+    if (m_snappyPhase == QLatin1String("layers"))
+      return tr("Adding layers…");
+    if (m_snappyPhase == QLatin1String("snap"))
+      return tr("Snapping to surfaces…");
+    return tr("Refining near surfaces…");
+  case Step::Reconstruct:
+    return tr("Reconstructing mesh…");
+  case Step::CfMesh:
+    return tr("Meshing with %1…").arg(m_currentJob.program.isEmpty() ? QStringLiteral("cfMesh") : m_currentJob.program);
+  case Step::ImproveMesh:
+    return tr("Improving mesh…");
+  case Step::StlTransform:
+    return tr("Transforming the STL…");
+  case Step::StlCheck:
+    return tr("Checking the STL…");
+  case Step::StlSplit:
+    return tr("Splitting the STL…");
+  case Step::StlClean:
+    return tr("Cleaning the STL…");
+  case Step::StlSubset:
+    return tr("Subsetting the STL…");
+  case Step::FluidDomain:
+    return tr("Extracting the fluid domain…");
+  }
+  return {};
+}
+
+void MeshWorkflow::onJobOutput(const QString &text) {
+  if (m_step != Step::SnappyHexMesh)
+    return;
+  // The headings snappyHexMesh prints as it starts each phase (v2606)
+  QString phase = m_snappyPhase;
+  if (text.contains(QLatin1String("layer addition phase"), Qt::CaseInsensitive))
+    phase = QStringLiteral("layers");
+  else if (text.contains(QLatin1String("Morphing phase")) && phase != QLatin1String("layers"))
+    phase = QStringLiteral("snap");
+  else if (text.contains(QLatin1String("Refinement phase")) && phase.isEmpty())
+    phase = QStringLiteral("refine");
+  if (phase != m_snappyPhase) {
+    m_snappyPhase = phase;
+    emit stepLabelChanged();
+  }
+}
+
+QVariantList MeshWorkflow::meshingReadiness() const {
+  const auto item = [](const char *id, const QString &label, const char *state, const QString &detail,
+                       const char *tab = "", const char *tool = "", bool action = false) {
+    return QVariantMap{{QStringLiteral("id"), QLatin1String(id)},
+                       {QStringLiteral("label"), label},
+                       {QStringLiteral("state"), QLatin1String(state)},
+                       {QStringLiteral("detail"), detail},
+                       {QStringLiteral("tab"), QLatin1String(tab)},
+                       {QStringLiteral("tool"), QLatin1String(tool)},
+                       {QStringLiteral("action"), action}};
+  };
+  const auto size = [](double metres) { return QString::number(metres, 'g', 3); };
+  QVariantList items;
+  if (!m_project->hasCase()) {
+    items << item("case", tr("Project"), "blocked", tr("Create or open a project with an OpenFOAM case."));
+    return items;
+  }
+  const CaseModel &model = m_project->caseModel();
+  const QStringList files = m_project->geometryFiles();
+  if (model.importedMesh.exists()) {
+    items << item("imported", tr("Imported mesh"), "warning",
+                  tr("The case's mesh was imported, so no method generates one until it is deleted."), "mesh", "import");
+  } else {
+    QStringList names;
+    for (const QString &file : files)
+      names << QFileInfo(file).completeBaseName();
+    items << item("geometry", tr("Geometry"), files.isEmpty() ? "blocked" : "ok",
+                  files.isEmpty() ? tr("Import an STL, OBJ, or STEP file.") : names.join(QStringLiteral(", ")),
+                  "geometry", "import-stl", true);
+    const char *waiting = files.isEmpty() ? "pending" : nullptr;
+    switch (meshingMethod()) {
+    case MeshingMethod::SnappyHexMesh: {
+      const QString block = blockedReason();
+      const BlockMeshSettings &domain = model.blockMesh;
+      items << item("domain", tr("Background mesh"), waiting ? waiting : block.isEmpty() ? "ok" : "blocked",
+                    !block.isEmpty() ? block
+                                     : tr("%1 × %2 × %3 cells").arg(domain.cells[0]).arg(domain.cells[1]).arg(domain.cells[2]),
+                    "mesh", "background");
+      const QString surfaces = block.isEmpty() ? snappyBlockedReason() : QString();
+      const QString warning = locationWarning();
+      const char *state = waiting ? waiting
+                          : !block.isEmpty() ? "pending"
+                          : !surfaces.isEmpty() ? "blocked"
+                          : !warning.isEmpty() ? "warning" : "ok";
+      QString detail = qstrcmp(state, "pending") == 0 ? tr("Waits for the background mesh.")
+                       : !surfaces.isEmpty() ? surfaces : !warning.isEmpty() ? warning
+                       : model.snappy.hasLocation ? tr("Point set by hand.")
+                                                  : tr("Automatic: just inside the domain's corner, outside the geometry.");
+      items << item("location", tr("Point in the fluid"), state, detail, "mesh", "location");
+      break;
+    }
+    case MeshingMethod::CfMesh: {
+      if (!m_cfMeshAvailable) {
+        items << item("cfmesh", tr("cfMesh"), "blocked", meshingBlockedReason());
+        break;
+      }
+      const char *state = waiting ? waiting : "ok";
+      QString detail = waiting ? tr("Waits for geometry.") : tr("Every surface is closed.");
+      for (const CfMeshInput &input : cfMeshInputs()) {
+        const std::optional<StlClosure> closure = knownClosure(input.file);
+        const QString id = QFileInfo(input.file).completeBaseName();
+        if (!closure) {
+          state = "pending";
+          detail = tr("Checking whether %1 is closed…").arg(id);
+          break;
+        }
+        if (!closure->closed()) {
+          state = "blocked";
+          detail = tr("%1 is not closed (%2): repair it in the Geometry tab.").arg(id, closureProblem(*closure));
+          break;
+        }
+      }
+      items << item("closure", tr("Closed surfaces"), state, detail, "mesh", "cf-surfaces");
+      const QVariantMap sizes = cfMesh();
+      const QString problem = files.isEmpty() || qstrcmp(state, "ok") != 0 ? QString() : cfMeshProblem();
+      const bool automatic = sizes.value(QStringLiteral("maxAutomatic")).toBool();
+      items << item("sizes", tr("Cell sizes"), waiting ? waiting : problem.isEmpty() ? "ok" : "blocked",
+                    waiting ? tr("Worked out from the geometry once it is imported.")
+                    : !problem.isEmpty() ? problem
+                                       : tr("Largest %1 m, at the surface %2 m%3")
+                                             .arg(size(sizes.value(QStringLiteral("maxCellSize")).toDouble()),
+                                                  size(sizes.value(QStringLiteral("boundaryCellSize")).toDouble()),
+                                                  automatic ? tr(" (automatic)") : QString()),
+                    "mesh", "cf-mesh");
+      break;
+    }
+    case MeshingMethod::None:
+      break;
+    }
+  }
+  // What came of it
+  if (!hasMesh()) {
+    const bool ready = meshingBlockedReason().isEmpty();
+    items << item("mesh", tr("Mesh"), "pending",
+                  ready ? tr("Ready: Generate Mesh makes it.") : tr("Not generated yet."), "mesh", "generate", true);
+  } else if (m_report.value(QStringLiteral("complete")).toBool()) {
+    const int failed = m_report.value(QStringLiteral("failedChecks")).toInt();
+    const QString cells = QLocale().toString(m_report.value(QStringLiteral("cells")).toLongLong());
+    items << item("mesh", tr("Mesh"), failed > 0 ? "warning" : "ok",
+                  failed == 1 ? tr("%1 cells; checkMesh failed one check.").arg(cells)
+                  : failed > 1 ? tr("%1 cells; checkMesh failed %2 checks.").arg(cells).arg(failed)
+                             : tr("%1 cells; checkMesh passed every check.").arg(cells),
+                  "mesh", "quality");
+  } else {
+    items << item("mesh", tr("Mesh"), "warning", tr("Generated, not checked yet: Check Mesh reports its quality."),
+                  "mesh", "check-mesh", true);
+  }
+  return items;
 }
 
 QString MeshWorkflow::meshingBlockedReason() const {
@@ -1084,7 +1314,7 @@ QString MeshWorkflow::methodSwitchWarning(const QString &id) const {
   if (maker == method)
     return {};
   return tr("The mesh in the case was made with %1. It stays, and so do the settings of both methods, "
-            "until Generate with %2 replaces it.").arg(made, id);
+            "until Generate Mesh with %2 replaces it.").arg(made, id);
 }
 
 void MeshWorkflow::generateWithMethod() {
@@ -1687,6 +1917,8 @@ void MeshWorkflow::startNextJob() {
   m_step = job.step;
   m_currentJob = job;
   m_currentSurface = job.surface;
+  m_snappyPhase.clear();
+  emit stepLabelChanged();
   if (!m_runner->run(job.program, job.arguments, m_jobCase, job.processors)) {
     m_step = Step::None;
     m_jobs.clear();

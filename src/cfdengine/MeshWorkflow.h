@@ -74,6 +74,12 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QVariantList meshingMethods READ meshingMethods NOTIFY meshingMethodChanged)
   Q_PROPERTY(QVariantList meshingTools READ meshingTools NOTIFY meshingMethodChanged)
   Q_PROPERTY(QString meshingBlockedReason READ meshingBlockedReason NOTIFY meshingBlockedReasonChanged)
+  // What the job under way is doing, in words ("Snapping to the surfaces…"); empty when
+  // idle. stepsLeft counts the jobs queued after it.
+  Q_PROPERTY(QString stepLabel READ stepLabel NOTIFY stepLabelChanged)
+  Q_PROPERTY(int stepsLeft READ stepsLeft NOTIFY stepLabelChanged)
+  // What meshing with the method in use needs, each with its state and the section to fix it
+  Q_PROPERTY(QVariantList meshingReadiness READ meshingReadiness NOTIFY readinessChanged)
 
 public:
   MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObject *parent = nullptr);
@@ -152,6 +158,12 @@ public:
   QVariantList meshingTools() const;
   /** Why the current method cannot generate now; empty if it can. */
   QString meshingBlockedReason() const;
+  QString stepLabel() const;
+  int stepsLeft() const { return static_cast<int>(m_jobs.size()); }
+  /** Each as {id, label, state, detail, tab, tool, action}: state is ok, warning, blocked,
+   *  or pending (waiting on an earlier item); tab and tool name the section to open, or
+   *  with action the command to run. */
+  QVariantList meshingReadiness() const;
   /** Whether cfMesh's programs are in the OpenFOAM in use; true until told. */
   void setCfMeshAvailable(bool available);
   /** Sets the project's method, keeping every method's settings and the mesh in the
@@ -384,6 +396,8 @@ signals:
   void cfMeshChanged();
   void meshingMethodChanged();
   void meshingBlockedReasonChanged();
+  void stepLabelChanged();
+  void readinessChanged();
   /** The result of checking an STL's surface, with the sentence to show about it. */
   void stlClosureReported(const QString &id, const QString &message, bool closed);
   /** The .vtm files of the feature edges made by extractFeatureEdges, for the view,
@@ -505,6 +519,9 @@ private:
   ImportedMesh m_importing;
   QVector<Job> m_jobs;
   QString m_currentSurface;
+  // snappyHexMesh's phase from its output: refine, snap, or layers
+  QString m_snappyPhase;
+  void onJobOutput(const QString &text);
   QMap<QString, QVariantMap> m_surfaceReports;
   QStringList m_meshWarnings;
   bool m_pendingSnappy = false;

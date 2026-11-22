@@ -13,6 +13,19 @@ ColumnLayout {
 
     spacing: 6
 
+    // Which patches there are to name, from the STLs cfMesh takes
+    readonly property var patchNames: MeshWorkflow.cfMeshSurfaces.reduce(function(all, surface) {
+        return all.concat(surface.patches || [])
+    }, [])
+    Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        font.pixelSize: 11
+        color: root.patchNames.length === 0 ? Style.warningColor : Style.mutedText
+        text: root.patchNames.length === 0
+              ? qsTr("No patches yet: import an STL in the Geometry tab. Its solids become patches, or select its surfaces there and use Create Patch.")
+              : qsTr("Patches to choose from: %1. More come from Create Patch in the Geometry tab.").arg(root.patchNames.join(", "))
+    }
     SectionTitle { title: qsTr("Patch names and types") }
     Label {
         Layout.fillWidth: true
