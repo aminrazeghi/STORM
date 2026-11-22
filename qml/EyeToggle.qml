@@ -20,10 +20,24 @@ ToolButton {
     ToolTip.text: (root.shown ? qsTr("Hide") : qsTr("Show")) + (root.what !== "" ? " " + root.what : "")
     ToolTip.visible: hovered
     ToolTip.delay: 400
-    contentItem: IconImage {
-        sourceSize: Qt.size(16, 16)
-        source: root.shown ? "../icons/view-eye.svg" : "../icons/view-eye-off.svg"
-        color: root.shown ? Style.textColor : Style.mutedText
+    // Two icons, one shown at a time, rather than one whose source and colour change:
+    // an IconImage changing both at once left its old texture in the scene after Qt had
+    // freed it, which crashed with NVIDIA's OpenGL when a mesh hid or showed an STL
+    contentItem: Item {
+        IconImage {
+            anchors.fill: parent
+            visible: root.shown
+            sourceSize: Qt.size(16, 16)
+            source: "../icons/view-eye.svg"
+            color: Style.textColor
+        }
+        IconImage {
+            anchors.fill: parent
+            visible: !root.shown
+            sourceSize: Qt.size(16, 16)
+            source: "../icons/view-eye-off.svg"
+            color: Style.mutedText
+        }
     }
     background: Rectangle { radius: 4; color: root.hovered ? Style.hoverColor : "transparent" }
 }

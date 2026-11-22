@@ -6,7 +6,7 @@
 #include <vtkAppendPolyData.h>
 #include <vtkCompositeDataSet.h>
 #include <vtkContourFilter.h>
-#include <vtkCutter.h>
+#include <vtkPlaneCutter.h>
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
 #include <vtkInformation.h>
@@ -228,11 +228,18 @@ ResultsScene buildResults(const ResultsRequest &request) {
     vtkNew<vtkPlane> plane;
     plane->SetOrigin(request.sliceOrigin.data());
     plane->SetNormal(request.sliceNormal.data());
-    vtkNew<vtkCutter> cutter;
+    // vtkPlaneCutter, without merging points: vtkCutter asks it to merge them, and its
+    // merge (vtkAppendDataSets through vtkCleanPolyData, VTK 9.3 to 9.6) leaks 8 bytes a
+    // point of the plane at every cut, as ASan showed. A plane drawn with points twice
+    // looks the same. One cut each time, so no search tree to keep.
+    vtkNew<vtkPlaneCutter> cutter;
     cutter->SetInputData(internal);
-    cutter->SetCutFunction(plane);
+    cutter->SetPlane(plane);
+    cutter->MergePointsOff();
+    cutter->BuildTreeOff();
+    cutter->BuildHierarchyOff();
     cutter->Update();
-    scene.slice = copyOf(cutter->GetOutput());
+    scene.slice = copyOf(vtkPolyData::SafeDownCast(cutter->GetOutputDataObject(0)));
   }
   if (request.streamlines && points->GetArray("U")) {
     double bounds[6];

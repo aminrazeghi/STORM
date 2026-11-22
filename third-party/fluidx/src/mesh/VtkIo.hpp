@@ -9,7 +9,7 @@
 namespace fluidx::mesh_detail {
 
 // Reads an STL (ASCII or binary) with vtkSTLReader, merges coincident points with
-// vtkCleanPolyData and triangulates. Returns false and sets `error` on failure.
+// vtkStaticCleanPolyData and triangulates. Returns false and sets `error` on failure.
 bool readStlWithVtk(const std::string& path, TriangleMesh& out, std::string& error);
 
 // Index of the triangle nearest to p (vtkCellLocator). Returns -1 if the mesh is empty.

@@ -101,7 +101,13 @@ std::unique_ptr<ISolver> PhysicsSetup::createSolver() const { return m_registry.
 
 EffectiveCase PhysicsSetup::effective() const {
   const auto instance = createSolver();
-  return instance ? instance->interpret(m_project->caseModel().setup) : EffectiveCase();
+  if (!instance)
+    return {};
+  EffectiveCase found = instance->interpret(m_project->caseModel().setup);
+  // The case outlives the solver made for it: its definition is the registry's, not the
+  // copy the solver held
+  found.solver = m_registry.definition(solver());
+  return found;
 }
 
 QStringList PhysicsSetup::allowedModels(const SolverDefinition &definition, const QString &module) const {

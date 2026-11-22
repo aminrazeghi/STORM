@@ -14,4 +14,8 @@ git submodules at the versions fluidx pins:
 | `third_party/eigen` | 3.4.0 (headers only) | MPL-2.0 |
 | `third_party/pmp-library` | 3.0.0 | MIT |
 
+Since that commit, `src/mesh/VtkIo.cpp` and `VtkIo.hpp` read STL with `vtkStaticCleanPolyData`
+instead of `vtkCleanPolyData`, which leaks in VTK 9.6; the same change is made, uncommitted,
+in fluidx's repository.
+
 Change fluidx in its own repository, then copy the same directories here again.

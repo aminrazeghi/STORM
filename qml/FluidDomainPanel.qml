@@ -245,12 +245,13 @@ ColumnLayout {
         enabled: root.stl !== "" && !MeshWorkflow.busy
         onClicked: root.picking = root.picking === "rim" ? "" : "rim"
     }
+    // By count, not the list: editing a point replaces the list, and rows made again
+    // would lose the focus, so Tab could not go on to the next field
     Repeater {
-        model: root.openings
+        model: root.openings.length
         FluidOpeningRow {
-            required property var modelData
             Layout.fillWidth: true
-            opening: modelData
+            opening: root.openings[index] || ({ name: "", point: null })
             onRenamed: function(name) { root.setOpening(index, { name: name }) }
             onMoved: function(axis, value) { root.setOpeningAxis(index, axis, value) }
             onRemoved: {

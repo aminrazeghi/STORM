@@ -20,12 +20,14 @@ ColumnLayout {
     spacing: 3
 
     Label { text: root.title; font.pixelSize: 11; color: Style.textColor }
+    // By count, not the list: an edit replaces the list, and rows made again would
+    // lose the focus, so Tab could not go on to the next field
     Repeater {
-        model: root.points
+        model: root.points.length
         RowLayout {
             id: pointRow
-            required property var modelData
             required property int index
+            readonly property var modelData: root.points[index]
             Layout.fillWidth: true
             spacing: 3
             PointFields {

@@ -1540,11 +1540,20 @@ void VtkViewport::finishStlLoad(quint64 ticket, const QString &filePath, bool ne
       shown.opacity = vtk->laterDisplay[id].second;
     }
     vtk->laterDisplay.remove(id);
-    // Its parts may not be the same now
+    // Its parts may not be the same now: the selected ones it still has stay selected,
+    // as a part chosen while the file was being read again (after Split by Angle) is
     if (vtk->selectedStl == id) {
-      vtk->selectedStl.clear();
-      vtk->selectedParts.clear();
-      reportPartSelection({}, {});
+      QStringList kept;
+      for (const QString &part : loaded->partNames) {
+        if (vtk->selectedParts.contains(part))
+          kept << part;
+      }
+      if (kept.size() != vtk->selectedParts.size()) {
+        vtk->selectedParts = QSet<QString>(kept.cbegin(), kept.cend());
+        if (kept.isEmpty())
+          vtk->selectedStl.clear();
+        reportPartSelection(vtk->selectedStl, kept);
+      }
     }
 
     vtkNew<vtkPolyDataMapper> mapper;

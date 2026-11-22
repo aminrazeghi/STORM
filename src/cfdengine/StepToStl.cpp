@@ -87,7 +87,19 @@ Result stepToStl(const QString &source, const QString &stl, const StepOptions &o
   const QString fileName = QFileInfo(source).fileName();
   try {
     Handle(TDocStd_Document) document;
-    XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", document);
+    const Handle(XCAFApp_Application) application = XCAFApp_Application::GetApplication();
+    application->NewDocument("MDTV-XCAF", document);
+    // The application keeps every document it made until it is closed, with all its
+    // shapes: about 120 kB for a small file at each import, as ASan found. Closed on
+    // every way out
+    struct Closer {
+      const Handle(XCAFApp_Application) &application;
+      Handle(TDocStd_Document) &document;
+      ~Closer() {
+        if (!document.IsNull() && document->IsOpened())
+          application->Close(document);
+      }
+    } closer{application, document};
     // The reader scales the file's units to the document's: metres, as OpenFOAM's
     XCAFDoc_DocumentTool::SetLengthUnit(document, 1.0, UnitsMethods_LengthUnit_Meter);
 

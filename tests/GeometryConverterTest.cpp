@@ -146,6 +146,8 @@ TEST(GeometryConverterTest, StepBodiesBecomeNamedSolidsInMetresAndClosed) {
     STEPCAFControl_Writer writer;
     ASSERT_TRUE(writer.Transfer(document));
     ASSERT_EQ(writer.Write(step.toLocal8Bit().constData()), IFSelect_RetDone);
+    // The application keeps a document until it is closed
+    XCAFApp_Application::GetApplication()->Close(document);
   }
 
   const QString stlPath = dir.filePath(QStringLiteral("assembly.stl"));

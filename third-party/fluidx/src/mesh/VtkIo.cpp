@@ -2,11 +2,11 @@
 
 #include <vtkCellArray.h>
 #include <vtkCellLocator.h>
-#include <vtkCleanPolyData.h>
 #include <vtkNew.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkSmartPointer.h>
+#include <vtkStaticCleanPolyData.h>
 #include <vtkSTLReader.h>
 #include <vtkTriangleFilter.h>
 
@@ -46,9 +46,13 @@ bool readStlWithVtk(const std::string& path, TriangleMesh& out, std::string& err
     return false;
   }
 
-  vtkNew<vtkCleanPolyData> clean;
+  // vtkStaticCleanPolyData merges coincident points as vtkCleanPolyData does, but
+  // vtkCleanPolyData (VTK 9.6) never frees its point map while merging, leaking 8 bytes
+  // a point on every read. Its own default destructor never frees the merging array's
+  // name, which its constructor sets to "", so that goes first.
+  vtkNew<vtkStaticCleanPolyData> clean;
+  clean->SetMergingArray(nullptr);
   clean->SetInputConnection(reader->GetOutputPort());
-  clean->PointMergingOn();
   clean->ConvertPolysToLinesOff();
   clean->Update();
 
