@@ -98,7 +98,10 @@ struct SnappySettings {
 	// By patch name; an STL with no named patches goes by its surface name
 	QMap<QString, PatchMeshSettings> patchMesh;
 
+	// A patch's own count, else the project's on a wall while every wall has layers
 	int patchLayers(const QString &patch, bool wall) const;
+	// Whether any layers are asked for: on every wall, or on a patch of its own
+	bool usesLayers() const;
 	int patchLevelMin(const QString &patch) const;
 	int patchLevelMax(const QString &patch) const;
 	std::array<double, 3> effectiveLocation(const BlockMeshSettings &domain) const;
@@ -196,6 +199,8 @@ struct CfMeshPatchLayers {
  * first layer is that automatic size, not no limit.
  */
 struct CfMeshLayers {
+	// Off by default: no boundaryLayers in the meshDict, whatever the values below
+	bool enabled = false;
 	int nLayers = 5;
 	double thicknessRatio = 1.1;
 	double maxFirstLayerThickness = 0;

@@ -10,7 +10,6 @@ ColumnLayout {
     id: root
 
     required property var patch
-    property bool layersAvailable: false
     // The cell size at a refinement level, in metres; empty without a domain
     property var sizeAt: function(level) { return "" }
     // "refine", "layers", or empty
@@ -68,8 +67,8 @@ ColumnLayout {
         PatchIcon {
             icon.source: "../icons/patch-layers.svg"
             selected: root.open === "layers"
-            applied: root.layersAvailable && root.patch.layersOn
-            ToolTip.text: qsTr("Boundary layers on this patch")
+            applied: root.patch.layersOn
+            ToolTip.text: root.patch.layersOn ? qsTr("Boundary layers on this patch") : qsTr("Give this patch boundary layers")
             onClicked: root.openRequested("layers")
         }
     }
@@ -143,7 +142,6 @@ ColumnLayout {
                 visible: root.open === "layers"
 
                 RowLayout {
-                    enabled: root.layersAvailable
                     Label { Layout.fillWidth: true; text: qsTr("Layers"); font.pixelSize: 11; color: Style.textColor; elide: Text.ElideRight }
                     StepField {
                         maximum: 100
@@ -153,17 +151,17 @@ ColumnLayout {
                 }
                 Label {
                     Layout.fillWidth: true
-                    visible: !root.layersAvailable
                     wrapMode: Text.Wrap
-                    font.pixelSize: 11
-                    color: Style.warningColor
-                    text: qsTr("Tick Add layers first.")
+                    font.pixelSize: 10
+                    color: Style.mutedText
+                    text: root.patch.layers > 0 ? qsTr("Grows %1 layers. 0 for none; thickness and expansion are under Advanced.").arg(root.patch.layers)
+                                                : qsTr("No layers on this patch.")
                 }
                 AppButton {
                     Layout.fillWidth: true
                     implicitHeight: 24
                     font.pixelSize: 10
-                    visible: root.layersAvailable && root.patch.layersOwn
+                    visible: root.patch.layersOwn
                     text: qsTr("Use the Project's Layers")
                     onClicked: MeshWorkflow.resetPatchLayers(root.patch.name)
                 }

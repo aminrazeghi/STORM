@@ -453,7 +453,7 @@ TEST_F(CfMeshWorkflowTest, MeshingMethodIsSavedAndOlderProjectsStartWithTheMetho
 TEST_F(CfMeshWorkflowTest, EachMethodHasItsOwnToolsAndNoProjectHasNone) {
   // In the order to go through them: the needed ones, the optional ones, then the rest
   EXPECT_EQ(toolIds(m_workflow.meshingTools()),
-            (QStringList{"background", "surface", "location", "features", "box", "layers", "patches", "run", "quality"}));
+            (QStringList{"background", "patches", "location", "features", "box", "run", "quality"}));
   expectNumberedInOrder(m_workflow.meshingTools());
   ASSERT_TRUE(m_workflow.setMeshingMethod("cfMesh"));
   EXPECT_EQ(toolIds(m_workflow.meshingTools()),
@@ -679,6 +679,7 @@ TEST(CfMeshInstallTest, PatchLayersAloneGrowLayersOnlyOnThatPatch) {
     return workflow.checkReport()["cells"].toLongLong();
   };
 
+  workflow.setCfMeshField("boundaryLayers.enabled", true);
   workflow.setCfMeshField("boundaryLayers.patchesOnly", true);
   const qlonglong none = cellsNow();
 
@@ -751,6 +752,7 @@ CfMeshSettings fullSettings() {
   edgeZone.cellSize = 0.01;
   settings.edgeRefinements.append(edgeZone);
 
+  settings.layers.enabled = true;
   settings.layers.nLayers = 3;
   settings.layers.thicknessRatio = 1.2;
   settings.layers.maxFirstLayerThickness = 0.02;
@@ -881,8 +883,13 @@ TEST(CfMeshDictTest, WritesEverySectionInOpenFoamsLayout) {
   EXPECT_EQ(text.indexOf("minimumFaceArea"), -1);
 }
 
-TEST(CfMeshDictTest, DefaultSettingsWriteTheSurfaceSizesAndTheLayers) {
-  const QString text = QString::fromUtf8(renderCfMeshDict(CfMeshSettings{}, "constant/triSurface/x.stl", 1, 0.5));
+TEST(CfMeshDictTest, DefaultSettingsWriteTheSurfaceSizesAndTheLayersOnlyWhenTurnedOn) {
+  EXPECT_EQ(QString::fromUtf8(renderCfMeshDict(CfMeshSettings{}, "constant/triSurface/x.stl", 1, 0.5))
+                .indexOf("boundaryLayers"),
+            -1);
+  CfMeshSettings on;
+  on.layers.enabled = true;
+  const QString text = QString::fromUtf8(renderCfMeshDict(on, "constant/triSurface/x.stl", 1, 0.5));
   // The default layers: five, growing by 1.1, the first at half the surface size
   EXPECT_NE(text.indexOf(QRegularExpression(R"(boundaryLayers\s*\{[^}]*nLayers\s+5;)")), -1) << text.toStdString();
   EXPECT_NE(text.indexOf(QRegularExpression(R"(thicknessRatio\s+1\.1;)")), -1) << text.toStdString();
@@ -1112,6 +1119,7 @@ TEST(CfMeshInstallTest, EverySectionOfTheSettingsIsAcceptedByCfMesh) {
       QVariantMap{{"name", "ring"}, {"type", "hollowCone"}, {"additionalLevels", 1}, {"refinementThickness", 0},
                   {"p0", QVariantList{0.1, 0.1, 0.1}}, {"p1", QVariantList{0.9, 0.9, 0.9}},
                   {"radius0Inner", 0.05}, {"radius0Outer", 0.1}, {"radius1Inner", 0.05}, {"radius1Outer", 0.1}}});
+  workflow.setCfMeshField("boundaryLayers.enabled", true);
   workflow.setCfMeshField("boundaryLayers.nLayers", 1);
   workflow.setCfMeshField("boundaryLayers.thicknessRatio", 1.2);
   workflow.setCfMeshField("boundaryLayers.patches", QVariantList{QVariantMap{
@@ -1183,6 +1191,7 @@ TEST_F(CfMeshWorkflowTest, UnsetGlobalLayersBecomeTheirDefaults) {
 // Global layers off (0), and a chosen patch with its own count: only that patch gets layers
 TEST(CfMeshDictTest, PatchLayersWorkWithTheGlobalLayersOff) {
   CfMeshSettings settings;
+  settings.layers.enabled = true;
   settings.layers.patchesOnly = true;
   CfMeshPatchLayers walls;
   walls.patch = "walls";
@@ -1197,6 +1206,7 @@ TEST(CfMeshDictTest, PatchLayersWorkWithTheGlobalLayersOff) {
 // Layers on every wall: the chosen patches are kept in the settings but not written
 TEST(CfMeshDictTest, ChosenPatchesAreNotWrittenWithLayersOnEveryWall) {
   CfMeshSettings settings;
+  settings.layers.enabled = true;
   settings.layers.nLayers = 5;
   CfMeshPatchLayers walls;
   walls.patch = "walls";

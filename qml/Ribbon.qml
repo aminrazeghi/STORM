@@ -100,7 +100,7 @@ FloatingPanel {
             ? MeshWorkflow.meshingBlockedReason
             : cfMesh ? qsTr("Runs %1 on the closed surfaces, then checkMesh.").arg(MeshWorkflow.cfMesh.method)
                      : qsTr("Runs blockMesh for the background mesh, then snappyHexMesh (refine, snap%1), then checkMesh.")
-                       .arg(MeshWorkflow.snappy.addLayers ? qsTr(", add layers") : "")
+                       .arg(MeshWorkflow.snappy.usesLayers ? qsTr(", add layers") : "")
         const groups = [
             { caption: qsTr("Method"), tools: [
                 { id: "method", kind: "method", label: qsTr("Method"), enabled: ProjectManager.hasCase },

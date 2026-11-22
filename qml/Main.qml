@@ -83,6 +83,9 @@ ApplicationWindow {
     // A Meshing section the method in use has: the shared ones, or the method's own;
     // another method's, or none yet, goes to the overview, which shows the method's card
     function meshTool(tool) {
+        // Surface and Layers were sections of their own before Patches held them
+        if (tool === "surface" || tool === "layers")
+            tool = "patches"
         const own = MeshWorkflow.meshingTools.find(function(entry) { return entry.id === tool })
         if (tool === "import" || tool === "quality" || tool === "overview" || (own && own.enabled))
             return tool

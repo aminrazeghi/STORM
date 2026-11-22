@@ -128,7 +128,16 @@ std::array<double, 3> SnappySettings::effectiveLocation(const BlockMeshSettings 
 
 int SnappySettings::patchLayers(const QString &patch, bool wall) const {
 	const int own = patchMesh.value(patch).layers;
-	return own >= 0 ? own : (wall ? layers : 0);
+	return own >= 0 ? own : (wall && addLayers ? layers : 0);
+}
+
+bool SnappySettings::usesLayers() const {
+	if (addLayers)
+		return true;
+	for (const PatchMeshSettings &patch : patchMesh)
+		if (patch.layers > 0)
+			return true;
+	return false;
 }
 
 int SnappySettings::patchLevelMin(const QString &patch) const {
@@ -164,8 +173,8 @@ QString SnappySettings::validationError(const BlockMeshSettings &domain) const {
 	}
 	if (hasRegion && (regionLevel < 1 || regionLevel > 10))
 		return QStringLiteral("The refinement box's level must be between 1 and 10.");
-	if (addLayers) {
-		if (layers < 1)
+	if (usesLayers()) {
+		if (addLayers && layers < 1)
 			return QStringLiteral("There must be at least one layer.");
 		if (!(expansionRatio >= 1))
 			return QStringLiteral("The layers' expansion ratio must be at least 1.");
@@ -373,7 +382,8 @@ QJsonObject CfMeshSettings::toJson() const {
 	                {QStringLiteral("restartFromLatestStep"), restartFromLatestStep},
 	                {QStringLiteral("featureAngle"), featureAngle}};
 
-	QJsonObject layersObj{{QStringLiteral("nLayers"), layers.nLayers},
+	QJsonObject layersObj{{QStringLiteral("enabled"), layers.enabled},
+	                      {QStringLiteral("nLayers"), layers.nLayers},
 	                      {QStringLiteral("thicknessRatio"), layers.thicknessRatio},
 	                      {QStringLiteral("maxFirstLayerThickness"), layers.maxFirstLayerThickness},
 	                      {QStringLiteral("patchesOnly"), layers.patchesOnly},
@@ -445,6 +455,7 @@ CfMeshSettings CfMeshSettings::fromJson(const QJsonObject &obj) {
 	if (!(layers.thicknessRatio > 1))
 		layers.thicknessRatio = defaults.thicknessRatio;
 	layers.maxFirstLayerThickness = layersObj[QStringLiteral("maxFirstLayerThickness")].toDouble(layers.maxFirstLayerThickness);
+	layers.enabled = layersObj[QStringLiteral("enabled")].toBool();
 	layers.patchesOnly = layersObj[QStringLiteral("patchesOnly")].toBool();
 	layers.patches = vectorOf<CfMeshPatchLayers>(layersObj[QStringLiteral("patches")], patchLayersFrom);
 	layers.optimise = layersObj[QStringLiteral("optimise")].toBool();

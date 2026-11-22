@@ -11,7 +11,7 @@ ColumnLayout {
     id: root
 
     required property var domain
-    // surface, features, location, box, layers, patches, or run
+    // patches, features, location, box, or run
     required property string section
     property bool arrowsShown: true
     signal arrowsToggled(bool shown)
@@ -45,6 +45,13 @@ ColumnLayout {
         openPatch = closing ? "" : name
         openKind = closing ? "" : kind
     }
+    // Opening a patch's layers gives it layers, starting from the walls' count
+    function openOptions(name, kind) {
+        const opening = !(openPatch === name && openKind === kind)
+        if (opening && kind === "layers" && !patchData(name).layersOn)
+            MeshWorkflow.setPatchLayers(name, Math.max(1, settings.layers))
+        toggleOptions(name, kind)
+    }
     readonly property var settings: MeshWorkflow.snappy
     readonly property bool hasDomain: domain.min !== undefined
     readonly property var axisNames: ["x", "y", "z"]
@@ -70,71 +77,6 @@ ColumnLayout {
     }
 
     spacing: 6
-
-    // ── Surface ──
-    ColumnLayout {
-        Layout.fillWidth: true
-        visible: root.section === "surface"
-        spacing: 6
-
-        SectionTitle { title: qsTr("Refinement") }
-        SettingRow {
-            Layout.fillWidth: true
-            label: qsTr("Surface min")
-            hint: qsTr("Cells next to the surface are split this many times at least")
-            integer: true; minimum: 0
-            value: root.settings.surfaceLevelMin
-            onEdited: function(number) { MeshWorkflow.setSnappyValue("surfaceLevelMin", number) }
-        }
-        SettingRow {
-            Layout.fillWidth: true
-            label: qsTr("Surface max")
-            hint: qsTr("Split up to this many times where the surface curves sharply")
-            integer: true; minimum: 0
-            value: root.settings.surfaceLevelMax
-            onEdited: function(number) { MeshWorkflow.setSnappyValue("surfaceLevelMax", number) }
-        }
-        Label {
-            Layout.fillWidth: true
-            visible: root.hasDomain
-            wrapMode: Text.Wrap
-            font.pixelSize: 11
-            color: Style.textColor
-            text: qsTr("Cells of %1 m in the block become %2 m at the surface, and down to %3 m where it curves sharply. Each level halves them.")
-                  .arg(root.sizeAtLevel(0)).arg(root.sizeAtLevel(root.settings.surfaceLevelMin))
-                  .arg(root.sizeAtLevel(Math.max(root.settings.surfaceLevelMin, root.settings.surfaceLevelMax)))
-        }
-        SectionTitle { title: qsTr("Surfaces") }
-        Repeater {
-            model: MeshWorkflow.snappySurfaces
-            Label {
-                required property var modelData
-                readonly property var report: modelData.report
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                font.pixelSize: 11
-                color: report && report.complete && !report.closed ? Style.errorColor : Style.textColor
-                text: {
-                    var line = qsTr("%1: patch %2").arg(modelData.file).arg(modelData.patch)
-                    if (report && report.complete) {
-                        line += report.closed ? qsTr(", closed, %1 triangles").arg(report.triangles)
-                                              : qsTr(", NOT closed (%1 open edges)").arg(report.openEdges)
-                        line += qsTr("\nBounds: %1").arg(report.boundingBox)
-                    }
-                    return line
-                }
-            }
-        }
-        AdvancedSection {
-            SettingRow {
-                Layout.fillWidth: true
-                label: qsTr("Cells between levels")
-                integer: true
-                value: root.settings.cellsBetweenLevels
-                onEdited: function(number) { MeshWorkflow.setSnappyValue("cellsBetweenLevels", number) }
-            }
-        }
-    }
 
     // ── Feature edges ──
     ColumnLayout {
@@ -323,40 +265,120 @@ ColumnLayout {
         }
     }
 
-    // ── Layers ──
+    // ── Patches: the surfaces, how finely they are refined, and their layers ──
     ColumnLayout {
         Layout.fillWidth: true
-        visible: root.section === "layers"
+        visible: root.section === "patches"
         spacing: 6
+
+        SectionTitle { title: qsTr("Refinement") }
+        SettingRow {
+            Layout.fillWidth: true
+            label: qsTr("Surface min")
+            hint: qsTr("Cells next to the surface are split this many times at least")
+            integer: true; minimum: 0
+            value: root.settings.surfaceLevelMin
+            onEdited: function(number) { MeshWorkflow.setSnappyValue("surfaceLevelMin", number) }
+        }
+        SettingRow {
+            Layout.fillWidth: true
+            label: qsTr("Surface max")
+            hint: qsTr("Split up to this many times where the surface curves sharply")
+            integer: true; minimum: 0
+            value: root.settings.surfaceLevelMax
+            onEdited: function(number) { MeshWorkflow.setSnappyValue("surfaceLevelMax", number) }
+        }
+        Note {
+            text: root.hasDomain
+                  ? qsTr("Cells of %1 m in the block become %2 m at the surface, and down to %3 m where it curves sharply. Each level halves them. These apply to every patch without levels of its own.")
+                    .arg(root.sizeAtLevel(0)).arg(root.sizeAtLevel(root.settings.surfaceLevelMin))
+                    .arg(root.sizeAtLevel(Math.max(root.settings.surfaceLevelMin, root.settings.surfaceLevelMax)))
+                  : ""
+        }
 
         SectionTitle { title: qsTr("Boundary layers") }
         SnappyOption {
-            text: root.settings.addLayers ? qsTr("Add layers: on") : qsTr("Add layers: off")
+            text: root.settings.addLayers ? qsTr("Layers on every wall: on") : qsTr("Layers on every wall: off")
+            hint: qsTr("Walls are STL patches of type wall, and STLs without patches")
             checked: root.settings.addLayers
             onToggled: MeshWorkflow.setSnappyOption("addLayers", checked)
         }
         Note {
             text: root.settings.addLayers
-                  ? qsTr("Applies to the walls: STL patches of type wall, and STLs without patches. Other patches get none unless given a count in Patches. snappyHexMesh leaves out layers where they would spoil the mesh, so check the result.")
-                  : qsTr("Off. Turn it on to grow thin cells along the walls, for a turbulence model that resolves the boundary layer, or wall forces.")
+                  ? qsTr("Every wall grows %1 layers; other patches none, unless given layers below. snappyHexMesh leaves out layers where they would spoil the mesh, so check the result.").arg(root.settings.layers)
+                  : root.settings.usesLayers
+                    ? qsTr("Only the patches given layers below grow them.")
+                    : qsTr("No layers. Turn this on for every wall, or choose a patch's layers button below for that patch alone.")
         }
-        SettingRow {
+
+        SectionTitle { title: qsTr("Patch by patch") }
+        Note {
+            text: qsTr("A patch's icons give it its own refinement or layers; a tinted icon is in use. Double-click a name to rename it. Sides of the domain appear once renamed in the Background Mesh section.")
+        }
+        ColumnLayout {
             Layout.fillWidth: true
-            visible: root.settings.addLayers
-            label: qsTr("Layers")
-            integer: true
-            value: root.settings.layers
-            onEdited: function(number) { MeshWorkflow.setSnappyValue("layers", number) }
+            spacing: 0
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
+            Repeater {
+                model: root.patchNames
+                SnappyPatchRow {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    patch: root.patchData(modelData)
+                    sizeAt: root.sizeAtLevel
+                    open: root.openPatch === modelData ? root.openKind : ""
+                    onOpenRequested: function(kind) { root.openOptions(modelData, kind) }
+                    onRenameStlRequested: function(id, newId) { root.renameStlRequested(id, newId) }
+                }
+            }
         }
-        SettingRow {
-            Layout.fillWidth: true
-            visible: root.settings.addLayers
-            label: qsTr("Expansion ratio")
-            value: root.settings.expansionRatio
-            onEdited: function(number) { MeshWorkflow.setSnappyValue("expansionRatio", number) }
+
+        SectionTitle { title: qsTr("Surfaces") }
+        Repeater {
+            model: MeshWorkflow.snappySurfaces
+            Label {
+                required property var modelData
+                readonly property var report: modelData.report
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font.pixelSize: 11
+                color: report && report.complete && !report.closed ? Style.errorColor : Style.textColor
+                text: {
+                    var line = qsTr("%1: patch %2").arg(modelData.file).arg(modelData.patch)
+                    if (report && report.complete) {
+                        line += report.closed ? qsTr(", closed, %1 triangles").arg(report.triangles)
+                                              : qsTr(", NOT closed (%1 open edges)").arg(report.openEdges)
+                        line += qsTr("\nBounds: %1").arg(report.boundingBox)
+                    }
+                    return line
+                }
+            }
         }
+
         AdvancedSection {
-            visible: root.settings.addLayers
+            SettingRow {
+                Layout.fillWidth: true
+                label: qsTr("Cells between levels")
+                hint: qsTr("Cells of each size before the next level, so sizes change gradually")
+                integer: true
+                value: root.settings.cellsBetweenLevels
+                onEdited: function(number) { MeshWorkflow.setSnappyValue("cellsBetweenLevels", number) }
+            }
+            SettingRow {
+                Layout.fillWidth: true
+                label: qsTr("Layers on a wall")
+                hint: qsTr("The count every wall grows, and where a patch's layers start")
+                integer: true
+                value: root.settings.layers
+                onEdited: function(number) { MeshWorkflow.setSnappyValue("layers", number) }
+            }
+            SettingRow {
+                Layout.fillWidth: true
+                label: qsTr("Expansion ratio")
+                hint: qsTr("Each layer's thickness over the one below it")
+                value: root.settings.expansionRatio
+                onEdited: function(number) { MeshWorkflow.setSnappyValue("expansionRatio", number) }
+            }
             SettingRow {
                 Layout.fillWidth: true
                 label: qsTr("Final thickness")
@@ -370,40 +392,6 @@ ColumnLayout {
                 hint: qsTr("Layers are not added where they would be thinner than this")
                 value: root.settings.minThickness
                 onEdited: function(number) { MeshWorkflow.setSnappyValue("minThickness", number) }
-            }
-        }
-    }
-
-    // ── Per patch ──
-    ColumnLayout {
-        Layout.fillWidth: true
-        visible: root.section === "patches"
-        spacing: 6
-
-        SectionTitle { title: qsTr("Patches") }
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            font.pixelSize: 11
-            color: Style.textColor
-            text: qsTr("Double-click a name to rename it. Sides of the domain appear once renamed in the Background Mesh section.")
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor }
-            Repeater {
-                model: root.patchNames
-                SnappyPatchRow {
-                    required property string modelData
-                    Layout.fillWidth: true
-                    patch: root.patchData(modelData)
-                    layersAvailable: root.settings.addLayers
-                    sizeAt: root.sizeAtLevel
-                    open: root.openPatch === modelData ? root.openKind : ""
-                    onOpenRequested: function(kind) { root.toggleOptions(modelData, kind) }
-                    onRenameStlRequested: function(id, newId) { root.renameStlRequested(id, newId) }
-                }
             }
         }
     }

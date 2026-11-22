@@ -1254,14 +1254,17 @@ TEST_F(MeshWorkflowTest, SplitCountsPartsNotTheBlocksOneMayBeWrittenIn) {
   EXPECT_TRUE(readFile(m_project.geometryFiles().first()).contains("solid a1"));
 }
 
-TEST_F(MeshWorkflowTest, SplitThatLosesThePartsItReportedLeavesTheStlAlone) {
+// Every triangle is in what it wrote, so that is used, with the parts it merged
+TEST_F(MeshWorkflowTest, SplitThatMergesThePartsItReportedStillReplacesTheStl) {
   createProject();
   addStl("lostparts");
+  QStringList split;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlSplit, [&split](const QString &, const QStringList &solids) { split = solids; });
   m_workflow.splitStl("part", 30);
   ASSERT_TRUE(waitForJob());
-  ASSERT_EQ(m_errors.size(), 1);
-  EXPECT_TRUE(m_errors[0].contains("reported 2 parts but wrote 1")) << m_errors[0].toStdString();
-  EXPECT_EQ(readFile(m_project.geometryFiles().first()), QByteArray("lostparts"));
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(split, QStringList{"a"});
+  EXPECT_EQ(readFile(m_project.geometryFiles().first()), QByteArray("solid a\nendsolid a\n"));
 }
 
 TEST_F(MeshWorkflowTest, FailedOrInvalidSplitLeavesTheStlAlone) {
@@ -1663,6 +1666,7 @@ TEST_F(MeshWorkflowTest, ADictionaryNamesPatchesAndGivesLayersOnlyToWalls) {
   ASSERT_TRUE(m_workflow.createStlPatch("part", "topWall", {"b"}));
   ASSERT_TRUE(m_workflow.createStlPatch("part", "symmetryTop", {"c"}));
   m_workflow.setSnappyValue("layers", 4);
+  m_workflow.setSnappyOption("addLayers", true);
   m_workflow.generateSnappyMesh();
   ASSERT_TRUE(waitForJob());
   const QByteArray dict = readFile(m_project.caseDirectory() + "/system/snappyHexMeshDict");
@@ -1856,7 +1860,34 @@ TEST_F(MeshWorkflowTest, PatchLevelsStayValidAndAWholeStlIsOneRow) {
   const CaseModel &model = m_project.caseModel();
   const QByteArray text = renderSnappyHexMeshDict(model.snappy, model.blockMesh, {"part"});
   EXPECT_TRUE(text.contains("part { level (4 10);")) << text.toStdString();
-  EXPECT_TRUE(text.contains(R"("part.*" { nSurfaceLayers 3; })"));
+  // Without layers on every wall, the STL has none
+  EXPECT_TRUE(text.contains(R"("part.*" { nSurfaceLayers 0; })"));
+  EXPECT_TRUE(text.contains("addLayers       false;"));
+}
+
+// A patch given layers of its own grows them with every wall's layers off, and no other does
+TEST_F(MeshWorkflowTest, APatchsOwnLayersNeedNoLayersOnEveryWall) {
+  createProject();
+  addStl(kPartedStl);
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "topWall", {"a"}));
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "bottomWall", {"b"}));
+  EXPECT_FALSE(m_workflow.snappy()["usesLayers"].toBool());
+  m_workflow.setPatchLayers("topWall", 4);
+  EXPECT_TRUE(m_workflow.snappy()["usesLayers"].toBool());
+  EXPECT_FALSE(m_workflow.snappy()["addLayers"].toBool());
+
+  const CaseModel &model = m_project.caseModel();
+  const QByteArray text = renderSnappyHexMeshDict(model.snappy, model.blockMesh, {"part"}, SnappyStage::All,
+                                                  {{"part", model.stlPatches.value("part")}});
+  EXPECT_TRUE(text.contains("addLayers       true;")) << text.toStdString();
+  EXPECT_TRUE(text.contains("topWall { nSurfaceLayers 4; }"));
+  EXPECT_TRUE(text.contains("bottomWall { nSurfaceLayers 0; }"));
+  EXPECT_TRUE(text.contains(R"("part.*" { nSurfaceLayers 0; })"));
+  // The step that adds them is on offer
+  bool layersStep = false;
+  for (const QVariant &step : m_workflow.snappySteps())
+    layersStep = layersStep || step.toMap()["id"] == "layers";
+  EXPECT_TRUE(layersStep);
 }
 
 TEST_F(MeshWorkflowTest, SettingsOfAGonePatchAreDroppedWhenGenerating) {

@@ -330,7 +330,7 @@ QVariantList MeshWorkflow::snappySteps() const {
     return steps;
   for (int i = 0; i < kSteps.size(); ++i) {
     const bool done = QDir(meshCopy(kSteps[i])).exists();
-    if (kSteps[i] == kSteps.last() && !m_project->caseModel().snappy.addLayers && !done)
+    if (kSteps[i] == kSteps.last() && !m_project->caseModel().snappy.usesLayers() && !done)
       continue;
     steps.append(QVariantMap{{QStringLiteral("id"), kSteps[i]},
                              {QStringLiteral("label"), labels[i]},
@@ -454,6 +454,7 @@ QVariantMap MeshWorkflow::snappy() const {
           {QStringLiteral("regionMax"), toList(settings.regionMax)},
           {QStringLiteral("regionLevel"), settings.regionLevel},
           {QStringLiteral("addLayers"), settings.addLayers},
+          {QStringLiteral("usesLayers"), settings.usesLayers()},
           {QStringLiteral("layers"), settings.layers},
           {QStringLiteral("expansionRatio"), settings.expansionRatio},
           {QStringLiteral("finalLayerThickness"), settings.finalLayerThickness},
@@ -1035,8 +1036,9 @@ QVariantList MeshWorkflow::meshingTools() const {
     tools = {{"background", tr("Background Mesh"), "tool-domain", "setup", 1,
               tr("The block of cells snappyHexMesh starts from: its extent is the domain, and its divisions "
                  "the largest cells.")},
-             {"surface", tr("Surface"), "tool-surface", "setup", 2,
-              tr("How many times the cells next to the STLs' surfaces are halved.")},
+             {"patches", tr("Patches"), "tool-surface", "setup", 2,
+              tr("The STLs' surfaces and their patches: how finely each is refined, and which grow "
+                 "boundary layers.")},
              {"location", tr("Location"), "tool-location", "setup", 3,
               tr("A point inside the fluid region to keep: outside the STL for a flow around it, inside it "
                  "for a flow through it.")},
@@ -1044,10 +1046,6 @@ QVariantList MeshWorkflow::meshingTools() const {
               tr("The sharp edges of the STLs, which the mesh is refined along and snapped to. On by default.")},
              {"box", tr("Refine Box"), "tool-box", "optional", 5,
               tr("A box of smaller cells in the volume, such as a wake behind the geometry. Off by default.")},
-             {"layers", tr("Layers"), "patch-layers", "optional", 6,
-              tr("Thin cells grown along the walls to resolve the boundary layer. Off by default.")},
-             {"patches", tr("Patches"), "patch-refinement", "optional", 7,
-              tr("Refinement and layers patch by patch, instead of the same for every surface.")},
              {"run", tr("Step by Step"), "tool-run", "advanced", 0,
               tr("Runs the four stages one at a time, to look at each mesh and repeat one with new settings. "
                  "Most meshes need only Generate Mesh.")}};
@@ -1060,7 +1058,7 @@ QVariantList MeshWorkflow::meshingTools() const {
              {"cf-refine", tr("Refinement"), "patch-refinement", "optional", 3,
               tr("Smaller cells near chosen patches, or inside shapes in the volume.")},
              {"cf-layers", tr("Boundary Layers"), "patch-layers", "optional", 4,
-              tr("Thin cells grown along the walls to resolve the boundary layer.")},
+              tr("Thin cells grown along the walls to resolve the boundary layer. Off by default.")},
              {"cf-patches", tr("Patch Names"), "tool-sides", "optional", 5,
               tr("New names and types for the mesh's patches, given as it is made.")},
              {"cf-anisotropic", tr("Stretched Cells"), "tool-box", "advanced", 0,
@@ -2580,17 +2578,14 @@ void MeshWorkflow::finishStlJob(Step step) {
     if (split.exists()) {
       solids = stlPartNames(split.fileName());
       // Seen on v2606: it logs a region for each of 8 lone triangles, exits 0, and
-      // writes them as one solid
+      // writes them as one solid. Every triangle is still there, so the file is used,
+      // and the Console says what was merged
       QFile log(m_runner->logFilePath());
       const int created = log.open(QIODevice::ReadOnly) ? QString::fromLocal8Bit(log.readAll()).count(QStringLiteral(" creating region ")) : 0;
       if (created > 0 && created != solids.size())
-	  {
-		  // no error should be here (double check why it's here at all)
-        // error = tr("surfacePatch reported %1 parts but wrote %2, so %3 is unchanged. Try another angle.")
-        //             .arg(created).arg(solids.size()).arg(m_stlJobId);
-	  }
-      else
-        replaceStl(split.fileName(), &error);
+        Logger::warning(tr("surfacePatch reported %1 parts of %2 but wrote %3; some were merged. Try another angle "
+                           "for more parts.").arg(created).arg(m_stlJobId).arg(solids.size()));
+      replaceStl(split.fileName(), &error);
       // New parts: the patches were made of the old ones
       if (error.isEmpty() && m_project->caseModel().stlPatches.contains(m_stlJobId)) {
         m_project->setStlPatches(m_stlJobId, {});

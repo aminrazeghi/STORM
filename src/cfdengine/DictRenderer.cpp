@@ -313,7 +313,7 @@ QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMe
     data["surfaces"].push_back({{"name", surface.toStdString()}, {"patches", named},
                                 {"levelMin", whole ? settings.patchLevelMin(surface) : settings.surfaceLevelMin},
                                 {"levelMax", whole ? settings.patchLevelMax(surface) : settings.surfaceLevelMax},
-                                {"layers", whole ? settings.patchLayers(surface, true) : settings.layers}});
+                                {"layers", whole ? settings.patchLayers(surface, true) : settings.patchLayers(QString(), true)}});
   }
   // The domain's sides have layers only when asked
   data["blockLayers"] = inja::json::array();
@@ -325,7 +325,7 @@ QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMe
   }
   data["castellate"] = all || stage == SnappyStage::Castellate ? "true" : "false";
   data["snap"] = all || stage == SnappyStage::Snap ? "true" : "false";
-  data["addLayers"] = (all && settings.addLayers) || stage == SnappyStage::Layers ? "true" : "false";
+  data["addLayers"] = (all && settings.usesLayers()) || stage == SnappyStage::Layers ? "true" : "false";
   data["hasRegion"] = settings.hasRegion;
   data["regionMin"] = vector(settings.regionMin);
   data["regionMax"] = vector(settings.regionMax);
@@ -553,8 +553,8 @@ QByteArray renderCfMeshDict(const CfMeshSettings &settings, const QString &surfa
       setRefinement(entry, zone);
     }
   }
-  // Without any layer setting, cfMesh's default: no boundaryLayers at all
-  if (layersSet(settings.layers))
+  // Layers off, or without any layer setting: cfMesh's default, no boundaryLayers at all
+  if (settings.layers.enabled && layersSet(settings.layers))
     setLayers(root.sub(QStringLiteral("boundaryLayers")), settings.layers, boundaryCellSize);
   if (!settings.anisotropicSources.isEmpty()) {
     DictNode &sources = root.sub(QStringLiteral("anisotropicSources"));

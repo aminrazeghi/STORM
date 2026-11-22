@@ -60,7 +60,9 @@ TEST(CaseSliceTest, SimpleFoamWithAPassiveScalar) {
 
 TEST(CaseSliceTest, TheProjectsWriteSettingsAreControlDicts) {
   SolverRegistry registry;
-  const auto solver = registry.createSolver("simpleFoam", *esi());
+  // The solver keeps a reference to the adapter, so it must outlive it
+  const auto adapter = esi();
+  const auto solver = registry.createSolver("simpleFoam", *adapter);
   CaseSetup setup = pitzDaily("kEpsilon");
   setup.values.set(QStringLiteral("case/write/writeFormat"), QStringLiteral("ascii"));
   setup.values.set(QStringLiteral("case/write/writeCompression"), QStringLiteral("on"));
