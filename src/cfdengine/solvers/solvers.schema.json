@@ -186,6 +186,13 @@
             2
           ]
         },
+        "timeStep": {
+          "enum": [
+            "fixed",
+            "adjustable"
+          ],
+          "description": "A transient solver's time step: fixed (deltaT throughout; icoFoam and pisoFoam never call setDeltaT) or adjustable (adjustTimeStep by maxCo). Transient solvers without it are adjustable; steady ones take none."
+        },
         "hidden": {
           "type": "boolean"
         }

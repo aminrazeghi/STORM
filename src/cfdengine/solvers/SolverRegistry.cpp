@@ -165,6 +165,8 @@ void SolverRegistry::check(const QJsonObject &root) {
       if (definition.executables.value(fork).command.isEmpty())
         problems << QStringLiteral("no %1 executable").arg(fork);
     }
+    if (!definition.timeStep.isEmpty() && !definition.isTransient())
+      problems << QStringLiteral("a time step (%1) for a solver that is not transient").arg(definition.timeStep);
     if (!allowed.value(QStringLiteral("role")).contains(definition.role))
       problems << QStringLiteral("unknown role \"%1\"").arg(definition.role);
     if (!allowed.value(QStringLiteral("tier")).contains(QStringLiteral("tier-%1").arg(definition.tier)))

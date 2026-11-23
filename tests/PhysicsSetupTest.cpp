@@ -50,9 +50,14 @@ TEST_F(PhysicsSetupTest, SettingsTheSolverLacksAreDormantAndComeBack) {
   ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
   EXPECT_EQ(m_setup.regionValues().value("turbulence.model").toString(), QStringLiteral("kOmegaSST"));
   EXPECT_TRUE(m_setup.isDormant("regions/fluid/modules/turbulence/model"));
+  // icoFoam has no turbulence or viscosity model to choose, only ν
   ASSERT_TRUE(m_setup.setSolver("icoFoam"));
-  EXPECT_EQ(m_setup.regionValues().value("turbulence.model").toString(), QStringLiteral("laminar"));
-  EXPECT_EQ(m_setup.solverInfo().value("turbulenceModels").toStringList(), QStringList{"laminar"});
+  EXPECT_FALSE(m_setup.regionValues().contains("turbulence.model"));
+  EXPECT_TRUE(m_setup.solverInfo().value("turbulenceModels").toStringList().isEmpty());
+  EXPECT_TRUE(m_setup.solverInfo().value("rheologyModels").toStringList().isEmpty());
+  EXPECT_EQ(m_setup.solverInfo().value("modules").toStringList(), QStringList{"incompressibleFlow"});
+  EXPECT_TRUE(m_setup.isDormant("regions/fluid/modules/turbulence/model"));
+  EXPECT_TRUE(m_setup.regionValues().contains("incompressibleFlow.nu"));
   // The choice was kept, for a solver that has it
   ASSERT_TRUE(m_setup.setSolver("pimpleFoam"));
   EXPECT_EQ(m_setup.regionValues().value("turbulence.model").toString(), QStringLiteral("Smagorinsky"));
@@ -235,6 +240,49 @@ TEST_F(PhysicsSetupTest, ChangingAStarterMaterialMakesItTheUsers) {
   EXPECT_DOUBLE_EQ(find(material.value("properties").toList(), "key", "nu").value("value").toDouble(), 1.48e-05);
   EXPECT_FALSE(find(m_setup.materials("incompressibleFluid"), "name", "AirCustom").isEmpty());
   EXPECT_EQ(m_setup.runControls().first().toMap().value("key").toString(), QStringLiteral("endTime"));
+}
+
+// The Run tab's controls say what controlDict gets: icoFoam and pisoFoam keep their time
+// step, so they have no maximum Courant number; pimpleFoam starts from one and adjusts it.
+// The Numerics tab's controls are the fork's block: ESI's PISO for icoFoam
+TEST_F(PhysicsSetupTest, TransientSolversOfferTheirTimeStepAndAlgorithmControls) {
+  const auto keys = [this] {
+    QStringList list;
+    for (const QVariant &control : m_setup.runControls())
+      list << control.toMap().value("key").toString();
+    return list;
+  };
+  ASSERT_TRUE(m_setup.setSolver("icoFoam"));
+  m_setup.syncPatches({"movingWall", "fixedWalls"}, {{"movingWall", "wall"}, {"fixedWalls", "wall"}});
+  EXPECT_EQ(keys(), (QStringList{"endTime", "deltaT", "writeInterval"}));
+  EXPECT_EQ(find(m_setup.runControls(), "key", "deltaT").value("label").toString(), QStringLiteral("Time step"));
+  EXPECT_TRUE(find(m_setup.runControls(), "key", "deltaT").value("description").toString().contains("keeps this step"));
+  EXPECT_EQ(m_setup.solverInfo().value("timeStep").toString(), QStringLiteral("fixed"));
+  QVariantMap view = m_setup.numerics();
+  EXPECT_EQ(view.value("algorithm").toString(), QStringLiteral("PISO"));
+  QStringList controls;
+  for (const QVariant &control : view.value("controls").toList())
+    controls << control.toMap().value("key").toString();
+  EXPECT_EQ(controls, (QStringList{"nCorrectors", "nNonOrthogonalCorrectors"}));
+  EXPECT_EQ(find(view.value("controls").toList(), "key", "nCorrectors").value("value").toInt(), 2);
+
+  ASSERT_TRUE(m_setup.setSolver("pisoFoam"));
+  EXPECT_EQ(keys(), (QStringList{"endTime", "deltaT", "writeInterval"}));
+  EXPECT_EQ(m_setup.numerics().value("algorithm").toString(), QStringLiteral("PISO"));
+
+  ASSERT_TRUE(m_setup.setSolver("pimpleFoam"));
+  EXPECT_EQ(keys(), (QStringList{"endTime", "deltaT", "writeInterval", "maxCo"}));
+  EXPECT_EQ(find(m_setup.runControls(), "key", "deltaT").value("label").toString(), QStringLiteral("Initial time step"));
+  EXPECT_EQ(m_setup.solverInfo().value("timeStep").toString(), QStringLiteral("adjustable"));
+  view = m_setup.numerics();
+  EXPECT_EQ(view.value("algorithm").toString(), QStringLiteral("PIMPLE"));
+  EXPECT_EQ(find(view.value("controls").toList(), "key", "nOuterCorrectors").value("value").toInt(), 1);
+
+  ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
+  EXPECT_TRUE(m_setup.solverInfo().value("timeStep").toString().isEmpty());
+  // Every solver the registry offers is listed with its time step
+  EXPECT_EQ(find(m_setup.solvers(), "id", "icoFoam").value("timeStep").toString(), QStringLiteral("fixed"));
+  EXPECT_FALSE(find(m_setup.solvers(), "id", "icoFoam").value("hidden").toBool());
 }
 
 // QML writes through JSON: a QVariant made from a script's array loses its items

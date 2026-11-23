@@ -103,7 +103,7 @@ Legend: ✓ supported · ◐ limited / version-dependent · — not applicable
 
 ### 2.4 Notes
 
-1. **pisoFoam:** keep it as an internal mapping only. In the UI, "Transient incompressible" maps to pimpleFoam, with PISO behavior when nOuterCorrectors = 1.
+1. **icoFoam and pisoFoam:** offered beside pimpleFoam (they were internal mappings at first). A transient incompressible flow suggests all three: icoFoam is laminar and Newtonian with a fixed time step, pisoFoam takes any turbulence model with a fixed time step, and pimpleFoam adjusts its time step by the Courant number (`timeStep` in solvers.json).
 2. **Compressible non-Newtonian:** possible through the `generalisedNewtonian` laminar model in recent versions, but availability differs by fork and version. Fork detection must verify it per installation before showing the option.
 3. **Buoyancy:**
    - CHT and multiphase solvers always solve with `p_rgh`. Setting g = 0 turns gravity off without changing the solver.
@@ -115,7 +115,7 @@ Legend: ✓ supported · ◐ limited / version-dependent · — not applicable
 ## 3. Tiers
 
 - **Tier 1 (MVP):**
-  - simpleFoam, pimpleFoam (pisoFoam and icoFoam as internal mappings)
+  - simpleFoam, pimpleFoam, pisoFoam, icoFoam
   - buoyantSimpleFoam / buoyantPimpleFoam
   - rhoSimpleFoam / rhoPimpleFoam
   - chtMultiRegionSimpleFoam / chtMultiRegionFoam

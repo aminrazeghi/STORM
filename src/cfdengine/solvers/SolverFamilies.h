@@ -9,7 +9,8 @@
 /**
  * SegregatedSolver — pressure–velocity coupling: the SIMPLE, PISO, or PIMPLE block,
  * with residual control and relaxation when steady, and Courant-number time stepping
- * when transient. PISO is PIMPLE with one outer corrector.
+ * when transient and the solver adjusts its step (SolverDefinition::adjustableTimeStep).
+ * PISO is PIMPLE with one outer corrector.
  */
 class SegregatedSolver : public SolverBase {
 public:

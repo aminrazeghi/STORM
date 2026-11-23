@@ -276,6 +276,11 @@ public:
     static const QStringList kFeatures = {
         // pitzDailySteady's fvSolution has a pcorr solver
         QStringLiteral("fvSolution:pcorr"),
+        // foamRun's incompressibleFluid reads momentumTransport and physicalProperties'
+        // viscosityModel whatever the solver, laminar too (12: MUST_READ in
+        // momentumTransportModel::readModelDict, viscosityModelNew.C; incompressibleFluid/cavity
+        // has simulationType laminar), where ESI's icoFoam reads transportProperties' nu alone
+        QStringLiteral("incompressibleFlow:laminarDefaults"),
         // makeLaminarModel(generalisedNewtonian) in
         // src/MomentumTransportModels/compressible/compressibleMomentumTransportModels.C, 12
         QStringLiteral("buoyantSimpleFoam:rheology:non-newtonian"),

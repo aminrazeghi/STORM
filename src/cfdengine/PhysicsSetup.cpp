@@ -11,6 +11,13 @@
 
 namespace {
 
+// "adjustable" or "fixed" for a transient solver, empty for a steady one
+QString timeStepKind(const SolverDefinition &definition) {
+  if (!definition.isTransient())
+    return {};
+  return definition.adjustableTimeStep() ? QStringLiteral("adjustable") : QStringLiteral("fixed");
+}
+
 QVariantMap tagMap(const QMap<QString, QStringList> &tags) {
   QVariantMap map;
   for (auto it = tags.cbegin(); it != tags.cend(); ++it)
@@ -87,6 +94,7 @@ QVariantList PhysicsSetup::solvers() const {
                             {QStringLiteral("algorithm"), definition.algorithm},
                             {QStringLiteral("tags"), tagMap(definition.tags)},
                             {QStringLiteral("hidden"), definition.hidden},
+                            {QStringLiteral("timeStep"), timeStepKind(definition)},
                             {QStringLiteral("role"), definition.role},
                             {QStringLiteral("tier"), definition.tier}});
   }
@@ -186,6 +194,8 @@ QVariantMap PhysicsSetup::solverInfo() const {
           {QStringLiteral("family"), definition->family},
           {QStringLiteral("algorithm"), definition->algorithm},
           {QStringLiteral("tags"), tagMap(definition->tags)},
+          // "adjustable" or "fixed" for a transient solver, empty for a steady one
+          {QStringLiteral("timeStep"), timeStepKind(*definition)},
           {QStringLiteral("modules"), definition->modules()},
           {QStringLiteral("fields"), fields},
           {QStringLiteral("runSteps"), steps},

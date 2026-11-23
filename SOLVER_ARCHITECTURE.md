@@ -2,13 +2,13 @@
 
 ## Scope
 
-This note describes the solver and configuration path in `src/cfdengine`, read alongside `CLAUDE.md`. Ryujin's documented project direction and current implementation are separate: the registry can describe many solver candidates, but only `simpleFoam` and `interFoam` are documented as complete workflows; multi-region cases have structure without their physics, and other solvers stop at “not implemented yet.” The primary target is OpenCFD/ESI OpenFOAM v2306/v2606. Foundation 12 has case-generation adapter coverage, but is not an interchangeable supported app installation because meshing still relies on ESI utilities. The app does not discover arbitrary solvers from an installation.
+This note describes the solver and configuration path in `src/cfdengine`, read alongside `CLAUDE.md`. Ryujin's documented project direction and current implementation are separate: the registry can describe many solver candidates, but only `simpleFoam`, the transient incompressible solvers (`icoFoam`, `pisoFoam`, `pimpleFoam`), and `interFoam` are documented as complete workflows; multi-region cases have structure without their physics, and other solvers stop at “not implemented yet.” The primary target is OpenCFD/ESI OpenFOAM v2306/v2606. Foundation 12 has case-generation adapter coverage, but is not an interchangeable supported app installation because meshing still relies on ESI utilities. The app does not discover arbitrary solvers from an installation.
 
 ## Current strategy
 
 The design separates a solver's identity, case shape, reusable physics, and file generation:
 
-1. **`solvers.json` is the solver registry.** Each entry gives an ID/name, a fixed C++ `family`, algorithm, facets/tags for solver selection, executable commands by fork (`esi` and `foundation`), visibility/tier, and a blueprint or shared `blueprintRef` plus merge-patch overrides. The JSON is bundled into the app resources.
+1. **`solvers.json` is the solver registry.** Each entry gives an ID/name, a fixed C++ `family`, algorithm, facets/tags for solver selection, executable commands by fork (`esi` and `foundation`), visibility/tier, a transient solver's `timeStep` (`fixed` or `adjustable`, adjustable when absent), and a blueprint or shared `blueprintRef` plus merge-patch overrides. The JSON is bundled into the app resources.
 2. **Blueprints describe the case shape.** They declare fluid/solid regions and their modules, phase or other collections, interface conditions, initialization fields/tool, case layout, and extra run steps. `BlueprintInterpreter` applies a blueprint to `CaseSetup` and produces an `EffectiveCase`.
 3. **Catalog JSON describes reusable options and case entities.** `catalog/modules.json` declares module fields, options and conditions; `fields.json` describes field files and boundary choices; other catalogs cover BC types/presets, materials, addons and numerics. Catalog data is validated against the matching `*.schema.json` and cross-checked (for example, module fields must exist).
 4. **C++ modules write actual dictionaries.** An `IPhysicsModule` implementation contributes its physics entries; `ModuleFactory.cpp` maps known module IDs to those implementations. The generic field writer handles `0/` files from the field catalog.
@@ -22,7 +22,33 @@ Adding another solver that fits an existing family and existing modules is mostl
 
 Adding genuinely new physics is a mixed data/C++ change: catalog declarations alone do not write dictionaries. It generally needs a new `IPhysicsModule`, a factory registration, catalog/schema data, and tests. Adding a solver with a new algorithm or case structure may also need a new family implementation, registry factory branch, schema enum update, and possibly layout/interpreter support. Therefore the system is extensible, but it is not yet a drop-in, user-installable solver plugin system.
 
-Several requested solver names already appear in the registry, including `simpleFoam`, `chtMultiRegionFoam`, `interFoam` and `multiphaseInterFoam`. Their presence means definitions exist, not that their generated cases and end-to-end workflows are implemented. This matches `CLAUDE.md`: `simpleFoam` and `interFoam` are complete on ESI v2606 and Foundation 12; multi-region solvers have structure but lack physics; other solvers are not implemented. Catalog TODOs also identify missing thermophysical options and multiphase per-phase/interphase models. Treat a registry definition as a candidate description, not a support claim.
+Several requested solver names already appear in the registry, including `simpleFoam`, `chtMultiRegionFoam`, `interFoam` and `multiphaseInterFoam`. Their presence means definitions exist, not that their generated cases and end-to-end workflows are implemented. This matches `CLAUDE.md`: `simpleFoam`, `icoFoam`, `pisoFoam`, `pimpleFoam` and `interFoam` are complete on ESI v2606 and Foundation 12; multi-region solvers have structure but lack physics; other solvers are not implemented. Catalog TODOs also identify missing thermophysical options and multiphase per-phase/interphase models. Treat a registry definition as a candidate description, not a support claim.
+
+## Transient incompressible solvers (icoFoam, pisoFoam, pimpleFoam)
+
+These three fit the existing `segregated` family and `incompressibleSinglePhase` blueprint; nothing needed a new family. What differs between them is data:
+
+- **Visibility:** none is hidden, so the wizard suggests all three for a transient, incompressible, single-phase flow.
+- **icoFoam is laminar and Newtonian:** its entry overrides the blueprint's region to the `incompressibleFlow` module alone, and its initial fields to `U` and `p`. It therefore has no turbulence or viscosity model to offer; the material's ν remains.
+  - ESI v2606's `icoFoam` reads `transportProperties`' `nu` and nothing else, so no `turbulenceProperties` and no `transportModel` are written.
+  - Foundation 12 runs all three as `foamRun -solver incompressibleFluid`, which always reads `momentumTransport` (`MUST_READ` in `momentumTransportModel::readModelDict`) and `viscosityModel` (`viscosityModelNew.C`). The flow module writes them as `laminar` and `constant` when the region lacks the turbulence or rheology module. Whether to write them is a fork adapter feature, `incompressibleFlow:laminarDefaults`, which only Foundation's adapter answers.
+- **Time step:** `timeStep` in `solvers.json` (`SolverDefinition::adjustableTimeStep`) decides both controlDict and the Run controls.
+  - `icoFoam` and `pisoFoam` are `fixed`. Their v2606 sources never call `setDeltaT`, and the tutorials fix the step: v2606 `icoFoam/cavity` and `pisoFoam/*`, and 12's `incompressibleFluid/cavity` and `pitzDailyLES`. They get no `adjustTimeStep` or `maxCo`, `writeControl runTime`, and no Courant control in the Run tab.
+  - `pimpleFoam` is `adjustable`, as `pitzDaily` has it in both forks.
+  - Foundation's `incompressibleFluid` could adjust the step for all three; Ryujin keeps it fixed for icoFoam and pisoFoam so each solver behaves the same on both forks.
+- **Algorithm blocks:**
+  - On ESI, `PISO` holds `nCorrectors` and `nNonOrthogonalCorrectors` only. Its `pisoControl` is a `pimpleControl` reading `PISO`, with one outer corrector by default.
+  - `PIMPLE` also gets `nOuterCorrectors 1`.
+  - Foundation writes a `PIMPLE` block for all three.
+- **Wall shear stress** is offered only with the turbulence module, because ESI's `wallShearStress` function object fails without a turbulence model object.
+- **Validated:**
+  - generated cases unit-tested on both forks;
+  - `icoFoam` on its cavity, and `pisoFoam` and `pimpleFoam` on pitzDaily with k-ε, run for five steps on v2306, v2606 and Foundation 12 (`CaseSliceInstallTest`).
+- **Not validated:**
+  - LES with either solver;
+  - Foundation 13 (not built on the test machine);
+  - running them from the app's window rather than the tests.
+- **Still not implemented:** non-Newtonian viscosity.
 
 ## Feedback and recommendations
 

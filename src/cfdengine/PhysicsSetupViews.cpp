@@ -647,11 +647,12 @@ QVariantList PhysicsSetup::runControls() const {
   const auto instance = createSolver();
   if (!instance)
     return {};
-  const bool steady = !m_registry.definition(solver())->isTransient();
+  const SolverDefinition &definition = *m_registry.definition(solver());
+  const bool steady = !definition.isTransient();
   const CaseSetup &setup = m_project->caseModel().setup;
   QVariantList list;
   const auto control = [&](const QString &key, const QString &label, const QString &unit, const QVariant &fallback,
-                           const QString &type = QStringLiteral("number")) {
+                           const QString &type = QStringLiteral("number"), const QString &description = {}) {
     const QString path = QStringLiteral("case/time/") + key;
     const QJsonValue stored = setup.values.value(path);
     list.append(QVariantMap{{QStringLiteral("key"), key},
@@ -659,6 +660,7 @@ QVariantList PhysicsSetup::runControls() const {
                             {QStringLiteral("unit"), unit},
                             {QStringLiteral("type"), type},
                             {QStringLiteral("path"), path},
+                            {QStringLiteral("description"), description},
                             {QStringLiteral("value"), stored.isUndefined() ? fallback : stored.toVariant()}});
   };
   if (steady) {
@@ -666,9 +668,17 @@ QVariantList PhysicsSetup::runControls() const {
     control(QStringLiteral("writeInterval"), tr("Write every"), tr("iterations"), 100, QStringLiteral("integer"));
   } else {
     control(QStringLiteral("endTime"), tr("End time"), QStringLiteral("s"), 1);
-    control(QStringLiteral("deltaT"), tr("Initial time step"), QStringLiteral("s"), 1e-3);
+    // The time step the solver starts from and adjusts by the Courant number, or the one
+    // it keeps throughout (icoFoam, pisoFoam), as the family writes controlDict
+    const bool adjustable = definition.adjustableTimeStep();
+    control(QStringLiteral("deltaT"), adjustable ? tr("Initial time step") : tr("Time step"), QStringLiteral("s"), 1e-3,
+            QStringLiteral("number"),
+            adjustable ? tr("The first step; %1 then adjusts it to keep the Courant number at most the maximum.").arg(definition.id)
+                       : tr("%1 keeps this step throughout: choose it so the Courant number, which the log prints at each step, stays below 1.")
+                             .arg(definition.id));
     control(QStringLiteral("writeInterval"), tr("Write every"), QStringLiteral("s"), 0.1);
-    control(QStringLiteral("maxCo"), tr("Maximum Courant number"), {}, 1);
+    if (adjustable)
+      control(QStringLiteral("maxCo"), tr("Maximum Courant number"), {}, 1);
   }
   return list;
 }

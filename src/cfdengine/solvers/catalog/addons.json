@@ -620,7 +620,7 @@
     "wallShearStress": {
       "label": "Wall shear stress",
       "category": "monitor",
-      "appliesTo": { "tags": { "compressibility": "incompressible", "phases": "single-phase" }},
+      "appliesTo": { "modules": ["turbulence"], "tags": { "compressibility": "incompressible", "phases": "single-phase" }},
       "multiplicity": "list",
       "params": [
         { "key": "patches", "type": "patches", "label": "Walls", "default": [], "required": true, "level": "basic" },
@@ -647,7 +647,7 @@
         "output": "series",
         "unit": "m²/s²"
       },
-      "_comment": "wallShearStress of both forks: patches, min and max per patch. Run on both."
+      "_comment": "wallShearStress of both forks: patches, min and max per patch. Run on both. It needs the region's turbulence model object, which v2606's icoFoam has none of (wallShearStress.C: Unable to find turbulence model)."
     },
     "yPlus": {
       "label": "y+",

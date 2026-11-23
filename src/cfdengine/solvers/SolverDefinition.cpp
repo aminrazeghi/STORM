@@ -45,5 +45,6 @@ SolverDefinition SolverDefinition::fromJson(const QJsonObject &obj, const QJsonO
   definition.role = obj.value(QStringLiteral("role")).toString(definition.role);
   definition.tier = obj.value(QStringLiteral("tier")).toInt(definition.tier);
   definition.hidden = obj.value(QStringLiteral("hidden")).toBool(false);
+  definition.timeStep = obj.value(QStringLiteral("timeStep")).toString();
   return definition;
 }

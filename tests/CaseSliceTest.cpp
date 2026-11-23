@@ -226,6 +226,107 @@ TEST(CaseSliceTest, ConjugateHeatTransferHasItsStructureAndWritesNothingYet) {
   EXPECT_EQ(entry(foundationPreview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "type"), QStringLiteral("coupledTemperature"));
 }
 
+// icoFoam is laminar and Newtonian with nothing to choose: no turbulence or viscosity
+// model, and in ESI no file for them (icoFoam/cavity); Foundation's incompressibleFluid
+// still reads both, so they are written laminar and constant (12: incompressibleFluid/cavity)
+TEST(CaseSliceTest, IcoFoamIsLaminarWithTheViscosityAlone) {
+  SolverRegistry registry;
+  const SolverDefinition *definition = registry.definition("icoFoam");
+  ASSERT_NE(definition, nullptr);
+  EXPECT_EQ(definition->modules(), QStringList{"incompressibleFlow"});
+  EXPECT_EQ(definition->blueprint.initializationFields, (QStringList{"U", "p"}));
+
+  // A turbulence model set for another solver is dormant, and wall functions with it
+  CaseSetup setup = cavity();
+  setup.values.set(ScopePath::moduleOption("fluid", "turbulence", "model"), "kOmegaSST");
+  setup.values.set(ScopePath::moduleOption("fluid", "rheology", "model"), "CrossPowerLaw");
+  const auto adapter = esi();
+  const auto ico = registry.createSolver("icoFoam", *adapter);
+  const EffectiveCase effective = ico->interpret(setup);
+  EXPECT_FALSE(effective.applies("regions/fluid/modules/turbulence/model"));
+  EXPECT_FALSE(effective.applies("regions/fluid/modules/rheology/model"));
+  EXPECT_EQ(sorted(effective.regions.first().fieldNames()), (QStringList{"U", "p"}));
+  DictBuilder builder;
+  ASSERT_FALSE(hasErrors(ico->generate(effective, builder)));
+  EXPECT_EQ(entry(builder, "constant/transportProperties", {}, "nu"), QStringLiteral("0.01"));
+  EXPECT_FALSE(node(builder, "constant/transportProperties", {})->contains("transportModel"));
+  EXPECT_FALSE(builder.contains("constant/turbulenceProperties"));
+  EXPECT_FALSE(builder.contains("0/nut"));
+  EXPECT_EQ(entry(builder, "system/controlDict", {}, "application"), QStringLiteral("icoFoam"));
+  EXPECT_EQ(entry(builder, "0/U", {"boundaryField", "movingWall"}, "value"), QStringLiteral("uniform (1 0 0)"));
+
+  const auto onFoundation = foundation();
+  const auto foamRun = registry.createSolver("icoFoam", *onFoundation);
+  DictBuilder foundationFiles;
+  ASSERT_FALSE(hasErrors(foamRun->generate(foamRun->interpret(setup), foundationFiles)));
+  EXPECT_EQ(entry(foundationFiles, "system/controlDict", {}, "solver"), QStringLiteral("incompressibleFluid"));
+  EXPECT_EQ(entry(foundationFiles, "constant/momentumTransport", {}, "simulationType"), QStringLiteral("laminar"));
+  EXPECT_EQ(entry(foundationFiles, "constant/physicalProperties", {}, "viscosityModel"), QStringLiteral("constant"));
+  EXPECT_EQ(entry(foundationFiles, "constant/physicalProperties", {}, "nu"), QStringLiteral("0.01"));
+
+  // Wall shear stress needs a turbulence model object, which ESI's icoFoam has none of;
+  // y+ a RANS or LES model
+  CaseSetup monitored = cavity();
+  monitored.tree.regions.first().collections["addons.wallShearStress"] = {"shear"};
+  monitored.tree.regions.first().collections["addons.yPlus"] = {"yPlus1"};
+  monitored.values.set("regions/fluid/addons.wallShearStress/shear/patches", QJsonArray{"fixedWalls"});
+  const EffectiveCase withMonitors = ico->interpret(monitored);
+  QStringList unwritten;
+  for (const Issue &issue : withMonitors.issues) {
+    if (issue.message.contains(" is not written: "))
+      unwritten << issue.message;
+  }
+  ASSERT_EQ(unwritten.size(), 2) << unwritten.join('\n').toStdString();
+  EXPECT_TRUE(unwritten.first().contains("turbulence")) << unwritten.first().toStdString();
+  EXPECT_TRUE(withMonitors.regions.first().addons.isEmpty());
+}
+
+// The PISO and PIMPLE blocks of each fork, and whether the solver adjusts its time step:
+// icoFoam and pisoFoam keep deltaT (no setDeltaT in their v2606 sources; 12's cavity and
+// pitzDailyLES fix it too), pimpleFoam adjusts it by maxCo (pitzDaily in both forks)
+TEST(CaseSliceTest, TransientSolversWriteTheirAlgorithmAndTimeStep) {
+  SolverRegistry registry;
+  struct Expected {
+    const char *solver;
+    const char *esiBlock;
+    bool outerCorrectors;
+    bool adjustable;
+  };
+  for (const Expected &expected : {Expected{"icoFoam", "PISO", false, false}, Expected{"pisoFoam", "PISO", false, false},
+                                   Expected{"pimpleFoam", "PIMPLE", true, true}}) {
+    SCOPED_TRACE(expected.solver);
+    EXPECT_EQ(registry.definition(expected.solver)->adjustableTimeStep(), expected.adjustable);
+    const CaseSetup setup = cavity();
+    for (const auto &adapter : {esi(), foundation()}) {
+      const bool onEsi = adapter->forkKey() == QLatin1String("esi");
+      SCOPED_TRACE(adapter->forkKey().toStdString());
+      const auto solver = registry.createSolver(expected.solver, *adapter);
+      DictBuilder builder;
+      ASSERT_FALSE(hasErrors(solver->generate(solver->interpret(setup), builder)));
+      // Foundation's incompressibleFluid reads PIMPLE whatever the solver was
+      const QString block = onEsi ? QString::fromLatin1(expected.esiBlock) : QStringLiteral("PIMPLE");
+      const DictNode *algorithm = node(builder, "system/fvSolution", {block});
+      ASSERT_NE(algorithm, nullptr) << block.toStdString();
+      EXPECT_EQ(entry(builder, "system/fvSolution", {block}, "nCorrectors"), QStringLiteral("2"));
+      EXPECT_EQ(entry(builder, "system/fvSolution", {block}, "nNonOrthogonalCorrectors"), QStringLiteral("0"));
+      EXPECT_EQ(algorithm->contains("nOuterCorrectors"), expected.outerCorrectors);
+      // A closed box: the pressure's level at a cell
+      EXPECT_EQ(entry(builder, "system/fvSolution", {block}, "pRefCell"), QStringLiteral("0"));
+      EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "pFinal"}, "relTol"), QStringLiteral("0"));
+      EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "U"), QStringLiteral("1"));
+      EXPECT_EQ(entry(builder, "system/fvSchemes", {"ddtSchemes"}, "default"), QStringLiteral("Euler"));
+      const DictNode *control = node(builder, "system/controlDict", {});
+      EXPECT_EQ(entry(builder, "system/controlDict", {}, "deltaT"), QStringLiteral("0.005"));
+      EXPECT_EQ(control->contains("adjustTimeStep"), expected.adjustable);
+      EXPECT_EQ(control->contains("maxCo"), expected.adjustable);
+      EXPECT_EQ(entry(builder, "system/controlDict", {}, "writeControl"),
+                expected.adjustable ? QStringLiteral("adjustableRunTime") : QStringLiteral("runTime"));
+      if (expected.adjustable)
+        EXPECT_EQ(entry(builder, "system/controlDict", {}, "adjustTimeStep"), QStringLiteral("yes"));
+    }
+  }
+}
+
 namespace {
 
 // Writes the case into a temporary directory with the tutorial's blockMeshDict, and runs
@@ -290,6 +391,15 @@ CaseSetup shortScalarRun() {
   return setup;
 }
 
+// pitzDaily on a transient solver, five steps of 10 µs (pisoFoam/LES/pitzDaily's step)
+CaseSetup shortTransientPitzDaily() {
+  CaseSetup setup = pitzDaily("kEpsilon");
+  setup.values.set("case/time/deltaT", 1e-5);
+  setup.values.set("case/time/endTime", 5e-5);
+  setup.values.set("case/time/writeInterval", 5e-5);
+  return setup;
+}
+
 CaseSetup shortDamBreak() {
   CaseSetup setup = damBreak();
   setup.values.set("case/time/endTime", 0.005);
@@ -307,6 +417,31 @@ TEST(CaseSliceInstallTest, TheSlicesRunOnEsi) {
   runCase(bashrc, FoamEnvironment::Variant::Esi, "simpleFoam", shortScalarRun(), "incompressible/simpleFoam/pitzDaily", "5/s");
   runCase(bashrc, FoamEnvironment::Variant::Esi, "interFoam", shortDamBreak(), "multiphase/interFoam/laminar/damBreak/damBreak",
           "0.005/alpha.water");
+}
+
+// The transient incompressible solvers: icoFoam on its cavity, pisoFoam and pimpleFoam
+// on pitzDaily, each written as the fork has it
+TEST(CaseSliceInstallTest, TransientIncompressibleSolversRunOnEsi) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+  runCase(bashrc, FoamEnvironment::Variant::Esi, "icoFoam", cavity(), "incompressible/icoFoam/cavity/cavity", "0.025/U");
+  runCase(bashrc, FoamEnvironment::Variant::Esi, "pisoFoam", shortTransientPitzDaily(), "incompressible/pisoFoam/LES/pitzDaily",
+          "5e-05/U");
+  runCase(bashrc, FoamEnvironment::Variant::Esi, "pimpleFoam", shortTransientPitzDaily(), "incompressible/pimpleFoam/RAS/pitzDaily",
+          "5e-05/U");
+}
+
+// Set RYUJIN_TEST_FOUNDATION_BASHRC to run this: each is foamRun's incompressibleFluid
+TEST(CaseSliceInstallTest, TransientIncompressibleSolversRunOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+  runCase(bashrc, FoamEnvironment::Variant::Foundation, "icoFoam", cavity(), "incompressibleFluid/cavity", "0.025/U");
+  runCase(bashrc, FoamEnvironment::Variant::Foundation, "pisoFoam", shortTransientPitzDaily(), "incompressibleFluid/pitzDailySteady",
+          "5e-05/U");
+  runCase(bashrc, FoamEnvironment::Variant::Foundation, "pimpleFoam", shortTransientPitzDaily(),
+          "incompressibleFluid/pitzDailySteady", "5e-05/U");
 }
 
 // Set RYUJIN_TEST_FOUNDATION_BASHRC to an installed Foundation OpenFOAM (11 or later)'s

@@ -63,10 +63,14 @@ QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective,
       relaxation.set(field, turbulence ? 0.5 : 0.75);
     }
   } else {
-    // PISO is PIMPLE with one outer corrector; a module's own choices stay
-    block.setDefault(QStringLiteral("nOuterCorrectors"), 1)
-        .setDefault(QStringLiteral("nCorrectors"), 2)
-        .setDefault(QStringLiteral("nNonOrthogonalCorrectors"), 0);
+    // A module's own choices stay. ESI's PISO block (icoFoam/cavity, pisoFoam/RAS/cavity)
+    // has the pressure correctors only: pisoControl reads it as PIMPLE with one outer
+    // corrector, its default. Foundation runs PISO as a PIMPLE block of the same
+    // entries (12: incompressibleFluid/cavity), and pimpleFoam names its one outer
+    // corrector (v2606 pimpleFoam/RAS/pitzDaily has nOuterCorrectors 1 by default)
+    if (definition().algorithm == QLatin1String("pimple"))
+      block.setDefault(QStringLiteral("nOuterCorrectors"), 1);
+    block.setDefault(QStringLiteral("nCorrectors"), 2).setDefault(QStringLiteral("nNonOrthogonalCorrectors"), 0);
     // Every solver's last corrector solves to the tolerance; a pattern such as
     // "alpha.water.*" already covers its Final
     DictNode &solvers = solution.sub(QStringLiteral("solvers"));
@@ -79,10 +83,13 @@ QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective,
     }
     for (const QString &field : std::as_const(equations))
       relaxation.set(field, 1);
-    // Courant-number time stepping, as pimpleFoam/RAS/pitzDaily has it
-    context.caseFile(CaseFile::controlDict())
-        .root.set(QStringLiteral("adjustTimeStep"), QStringLiteral("yes"))
-        .set(QStringLiteral("maxCo"), effective.caseValue(QStringLiteral("time/maxCo"), 1).toDouble());
+    // Courant-number time stepping, as pimpleFoam/RAS/pitzDaily has it in both forks;
+    // a solver that keeps deltaT (icoFoam, pisoFoam: no setDeltaT in v2606's sources)
+    // gets neither entry, as icoFoam/cavity and 12's incompressibleFluid/cavity have none
+    if (definition().adjustableTimeStep())
+      context.caseFile(CaseFile::controlDict())
+          .root.set(QStringLiteral("adjustTimeStep"), QStringLiteral("yes"))
+          .set(QStringLiteral("maxCo"), effective.caseValue(QStringLiteral("time/maxCo"), 1).toDouble());
   }
   // Without a fixed pressure the level of p is set at one place: a cell, or the cell
   // holding a point (the operating conditions)
@@ -101,9 +108,10 @@ QList<Issue> DensityBasedSolver::generateAlgorithm(const EffectiveCase &effectiv
   // In fvSchemes in both forks (v2606 rhoCentralFoam/shockTube, 12 shockFluid/shockTube)
   context.schemes().set(QStringLiteral("fluxScheme"),
                         effective.caseValue(QStringLiteral("run/fluxScheme"), QStringLiteral("Kurganov")).toString());
-  context.caseFile(CaseFile::controlDict())
-      .root.set(QStringLiteral("adjustTimeStep"), QStringLiteral("yes"))
-      .set(QStringLiteral("maxCo"), effective.caseValue(QStringLiteral("time/maxCo"), 0.2).toDouble());
+  if (definition().adjustableTimeStep())
+    context.caseFile(CaseFile::controlDict())
+        .root.set(QStringLiteral("adjustTimeStep"), QStringLiteral("yes"))
+        .set(QStringLiteral("maxCo"), effective.caseValue(QStringLiteral("time/maxCo"), 0.2).toDouble());
   return {};
 }
 

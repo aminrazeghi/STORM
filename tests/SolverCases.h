@@ -92,6 +92,29 @@ inline CaseSetup damBreak() {
   return setup;
 }
 
+// icoFoam/cavity's lid-driven cavity: a closed box whose lid moves at 1 m/s, ν 0.01, and
+// the tutorial's time step, five steps of it
+inline CaseSetup cavity() {
+  CaseSetup setup;
+  RegionScope &region = setup.tree.regions.first();
+  const QString name = region.name;
+  region.patches = {QStringLiteral("movingWall"), QStringLiteral("fixedWalls"), QStringLiteral("frontAndBack")};
+  setRole(setup, name, QStringLiteral("movingWall"), QStringLiteral("wall"));
+  setRole(setup, name, QStringLiteral("fixedWalls"), QStringLiteral("wall"));
+  setRole(setup, name, QStringLiteral("frontAndBack"), QStringLiteral("empty"));
+  const QString lid = ScopePath::patch(name, QStringLiteral("movingWall"));
+  setup.values.set(lid + QStringLiteral("/U/type"), QStringLiteral("fixedValue"));
+  setup.values.set(lid + QStringLiteral("/U/value"), QJsonArray{1, 0, 0});
+  setup.materials.append({QStringLiteral("Fluid"), QStringLiteral("incompressibleFluid"),
+                          QJsonObject{{QStringLiteral("nu"), 0.01}, {QStringLiteral("rho"), 1}}});
+  setup.values.set(ScopePath::region(name) + QStringLiteral("/material"), QStringLiteral("Fluid"));
+  setup.values.set(ScopePath::moduleOption(name, QStringLiteral("turbulence"), QStringLiteral("model")), QStringLiteral("laminar"));
+  setup.values.set(QStringLiteral("case/time/deltaT"), 0.005);
+  setup.values.set(QStringLiteral("case/time/endTime"), 0.025);
+  setup.values.set(QStringLiteral("case/time/writeInterval"), 0.025);
+  return setup;
+}
+
 // A fluid and a solid region, as splitMeshRegions would name their shared patches
 inline CaseSetup heatedPipe() {
   CaseSetup setup;

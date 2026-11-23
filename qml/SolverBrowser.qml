@@ -5,7 +5,7 @@ import PhysicsSetup
 import "."
 
 // Every main solver of the registry, searchable by name, id, or tag, for choosing one
-// directly. Internal mappings (icoFoam, pisoFoam) are marked as such.
+// directly. Solvers solvers.json hides are marked internal.
 ColumnLayout {
     id: root
 

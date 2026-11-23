@@ -74,6 +74,28 @@ TEST(SolverRegistryTest, LoadingReportsEveryError) {
   EXPECT_TRUE(errors[3].contains("unknown facet \"colour\""));
 }
 
+TEST(SolverRegistryTest, OnlyATransientSolverHasATimeStep) {
+  SolverRegistry registry;
+  EXPECT_FALSE(registry.load(R"({
+    "version": "1",
+    "facets": [ { "id": "time", "label": "Time", "type": "single", "values": ["steady", "transient"] },
+                { "id": "role", "label": "Role", "type": "single", "values": ["main", "init"] },
+                { "id": "tier", "label": "Tier", "type": "single", "values": ["tier-1", "tier-2"] } ],
+    "blueprints": { "flow": { "regions": [ { "type": "fluid", "min": 1, "max": 1, "modules": ["incompressibleFlow"] } ],
+                              "layout": "singleRegion" } },
+    "solvers": [
+      { "id": "steadyOne", "displayName": "S", "family": "segregated", "blueprintRef": "flow",
+        "tags": { "time": ["steady"] }, "executable": { "esi": { "cmd": "s" }, "foundation": { "cmd": "foamRun" } },
+        "timeStep": "fixed", "role": "main", "tier": 1, "hidden": false },
+      { "id": "transientOne", "displayName": "T", "family": "segregated", "blueprintRef": "flow",
+        "tags": { "time": ["transient"] }, "executable": { "esi": { "cmd": "t" }, "foundation": { "cmd": "foamRun" } },
+        "timeStep": "fixed", "role": "main", "tier": 1, "hidden": false }
+    ] })"));
+  ASSERT_EQ(registry.errors().size(), 1) << registry.errors().join('\n').toStdString();
+  EXPECT_TRUE(registry.errors().first().contains("steadyOne")) << registry.errors().first().toStdString();
+  EXPECT_TRUE(registry.errors().first().contains("not transient"));
+}
+
 TEST(SolverRegistryTest, TagsAreThoseOfTheTables) {
   SolverRegistry registry;
   ASSERT_EQ(registry.definitions().size(), int(std::size(kTable)));
@@ -87,13 +109,20 @@ TEST(SolverRegistryTest, TagsAreThoseOfTheTables) {
           << expected.id << " " << kFacetOrder[facet];
     }
   }
-  // ◐ and the roles, tiers, and hidden mappings of §2.2 and note 1
+  // ◐ and the roles and tiers of §2.2, and note 1: icoFoam and pisoFoam offered too
   EXPECT_EQ(registry.definition("rhoSimpleFoam")->limited.value("rheology"), QStringList{"non-newtonian"});
   EXPECT_EQ(registry.definition("multiphaseInterFoam")->limited.value("rheology"), QStringList{"non-newtonian"});
   EXPECT_EQ(registry.definition("potentialFoam")->role, QStringLiteral("init"));
-  EXPECT_TRUE(registry.definition("pisoFoam")->hidden);
-  EXPECT_TRUE(registry.definition("icoFoam")->hidden);
+  // icoFoam and pisoFoam are offered like pimpleFoam
+  EXPECT_FALSE(registry.definition("pisoFoam")->hidden);
+  EXPECT_FALSE(registry.definition("icoFoam")->hidden);
   EXPECT_FALSE(registry.definition("pimpleFoam")->hidden);
+  EXPECT_EQ(registry.definition("icoFoam")->timeStep, QStringLiteral("fixed"));
+  EXPECT_EQ(registry.definition("pisoFoam")->timeStep, QStringLiteral("fixed"));
+  EXPECT_EQ(registry.definition("pimpleFoam")->timeStep, QStringLiteral("adjustable"));
+  // Transient solvers that do not say so adjust it, as they did; steady ones have none
+  EXPECT_TRUE(registry.definition("interFoam")->adjustableTimeStep());
+  EXPECT_FALSE(registry.definition("simpleFoam")->adjustableTimeStep());
   EXPECT_EQ(registry.definition("laplacianFoam")->tier, 2);
   EXPECT_EQ(registry.definition("interFoam")->tier, 1);
 }
@@ -104,10 +133,15 @@ TEST(SolverRegistryTest, FacetQueriesNarrowTheSolvers) {
   EXPECT_EQ(registry.availableTagValues("time", {{"phases", "vof"}}), QStringList{"transient"});
   EXPECT_EQ(registry.resolveSolver({{"compressibility", "incompressible"}, {"time", "steady"}, {"phases", "single-phase"}}),
             (QVariantMap{{"solver", "simpleFoam"}}));
-  // Turbulence does not pick a solver
+  // Turbulence does not pick a solver: the transient ones are all suggested
   EXPECT_EQ(registry.resolveSolver({{"compressibility", "incompressible"}, {"time", "transient"},
-                                    {"phases", "single-phase"}, {"turbulence", "les"}}),
-            (QVariantMap{{"solver", "pimpleFoam"}}));
+                                    {"phases", "single-phase"}, {"turbulence", "les"}})
+                .value("candidates").toStringList(),
+            (QStringList{"icoFoam", "pisoFoam", "pimpleFoam"}));
+  // but they are offered only with what they support: icoFoam is laminar
+  EXPECT_EQ(registry.matchingSolvers({{"compressibility", "incompressible"}, {"time", "transient"},
+                                      {"phases", "single-phase"}, {"turbulence", "les"}}),
+            (QStringList{"pisoFoam", "pimpleFoam"}));
   EXPECT_EQ(registry.resolveSolver({{"compressibility", "compressible"}, {"time", "steady"}})
                 .value("candidates").toStringList(),
             (QStringList{"buoyantSimpleFoam", "rhoSimpleFoam", "chtMultiRegionSimpleFoam"}));
@@ -116,7 +150,7 @@ TEST(SolverRegistryTest, FacetQueriesNarrowTheSolvers) {
 TEST(SolverRegistryTest, HiddenAndInitSolversAreLeftOutUnlessAskedFor) {
   SolverRegistry registry;
   const QVariantMap incompressible{{"compressibility", "incompressible"}, {"phases", "single-phase"}};
-  EXPECT_EQ(registry.matchingSolvers(incompressible), (QStringList{"simpleFoam", "pimpleFoam"}));
+  EXPECT_EQ(registry.matchingSolvers(incompressible), (QStringList{"icoFoam", "simpleFoam", "pisoFoam", "pimpleFoam"}));
   EXPECT_EQ(registry.matchingSolvers(incompressible, true), (QStringList{"icoFoam", "simpleFoam", "pisoFoam", "pimpleFoam"}));
   EXPECT_TRUE(registry.matchingSolvers(incompressible, false, true).contains("potentialFoam"));
 }
@@ -327,11 +361,14 @@ TEST(SolverRegistryTest, TransientAndParallelCasesGetTheirBlocksAndSteps) {
                                                          {"decomposePar", {"-force"}, {}, false},
                                                          {"pimpleFoam", {"-parallel"}, {}, true},
                                                          {"reconstructPar", {}, {}, false}}));
-  // ESI's pisoFoam reads PISO; Foundation runs it as PIMPLE
+  // ESI's pisoFoam reads PISO, with its pressure correctors only (pisoFoam/RAS/cavity);
+  // Foundation runs it as PIMPLE
   const auto piso = registry.createSolver("pisoFoam", *adapter);
   DictBuilder pisoFiles;
   ASSERT_FALSE(hasErrors(piso->generate(piso->interpret(pitzDaily("kEpsilon")), pisoFiles)));
-  EXPECT_EQ(entry(pisoFiles, "system/fvSolution", {"PISO"}, "nOuterCorrectors"), QStringLiteral("1"));
+  EXPECT_EQ(entry(pisoFiles, "system/fvSolution", {"PISO"}, "nCorrectors"), QStringLiteral("2"));
+  EXPECT_FALSE(node(pisoFiles, "system/fvSolution", {"PISO"})->contains("nOuterCorrectors"));
+  EXPECT_EQ(entry(pisoFiles, "constant/turbulenceProperties", {"RAS"}, "RASModel"), QStringLiteral("kEpsilon"));
   const auto foundationAdapter = foundation();
   const auto foundationPiso = registry.createSolver("pisoFoam", *foundationAdapter);
   DictBuilder foundationFiles;
@@ -359,15 +396,18 @@ TEST(SolverRegistryTest, UnfinishedPhysicsWritesNothing) {
 TEST(SolverRegistryTest, SettingsTheSolverCannotTakeAreDormantNotErrors) {
   SolverRegistry registry;
   const auto adapter = esi();
-  // simpleFoam has no LES, and icoFoam no turbulence: each uses what it has
+  // simpleFoam has no LES, and icoFoam no turbulence module: each uses what it has
   const auto simple = registry.createSolver("simpleFoam", *adapter);
   const EffectiveCase les = simple->interpret(pitzDaily("Smagorinsky"));
   EXPECT_FALSE(hasErrors(simple->validate(les)));
   EXPECT_EQ(les.regions.first().option("turbulence", "model").toString(), QStringLiteral("kOmegaSST"));
   EXPECT_FALSE(les.applies("regions/fluid/modules/turbulence/model"));
   const auto ico = registry.createSolver("icoFoam", *adapter);
-  EXPECT_EQ(ico->interpret(pitzDaily("kEpsilon")).regions.first().option("turbulence", "model").toString(),
-            QStringLiteral("laminar"));
+  const EffectiveCase laminar = ico->interpret(pitzDaily("kEpsilon"));
+  EXPECT_FALSE(hasErrors(ico->validate(laminar)));
+  EXPECT_FALSE(laminar.regions.first().hasModule("turbulence"));
+  EXPECT_FALSE(laminar.applies("regions/fluid/modules/turbulence/model"));
+  EXPECT_FALSE(laminar.regions.first().hasField("k"));
   // A closed box needs a pressure reference
   CaseSetup closed = pitzDaily("laminar");
   setRole(closed, "fluid", "outlet", "wall");

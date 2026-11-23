@@ -315,6 +315,25 @@
       "family": "segregated",
       "algorithm": "piso",
       "blueprintRef": "incompressibleSinglePhase",
+      "overrides": {
+        "regions": [
+          {
+            "type": "fluid",
+            "min": 1,
+            "max": 1,
+            "modules": [
+              "incompressibleFlow"
+            ],
+            "materialKind": "incompressibleFluid"
+          }
+        ],
+        "initialization": {
+          "allowedFields": [
+            "U",
+            "p"
+          ]
+        }
+      },
       "tags": {
         "domain": [
           "fluid"
@@ -358,7 +377,8 @@
       },
       "role": "main",
       "tier": 1,
-      "hidden": true
+      "timeStep": "fixed",
+      "hidden": false
     },
     {
       "id": "simpleFoam",
@@ -465,7 +485,8 @@
       },
       "role": "main",
       "tier": 1,
-      "hidden": true
+      "timeStep": "fixed",
+      "hidden": false
     },
     {
       "id": "pimpleFoam",
@@ -519,6 +540,7 @@
       },
       "role": "main",
       "tier": 1,
+      "timeStep": "adjustable",
       "hidden": false
     },
     {

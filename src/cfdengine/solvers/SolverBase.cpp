@@ -68,7 +68,11 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
       .set(QStringLiteral("stopAt"), QStringLiteral("endTime"))
       .set(QStringLiteral("endTime"), timeValue(QStringLiteral("endTime"), isSteady ? 2000 : 1))
       .set(QStringLiteral("deltaT"), timeValue(QStringLiteral("deltaT"), isSteady ? 1 : 1e-3))
-      .set(QStringLiteral("writeControl"), isSteady ? QStringLiteral("timeStep") : QStringLiteral("adjustableRunTime"))
+      // Writes at the interval's times: adjusting the step to land on them where the
+      // solver adjusts it, else at the first step past each (icoFoam/cavity writes by step)
+      .set(QStringLiteral("writeControl"), isSteady                              ? QStringLiteral("timeStep")
+                                           : m_definition.adjustableTimeStep() ? QStringLiteral("adjustableRunTime")
+                                                                               : QStringLiteral("runTime"))
       .set(QStringLiteral("writeInterval"), timeValue(QStringLiteral("writeInterval"), isSteady ? 100 : 0.1));
   // The project's write settings, which meshing's controlDict has too
   const WriteSettings::Lookup lookup = [&effective](const QString &path) {

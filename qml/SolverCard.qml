@@ -15,10 +15,15 @@ Rectangle {
     readonly property var chips: {
         const tags = solver.tags || {}
         var list = []
-        for (const facet of ["compressibility", "time", "phases", "energy", "gravity", "regions"]) {
+        for (const facet of ["compressibility", "time", "phases", "energy", "gravity", "regions", "turbulence"]) {
             for (const tag of tags[facet] || [])
                 list.push(PhysicsText.label(tag))
         }
+        // What tells icoFoam, pisoFoam, and pimpleFoam apart besides turbulence
+        if (solver.timeStep === "fixed")
+            list.push(qsTr("Fixed time step"))
+        else if (solver.timeStep === "adjustable")
+            list.push(qsTr("Adjustable time step"))
         return list
     }
 

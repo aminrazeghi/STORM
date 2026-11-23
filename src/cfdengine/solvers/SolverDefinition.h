@@ -41,9 +41,15 @@ struct SolverDefinition {
   QString role = QStringLiteral("main");
   int tier = 1;
   bool hidden = false;
+  // A transient solver's time step: "fixed" or "adjustable"; empty is adjustable when
+  // transient (solvers.json's timeStep)
+  QString timeStep;
 
   bool isTransient() const { return tags.value(QStringLiteral("time")).contains(QStringLiteral("transient")); }
   bool isSteady() const { return tags.value(QStringLiteral("time")).contains(QStringLiteral("steady")); }
+  // Whether controlDict's adjustTimeStep and maxCo set the time step: transient solvers
+  // but those that keep deltaT throughout (icoFoam and pisoFoam read neither)
+  bool adjustableTimeStep() const { return isTransient() && timeStep != QLatin1String("fixed"); }
   // The feature IForkAdapter::supports() answers for a ◐ tag
   QString limitedFeature(const QString &facet, const QString &tag) const { return id + QLatin1Char(':') + facet + QLatin1Char(':') + tag; }
   // Every module of the blueprint's regions, in order

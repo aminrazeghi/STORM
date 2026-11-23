@@ -15,6 +15,16 @@ QList<Issue> IncompressibleFlowModule::contribute(const ModuleContext &context) 
         .set(QStringLiteral("div(phi,U)"), context.steady ? context.convectionScheme(QStringLiteral("Gauss upwind"))
                                                           : QStringLiteral("Gauss linearUpwind grad(U)"))
         .set(QStringLiteral("div((nuEff*dev2(T(grad(U)))))"), QStringLiteral("Gauss linear"));
+    // A solver with no turbulence or viscosity models to choose (icoFoam) is laminar and
+    // Newtonian; where the fork's program still reads those models, they are written so
+    if (adapter.supports(QStringLiteral("incompressibleFlow:laminarDefaults"))) {
+      if (!region.hasModule(QStringLiteral("turbulence")))
+        context.file(adapter.name(ForkName::MomentumTransportDict))
+            .root.set(QStringLiteral("simulationType"), QStringLiteral("laminar"));
+      if (!region.hasModule(QStringLiteral("rheology")))
+        context.file(adapter.name(ForkName::TransportDict))
+            .root.set(adapter.name(ForkName::ViscosityModelKey), adapter.name(ForkName::NewtonianViscosity));
+    }
   }
 
   if (region.hasField(QStringLiteral("p"))) {
