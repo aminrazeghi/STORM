@@ -2,6 +2,20 @@
 
 #include "../DictTemplate.h"
 #include "../ICaseLayout.h"
+#include "../scope/ScopePath.h"
+
+#include <QJsonArray>
+
+QList<Issue> GravityModule::validate(const EffectiveRegion &region) const {
+  const QJsonArray g = region.option(id(), QStringLiteral("g")).toArray();
+  double square = 0;
+  for (const QJsonValue &component : g)
+    square += component.toDouble() * component.toDouble();
+  if (g.size() == 3 && square == 0)
+    return {Issue::warning(QStringLiteral("Gravity is zero, so nothing drives buoyancy in %1.").arg(region.name),
+                           ScopePath::moduleOption(region.name, id(), QStringLiteral("g")))};
+  return {};
+}
 
 QList<Issue> GravityModule::contribute(const ModuleContext &context) const {
   // As damBreak has it in both forks

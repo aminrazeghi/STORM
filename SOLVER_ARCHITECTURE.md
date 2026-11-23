@@ -2,7 +2,7 @@
 
 ## Scope
 
-This note describes the solver and configuration path in `src/cfdengine`, read alongside `CLAUDE.md`. Ryujin's documented project direction and current implementation are separate: the registry can describe many solver candidates, but only `simpleFoam`, the transient incompressible solvers (`icoFoam`, `pisoFoam`, `pimpleFoam`), and `interFoam` are documented as complete workflows; multi-region cases have structure without their physics, and other solvers stop at “not implemented yet.” The primary target is OpenCFD/ESI OpenFOAM v2306/v2606. Foundation 12 has case-generation adapter coverage, but is not an interchangeable supported app installation because meshing still relies on ESI utilities. The app does not discover arbitrary solvers from an installation.
+This note describes the solver and configuration path in `src/cfdengine`, read alongside `CLAUDE.md`. Ryujin's documented project direction and current implementation are separate: the registry can describe many solver candidates, but only `simpleFoam`, the transient incompressible solvers (`icoFoam`, `pisoFoam`, `pimpleFoam`), the single-region buoyant solvers (`buoyantSimpleFoam`, `buoyantPimpleFoam`), and `interFoam` are documented as complete workflows; multi-region cases have structure without their physics, and other solvers stop at “not implemented yet.” The primary target is OpenCFD/ESI OpenFOAM v2306/v2606. Foundation 12 has case-generation adapter coverage, but is not an interchangeable supported app installation because meshing still relies on ESI utilities. The app does not discover arbitrary solvers from an installation.
 
 ## Current strategy
 
@@ -22,7 +22,7 @@ Adding another solver that fits an existing family and existing modules is mostl
 
 Adding genuinely new physics is a mixed data/C++ change: catalog declarations alone do not write dictionaries. It generally needs a new `IPhysicsModule`, a factory registration, catalog/schema data, and tests. Adding a solver with a new algorithm or case structure may also need a new family implementation, registry factory branch, schema enum update, and possibly layout/interpreter support. Therefore the system is extensible, but it is not yet a drop-in, user-installable solver plugin system.
 
-Several requested solver names already appear in the registry, including `simpleFoam`, `chtMultiRegionFoam`, `interFoam` and `multiphaseInterFoam`. Their presence means definitions exist, not that their generated cases and end-to-end workflows are implemented. This matches `CLAUDE.md`: `simpleFoam`, `icoFoam`, `pisoFoam`, `pimpleFoam` and `interFoam` are complete on ESI v2606 and Foundation 12; multi-region solvers have structure but lack physics; other solvers are not implemented. Catalog TODOs also identify missing thermophysical options and multiphase per-phase/interphase models. Treat a registry definition as a candidate description, not a support claim.
+Several requested solver names already appear in the registry, including `simpleFoam`, `chtMultiRegionFoam`, `interFoam` and `multiphaseInterFoam`. Their presence means definitions exist, not that their generated cases and end-to-end workflows are implemented. This matches `CLAUDE.md`: `simpleFoam`, `icoFoam`, `pisoFoam`, `pimpleFoam`, `buoyantSimpleFoam`, `buoyantPimpleFoam` and `interFoam` are complete on ESI v2606 and Foundation 12; multi-region solvers have structure but lack physics; other solvers are not implemented. Catalog TODOs also identify missing thermophysical options and multiphase per-phase/interphase models. Treat a registry definition as a candidate description, not a support claim.
 
 ## Transient incompressible solvers (icoFoam, pisoFoam, pimpleFoam)
 
@@ -49,6 +49,53 @@ These three fit the existing `segregated` family and `incompressibleSinglePhase`
   - Foundation 13 (not built on the test machine);
   - running them from the app's window rather than the tests.
 - **Still not implemented:** non-Newtonian viscosity.
+
+## Buoyant heat transfer in one fluid region (buoyantSimpleFoam, buoyantPimpleFoam)
+
+Both fit the `segregated` family and the shared `thermoSinglePhase` blueprint (`compressibleFlow`, `energy`, `gravity`, `turbulence`, `rheology`). No new family was needed. The C++ added is the two modules' writers and a few generic rules the catalogs could not express.
+
+- **Sources checked:**
+  - ESI v2606's solver sources (`buoyantSimpleFoam`, `buoyantPimpleFoam` `createFields.H` and `pEqn.H`) and tutorials (`heatTransfer/buoyantSimpleFoam/buoyantCavity`, `comfortHotRoom`, `heatTransfer/buoyantPimpleFoam/hotRoom`);
+  - Foundation 12's `fluid` module sources (`buoyancy.C`, `hydrostaticInitialisation.C`, `pressureReference.C`, `forGases.H`) and tutorials (`fluid/buoyantCavity`, `hotRoom`, `hotRoomBoussinesq`).
+- **Commands:** ESI runs `buoyantSimpleFoam` and `buoyantPimpleFoam`. Foundation runs `foamRun -solver fluid` for both, steady by `ddtSchemes steadyState`. Its solution control reads `SIMPLE` when steady and the block exists, which the log confirms ("SIMPLE: Operating solver in SIMPLE mode").
+- **Thermophysics (`CompressibleFlowModule`):**
+  - The thermo type is `heRhoThermo`, `pureMixture`, `const`, `hConst`, `sensibleEnthalpy`. The density is the region's `equationOfState` option: `perfectGas` or `Boussinesq`, both built with `hConst` and `sensibleEnthalpy` in both forks.
+  - The file is ESI's `thermophysicalProperties` or Foundation's `physicalProperties`.
+  - The heat of formation is `Hf` on ESI (`hConstThermo.C` reads only that) and `hf` on Foundation (`ForkName::HeatOfFormationKey`).
+  - Each value of the option lists the material properties it reads (`materialProperties`). The Physics panel shows only those, and `CatalogTest` checks that they match what the module writes.
+- **Pressure:**
+  - `p` is calculated everywhere (`p_buoyant`). `p_rgh` (`p_rgh_buoyant`) is absolute in both forks: ESI has no pRef, and Ryujin writes no `constant/pRef` for Foundation, whose `buoyancy.C` then takes 0.
+  - So the outlet's `prghPressure` `p` and `prghTotalPressure` `p0` are absolute pressures, and the presets default to 100000 Pa (`inputDefaults`).
+  - Both forks set `p_rgh` from `p` before the first step, so `p_rgh` starts from `p` (`initialFrom`) and is not offered as an initial value.
+  - A closed domain's `pRefValue` defaults to p's initial value, because v2606's buoyantPimpleFoam sets p at the reference cell to it.
+  - The gravity module replaces `p` with `p_buoyant`, and the compressibleFlow module replaces `p_rgh` with `p_rgh_buoyant`. Incompressible solvers keep their own fields.
+- **Energy (`EnergyModule`):**
+  - T is solved as `h` (`EffectiveRegion::equationOf`). fvSolution's solvers, residuals and relaxation, and the residuals function object, name `h` and `p_rgh`, never `T` or the computed `p`.
+  - `alphat` takes `compressible::alphatWallFunction`, which both forks' tutorials use.
+- **Algorithms:**
+  - **Steady:** buoyantCavity's SIMPLE, the same in both forks: no `consistent` (ESI's buoyantSimpleFoam has no SIMPLEC), `momentumPredictor no`, and relaxation ρ 1, p_rgh 0.7, U and h 0.3, turbulence 0.7. The family's factors became defaults, so a module's own factors stay.
+  - **Transient:** hotRoom's PIMPLE with a momentum predictor, a `"rho.*"` solver, Final solvers, and `timeStep: adjustable`, since buoyantPimpleFoam reads `adjustTimeStep`.
+- **Validation before writing:**
+  - Each property the density reads must be present, and above 0 except the heat of formation.
+  - A material whose ρ0 is over ten times its perfect-gas density, such as water, is refused as a perfect gas.
+  - A Boussinesq β ΔT above 0.1 is a warning, and so is zero gravity.
+  - The interpreter refuses `positive` fields (T, and the absolute p and p_rgh) at or below 0, both inside the domain and in their conditions' values.
+  - `rhoSimpleFoam`, `rhoPimpleFoam` and `rhoCentralFoam` (no gravity) and compressible VoF still stop at "not implemented yet".
+- **Validated:**
+  - Unit tests cover both forks' files, steady and transient, Boussinesq, the refusals, the pressure conditions and presets, the initial conditions, and the panels' views.
+  - `CaseSliceInstallTest.BuoyantSolversRun*` ran on v2306, v2606 and Foundation 12. buoyantSimpleFoam ran on buoyantCavity's mesh (k-ω SST, laminar, and Boussinesq water; five iterations). buoyantPimpleFoam ran on hotRoom's mesh (k-ε, and laminar Boussinesq water; to t = 4 s).
+  - The v2606 and Foundation 12 solutions were read back: pressure about 1e5 Pa with a hydrostatic variation, and temperatures between the wall temperatures.
+- **Not validated:**
+  - LES;
+  - the wall heat-flux and heat-transfer-coefficient monitors;
+  - running from the app's window;
+  - Foundation 13 and versions other than v2306, v2606 and 12;
+  - convergence of the short runs.
+- **Not implemented:**
+  - heat-flux or external-temperature walls (T takes a fixed value, zero gradient or fixed gradient);
+  - radiation;
+  - non-Newtonian viscosity;
+  - temperature-dependent (Sutherland, JANAF) properties.
 
 ## Feedback and recommendations
 

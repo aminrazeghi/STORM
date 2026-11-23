@@ -17,7 +17,8 @@ ColumnLayout {
 
     SectionTitle { title: qsTr("Initial values") }
     Repeater {
-        model: (root.view.fields || []).filter(function(field) { return !field.derived })
+        // Not a field computed from others, nor one the solver starts from another (p_rgh)
+        model: (root.view.fields || []).filter(function(field) { return !field.derived && !field.initialFrom })
         ParameterField {
             required property var modelData
             Layout.fillWidth: true

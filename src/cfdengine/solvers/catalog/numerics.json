@@ -67,11 +67,12 @@
       { "id": "PBiCGStab", "label": "PBiCGStab with DILU", "entries": { "solver": "PBiCGStab", "preconditioner": "DILU" } },
       { "id": "GAMG", "label": "GAMG (multigrid)", "entries": { "solver": "GAMG", "smoother": "GaussSeidel" } }
     ],
-    "symmetricFields": "^\"?\\(?(p|p_rgh|pcorr|pcorr\\.\\*|Phi|p_rghFinal|pFinal|pcorrFinal)\\)?\"?$"
+    "symmetricFields": "^\"?\\(?(p|p_rgh|pcorr|pcorr\\.\\*|rho\\.\\*|Phi|p_rghFinal|pFinal|pcorrFinal)\\)?\"?$"
   },
   "algorithms": {
     "SIMPLE": [
-      { "key": "consistent", "type": "bool", "label": "Consistent (SIMPLEC)", "default": true, "level": "basic" },
+      { "key": "consistent", "type": "bool", "label": "Consistent (SIMPLEC)", "level": "basic",
+        "description": "Shown where the solver writes it: buoyantSimpleFoam has no SIMPLEC" },
       { "key": "nNonOrthogonalCorrectors", "type": "integer", "label": "Non-orthogonal correctors", "default": 1, "min": 0, "level": "basic" }
     ],
     "PISO": [

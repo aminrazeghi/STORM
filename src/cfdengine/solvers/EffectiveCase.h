@@ -118,6 +118,14 @@ struct EffectiveRegion {
   bool hasModule(const QString &module) const { return modules.contains(module); }
   // Whether a patch's condition on p or p_rgh fixes the pressure's value
   bool fixesPressure() const;
+  // The equation a field is solved as, by its name in fvSolution and the log: T is the
+  // enthalpy h where the energy module solves it; empty for a field no equation of its
+  // own solves, such as a buoyant solver's p, which it computes from p_rgh
+  QString equationOf(const QString &field) const;
+  // The pressure's level at the reference cell when none is set: a buoyant solver's
+  // absolute p (its initial value), as v2606's buoyantPimpleFoam sets p there to
+  // pRefValue; 0 for a kinematic p or an incompressible p_rgh
+  double defaultPRefValue() const;
 };
 
 struct EffectiveInterface {

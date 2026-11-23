@@ -4,6 +4,7 @@
 #include "cfdengine/CaseWriter.h"
 #include "cfdengine/DictRenderer.h"
 #include "cfdengine/FoamJobRunner.h"
+#include "cfdengine/solvers/BlueprintInterpreter.h"
 #include "cfdengine/solvers/SolverRegistry.h"
 
 #include <QDir>
@@ -12,6 +13,8 @@
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
+
+#include <algorithm>
 
 using namespace cases;
 
@@ -453,4 +456,341 @@ TEST(CaseSliceInstallTest, TheSlicesRunOnFoundation) {
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "simpleFoam", shortScalarRun(), "incompressibleFluid/pitzDailySteady", "5/s");
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "interFoam", shortDamBreak(), "incompressibleVoF/damBreakLaminar",
           "0.005/alpha.water");
+}
+
+namespace {
+
+// buoyantCavity, five steady iterations
+CaseSetup shortBuoyantCavity(const QString &turbulence = QStringLiteral("kOmegaSST")) {
+  CaseSetup setup = buoyantCavity(turbulence);
+  setup.values.set("case/time/endTime", 5);
+  setup.values.set("case/time/writeInterval", 5);
+  return setup;
+}
+
+// The same with water, whose density is Boussinesq's
+CaseSetup boussinesqWater(CaseSetup setup) {
+  setup.values.set("regions/fluid/material", "Water");
+  setup.values.set(ScopePath::moduleOption("fluid", "compressibleFlow", "equationOfState"), "Boussinesq");
+  return setup;
+}
+
+void runBuoyantCases(const QString &bashrc, FoamEnvironment::Variant variant) {
+  const bool esi = variant == FoamEnvironment::Variant::Esi;
+  const QString cavityTutorial = esi ? "heatTransfer/buoyantSimpleFoam/buoyantCavity" : "fluid/buoyantCavity";
+  const QString roomTutorial = esi ? "heatTransfer/buoyantPimpleFoam/hotRoom" : "fluid/hotRoom";
+  runCase(bashrc, variant, "buoyantSimpleFoam", shortBuoyantCavity(), cavityTutorial, "5/T");
+  runCase(bashrc, variant, "buoyantSimpleFoam", shortBuoyantCavity("laminar"), cavityTutorial, "5/T");
+  runCase(bashrc, variant, "buoyantSimpleFoam", boussinesqWater(shortBuoyantCavity("laminar")), cavityTutorial, "5/T");
+  runCase(bashrc, variant, "buoyantPimpleFoam", hotRoom(), roomTutorial, "4/T");
+  runCase(bashrc, variant, "buoyantPimpleFoam", boussinesqWater(hotRoom("laminar")), roomTutorial, "4/T");
+}
+
+} // namespace
+
+// The buoyant solvers on their tutorials' meshes: buoyantSimpleFoam with k-ω SST, laminar,
+// and Boussinesq water on buoyantCavity, and buoyantPimpleFoam with k-ε and Boussinesq
+// water on hotRoom
+TEST(CaseSliceInstallTest, BuoyantSolversRunOnEsi) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+  runBuoyantCases(bashrc, FoamEnvironment::Variant::Esi);
+}
+
+// Set RYUJIN_TEST_FOUNDATION_BASHRC to run this: each is foamRun's fluid module
+TEST(CaseSliceInstallTest, BuoyantSolversRunOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+  runBuoyantCases(bashrc, FoamEnvironment::Variant::Foundation);
+}
+
+namespace {
+
+QStringList errorsOf(const QList<Issue> &issues) {
+  QStringList errors;
+  for (const Issue &issue : issues) {
+    if (issue.severity == Issue::Severity::Error)
+      errors << issue.message;
+  }
+  return errors;
+}
+
+bool hasMessage(const QList<Issue> &issues, Issue::Severity severity, const QString &part) {
+  return std::any_of(issues.cbegin(), issues.cend(),
+                     [&](const Issue &issue) { return issue.severity == severity && issue.message.contains(part); });
+}
+
+} // namespace
+
+// buoyantSimpleFoam's files on each fork, as buoyantCavity has them: the thermophysical
+// properties (thermophysicalProperties with Hf, physicalProperties with hf), p computed
+// from an absolute p_rgh, T solved as h, and buoyantCavity's SIMPLE without SIMPLEC
+TEST(CaseSliceTest, BuoyantSimpleFoamWritesTheTutorialsThermophysicsOnBothForks) {
+  SolverRegistry registry;
+  for (const auto &adapter : {esi(), foundation()}) {
+    const bool onEsi = adapter->forkKey() == QLatin1String("esi");
+    SCOPED_TRACE(adapter->forkKey().toStdString());
+    const auto solver = registry.createSolver("buoyantSimpleFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(buoyantCavity());
+    EXPECT_EQ(sorted(effective.regions.first().fieldNames()), sorted({"U", "p", "p_rgh", "T", "alphat", "k", "omega", "nut"}));
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(effective, builder);
+    ASSERT_FALSE(hasErrors(issues)) << errorsOf(issues).join('\n').toStdString();
+
+    const QString thermo = onEsi ? "constant/thermophysicalProperties" : "constant/physicalProperties";
+    EXPECT_EQ(entry(builder, thermo, {"thermoType"}, "type"), QStringLiteral("heRhoThermo"));
+    EXPECT_EQ(entry(builder, thermo, {"thermoType"}, "thermo"), QStringLiteral("hConst"));
+    EXPECT_EQ(entry(builder, thermo, {"thermoType"}, "equationOfState"), QStringLiteral("perfectGas"));
+    EXPECT_EQ(entry(builder, thermo, {"thermoType"}, "energy"), QStringLiteral("sensibleEnthalpy"));
+    EXPECT_EQ(entry(builder, thermo, {"mixture", "specie"}, "molWeight"), QStringLiteral("28.96"));
+    EXPECT_EQ(entry(builder, thermo, {"mixture", "thermodynamics"}, "Cp"), QStringLiteral("1004.4"));
+    EXPECT_EQ(entry(builder, thermo, {"mixture", "thermodynamics"}, onEsi ? "Hf" : "hf"), QStringLiteral("0"));
+    EXPECT_EQ(entry(builder, thermo, {"mixture", "transport"}, "mu"), QStringLiteral("1.831e-05"));
+    EXPECT_EQ(entry(builder, thermo, {"mixture", "transport"}, "Pr"), QStringLiteral("0.705"));
+    // No density's coefficients for a perfect gas, and no viscosity model of an
+    // incompressible fluid in Foundation's shared physicalProperties
+    EXPECT_EQ(node(builder, thermo, {"mixture", "equationOfState"}), nullptr);
+    EXPECT_FALSE(node(builder, thermo, {})->contains("viscosityModel"));
+    EXPECT_FALSE(builder.contains("constant/transportProperties"));
+    // p_rgh is absolute in both: no pRef
+    EXPECT_FALSE(builder.contains("constant/pRef"));
+    EXPECT_EQ(entry(builder, "constant/g", {}, "value"), QStringLiteral("(0 -9.81 0)"));
+    const QString turbulence = onEsi ? "constant/turbulenceProperties" : "constant/momentumTransport";
+    EXPECT_EQ(entry(builder, turbulence, {"RAS"}, onEsi ? "RASModel" : "model"), QStringLiteral("kOmegaSST"));
+
+    // p is computed from p_rgh everywhere; p_rgh starts from p's absolute value
+    EXPECT_EQ(entry(builder, "0/p", {}, "internalField"), QStringLiteral("uniform 100000"));
+    EXPECT_EQ(entry(builder, "0/p", {"boundaryField", "hot"}, "type"), QStringLiteral("calculated"));
+    EXPECT_EQ(entry(builder, "0/p_rgh", {}, "internalField"), QStringLiteral("uniform 100000"));
+    EXPECT_EQ(entry(builder, "0/p_rgh", {"boundaryField", "topAndBottom"}, "type"), QStringLiteral("fixedFluxPressure"));
+    EXPECT_EQ(entry(builder, "0/T", {}, "internalField"), QStringLiteral("uniform 293"));
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "hot"}, "value"), QStringLiteral("uniform 307.75"));
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "frontAndBack"}, "type"), QStringLiteral("zeroGradient"));
+    EXPECT_EQ(entry(builder, "0/alphat", {"boundaryField", "cold"}, "type"), QStringLiteral("compressible::alphatWallFunction"));
+    EXPECT_EQ(entry(builder, "0/nut", {"boundaryField", "cold"}, "type"), QStringLiteral("nutkWallFunction"));
+
+    // Steady: buoyantCavity's SIMPLE and factors, h for T, and the level of p at a cell
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"ddtSchemes"}, "default"), QStringLiteral("steadyState"));
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,h)"), QStringLiteral("bounded Gauss upwind"));
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,K)"), QStringLiteral("bounded Gauss upwind"));
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(((rho*nuEff)*dev2(T(grad(U)))))"), QStringLiteral("Gauss linear"));
+    const DictNode *simple = node(builder, "system/fvSolution", {"SIMPLE"});
+    ASSERT_NE(simple, nullptr);
+    EXPECT_FALSE(simple->contains("consistent"));
+    EXPECT_EQ(simple->value("momentumPredictor"), QStringLiteral("no"));
+    EXPECT_EQ(simple->value("pRefCell"), QStringLiteral("0"));
+    EXPECT_EQ(simple->value("pRefValue"), QStringLiteral("100000"));
+    const DictNode *residuals = simple->child("residualControl");
+    EXPECT_EQ(sorted(residuals->keys()), sorted({"p_rgh", "U", "h", "k", "omega"}));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "fields"}, "rho"), QStringLiteral("1"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "fields"}, "p_rgh"), QStringLiteral("0.7"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "U"), QStringLiteral("0.3"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "h"), QStringLiteral("0.3"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "k"), QStringLiteral("0.7"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "p_rgh"}, "solver"), QStringLiteral("GAMG"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "h"}, "solver"), QStringLiteral("PBiCGStab"));
+    for (const char *absent : {"p", "T", "\"rho.*\""})
+      EXPECT_EQ(node(builder, "system/fvSolution", {"solvers", absent}), nullptr) << absent;
+
+    EXPECT_EQ(entry(builder, "system/controlDict", {}, onEsi ? "application" : "solver"),
+              onEsi ? QStringLiteral("buoyantSimpleFoam") : QStringLiteral("fluid"));
+    // The residuals by the equations solved
+    EXPECT_EQ(entry(builder, "system/controlDict", {"functions", "residuals"}, "fields"), QStringLiteral("(U h p_rgh k omega)"));
+  }
+}
+
+// buoyantPimpleFoam as hotRoom has it in both forks: PIMPLE with a momentum predictor,
+// the continuity equation's solver, Final solvers, and a time step by the Courant number
+TEST(CaseSliceTest, BuoyantPimpleFoamIsTransientWithAnAdjustableStep) {
+  SolverRegistry registry;
+  EXPECT_TRUE(registry.definition("buoyantPimpleFoam")->adjustableTimeStep());
+  for (const auto &adapter : {esi(), foundation()}) {
+    SCOPED_TRACE(adapter->forkKey().toStdString());
+    const auto solver = registry.createSolver("buoyantPimpleFoam", *adapter);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(solver->interpret(hotRoom()), builder);
+    ASSERT_FALSE(hasErrors(issues)) << errorsOf(issues).join('\n').toStdString();
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"ddtSchemes"}, "default"), QStringLiteral("Euler"));
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "default"), QStringLiteral("none"));
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,K)"), QStringLiteral("Gauss linear"));
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,h)"), QStringLiteral("Gauss upwind"));
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,epsilon)"), QStringLiteral("Gauss limitedLinear 1"));
+    const DictNode *pimple = node(builder, "system/fvSolution", {"PIMPLE"});
+    ASSERT_NE(pimple, nullptr);
+    EXPECT_EQ(pimple->value("momentumPredictor"), QStringLiteral("yes"));
+    EXPECT_EQ(pimple->value("nOuterCorrectors"), QStringLiteral("1"));
+    EXPECT_EQ(pimple->value("nCorrectors"), QStringLiteral("2"));
+    EXPECT_EQ(pimple->value("pRefValue"), QStringLiteral("100000"));
+    EXPECT_EQ(node(builder, "system/fvSolution", {"SIMPLE"}), nullptr);
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "\"rho.*\""}, "solver"), QStringLiteral("PCG"));
+    EXPECT_EQ(node(builder, "system/fvSolution", {"solvers", "\"rho.*\"Final"}), nullptr);
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "p_rghFinal"}, "relTol"), QStringLiteral("0"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "hFinal"}, "relTol"), QStringLiteral("0"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "h"), QStringLiteral("1"));
+    EXPECT_EQ(node(builder, "system/fvSolution", {"relaxationFactors", "fields"}), nullptr);
+    EXPECT_EQ(entry(builder, "system/controlDict", {}, "adjustTimeStep"), QStringLiteral("yes"));
+    EXPECT_EQ(entry(builder, "system/controlDict", {}, "maxCo"), QStringLiteral("1"));
+    EXPECT_EQ(entry(builder, "system/controlDict", {}, "writeControl"), QStringLiteral("adjustableRunTime"));
+    EXPECT_EQ(entry(builder, "system/controlDict", {}, "deltaT"), QStringLiteral("1"));
+  }
+}
+
+// A Boussinesq density writes its coefficients, and the material's properties a perfect
+// gas does not read are its alone
+TEST(CaseSliceTest, ABoussinesqFluidWritesItsReferenceDensity) {
+  SolverRegistry registry;
+  CaseSetup setup = buoyantCavity("laminar");
+  setup.values.set("regions/fluid/material", "Water");
+  setup.values.set(ScopePath::moduleOption("fluid", "compressibleFlow", "equationOfState"), "Boussinesq");
+  for (const auto &adapter : {esi(), foundation()}) {
+    SCOPED_TRACE(adapter->forkKey().toStdString());
+    const auto solver = registry.createSolver("buoyantSimpleFoam", *adapter);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(solver->interpret(setup), builder);
+    ASSERT_FALSE(hasErrors(issues)) << errorsOf(issues).join('\n').toStdString();
+    const QString thermo = adapter->name(ForkName::ThermophysicalPropertiesDict);
+    EXPECT_EQ(entry(builder, thermo, {"thermoType"}, "equationOfState"), QStringLiteral("Boussinesq"));
+    EXPECT_EQ(entry(builder, thermo, {"mixture", "equationOfState"}, "rho0"), QStringLiteral("998.2"));
+    EXPECT_EQ(entry(builder, thermo, {"mixture", "equationOfState"}, "T0"), QStringLiteral("293.15"));
+    EXPECT_EQ(entry(builder, thermo, {"mixture", "equationOfState"}, "beta"), QStringLiteral("0.000207"));
+    // Laminar: no alphat or turbulence fields
+    EXPECT_FALSE(builder.contains("0/alphat"));
+    EXPECT_EQ(entry(builder, adapter->name(ForkName::MomentumTransportDict), {}, "simulationType"), QStringLiteral("laminar"));
+  }
+}
+
+// What the case cannot be written with: a liquid as a perfect gas, a property the density
+// needs, and absolute temperatures and pressures at or below 0. Nothing is written then.
+TEST(CaseSliceTest, BuoyantCasesThatCannotRunAreRefused) {
+  SolverRegistry registry;
+  const auto adapter = esi();
+  const auto solver = registry.createSolver("buoyantSimpleFoam", *adapter);
+  const auto refused = [&](const CaseSetup &setup, const QString &part) {
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(solver->interpret(setup), builder);
+    EXPECT_TRUE(hasMessage(issues, Issue::Severity::Error, part)) << errorsOf(issues).join('\n').toStdString();
+    EXPECT_TRUE(builder.isEmpty());
+  };
+
+  CaseSetup water = buoyantCavity();
+  water.values.set("regions/fluid/material", "Water");
+  refused(water, "Water is not a gas");
+
+  CaseSetup custom = buoyantCavity();
+  custom.materials.append({"Oil", "thermoFluid", QJsonObject{{"molWeight", 300}, {"Cp", 2000}, {"mu", 0.01}, {"Pr", 100}, {"Hf", 0}}});
+  custom.values.set("regions/fluid/material", "Oil");
+  custom.values.set(ScopePath::moduleOption("fluid", "compressibleFlow", "equationOfState"), "Boussinesq");
+  refused(custom, "has no rho0");
+
+  CaseSetup noViscosity = buoyantCavity();
+  noViscosity.materials.append({"Thin", "thermoFluid",
+                                QJsonObject{{"molWeight", 28.96}, {"Cp", 1004.4}, {"mu", 0}, {"Pr", 0.705}, {"Hf", 0}}});
+  noViscosity.values.set("regions/fluid/material", "Thin");
+  refused(noViscosity, "mu must be above 0");
+
+  CaseSetup coldStart = buoyantCavity();
+  coldStart.values.set("regions/fluid/initialFields/T", 0);
+  refused(coldStart, "temperature (T) must be above 0 K");
+
+  CaseSetup coldWall = buoyantCavity();
+  coldWall.values.set("regions/fluid/patches/cold/T/value", -10);
+  refused(coldWall, "T on cold: Value must be above 0 K");
+
+  CaseSetup vacuum = buoyantCavity();
+  vacuum.values.set("regions/fluid/initialFields/p", 0);
+  refused(vacuum, "absolute pressure (p) must be above 0 Pa");
+
+  // An outlet at a gauge pressure of 0 is a vacuum when p_rgh is absolute
+  CaseSetup gauge = buoyantCavity();
+  setRole(gauge, "fluid", "topAndBottom", "outlet");
+  gauge.values.set("regions/fluid/patches/topAndBottom/p_rgh/p", 0);
+  refused(gauge, "p_rgh on topAndBottom: Pressure must be above 0 Pa");
+
+  // Warnings only: a Boussinesq density over a wide range, and no gravity
+  CaseSetup wide = buoyantCavity("laminar");
+  wide.values.set(ScopePath::moduleOption("fluid", "compressibleFlow", "equationOfState"), "Boussinesq");
+  wide.values.set("regions/fluid/patches/hot/T/value", 400);
+  wide.values.set(ScopePath::moduleOption("fluid", "gravity", "g"), QJsonArray{0, 0, 0});
+  DictBuilder builder;
+  const QList<Issue> issues = solver->generate(solver->interpret(wide), builder);
+  EXPECT_FALSE(hasErrors(issues)) << errorsOf(issues).join('\n').toStdString();
+  EXPECT_TRUE(hasMessage(issues, Issue::Severity::Warning, "Boussinesq density changes by"));
+  EXPECT_TRUE(hasMessage(issues, Issue::Severity::Warning, "Gravity is zero"));
+}
+
+// A buoyant solver's pressure conditions: p is computed on every patch, p_rgh takes only
+// the conditions of an absolute p_rgh, and the presets give absolute pressures
+TEST(CaseSliceTest, BuoyantPatchesTakeOnlyConditionsTheSolverCanUse) {
+  SolverRegistry registry;
+  const SolverDefinition *definition = registry.definition("buoyantSimpleFoam");
+  const BlueprintInterpreter interpreter(registry.catalog());
+  CaseSetup setup = buoyantCavity();
+  setRole(setup, "fluid", "hot", "inlet");
+  setRole(setup, "fluid", "cold", "outlet");
+  const EffectiveCase effective = interpreter.interpret(*definition, setup);
+  const EffectiveRegion &region = effective.regions.first();
+  for (const EffectivePatch &patch : region.patches) {
+    SCOPED_TRACE(patch.name.toStdString());
+    EXPECT_EQ(patch.bcs.value("p").allowed, QStringList{"calculated"});
+    EXPECT_FALSE(patch.bcs.value("p_rgh").allowed.contains("fixedValue"));
+    EXPECT_FALSE(patch.bcs.value("p_rgh").allowed.contains("totalPressure"));
+  }
+  EXPECT_EQ(region.patches[3].bcs.value("p_rgh").type, QStringLiteral("prghPressure"));
+  EXPECT_EQ(region.patches[3].bcs.value("p_rgh").params.value("p").toDouble(), 100000);
+
+  // Each preset leaves p to its role, gives p_rgh an absolute pressure, and T its role's
+  EXPECT_EQ(interpreter.presetInputDefaults("pressureOutlet", &region).value("pressure").toDouble(), 100000);
+  for (const char *preset : {"velocityInlet", "massFlowInlet", "pressureInlet", "pressureOutlet", "opening", "wall"}) {
+    SCOPED_TRACE(preset);
+    CaseSetup applied = setup;
+    ASSERT_FALSE(hasErrors(interpreter.applyPreset(*definition, applied, "fluid", "hot", preset)));
+    const EffectiveCase after = interpreter.interpret(*definition, applied);
+    ASSERT_FALSE(hasErrors(after.issues)) << errorsOf(after.issues).join('\n').toStdString();
+    const EffectivePatch &hot = after.regions.first().patches[2];
+    for (const QString &field : hot.bcs.keys())
+      EXPECT_TRUE(hot.bcs.value(field).allowed.isEmpty() || hot.bcs.value(field).allowed.contains(hot.bcs.value(field).type))
+          << field.toStdString() << " " << hot.bcs.value(field).type.toStdString();
+    EXPECT_EQ(hot.bcs.value("p").type, QStringLiteral("calculated"));
+    EXPECT_FALSE(applied.values.contains("regions/fluid/patches/hot/p/type"));
+    const QJsonObject p_rgh = hot.bcs.value("p_rgh").params;
+    for (const char *key : {"p", "p0"}) {
+      if (p_rgh.contains(key))
+        EXPECT_EQ(p_rgh.value(key).toDouble(), 100000) << key;
+    }
+  }
+  // An incompressible solver's presets keep their gauge pressure
+  const SolverDefinition *simple = registry.definition("simpleFoam");
+  const EffectiveCase incompressible = interpreter.interpret(*simple, pitzDaily("kEpsilon"));
+  EXPECT_EQ(interpreter.presetInputDefaults("pressureOutlet", &incompressible.regions.first()).value("pressure").toDouble(), 0);
+}
+
+// The starting temperature and absolute pressure are set; p_rgh starts from p, and the
+// reference cell holds p's level unless the operating conditions say otherwise
+TEST(CaseSliceTest, BuoyantInitialConditionsStartFromTheAbsolutePressure) {
+  SolverRegistry registry;
+  const auto adapter = foundation();
+  const auto solver = registry.createSolver("buoyantPimpleFoam", *adapter);
+  CaseSetup setup = hotRoom();
+  setup.values.set("regions/fluid/initialFields/p", 101325);
+  setup.values.set("regions/fluid/initialFields/T", 295);
+  setup.values.set("regions/fluid/initialFields/p_rgh", 5);
+  const EffectiveCase effective = solver->interpret(setup);
+  EXPECT_FALSE(effective.applies("regions/fluid/initialFields/p_rgh"));
+  EXPECT_TRUE(effective.applies("regions/fluid/initialFields/p"));
+  EXPECT_EQ(registry.definition("buoyantPimpleFoam")->blueprint.initializationFields,
+            (QStringList{"U", "p", "T", "k", "epsilon", "omega"}));
+  DictBuilder builder;
+  ASSERT_FALSE(hasErrors(solver->generate(effective, builder)));
+  EXPECT_EQ(entry(builder, "0/p", {}, "internalField"), QStringLiteral("uniform 101325"));
+  EXPECT_EQ(entry(builder, "0/p_rgh", {}, "internalField"), QStringLiteral("uniform 101325"));
+  EXPECT_EQ(entry(builder, "0/T", {}, "internalField"), QStringLiteral("uniform 295"));
+  EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "floor"}, "value"), QStringLiteral("uniform 310"));
+  EXPECT_EQ(entry(builder, "system/fvSolution", {"PIMPLE"}, "pRefValue"), QStringLiteral("101325"));
+
+  setup.values.set("regions/fluid/operating/pRefValue", 2e5);
+  DictBuilder operating;
+  ASSERT_FALSE(hasErrors(solver->generate(solver->interpret(setup), operating)));
+  EXPECT_EQ(entry(operating, "system/fvSolution", {"PIMPLE"}, "pRefValue"), QStringLiteral("200000"));
 }

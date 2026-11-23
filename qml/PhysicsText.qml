@@ -9,7 +9,7 @@ QtObject {
         speed: qsTr("How fast is the flow?"),
         time: qsTr("Steady, or changing in time?"),
         phases: qsTr("How many fluids?"),
-        energy: qsTr("Does temperature matter?"),
+        energy: qsTr("Is heat transfer part of the problem?"),
         gravity: qsTr("Does gravity act on the flow?"),
         regions: qsTr("One region, or coupled regions?")
     })
@@ -30,8 +30,8 @@ QtObject {
         "vof-multi": [qsTr("Several immiscible phases"), qsTr("More than two fluids with sharp interfaces")],
         "drift-flux": [qsTr("Settling suspension"), qsTr("A dispersed phase slipping through a mixture")],
         "euler-euler": [qsTr("Dispersed multiphase"), qsTr("Bubbles, droplets, or particles as interpenetrating phases")],
-        "isothermal": [qsTr("Isothermal"), qsTr("Temperature is not solved for")],
-        "heat-transfer": [qsTr("Heat transfer"), qsTr("Solve for temperature")],
+        "isothermal": [qsTr("Isothermal"), qsTr("One temperature throughout: temperature is not solved for")],
+        "heat-transfer": [qsTr("Heat transfer"), qsTr("Temperature varies and is solved for: heating, cooling, natural convection")],
         "no-gravity": [qsTr("No gravity"), qsTr("Gravity does not drive the flow")],
         "buoyant": [qsTr("Gravity"), qsTr("Buoyancy or a free surface under gravity")],
         "single-region": [qsTr("One region"), qsTr("One mesh, one material")],

@@ -30,7 +30,7 @@
         "opening": { "allowed": ["totalPressure", "fixedValue", "calculated"], "default": "totalPressure" },
         "wall": { "allowed": ["zeroGradient", "calculated"], "default": "zeroGradient" }
       },
-      "_todo": "verify: buoyant solvers compute p from p_rgh (calculated everywhere)"
+      "_todo": "verify: rhoSimpleFoam's and rhoPimpleFoam's conditions, whose physics is not written yet; buoyant solvers use p_buoyant"
     },
     "p_rgh": {
       "group": "flow", "name": "p_rgh", "label": "Pressure less hydrostatic", "kind": "scalar", "class": "volScalarField", "dimensions": "[1 -1 -2 0 0 0 0]",
@@ -42,9 +42,31 @@
         "wall": { "allowed": ["fixedFluxPressure"], "default": "fixedFluxPressure" }
       }
     },
+    "p_buoyant": {
+      "group": "flow", "name": "p", "label": "Absolute pressure", "kind": "scalar", "class": "volScalarField", "dimensions": "[1 -1 -2 0 0 0 0]",
+      "unit": "Pa", "scope": "region", "internalDefault": 100000, "positive": true,
+      "bcByRole": {
+        "inlet": { "allowed": ["calculated"], "default": "calculated" },
+        "outlet": { "allowed": ["calculated"], "default": "calculated" },
+        "opening": { "allowed": ["calculated"], "default": "calculated" },
+        "wall": { "allowed": ["calculated"], "default": "calculated" }
+      },
+      "_source": "A buoyant solver solves p_rgh and computes p = p_rgh + rho*gh, calculated on every patch (v2606 heatTransfer/buoyantSimpleFoam/buoyantCavity and buoyantPimpleFoam/hotRoom; 12 fluid/buoyantCavity and hotRoom). Its internal value is the absolute pressure both forks start from: they set p_rgh from p before the first step"
+    },
+    "p_rgh_buoyant": {
+      "group": "flow", "name": "p_rgh", "label": "Pressure less hydrostatic", "kind": "scalar", "class": "volScalarField", "dimensions": "[1 -1 -2 0 0 0 0]",
+      "unit": "Pa", "scope": "region", "internalDefault": 100000, "positive": true, "initialFrom": "p",
+      "bcByRole": {
+        "inlet": { "allowed": ["fixedFluxPressure", "prghTotalPressure"], "default": "fixedFluxPressure" },
+        "outlet": { "allowed": ["prghPressure", "prghTotalPressure"], "default": "prghPressure" },
+        "opening": { "allowed": ["prghTotalPressure"], "default": "prghTotalPressure" },
+        "wall": { "allowed": ["fixedFluxPressure"], "default": "fixedFluxPressure" }
+      },
+      "_source": "p_rgh = p - rho*gh, absolute in both forks: v2606 has no pRef, and Ryujin writes no constant/pRef for 12, whose buoyancy.C then takes 0. So prghPressure's p and prghTotalPressure's p0 are absolute pressures in both. Both forks set p_rgh from p before the first step (v2606 createFields.H, 12 hydrostaticInitialisation.C), so its start is p's"
+    },
     "T": {
       "group": "energy", "name": "T", "label": "Temperature", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 1 0 0 0]",
-      "unit": "K", "scope": "region", "internalDefault": 300,
+      "unit": "K", "scope": "region", "internalDefault": 300, "positive": true,
       "bcByRole": {
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
         "outlet": { "allowed": ["inletOutlet", "zeroGradient"], "default": "inletOutlet" },

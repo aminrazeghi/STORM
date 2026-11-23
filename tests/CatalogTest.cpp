@@ -3,6 +3,9 @@
 #include "cfdengine/solvers/JsonSchema.h"
 #include "cfdengine/solvers/SolverRegistry.h"
 #include "cfdengine/solvers/catalog/Catalog.h"
+#include "cfdengine/solvers/modules/CompressibleFlowModule.h"
+
+#include <QJsonArray>
 
 #include <QDir>
 #include <QJsonDocument>
@@ -96,4 +99,28 @@ TEST(CatalogTest, FilesAreCheckedAgainstEachOther) {
   const QString errors = catalog.errors().join('\n');
   EXPECT_TRUE(errors.contains("unknown field \"warp\"")) << errors.toStdString();
   EXPECT_TRUE(errors.contains("the default noSlip is not allowed")) << errors.toStdString();
+}
+
+// The material properties each density reads: modules.json lists them for the Physics
+// panel, and CompressibleFlowModule writes them; the two must agree, and every one is a
+// property of a thermoFluid material
+TEST(CatalogTest, EachDensityReadsThePropertiesItsModuleWrites) {
+  SolverRegistry registry;
+  const Catalog &catalog = registry.catalog();
+  QStringList kindKeys;
+  for (const QJsonValue &property : catalog.materialKind("thermoFluid").value("properties").toArray())
+    kindKeys << property.toObject().value("key").toString();
+  const QJsonArray options = catalog.module("compressibleFlow").value("options").toArray();
+  ASSERT_EQ(options.size(), 1);
+  const QJsonArray values = options.first().toObject().value("enum").toArray();
+  ASSERT_EQ(values.size(), 2);
+  for (const QJsonValue &value : values) {
+    const QString eos = value.toObject().value("value").toString();
+    QStringList listed;
+    for (const QJsonValue &key : value.toObject().value("materialProperties").toArray())
+      listed << key.toString();
+    EXPECT_EQ(listed, CompressibleFlowModule::materialProperties(eos)) << eos.toStdString();
+    for (const QString &key : listed)
+      EXPECT_TRUE(kindKeys.contains(key)) << key.toStdString();
+  }
 }

@@ -35,32 +35,41 @@ QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective,
   const QStringList fields = region.fieldNames();
 
   // The equations solved for, besides the pressure, one entry each, so each has its own
-  // residual and relaxation factor: k and epsilon apart, not "(k|epsilon)" or ".*"
+  // residual and relaxation factor: k and epsilon apart, not "(k|epsilon)" or ".*". T is
+  // solved as h where the energy module solves it
   QStringList equations;
+  QStringList pressures;
   for (const QString &field : fields) {
-    const bool pressure = field == QLatin1String("p") || field == QLatin1String("p_rgh");
-    const bool computed = field == QLatin1String("nut") || field == QLatin1String("alphat") || field.startsWith(QLatin1String("alpha."));
-    if (!pressure && !computed)
-      equations << field;
+    const QString equation = region.equationOf(field);
+    const bool pressure = equation == QLatin1String("p") || equation == QLatin1String("p_rgh");
+    const bool computed = equation.isEmpty() || field == QLatin1String("nut") || field == QLatin1String("alphat") ||
+                          field.startsWith(QLatin1String("alpha."));
+    if (pressure)
+      pressures << equation;
+    else if (!computed)
+      equations << equation;
   }
   DictNode &relaxation = solution.sub(QStringLiteral("relaxationFactors")).sub(QStringLiteral("equations"));
 
   if (algorithm == QLatin1String("simple")) {
-    block.setDefault(QStringLiteral("consistent"), QStringLiteral("yes")).setDefault(QStringLiteral("nNonOrthogonalCorrectors"), 1);
+    // SIMPLEC where the solver has it: buoyantSimpleFoam's pressure equation has none
+    // (v2606 pEqn.H reads no consistent), so its p_rgh is relaxed as plain SIMPLE
+    if (!pressures.contains(QStringLiteral("p_rgh")))
+      block.setDefault(QStringLiteral("consistent"), QStringLiteral("yes"));
+    block.setDefault(QStringLiteral("nNonOrthogonalCorrectors"), 1);
+    // A module's own factors stay (a buoyant flow's are lower, as its tutorials have them)
     DictNode &residuals = block.sub(QStringLiteral("residualControl"));
     DictNode &fieldRelaxation = solution.sub(QStringLiteral("relaxationFactors")).sub(QStringLiteral("fields"));
-    for (const QString &field : fields) {
-      if (field == QLatin1String("p") || field == QLatin1String("p_rgh")) {
-        residuals.set(field, 1e-4);
-        fieldRelaxation.set(field, 0.75);
-      }
+    for (const QString &pressure : std::as_const(pressures)) {
+      residuals.setDefault(pressure, 1e-4);
+      fieldRelaxation.setDefault(pressure, 0.75);
     }
     // The momentum and other equations at 0.75, the turbulence fields at 0.5
     for (const QString &field : std::as_const(equations)) {
-      residuals.set(field, 1e-4);
+      residuals.setDefault(field, 1e-4);
       const bool turbulence = field == QLatin1String("k") || field == QLatin1String("epsilon") ||
                               field == QLatin1String("omega") || field == QLatin1String("nuTilda");
-      relaxation.set(field, turbulence ? 0.5 : 0.75);
+      relaxation.setDefault(field, turbulence ? 0.5 : 0.75);
     }
   } else {
     // A module's own choices stay. ESI's PISO block (icoFoam/cavity, pisoFoam/RAS/cavity)
@@ -82,7 +91,7 @@ QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective,
       last.set(QStringLiteral("relTol"), 0);
     }
     for (const QString &field : std::as_const(equations))
-      relaxation.set(field, 1);
+      relaxation.setDefault(field, 1);
     // Courant-number time stepping, as pimpleFoam/RAS/pitzDaily has it in both forks;
     // a solver that keeps deltaT (icoFoam, pisoFoam: no setDeltaT in v2606's sources)
     // gets neither entry, as icoFoam/cavity and 12's incompressibleFluid/cavity have none
@@ -93,13 +102,13 @@ QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective,
   }
   // Without a fixed pressure the level of p is set at one place: a cell, or the cell
   // holding a point (the operating conditions)
-  if ((fields.contains(QStringLiteral("p")) || fields.contains(QStringLiteral("p_rgh"))) && !region.fixesPressure()) {
+  if (!pressures.isEmpty() && !region.fixesPressure()) {
     const QJsonValue point = region.operating.value(QStringLiteral("pRefPoint"));
     if (point.isArray() && point.toArray().size() == 3)
       block.set(QStringLiteral("pRefPoint"), DictTemplate::foamValue(point));
     else
       block.set(QStringLiteral("pRefCell"), region.operating.value(QStringLiteral("pRefCell")).toInt(0));
-    block.set(QStringLiteral("pRefValue"), region.operating.value(QStringLiteral("pRefValue")).toDouble(0));
+    block.set(QStringLiteral("pRefValue"), region.operating.value(QStringLiteral("pRefValue")).toDouble(region.defaultPRefValue()));
   }
   return {};
 }

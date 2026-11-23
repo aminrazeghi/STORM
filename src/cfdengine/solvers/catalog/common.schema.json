@@ -42,7 +42,8 @@
             "value": { "type": "string" },
             "label": { "type": "string" },
             "tag": { "type": "string", "description": "The value's tag in the facet named by filterBySolverTag" },
-            "fields": { "$ref": "#/$defs/stringList", "description": "Fields of fields.json the value adds to the scope" }
+            "fields": { "$ref": "#/$defs/stringList", "description": "Fields of fields.json the value adds to the scope" },
+            "materialProperties": { "$ref": "#/$defs/stringList", "description": "The properties of the region's material this value reads; the material's other properties of its kind are not shown while it is chosen" }
           }
         }
       ]

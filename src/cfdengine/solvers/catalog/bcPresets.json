@@ -20,6 +20,7 @@
         ],
         "p": { "bc": "zeroGradient" },
         "p_rgh": { "bc": "fixedFluxPressure" },
+        "p_buoyant": { "bc": "@roleDefault" },
         "*": { "bc": "@roleDefault" }
       }
     },
@@ -31,6 +32,7 @@
         "U": { "bc": "massFlowRateInletVelocity", "params": { "massFlowRate": "${massFlowRate}" } },
         "p": { "bc": "zeroGradient" },
         "p_rgh": { "bc": "fixedFluxPressure" },
+        "p_buoyant": { "bc": "@roleDefault" },
         "*": { "bc": "@roleDefault" }
       }
     },
@@ -42,8 +44,10 @@
         "U": { "bc": "pressureInletOutletVelocity" },
         "p": { "bc": "totalPressure", "params": { "p0": "${pressure}" } },
         "p_rgh": { "bc": "prghTotalPressure", "params": { "p0": "${pressure}" } },
+        "p_buoyant": { "bc": "@roleDefault" },
         "*": { "bc": "@roleDefault" }
-      }
+      },
+      "inputDefaults": { "p_rgh_buoyant": { "pressure": 100000 } }
     },
     "pressureOutlet": {
       "label": "Pressure Outlet",
@@ -53,8 +57,10 @@
         "U": { "bc": "inletOutlet", "params": { "inletValue": [0, 0, 0], "value": [0, 0, 0] } },
         "p": { "bc": "fixedValue", "params": { "value": "${pressure}" } },
         "p_rgh": { "bc": "prghPressure", "params": { "p": "${pressure}" } },
+        "p_buoyant": { "bc": "@roleDefault" },
         "*": { "bc": "@roleDefault" }
-      }
+      },
+      "inputDefaults": { "p_rgh_buoyant": { "pressure": 100000 } }
     },
     "opening": {
       "label": "Opening",
@@ -64,8 +70,10 @@
         "U": { "bc": "pressureInletOutletVelocity" },
         "p": { "bc": "totalPressure", "params": { "p0": "${pressure}" } },
         "p_rgh": { "bc": "prghTotalPressure", "params": { "p0": "${pressure}" } },
+        "p_buoyant": { "bc": "@roleDefault" },
         "*": { "bc": "@roleDefault" }
-      }
+      },
+      "inputDefaults": { "p_rgh_buoyant": { "pressure": 100000 } }
     },
     "wall": {
       "label": "Wall",

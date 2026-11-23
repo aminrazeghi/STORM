@@ -42,6 +42,22 @@ bool EffectiveRegion::fixesPressure() const {
   return false;
 }
 
+QString EffectiveRegion::equationOf(const QString &field) const {
+  if (field == QLatin1String("p") && hasField(QStringLiteral("p_rgh")))
+    return {};
+  // sensibleEnthalpy, the energy every buoyant tutorial of both forks solves with hConst
+  if (field == QLatin1String("T") && hasModule(QStringLiteral("energy")))
+    return QStringLiteral("h");
+  return field;
+}
+
+double EffectiveRegion::defaultPRefValue() const {
+  const EffectiveField *p = field(QStringLiteral("p"));
+  if (p && hasField(QStringLiteral("p_rgh")))
+    return p->internal.toDouble(0);
+  return 0;
+}
+
 const EffectiveRegion *EffectiveCase::region(const QString &name) const {
   for (const EffectiveRegion &candidate : regions) {
     if (candidate.name == name)

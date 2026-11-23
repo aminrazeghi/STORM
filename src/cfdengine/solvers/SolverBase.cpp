@@ -84,10 +84,13 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
   // Each equation's initial residual at every step, kept in postProcessing, so the plot
   // of a run continued from its latest time goes on from the runs before (ResidualHistory)
   if (!layout.multiRegion() && !effective.regions.isEmpty()) {
+    // By the equations solved: a buoyant solver's h and p_rgh, not T and p
+    const EffectiveRegion &region = effective.regions.first();
     QStringList fields;
-    for (const QString &field : effective.regions.first().fieldNames()) {
-      if (field != QLatin1String("nut") && field != QLatin1String("alphat"))
-        fields << field;
+    for (const QString &field : region.fieldNames()) {
+      const QString equation = region.equationOf(field);
+      if (!equation.isEmpty() && field != QLatin1String("nut") && field != QLatin1String("alphat") && !fields.contains(equation))
+        fields << equation;
     }
     DictNode &residuals = control.sub(QStringLiteral("functions")).sub(ResidualHistory::functionName());
     for (const auto &[key, value] : m_adapter.keywordEntries(QStringLiteral("residuals.type"), {}))

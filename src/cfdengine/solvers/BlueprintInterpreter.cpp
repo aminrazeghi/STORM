@@ -121,6 +121,7 @@ private:
   void addons(const RegionScope &scope, EffectiveRegion &region);
   void fields(EffectiveRegion &region);
   void initialization(const RegionScope &scope, EffectiveRegion &region);
+  void positiveChecks(const EffectiveRegion &region);
   void interfaces();
   void patches(const RegionScope *scope, EffectiveRegion &region);
   EffectiveBc condition(const EffectiveRegion &region, const EffectivePatch &patch, const EffectiveField &field);
@@ -478,10 +479,17 @@ void Run::fields(EffectiveRegion &region) {
     field.spec = entry.spec;
     field.item = entry.item;
     const QString path = ScopePath::region(region.name) + QStringLiteral("/initialFields/") + name;
-    use(path);
-    const QJsonValue value = stored(path);
+    // A field the solver starts from another (initialFrom) has no value of its own to set
+    const bool fromOther = entry.spec.contains(QStringLiteral("initialFrom"));
+    if (!fromOther)
+      use(path);
+    const QJsonValue value = fromOther ? QJsonValue(QJsonValue::Undefined) : stored(path);
     field.internal = value.isUndefined() ? entry.spec.value(QStringLiteral("internalDefault")) : value;
     region.fields << field;
+  }
+  for (EffectiveField &field : region.fields) {
+    if (const EffectiveField *source = region.field(field.spec.value(QStringLiteral("initialFrom")).toString()))
+      field.internal = source->internal;
   }
 }
 
@@ -701,6 +709,7 @@ EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &
 
 void Run::checks(const EffectiveRegion &region) {
   addonChecks(region);
+  positiveChecks(region);
   for (const EffectivePatch &patch : region.patches) {
     if (patch.role != QLatin1String("inlet"))
       continue;
@@ -723,6 +732,37 @@ void Run::checks(const EffectiveRegion &region) {
     if (!inflow && region.hasField(QStringLiteral("U")) && !region.hasModule(QStringLiteral("gravity")))
       warning(QStringLiteral("No patch of %1 is an inlet or opening, so nothing drives the flow.").arg(region.name),
               ScopePath::region(region.name));
+  }
+}
+
+void Run::positiveChecks(const EffectiveRegion &region) {
+  // An absolute temperature or pressure (fields.json's positive): its internal value and
+  // every value of its conditions, but a gradient
+  const auto nonPositive = [](const QJsonValue &value) { return value.isDouble() && value.toDouble() <= 0; };
+  for (const EffectiveField &field : region.fields) {
+    if (!field.spec.value(QStringLiteral("positive")).toBool())
+      continue;
+    const QString label = field.spec.value(QStringLiteral("label")).toString();
+    if (nonPositive(field.internal))
+      error(QStringLiteral("The initial %1 (%2) must be above 0 %3.")
+                .arg(label.toLower(), field.name, field.spec.value(QStringLiteral("unit")).toString()),
+            ScopePath::region(region.name) + QStringLiteral("/initialFields/") + field.name);
+    for (const EffectivePatch &patch : region.patches) {
+      const auto bc = patch.bcs.constFind(field.name);
+      if (bc == patch.bcs.cend())
+        continue;
+      for (const QJsonValue &parameterValue : m_catalog.bcType(bc->type).value(QStringLiteral("parameters")).toArray()) {
+        const QJsonObject parameter = parameterValue.toObject();
+        const QString key = parameter.value(QStringLiteral("key")).toString();
+        if (parameter.value(QStringLiteral("type")).toString() != QLatin1String("fieldValue") || key == QLatin1String("gradient"))
+          continue;
+        if (nonPositive(bc->params.value(key)))
+          error(QStringLiteral("%1 on %2: %3 must be above 0 %4, as it is absolute.")
+                    .arg(field.name, patch.name, parameter.value(QStringLiteral("label")).toString(key),
+                         field.spec.value(QStringLiteral("unit")).toString()),
+                ScopePath::patch(region.name, patch.name) + QLatin1Char('/') + field.name + QLatin1Char('/') + key);
+      }
+    }
   }
 }
 
@@ -856,6 +896,28 @@ EffectiveCase BlueprintInterpreter::interpret(const SolverDefinition &solver, co
   return result;
 }
 
+QJsonObject BlueprintInterpreter::presetInputDefaults(const QString &presetId, const EffectiveRegion *region) const {
+  const QJsonObject preset = m_catalog.preset(presetId);
+  QJsonObject defaults;
+  for (const QJsonValue &inputValue : preset.value(QStringLiteral("inputs")).toArray()) {
+    const QJsonObject input = inputValue.toObject();
+    defaults.insert(input.value(QStringLiteral("key")).toString(), input.value(QStringLiteral("default")));
+  }
+  // Where the region has a field the inputs mean otherwise, such as an absolute p_rgh
+  const QJsonObject byField = preset.value(QStringLiteral("inputDefaults")).toObject();
+  for (auto it = byField.begin(); region && it != byField.end(); ++it) {
+    bool has = false;
+    for (const EffectiveField &field : region->fields)
+      has = has || field.id == it.key();
+    if (!has)
+      continue;
+    const QJsonObject values = it.value().toObject();
+    for (auto value = values.begin(); value != values.end(); ++value)
+      defaults.insert(value.key(), value.value());
+  }
+  return defaults;
+}
+
 QList<Issue> BlueprintInterpreter::applyPreset(const SolverDefinition &solver, CaseSetup &setup, const QString &regionName,
                                                 const QString &patchName, const QString &presetId, const QJsonObject &given) const {
   const QJsonObject preset = m_catalog.preset(presetId);
@@ -865,13 +927,12 @@ QList<Issue> BlueprintInterpreter::applyPreset(const SolverDefinition &solver, C
   if (!scope || !scope->patches.contains(patchName))
     return {Issue::error(QStringLiteral("%1 has no patch %2.").arg(regionName, patchName))};
 
-  // The inputs, given or defaulted
+  // The inputs, given or defaulted for this solver's fields
+  const EffectiveCase before = interpret(solver, setup);
   QJsonObject inputs;
-  for (const QJsonValue &inputValue : preset.value(QStringLiteral("inputs")).toArray()) {
-    const QJsonObject input = inputValue.toObject();
-    const QString key = input.value(QStringLiteral("key")).toString();
-    inputs.insert(key, given.contains(key) ? given.value(key) : input.value(QStringLiteral("default")));
-  }
+  const QJsonObject defaults = presetInputDefaults(presetId, before.region(regionName));
+  for (auto it = defaults.begin(); it != defaults.end(); ++it)
+    inputs.insert(it.key(), given.contains(it.key()) ? given.value(it.key()) : it.value());
   const QString prefix = ScopePath::patch(regionName, patchName);
   setup.values.removeWithin(prefix + QStringLiteral("/preset"));
   setup.values.set(prefix + QStringLiteral("/role"), preset.value(QStringLiteral("role")));
@@ -900,9 +961,10 @@ QList<Issue> BlueprintInterpreter::applyPreset(const SolverDefinition &solver, C
     return {Issue::error(QStringLiteral("%1 has no region %2.").arg(solver.id, regionName))};
   const QJsonObject fields = preset.value(QStringLiteral("fields")).toObject();
   for (const EffectiveField &field : region->fields) {
-    QJsonValue choices = fields.value(field.name);
+    // By id first: a buoyant solver's p (p_buoyant) is not an incompressible one's
+    QJsonValue choices = fields.value(field.id);
     if (choices.isUndefined())
-      choices = fields.value(field.id);
+      choices = fields.value(field.name);
     if (choices.isUndefined())
       choices = fields.value(QStringLiteral("*"));
     if (choices.isUndefined())

@@ -24,6 +24,8 @@ enum class ForkName {
   ThermophysicalPropertiesDict,
   // none | constant/thermophysicalTransport
   ThermophysicalTransportDict,
+  // The heat of formation in ThermophysicalPropertiesDict's thermodynamics: Hf | hf
+  HeatOfFormationKey,
   // transportModel | viscosityModel
   ViscosityModelKey,
   // Newtonian | constant: the constant-viscosity model in TransportDict

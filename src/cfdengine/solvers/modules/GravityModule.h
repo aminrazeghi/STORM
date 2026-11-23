@@ -10,6 +10,7 @@
 class GravityModule : public IPhysicsModule {
 public:
   QString id() const override { return QStringLiteral("gravity"); }
+  QList<Issue> validate(const EffectiveRegion &region) const override;
   QList<Issue> contribute(const ModuleContext &context) const override;
 };
 

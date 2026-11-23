@@ -126,11 +126,37 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
     }
   }
 
-  // The material, and what its kind has
+  // The material, and what its kind has, less what the options chosen do not read (a
+  // perfect gas has no reference density): enum values' materialProperties
+  QSet<QString> unread;
+  for (const QString &module : region->modules) {
+    for (const QJsonValue &optionValue : catalog.module(module).value(QStringLiteral("options")).toArray()) {
+      const QJsonObject option = optionValue.toObject();
+      const QString chosen = region->option(module, option.value(QStringLiteral("key")).toString()).toString();
+      QSet<QString> read;
+      bool listed = false;
+      for (const QJsonValue &entryValue : option.value(QStringLiteral("enum")).toArray()) {
+        const QJsonObject entry = entryValue.toObject();
+        if (!entry.contains(QStringLiteral("materialProperties")))
+          continue;
+        listed = true;
+        for (const QJsonValue &key : entry.value(QStringLiteral("materialProperties")).toArray()) {
+          if (entry.value(QStringLiteral("value")).toString() == chosen)
+            read.insert(key.toString());
+          else
+            unread.insert(key.toString());
+        }
+      }
+      if (listed)
+        unread.subtract(read);
+    }
+  }
   QVariantList properties;
   for (const QJsonValue &spec : catalog.materialKind(region->materialKind).value(QStringLiteral("properties")).toArray()) {
     const QJsonObject property = spec.toObject();
     const QString key = property.value(QStringLiteral("key")).toString();
+    if (unread.contains(key))
+      continue;
     properties.append(parameter(property, region->material.value(key), regionPath + QStringLiteral("/material/") + key));
   }
   const bool userMaterial = setup.material(region->materialName) != nullptr;
@@ -140,6 +166,8 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
     fields.append(QVariantMap{{QStringLiteral("name"), field.name},
                               {QStringLiteral("symbol"), fieldSymbol(field.name)},
                               {QStringLiteral("derived"), field.spec.value(QStringLiteral("derived")).toBool()},
+                              // The field the solver starts this one from, if any (p_rgh from p)
+                              {QStringLiteral("initialFrom"), field.spec.value(QStringLiteral("initialFrom")).toString()},
                               {QStringLiteral("id"), field.id},
                               {QStringLiteral("label"), field.spec.value(QStringLiteral("label")).toString()},
                               {QStringLiteral("unit"), field.spec.value(QStringLiteral("unit")).toString()},
@@ -201,14 +229,24 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
                                {QStringLiteral("conditions"), conditions}});
   }
 
+  // Each preset with its inputs' defaults for this region's fields: an absolute pressure
+  // where p_rgh is absolute
   QVariantList presets;
   const QStringList presetIds = catalog.presetIds();
+  const BlueprintInterpreter interpreter(catalog, m_adapter.get());
   for (const QString &id : presetIds) {
     const QJsonObject preset = catalog.preset(id);
+    const QJsonObject defaults = interpreter.presetInputDefaults(id, region);
+    QJsonArray inputs;
+    for (const QJsonValue &inputValue : preset.value(QStringLiteral("inputs")).toArray()) {
+      QJsonObject input = inputValue.toObject();
+      input.insert(QStringLiteral("default"), defaults.value(input.value(QStringLiteral("key")).toString()));
+      inputs.append(input);
+    }
     presets.append(QVariantMap{{QStringLiteral("id"), id},
                                {QStringLiteral("label"), preset.value(QStringLiteral("label")).toString()},
                                {QStringLiteral("role"), preset.value(QStringLiteral("role")).toString()},
-                               {QStringLiteral("inputs"), preset.value(QStringLiteral("inputs")).toArray().toVariantList()}});
+                               {QStringLiteral("inputs"), inputs.toVariantList()}});
   }
 
   // Collections such as phases, with their items' materials
@@ -340,7 +378,7 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
       {QStringLiteral("path"), regionPath + QStringLiteral("/operating")},
       {QStringLiteral("pRefCell"), region->operating.value(QStringLiteral("pRefCell")).toInt(0)},
       {QStringLiteral("pRefPoint"), point.isArray() ? point.toVariant() : QVariant()},
-      {QStringLiteral("pRefValue"), region->operating.value(QStringLiteral("pRefValue")).toDouble(0)}};
+      {QStringLiteral("pRefValue"), region->operating.value(QStringLiteral("pRefValue")).toDouble(region->defaultPRefValue())}};
 
   QVariantList issues;
   for (const QVariant &issue : this->issues()) {
@@ -488,6 +526,9 @@ QVariantMap PhysicsSetup::numerics(const QString &name) const {
     const QString path = prefix + NumericsOverrides::path(QStringLiteral("fvSolution"), {algorithm}, key);
     QVariantMap map = spec.toVariantMap();
     const QString text = block ? block->value(key) : QString();
+    // A control without a default is the solver's to have or not (SIMPLEC's consistent)
+    if (text.isEmpty() && !spec.contains(QStringLiteral("default")))
+      continue;
     map.insert(QStringLiteral("value"), text.isEmpty() ? spec.value(QStringLiteral("default")).toVariant() : entryValue(text));
     map.insert(QStringLiteral("path"), path);
     map.insert(QStringLiteral("overridden"), setup.values.contains(path));

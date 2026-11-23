@@ -29,6 +29,9 @@ public:
   // the region lacks are skipped; ones it gains later take their role's default.
   QList<Issue> applyPreset(const SolverDefinition &solver, CaseSetup &setup, const QString &region, const QString &patch,
                            const QString &preset, const QJsonObject &inputs = {}) const;
+  // A preset's inputs' defaults for a region: its own, or its inputDefaults where the
+  // region has that field (an absolute pressure where p_rgh is absolute)
+  QJsonObject presetInputDefaults(const QString &preset, const EffectiveRegion *region) const;
 
   // The patch roles a user can give, and those that are a constraint type
   static QStringList roles();

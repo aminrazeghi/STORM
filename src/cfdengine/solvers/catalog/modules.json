@@ -13,8 +13,16 @@
       "scope": "region",
       "regionTypes": ["fluid"],
       "fields": ["U", "p", "T"],
-      "options": [],
-      "_todo": "verify: thermophysical options (thermoType) are not modelled yet"
+      "replacesFields": { "p_rgh": "p_rgh_buoyant" },
+      "options": [
+        { "key": "equationOfState", "type": "enum", "label": "Density", "default": "perfectGas", "level": "basic",
+          "description": "How the density follows the pressure and the temperature: a perfect gas, rho = p/(R T), for air and other gases; or Boussinesq, rho = rho0 (1 - beta (T - T0)), for a liquid, or a gas whose temperature varies little",
+          "enum": [
+            { "value": "perfectGas", "label": "Perfect gas", "materialProperties": ["molWeight", "Cp", "mu", "Pr", "Hf"] },
+            { "value": "Boussinesq", "label": "Boussinesq", "materialProperties": ["molWeight", "Cp", "mu", "Pr", "Hf", "rho0", "T0", "beta"] }
+          ] }
+      ],
+      "_source": "thermoType heRhoThermo, pureMixture, const transport, hConst, sensibleEnthalpy: v2606 buoyantCavity and hotRoom (perfectGas), comfortHotRoom (Boussinesq); 12 fluid/buoyantCavity (perfectGas). Without gravity (rhoSimpleFoam, rhoPimpleFoam, rhoCentralFoam) its dictionaries are not written yet"
     },
     "energy": {
       "label": "Energy",
@@ -31,7 +39,7 @@
       "scope": "region",
       "regionTypes": ["fluid"],
       "fields": ["p_rgh"],
-      "replacesFields": { "p_kinematic": "p_rgh" },
+      "replacesFields": { "p_kinematic": "p_rgh", "p": "p_buoyant" },
       "options": [
         { "key": "g", "type": "vector", "label": "Gravity", "unit": "m/s²", "default": [0, 0, -9.81], "level": "basic" }
       ]

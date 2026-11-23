@@ -14,6 +14,17 @@
       "narrows": true
     },
     {
+      "id": "energy",
+      "label": "Energy",
+      "type": "single",
+      "values": [
+        "isothermal",
+        "heat-transfer"
+      ],
+      "userFacing": true,
+      "narrows": true
+    },
+    {
       "id": "compressibility",
       "label": "Compressibility",
       "type": "single",
@@ -58,17 +69,6 @@
         "vof-multi",
         "drift-flux",
         "euler-euler"
-      ],
-      "userFacing": true,
-      "narrows": true
-    },
-    {
-      "id": "energy",
-      "label": "Energy",
-      "type": "single",
-      "values": [
-        "isothermal",
-        "heat-transfer"
       ],
       "userFacing": true,
       "narrows": true
@@ -202,7 +202,6 @@
         "allowedFields": [
           "U",
           "p",
-          "p_rgh",
           "T",
           "k",
           "epsilon",
@@ -662,6 +661,7 @@
       },
       "role": "main",
       "tier": 1,
+      "timeStep": "adjustable",
       "hidden": false
     },
     {

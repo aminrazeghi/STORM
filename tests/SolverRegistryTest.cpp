@@ -379,7 +379,8 @@ TEST(SolverRegistryTest, TransientAndParallelCasesGetTheirBlocksAndSteps) {
 TEST(SolverRegistryTest, UnfinishedPhysicsWritesNothing) {
   SolverRegistry registry;
   const auto adapter = esi();
-  for (const QString &id : {QStringLiteral("buoyantSimpleFoam"), QStringLiteral("rhoCentralFoam")}) {
+  // Compressible flow without gravity: its thermophysics is written for buoyant solvers only
+  for (const QString &id : {QStringLiteral("rhoSimpleFoam"), QStringLiteral("rhoPimpleFoam"), QStringLiteral("rhoCentralFoam")}) {
     CaseSetup setup = pitzDaily("kEpsilon");
     setup.values.set("regions/fluid/material", "Air");
     const auto solver = registry.createSolver(id, *adapter);

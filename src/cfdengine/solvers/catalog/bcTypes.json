@@ -172,7 +172,7 @@
         { "key": "value", "type": "fieldValue", "default": "${default}", "level": "expert" }
       ],
       "render": { "uniform": { "type": "compressible::alphatWallFunction", "Prt": "${Prt}", "value": "${value}" } },
-      "_todo": "verify: Foundation 12 names it differently"
+      "_source": "The same in v2606 (buoyantCavity, hotRoom) and 12 (fluid/buoyantCavity, hotRoom)"
     },
     "constantAlphaContactAngle": {
       "label": "Constant Contact Angle", "fieldKinds": ["scalar"], "roles": ["wall"], "constrains": "gradient",

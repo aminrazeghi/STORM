@@ -25,6 +25,8 @@
         "unit": { "type": "string" },
         "scope": { "enum": ["region", "phase"] },
         "kinematic": { "type": "boolean", "description": "A pressure divided by density, as incompressible solvers solve it" },
+        "initialFrom": { "type": "string", "description": "The field, by name, the solver computes this one's starting value from: its internal value is that field's, and is not set apart" },
+        "positive": { "type": "boolean", "description": "Only values above 0 are valid, as an absolute temperature or pressure: its internal value and its conditions' values are checked" },
         "internalDefault": { "type": ["number", "array"] },
         "derived": { "type": "boolean", "description": "Computed from other fields, such as nut from k and omega: its conditions follow the model, and the Boundary Conditions tab keeps it under Advanced" },
         "bcDefaults": { "type": "object", "description": "A condition's parameter defaults for this field, by condition and parameter, over bcTypes.json's",

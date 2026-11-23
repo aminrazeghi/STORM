@@ -15,7 +15,13 @@
         { "key": "Cp", "type": "number", "label": "Specific heat", "unit": "J/kg/K", "min": 0, "level": "basic" },
         { "key": "mu", "type": "number", "label": "Dynamic viscosity", "unit": "Pa s", "min": 0, "level": "basic" },
         { "key": "Pr", "type": "number", "label": "Prandtl number", "min": 0, "level": "basic" },
-        { "key": "Hf", "type": "number", "label": "Heat of formation", "unit": "J/kg", "level": "expert" }
+        { "key": "Hf", "type": "number", "label": "Heat of formation", "unit": "J/kg", "level": "expert" },
+        { "key": "rho0", "type": "number", "label": "Reference density", "unit": "kg/m³", "min": 0, "level": "basic",
+          "description": "Boussinesq: the density at the reference temperature" },
+        { "key": "T0", "type": "number", "label": "Reference temperature", "unit": "K", "min": 0, "level": "basic",
+          "description": "Boussinesq: the temperature at which the density is the reference density" },
+        { "key": "beta", "type": "number", "label": "Thermal expansion coefficient", "unit": "1/K", "min": 0, "level": "basic",
+          "description": "Boussinesq: how much the density falls per kelvin, as a fraction of the reference density; 1/T0 for a perfect gas" }
       ]
     },
     "solid": {
@@ -32,10 +38,12 @@
       "source": "ESI v2606 multiphase/interFoam/laminar/damBreak (rho as there, not air's 1.2)" },
     { "name": "Water", "kind": "incompressibleFluid", "properties": { "nu": 1e-06, "rho": 1000 },
       "source": "ESI v2606 multiphase/interFoam/laminar/damBreak" },
-    { "name": "Air", "kind": "thermoFluid", "properties": { "molWeight": 28.9, "Cp": 1000, "mu": 1.8e-05, "Pr": 0.7, "Hf": 0 },
-      "source": "ESI v2606 heatTransfer/buoyantSimpleFoam/buoyantCavity", "_todo": "verify" },
-    { "name": "Water", "kind": "thermoFluid", "properties": { "molWeight": 18, "Cp": 4181, "mu": 0.000959, "Pr": 6.62, "Hf": 0 },
-      "_todo": "verify" },
+    { "name": "Air", "kind": "thermoFluid",
+      "properties": { "molWeight": 28.96, "Cp": 1004.4, "mu": 1.831e-05, "Pr": 0.705, "Hf": 0, "rho0": 1.161, "T0": 300, "beta": 0.003333 },
+      "source": "ESI v2606 heatTransfer/buoyantSimpleFoam/buoyantCavity and Foundation 12 fluid/buoyantCavity; rho0 and beta those of the perfect gas at 1 bar and 300 K" },
+    { "name": "Water", "kind": "thermoFluid",
+      "properties": { "molWeight": 18.015, "Cp": 4182, "mu": 0.001002, "Pr": 7.01, "Hf": 0, "rho0": 998.2, "T0": 293.15, "beta": 0.000207 },
+      "source": "Liquid water at 20 °C and 1 atm (property tables); a liquid only with the Boussinesq density" },
     { "name": "Aluminium", "kind": "solid", "properties": { "rho": 2700, "Cp": 900, "kappa": 200 }, "_todo": "verify" },
     { "name": "Copper", "kind": "solid", "properties": { "rho": 8960, "Cp": 385, "kappa": 401 }, "_todo": "verify" },
     { "name": "Steel", "kind": "solid", "properties": { "rho": 8000, "Cp": 450, "kappa": 80 },

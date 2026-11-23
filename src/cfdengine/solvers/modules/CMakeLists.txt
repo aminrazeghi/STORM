@@ -1,8 +1,10 @@
 # Physics modules: the dictionary entries each module writes
 list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/CompressibleFlowModule.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CompressibleFlowModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/DriftFluxModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/EnergyModule.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/EnergyModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/GravityModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/GravityModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/IncompressibleFlowModule.h

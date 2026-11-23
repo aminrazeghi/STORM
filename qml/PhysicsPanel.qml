@@ -14,6 +14,9 @@ ColumnLayout {
     readonly property var info: PhysicsSetup.solverInfo
     // Newtonian or not: a property of the fluid, so with its transport properties
     readonly property var rheology: (view.options || []).filter(function(option) { return option.module === "rheology" })
+    // How a compressible fluid's density follows p and T, which decides its properties
+    readonly property var density: (view.options || []).filter(function(option) { return option.module === "compressibleFlow" })
+    readonly property bool unfinished: (info.unfinished || []).length > 0
     // The first region as the solver sees it (PhysicsSetup.regionView), kept current
     property var view: ({})
     function refresh() { view = PhysicsSetup.hasSolver ? PhysicsSetup.regionView() : ({}) }
@@ -112,6 +115,11 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.tool === "transport"
                     spacing: 6
+                    SectionTitle { title: qsTr("Density"); visible: root.density.length > 0 }
+                    Repeater {
+                        model: root.density
+                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
+                    }
                     SectionTitle { title: qsTr("Viscosity model"); visible: root.rheology.length > 0 }
                     Repeater {
                         model: root.rheology
@@ -189,6 +197,15 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true
+                        visible: root.tool === "energy" && !root.unfinished
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: qsTr("It solves the sensible enthalpy h, from which T follows. The fluid's specific heat and Prandtl number are in Transport Properties, the starting temperature in Initial Conditions, and each patch's temperature in Boundary Conditions, on its Energy tab.")
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: root.unfinished
                         wrapMode: Text.Wrap
                         font.pixelSize: 11
                         color: Style.warningColor

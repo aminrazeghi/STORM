@@ -41,8 +41,56 @@ TEST_F(PhysicsSetupTest, TheFacetsAreThoseThatNarrowTheChoice) {
   QStringList ids;
   for (const QVariant &facet : m_setup.facets())
     ids << facet.toMap().value("id").toString();
-  EXPECT_EQ(ids, (QStringList{"domain", "compressibility", "speed", "time", "phases", "energy", "gravity", "regions"}));
+  // Heat transfer comes before compressibility: whoever models natural convection would
+  // otherwise answer "incompressible", and every incompressible solver is isothermal
+  EXPECT_EQ(ids, (QStringList{"domain", "energy", "compressibility", "speed", "time", "phases", "gravity", "regions"}));
   EXPECT_EQ(m_setup.solvers().size(), 18);
+}
+
+// The wizard's walk (SolverWizard.qml): the first facet not answered with more than one
+// answer left is the next question; the answers lead to a solver
+TEST_F(PhysicsSetupTest, TheWizardAsksAboutHeatTransferAndLeadsToTheBuoyantSolvers) {
+  // answers: facet → tag; a question it has no answer for is "not sure"
+  const auto walk = [this](const QVariantMap &answers, QStringList *asked) {
+    QStringList answered;
+    QVariantMap selection;
+    for (bool more = true; more;) {
+      more = false;
+      for (const QVariant &facet : m_setup.facets()) {
+        const QString id = facet.toMap().value("id").toString();
+        if (answered.contains(id) || m_setup.availableTagValues(id, selection).size() < 2)
+          continue;
+        *asked << id;
+        answered << id;
+        if (answers.contains(id))
+          selection.insert(id, answers.value(id));
+        more = true;
+        break;
+      }
+    }
+    return m_setup.resolveSolver(selection);
+  };
+  QStringList asked;
+  QVariantMap result = walk({{"domain", "fluid"}, {"energy", "heat-transfer"}, {"speed", "low-mach"}, {"time", "steady"},
+                             {"phases", "single-phase"}, {"gravity", "buoyant"}, {"regions", "single-region"}},
+                            &asked);
+  ASSERT_GE(asked.size(), 2);
+  EXPECT_EQ(asked.mid(0, 2), (QStringList{"domain", "energy"}));
+  // Every heat-transfer solver is compressible, so that question is not asked
+  EXPECT_FALSE(asked.contains("compressibility")) << asked.join(' ').toStdString();
+  EXPECT_EQ(result.value("solver").toString(), QStringLiteral("buoyantSimpleFoam")) << asked.join(' ').toStdString();
+
+  asked.clear();
+  result = walk({{"domain", "fluid"}, {"energy", "heat-transfer"}, {"speed", "low-mach"}, {"time", "transient"},
+                 {"phases", "single-phase"}, {"gravity", "buoyant"}, {"regions", "single-region"}},
+                &asked);
+  EXPECT_EQ(result.value("solver").toString(), QStringLiteral("buoyantPimpleFoam")) << asked.join(' ').toStdString();
+
+  // Isothermal: every such solver is incompressible, so the density is not asked either
+  asked.clear();
+  result = walk({{"domain", "fluid"}, {"energy", "isothermal"}, {"time", "steady"}, {"phases", "single-phase"}}, &asked);
+  EXPECT_FALSE(asked.contains("compressibility"));
+  EXPECT_EQ(result.value("solver").toString(), QStringLiteral("simpleFoam")) << asked.join(' ').toStdString();
 }
 
 TEST_F(PhysicsSetupTest, SettingsTheSolverLacksAreDormantAndComeBack) {
@@ -121,8 +169,12 @@ TEST_F(PhysicsSetupTest, TheSolverSaysWhatItNeedsAndWhatIsNotReady) {
 
   ASSERT_TRUE(m_setup.setSolver("buoyantSimpleFoam"));
   info = m_setup.solverInfo();
-  EXPECT_FALSE(info.value("unfinished").toStringList().isEmpty());
+  EXPECT_TRUE(info.value("unfinished").toStringList().isEmpty()) << info.value("unfinished").toStringList().join(", ").toStdString();
   EXPECT_TRUE(info.value("modules").toStringList().contains("gravity"));
+  ASSERT_TRUE(m_setup.setSolver("rhoSimpleFoam"));
+  EXPECT_FALSE(m_setup.solverInfo().value("unfinished").toStringList().isEmpty());
+  ASSERT_TRUE(m_setup.setSolver("buoyantSimpleFoam"));
+  info = m_setup.solverInfo();
   // ◐ non-Newtonian, which the adapter confirms
   EXPECT_TRUE(info.value("rheologyModels").toStringList().contains("powerLaw"));
 
@@ -283,6 +335,64 @@ TEST_F(PhysicsSetupTest, TransientSolversOfferTheirTimeStepAndAlgorithmControls)
   // Every solver the registry offers is listed with its time step
   EXPECT_EQ(find(m_setup.solvers(), "id", "icoFoam").value("timeStep").toString(), QStringLiteral("fixed"));
   EXPECT_FALSE(find(m_setup.solvers(), "id", "icoFoam").value("hidden").toBool());
+}
+
+// A buoyant solver's panels: the density decides which of the material's properties show,
+// p_rgh is not a starting value of its own, the operating pressure and presets are
+// absolute, and the numerics and run controls follow steady SIMPLE or transient PIMPLE
+TEST_F(PhysicsSetupTest, BuoyantSolversShowWhatTheirThermophysicsReads) {
+  const auto propertyKeys = [this] {
+    QStringList keys;
+    for (const QVariant &property : m_setup.regionView().value("material").toMap().value("properties").toList())
+      keys << property.toMap().value("key").toString();
+    return keys;
+  };
+  ASSERT_TRUE(m_setup.setSolver("buoyantSimpleFoam"));
+  m_setup.syncPatches({"floor", "ceiling", "outlet"}, {{"floor", "wall"}, {"ceiling", "wall"}, {"outlet", "patch"}});
+  QVariantMap view = m_setup.regionView();
+  EXPECT_EQ(view.value("materialKind").toString(), QStringLiteral("thermoFluid"));
+  EXPECT_EQ(view.value("material").toMap().value("name").toString(), QStringLiteral("Air"));
+  EXPECT_EQ(find(view.value("options").toList(), "key", "equationOfState").value("value").toString(), QStringLiteral("perfectGas"));
+  EXPECT_EQ(propertyKeys(), (QStringList{"molWeight", "Cp", "mu", "Pr", "Hf"}));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/modules/compressibleFlow/equationOfState", "Boussinesq"));
+  EXPECT_EQ(propertyKeys(), (QStringList{"molWeight", "Cp", "mu", "Pr", "Hf", "rho0", "T0", "beta"}));
+
+  // p_rgh starts from p, so it is not offered as a starting value
+  view = m_setup.regionView();
+  EXPECT_EQ(find(view.value("fields").toList(), "name", "p_rgh").value("initialFrom").toString(), QStringLiteral("p"));
+  EXPECT_TRUE(find(view.value("fields").toList(), "name", "T").value("initialFrom").toString().isEmpty());
+  EXPECT_EQ(find(view.value("fields").toList(), "name", "p").value("label").toString(), QStringLiteral("Absolute pressure"));
+  // A closed room's pressure level is the absolute p at the reference cell
+  EXPECT_DOUBLE_EQ(view.value("operating").toMap().value("pRefValue").toDouble(), 100000);
+  EXPECT_DOUBLE_EQ(find(find(view.value("presets").toList(), "id", "pressureOutlet").value("inputs").toList(), "key", "pressure")
+                       .value("default")
+                       .toDouble(),
+                   100000);
+  // Calculated, besides the constraint types every field takes
+  EXPECT_TRUE(m_setup.bcTypes("p").contains("calculated"));
+  for (const char *solved : {"fixedValue", "totalPressure", "zeroGradient"})
+    EXPECT_FALSE(m_setup.bcTypes("p").contains(solved)) << solved;
+
+  // Steady: SIMPLE without SIMPLEC, h for T, and iterations
+  QVariantMap numerics = m_setup.numerics();
+  EXPECT_EQ(numerics.value("algorithm").toString(), QStringLiteral("SIMPLE"));
+  EXPECT_TRUE(find(numerics.value("controls").toList(), "key", "consistent").isEmpty());
+  QStringList solvers;
+  for (const QVariant &solver : numerics.value("solvers").toList())
+    solvers << solver.toMap().value("key").toString();
+  EXPECT_TRUE(solvers.contains("h")) << solvers.join(' ').toStdString();
+  EXPECT_FALSE(solvers.contains("T"));
+  EXPECT_TRUE(find(m_setup.runControls(), "key", "maxCo").isEmpty());
+  EXPECT_TRUE(m_setup.solverInfo().value("timeStep").toString().isEmpty());
+
+  // Transient: PIMPLE, and a time step by the Courant number
+  ASSERT_TRUE(m_setup.setSolver("buoyantPimpleFoam"));
+  numerics = m_setup.numerics();
+  EXPECT_EQ(numerics.value("algorithm").toString(), QStringLiteral("PIMPLE"));
+  EXPECT_TRUE(find(numerics.value("controls").toList(), "key", "momentumPredictor").value("value").toBool());
+  EXPECT_FALSE(find(m_setup.runControls(), "key", "maxCo").isEmpty());
+  EXPECT_EQ(m_setup.solverInfo().value("timeStep").toString(), QStringLiteral("adjustable"));
+  EXPECT_TRUE(m_setup.solverInfo().value("unfinished").toStringList().isEmpty());
 }
 
 // QML writes through JSON: a QVariant made from a script's array loses its items

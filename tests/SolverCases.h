@@ -115,6 +115,48 @@ inline CaseSetup cavity() {
   return setup;
 }
 
+// buoyantCavity's closed box of air (both forks' tutorial): a hot and a cold side wall,
+// the others adiabatic, y up, and the tutorial's temperatures
+inline CaseSetup buoyantCavity(const QString &turbulence = QStringLiteral("kOmegaSST")) {
+  CaseSetup setup;
+  RegionScope &region = setup.tree.regions.first();
+  const QString name = region.name;
+  region.patches = {QStringLiteral("frontAndBack"), QStringLiteral("topAndBottom"), QStringLiteral("hot"), QStringLiteral("cold")};
+  for (const QString &patch : region.patches)
+    setRole(setup, name, patch, QStringLiteral("wall"));
+  setup.values.set(ScopePath::patch(name, QStringLiteral("hot")) + QStringLiteral("/T/type"), QStringLiteral("fixedValue"));
+  setup.values.set(ScopePath::patch(name, QStringLiteral("hot")) + QStringLiteral("/T/value"), 307.75);
+  setup.values.set(ScopePath::patch(name, QStringLiteral("cold")) + QStringLiteral("/T/type"), QStringLiteral("fixedValue"));
+  setup.values.set(ScopePath::patch(name, QStringLiteral("cold")) + QStringLiteral("/T/value"), 288.15);
+  setup.values.set(ScopePath::region(name) + QStringLiteral("/initialFields/T"), 293);
+  setup.values.set(ScopePath::region(name) + QStringLiteral("/material"), QStringLiteral("Air"));
+  setup.values.set(ScopePath::moduleOption(name, QStringLiteral("gravity"), QStringLiteral("g")), QJsonArray{0, -9.81, 0});
+  setup.values.set(ScopePath::moduleOption(name, QStringLiteral("turbulence"), QStringLiteral("model")), turbulence);
+  return setup;
+}
+
+// hotRoom's room (both forks' tutorial), heated from the floor and cooled at the ceiling
+// rather than by its heater box, with a short run of the transient solver
+inline CaseSetup hotRoom(const QString &turbulence = QStringLiteral("kEpsilon")) {
+  CaseSetup setup;
+  RegionScope &region = setup.tree.regions.first();
+  const QString name = region.name;
+  region.patches = {QStringLiteral("floor"), QStringLiteral("ceiling"), QStringLiteral("fixedWalls")};
+  for (const QString &patch : region.patches)
+    setRole(setup, name, patch, QStringLiteral("wall"));
+  setup.values.set(ScopePath::patch(name, QStringLiteral("floor")) + QStringLiteral("/T/type"), QStringLiteral("fixedValue"));
+  setup.values.set(ScopePath::patch(name, QStringLiteral("floor")) + QStringLiteral("/T/value"), 310);
+  setup.values.set(ScopePath::patch(name, QStringLiteral("ceiling")) + QStringLiteral("/T/type"), QStringLiteral("fixedValue"));
+  setup.values.set(ScopePath::patch(name, QStringLiteral("ceiling")) + QStringLiteral("/T/value"), 300);
+  setup.values.set(ScopePath::region(name) + QStringLiteral("/material"), QStringLiteral("Air"));
+  setup.values.set(ScopePath::moduleOption(name, QStringLiteral("gravity"), QStringLiteral("g")), QJsonArray{0, -9.81, 0});
+  setup.values.set(ScopePath::moduleOption(name, QStringLiteral("turbulence"), QStringLiteral("model")), turbulence);
+  setup.values.set(QStringLiteral("case/time/deltaT"), 1);
+  setup.values.set(QStringLiteral("case/time/endTime"), 4);
+  setup.values.set(QStringLiteral("case/time/writeInterval"), 4);
+  return setup;
+}
+
 // A fluid and a solid region, as splitMeshRegions would name their shared patches
 inline CaseSetup heatedPipe() {
   CaseSetup setup;

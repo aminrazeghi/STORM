@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "bcPresets.schema.json",
   "title": "Patch presets",
-  "description": "A preset sets a patch's role and the condition of every field the patch's region has, from one to three inputs. fields maps a field's name (or its id in fields.json, or \"*\" for any other) to a condition, or to a list of conditions of which the first whose when holds applies. \"@roleDefault\" is the role's default condition for that field. Parameter values may hold ${input}. Fields the region does not have are skipped.",
+  "description": "A preset sets a patch's role and the condition of every field the patch's region has, from one to three inputs. fields maps a field's id in fields.json (or its name, or \"*\" for any other; an id is looked up first) to a condition, or to a list of conditions of which the first whose when holds applies. \"@roleDefault\" is the role's default condition for that field. Parameter values may hold ${input}. Fields the region does not have are skipped.",
   "type": "object",
   "required": ["presets"],
   "additionalProperties": false,
@@ -19,7 +19,12 @@
         "label": { "type": "string" },
         "role": { "enum": ["inlet", "outlet", "opening", "wall"] },
         "inputs": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "$ref": "common.schema.json#/$defs/parameter" } },
-        "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/fieldChoice" } }
+        "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/fieldChoice" } },
+        "inputDefaults": {
+          "type": "object",
+          "description": "By a field's id in fields.json: the inputs' defaults where the patch's region has that field, such as an absolute pressure where p_rgh is absolute",
+          "additionalProperties": { "type": "object" }
+        }
       }
     },
     "condition": {

@@ -31,6 +31,8 @@ public:
     case ForkName::MomentumTransportDict: return QStringLiteral("constant/turbulenceProperties"); // pitzDaily
     case ForkName::ThermophysicalPropertiesDict: return QStringLiteral("constant/thermophysicalProperties"); // buoyantCavity
     case ForkName::ThermophysicalTransportDict: return {}; // buoyantCavity has none: Prt is in turbulenceProperties
+    // buoyantCavity; hConstThermo.C reads Hf only (get<scalar>("Hf"))
+    case ForkName::HeatOfFormationKey: return QStringLiteral("Hf");
     case ForkName::ViscosityModelKey: return QStringLiteral("transportModel");                   // pitzDaily
     case ForkName::NewtonianViscosity: return QStringLiteral("Newtonian");                        // pitzDaily
     case ForkName::RasModelKey: return QStringLiteral("RASModel");                               // pitzDaily
@@ -193,6 +195,8 @@ public:
     case ForkName::MomentumTransportDict: return QStringLiteral("constant/momentumTransport");     // pitzDailySteady
     case ForkName::ThermophysicalPropertiesDict: return QStringLiteral("constant/physicalProperties"); // buoyantCavity
     case ForkName::ThermophysicalTransportDict: return QStringLiteral("constant/thermophysicalTransport"); // fluid/cavity
+    // buoyantCavity; hConstThermo.C reads hf, and Hf for backward compatibility
+    case ForkName::HeatOfFormationKey: return QStringLiteral("hf");
     case ForkName::ViscosityModelKey: return QStringLiteral("viscosityModel");                     // pitzDailySteady
     case ForkName::NewtonianViscosity: return QStringLiteral("constant");                          // pitzDailySteady
     case ForkName::RasModelKey: return QStringLiteral("model");                                    // pitzDailySteady
