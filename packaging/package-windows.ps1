@@ -30,6 +30,10 @@ $Stage = Join-Path $Work 'Ryujin'
 $OpenFoamPrograms = 'blockMesh', 'checkMesh', 'snappyHexMesh', 'surfaceFeatureExtract', 'surfaceCheck', 'surfaceTransformPoints', 'surfacePatch', 'surfaceClean', 'surfaceSubset', 'simpleFoam',
                     'foamDictionary', 'fluentMeshToFoam', 'decomposePar', 'reconstructPar', 'reconstructParMesh',
                     'pimpleFoam', 'pisoFoam', 'icoFoam', 'interFoam', 'setFields', 'potentialFoam', 'topoSet'
+# Import Mesh's converters, copied where this OpenFOAM build has them: the app offers only those it finds
+$OptionalOpenFoamPrograms = 'ansysToFoam', 'cfx4ToFoam', 'ensightToFoam', 'fireToFoam', 'fluent3DMeshToFoam', 'gambitToFoam',
+                            'gmshToFoam', 'ideasUnvToFoam', 'kivaToFoam', 'mshToFoam', 'netgenNeutralToFoam', 'plot3dToFoam',
+                            'star4ToFoam', 'tetgenToFoam', 'ccmToFoam'
 # The function objects runs load by name: their libraries must be in the installer
 $FunctionObjectLibraries = 'fieldFunctionObjects', 'sampling', 'forces', 'solverFunctionObjects'
 
@@ -128,6 +132,10 @@ foreach ($program in $OpenFoamPrograms) {
     $file = Join-Path $OpenFoamBin.FullName "$program.exe"
     if (-not (Test-Path $file)) { throw "OpenFOAM program not found: $program" }
     Copy-Item $file $OfBin
+}
+foreach ($program in $OptionalOpenFoamPrograms) {
+    $file = Join-Path $OpenFoamBin.FullName "$program.exe"
+    if (Test-Path $file) { Copy-Item $file $OfBin } else { Info "not in this OpenFOAM build, so not offered: $program" }
 }
 Copy-Item "$($OpenFoamBin.FullName)\*.dll" $OfBin
 foreach ($library in $FunctionObjectLibraries) {

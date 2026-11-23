@@ -134,6 +134,32 @@ public:
     const auto it = kSince.constFind(feature);
     return it != kSince.cend() && (m_version.isNull() || m_version >= *it);
   }
+
+  QString meshConverter(const QString &format) const override {
+    // applications/utilities/mesh/conversion of v2306 to v2606, each but ccmToFoam run on
+    // v2606 (MeshImportInstallTest). ccmToFoam is built only with ThirdParty's libccmio.
+    // No sammToFoam or star3ToFoam, whose files star4ToFoam does not read (12: "Bad token"
+    // at the first line of nacaAirfoil.vrt).
+    static const QHash<QString, QString> kConverters = {
+        {QStringLiteral("ansys"), QStringLiteral("ansysToFoam")},
+        {QStringLiteral("ccm"), QStringLiteral("ccmToFoam")},
+        {QStringLiteral("cfx4"), QStringLiteral("cfx4ToFoam")},
+        {QStringLiteral("ensight"), QStringLiteral("ensightToFoam")},
+        {QStringLiteral("fire"), QStringLiteral("fireToFoam")},
+        {QStringLiteral("fluent3D"), QStringLiteral("fluent3DMeshToFoam")},
+        {QStringLiteral("fluent"), QStringLiteral("fluentMeshToFoam")},
+        {QStringLiteral("gambit"), QStringLiteral("gambitToFoam")},
+        {QStringLiteral("gmsh"), QStringLiteral("gmshToFoam")},
+        {QStringLiteral("ideasUnv"), QStringLiteral("ideasUnvToFoam")},
+        {QStringLiteral("kiva"), QStringLiteral("kivaToFoam")},
+        {QStringLiteral("adventure"), QStringLiteral("mshToFoam")},
+        {QStringLiteral("netgen"), QStringLiteral("netgenNeutralToFoam")},
+        {QStringLiteral("plot3d"), QStringLiteral("plot3dToFoam")},
+        {QStringLiteral("star4"), QStringLiteral("star4ToFoam")},
+        {QStringLiteral("tetgen"), QStringLiteral("tetgenToFoam")},
+    };
+    return kConverters.value(format);
+  }
 };
 
 // Foundation releases from 11 on, where foamRun with a solver module replaces the
@@ -271,6 +297,31 @@ public:
       return QStringLiteral("%1 has wallHeatTransferCoeff instead, which Ryujin does not set up yet.").arg(releaseName());
     return IForkAdapter::missingFeatureReason(feature);
   }
+
+  QString meshConverter(const QString &format) const override {
+    // applications/utilities/mesh/conversion of 12 and 13, each but ccm26ToFoam run on 12
+    // (MeshImportInstallTest). ccm26ToFoam is optional, built only with libccmio. No
+    // ensightToFoam or fireToFoam.
+    static const QHash<QString, QString> kConverters = {
+        {QStringLiteral("ansys"), QStringLiteral("ansysToFoam")},
+        {QStringLiteral("ccm"), QStringLiteral("ccm26ToFoam")},
+        {QStringLiteral("cfx4"), QStringLiteral("cfx4ToFoam")},
+        {QStringLiteral("fluent3D"), QStringLiteral("fluent3DMeshToFoam")},
+        {QStringLiteral("fluent"), QStringLiteral("fluentMeshToFoam")},
+        {QStringLiteral("gambit"), QStringLiteral("gambitToFoam")},
+        {QStringLiteral("gmsh"), QStringLiteral("gmshToFoam")},
+        {QStringLiteral("ideasUnv"), QStringLiteral("ideasUnvToFoam")},
+        {QStringLiteral("kiva"), QStringLiteral("kivaToFoam")},
+        {QStringLiteral("adventure"), QStringLiteral("mshToFoam")},
+        {QStringLiteral("netgen"), QStringLiteral("netgenNeutralToFoam")},
+        {QStringLiteral("plot3d"), QStringLiteral("plot3dToFoam")},
+        {QStringLiteral("samm"), QStringLiteral("sammToFoam")},
+        {QStringLiteral("star3"), QStringLiteral("star3ToFoam")},
+        {QStringLiteral("star4"), QStringLiteral("star4ToFoam")},
+        {QStringLiteral("tetgen"), QStringLiteral("tetgenToFoam")},
+    };
+    return kConverters.value(format);
+  }
 };
 
 class UnknownAdapter : public IForkAdapter {
@@ -312,6 +363,15 @@ QString IForkAdapter::missingFeatureReason(const QString &feature) const {
   if (forkKey() == QLatin1String("esi") && !m_version.isNull() && m_version < QVersionNumber(2306))
     return QStringLiteral("%1 is older than v2306, the oldest release this was checked in.").arg(releaseName());
   return QStringLiteral("%1 does not offer this.").arg(releaseName());
+}
+
+QString IForkAdapter::missingConverterReason(const QString &format) const {
+  // What the other fork offers instead, as both are installed side by side
+  if (format == QLatin1String("ensight") || format == QLatin1String("fire"))
+    return QStringLiteral("%1 has no converter for it; OpenCFD's releases (vNNNN) have one.").arg(releaseName());
+  if (format == QLatin1String("samm") || format == QLatin1String("star3"))
+    return QStringLiteral("%1 has no converter for it; the Foundation's releases have one.").arg(releaseName());
+  return QStringLiteral("%1 has no converter for this format.").arg(releaseName());
 }
 
 QString IForkAdapter::releaseName() const {

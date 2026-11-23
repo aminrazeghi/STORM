@@ -118,6 +118,24 @@ FoamEnvironment::Variant FoamEnvironment::variant() const {
 	return Variant::Unknown;
 }
 
+bool FoamEnvironment::hasProgram(const QString &path, const QString &program) {
+	if (path.isEmpty() || program.isEmpty())
+		return false;
+	// The root from either form: a shipped directory, or an installed etc/bashrc
+	const QFileInfo info(path);
+	const QString root = info.isDir() ? info.absoluteFilePath() : QDir::cleanPath(info.absolutePath() + QStringLiteral("/.."));
+	// Each platform directory holds the programs of one build, as platforms/<WM_OPTIONS>/bin
+	const QDir platforms(root + QStringLiteral("/platforms"));
+	for (const QFileInfo &platform : platforms.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+		for (const QString &name : {program, program + QStringLiteral(".exe")}) {
+			const QFileInfo found(platform.filePath() + QStringLiteral("/bin/") + name);
+			if (found.isFile() && found.isExecutable())
+				return true;
+		}
+	}
+	return false;
+}
+
 bool FoamEnvironment::peekRelease(const QString &path, Variant &variant, QVersionNumber &version) {
 	QString text;
 	const QFileInfo info(path);

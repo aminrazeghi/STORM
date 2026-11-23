@@ -35,6 +35,7 @@ qt_add_executable(ryujinTests
     FoamJobRunnerTest.cpp
     ProjectManagerTest.cpp
     MeshWorkflowTest.cpp
+    MeshImportTest.cpp
     SolverRegistryTest.cpp
     PhysicsSetupTest.cpp
     CatalogTest.cpp
@@ -71,7 +72,8 @@ qt_add_resources(ryujinTests "solvers"
 target_compile_definitions(ryujinTests PRIVATE
     RYUJIN_SOLVERS_DIR="${CMAKE_SOURCE_DIR}/src/cfdengine/solvers"
     RYUJIN_TEST_LOGS_DIR="${CMAKE_SOURCE_DIR}/tests/logs"
-    RYUJIN_TEST_MONITORS_DIR="${CMAKE_SOURCE_DIR}/tests/monitors")
+    RYUJIN_TEST_MONITORS_DIR="${CMAKE_SOURCE_DIR}/tests/monitors"
+    RYUJIN_TEST_MESHES_DIR="${CMAKE_SOURCE_DIR}/tests/meshes")
 
 target_link_libraries(ryujinTests
     PRIVATE GTest::gtest_main

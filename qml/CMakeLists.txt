@@ -42,6 +42,8 @@ set(APP_QML_SOURCES
     qml/ConfirmDialog.qml
     qml/DomainTable.qml
     qml/MeshPanel.qml
+    qml/MeshImportSection.qml
+    qml/MeshImportOption.qml
     qml/WelcomeScreen.qml
     qml/ProjectsFolderField.qml
     qml/NewProjectOptions.qml

@@ -26,6 +26,8 @@ list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FoamJobRunner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/GeometryConverter.h
     ${CMAKE_CURRENT_SOURCE_DIR}/GeometryConverter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/MeshImport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/MeshImport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.h
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MonitorFiles.h

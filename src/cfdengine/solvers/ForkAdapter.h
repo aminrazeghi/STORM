@@ -111,6 +111,16 @@ public:
   // "OpenFOAM v2606", "OpenFOAM 12"
   QString releaseName() const;
 
+  // ── Importing meshes ──
+  // The program that converts a mesh format of MeshImport ("gmsh", "star3") into the
+  // case, or empty where this fork has none
+  virtual QString meshConverter(const QString &format) const {
+    Q_UNUSED(format)
+    return {};
+  }
+  // Why this fork has no converter for a format, for people
+  QString missingConverterReason(const QString &format) const;
+
 protected:
   QVersionNumber m_version;
 };

@@ -51,6 +51,9 @@ public:
 	// etc/bashrc exports it, or the version in an OpenFOAM-v<version> directory's name
 	// (Windows). False when neither says.
 	static bool peekRelease(const QString &path, Variant &variant, QVersionNumber &version);
+	// Whether an installation, given as its etc/bashrc or its directory, has a program in
+	// one of its platforms/<build>/bin directories, without sourcing it
+	static bool hasProgram(const QString &path, const QString &program);
 	QString foamEtcPath() const;
 	QString foamAppBin() const;
 

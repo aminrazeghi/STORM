@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import AppConfig
 import MeshWorkflow
@@ -28,10 +27,6 @@ ColumnLayout {
     readonly property var domain: MeshWorkflow.domain
     readonly property bool hasDomain: domain.min !== undefined
     readonly property var report: MeshWorkflow.checkReport
-    readonly property var imported: MeshWorkflow.importedMesh
-    readonly property bool isImported: imported.file !== undefined
-    property double importScale: 1
-    property string pendingImport: ""
 
     readonly property bool showsHex: tool === "background"
     readonly property bool showsCfMesh: tool.indexOf("cf-") === 0
@@ -41,7 +36,7 @@ ColumnLayout {
     readonly property bool showsSnappy: !showsHex && !showsCfMesh && !showsImport && !showsQuality && !showsOverview
     // The section's entry of meshingTools, and the one after it in the method's order
     readonly property var toolEntry: tool === "import"
-        ? { group: "", step: 0, summary: qsTr("Uses a mesh made elsewhere, from an ASCII Fluent .msh file, instead of generating one. It replaces the case's mesh, and the method's sections are off until it is deleted.") }
+        ? { group: "", step: 0, summary: qsTr("Uses a mesh made elsewhere instead of generating one, converted by OpenFOAM: Fluent, Gmsh, STAR-CD, ANSYS, and more. It replaces the case's mesh, and the method's sections are off until it is deleted.") }
         : MeshWorkflow.meshingTools.find(function(entry) { return entry.id === root.tool })
     readonly property var sequence: MeshWorkflow.meshingTools.filter(function(entry) { return entry.step > 0 })
     readonly property var nextEntry: toolEntry && toolEntry.step > 0
@@ -84,15 +79,6 @@ ColumnLayout {
         function onMeshCleared() { root.showLocationArrows = true }
     }
 
-    function importMesh(path) {
-        if (MeshWorkflow.hasMesh) {
-            pendingImport = path
-            replaceMeshDialog.open()
-        } else {
-            MeshWorkflow.importFluentMesh(path, importScale)
-        }
-    }
-
     ScrollView {
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -131,26 +117,10 @@ ColumnLayout {
                 }
 
                 // ── Importing ──
-                ColumnLayout {
+                MeshImportSection {
+                    id: importSection
                     Layout.fillWidth: true
                     visible: root.showsImport
-                    spacing: 6
-                    SectionTitle { title: qsTr("Fluent mesh") }
-                    SettingRow {
-                        Layout.fillWidth: true
-                        label: qsTr("Scale")
-                        hint: qsTr("Multiplies the file's coordinates: 0.001 for a mesh in millimetres")
-                        value: root.importScale
-                        onEdited: function(number) { root.importScale = number }
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: root.isImported
-                        wrapMode: Text.Wrap
-                        font.pixelSize: 11
-                        color: Style.textColor
-                        text: visible ? qsTr("Imported from %1, scale %2").arg(root.imported.file).arg(root.imported.scale) : ""
-                    }
                 }
 
                 // ── The block ──
@@ -302,9 +272,9 @@ ColumnLayout {
             Layout.fillWidth: true
             primary: true
             visible: root.showsImport
-            text: qsTr("Import Fluent Mesh…")
-            enabled: ProjectManager.hasCase && !MeshWorkflow.busy
-            onClicked: meshFileDialog.open()
+            text: qsTr("Import %1 Mesh…").arg(importSection.format.label || "")
+            enabled: ProjectManager.hasCase && !MeshWorkflow.busy && importSection.available
+            onClicked: importSection.start()
         }
         AppButton {
             Layout.fillWidth: true
@@ -365,25 +335,10 @@ ColumnLayout {
         }
     }
 
-    FileDialog {
-        id: meshFileDialog
-        title: qsTr("Choose a Fluent mesh file")
-        nameFilters: ["Fluent mesh files (*.msh)", "All files (*)"]
-        onAccepted: root.importMesh(ConfigManager.localPath(selectedFile))
-    }
-
-    ConfirmDialog {
-        id: replaceMeshDialog
-        title: qsTr("Replace the mesh?")
-        message: qsTr("Importing replaces the mesh in this case. If the import fails, the current mesh is kept.")
-        confirmText: qsTr("Import")
-        onAccepted: MeshWorkflow.importFluentMesh(root.pendingImport, root.importScale)
-    }
-
     ConfirmDialog {
         id: deleteMeshDialog
         title: qsTr("Delete the mesh?")
-        message: qsTr("This deletes the mesh from the case: constant/polyMesh, processor directories, and the copies of each step. Settings, geometry, and any original Fluent file stay.")
+        message: qsTr("This deletes the mesh from the case: constant/polyMesh, processor directories, and the copies of each step. Settings, geometry, and the file an imported mesh came from stay.")
         confirmText: qsTr("Delete")
         onAccepted: MeshWorkflow.cleanMesh()
     }

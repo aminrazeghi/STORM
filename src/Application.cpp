@@ -138,10 +138,13 @@ void Application::registerQmlTypes() {
         // Whether cfMesh can be the meshing method follows the OpenFOAM in use
         auto *config =
             engine->singletonInstance<ConfigManager *>("AppConfig", "ConfigManager");
+        // So do the mesh converters Import Mesh offers
         workflow->setCfMeshAvailable(config->cfMeshAvailable());
+        workflow->setInstallation(config->activeOpenFoamPath());
         QObject::connect(config, &ConfigManager::activeOpenFoamPathChanged, workflow,
                          [workflow, config] {
                            workflow->setCfMeshAvailable(config->cfMeshAvailable());
+                           workflow->setInstallation(config->activeOpenFoamPath());
                          });
         // The undo history: every operation of the Geometry and Meshing tabs, and the
         // commands they ran, for Export for HPC. QML reaches it as the History singleton.

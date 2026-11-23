@@ -29,14 +29,17 @@ SKIP_BUILD=0
 MAKE_APPIMAGE=1
 MAKE_TAR=1
 
-# OpenFOAM programs the app runs; everything they load comes along.
+# OpenFOAM programs the app runs; everything they load comes along. Import Mesh's converters are
+# those of v2606 but ccmToFoam, which needs ThirdParty's libccmio and is not in its package.
 # cfMesh's programs, which OpenFOAM 2606 ships, with its library in libmeshLibrary: the three
 # meshers, improveMeshQuality, and the surface tools of its feature edges (surfaceFeatureEdges,
 # checkSurfaceMesh, FMSToVTK)
 OPENFOAM_PROGRAMS=(blockMesh checkMesh snappyHexMesh surfaceFeatureExtract surfaceCheck surfaceTransformPoints surfacePatch surfaceClean surfaceSubset simpleFoam foamDictionary fluentMeshToFoam
                    pimpleFoam pisoFoam icoFoam interFoam setFields potentialFoam topoSet
                    decomposePar reconstructPar reconstructParMesh cartesianMesh tetMesh pMesh improveMeshQuality
-                   surfaceFeatureEdges checkSurfaceMesh FMSToVTK)
+                   surfaceFeatureEdges checkSurfaceMesh FMSToVTK
+                   ansysToFoam cfx4ToFoam ensightToFoam fireToFoam fluent3DMeshToFoam gambitToFoam gmshToFoam
+                   ideasUnvToFoam kivaToFoam mshToFoam netgenNeutralToFoam plot3dToFoam star4ToFoam tetgenToFoam)
 # Open MPI programs: mpirun starts prterun, which launches the processes on this machine.
 OPENMPI_PROGRAMS=(mpirun mpiexec prterun prted prte ompi_info)
 

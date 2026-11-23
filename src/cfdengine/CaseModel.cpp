@@ -754,7 +754,8 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 	obj[QStringLiteral("meshingMethod")] = meshingMethodId(meshingMethod);
 	if (importedMesh.exists())
 		obj[QStringLiteral("importedMesh")] = QJsonObject{{QStringLiteral("file"), importedMesh.file},
-		                                                  {QStringLiteral("scale"), importedMesh.scale}};
+		                                                  {QStringLiteral("scale"), importedMesh.scale},
+		                                                  {QStringLiteral("format"), importedMesh.format}};
 	else
 		obj.remove(QStringLiteral("importedMesh"));
 	QJsonObject generated;
@@ -802,6 +803,7 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 	const QJsonObject imported = obj[QStringLiteral("importedMesh")].toObject();
 	model.importedMesh.file = imported[QStringLiteral("file")].toString();
 	model.importedMesh.scale = imported[QStringLiteral("scale")].toDouble(1);
+	model.importedMesh.format = imported[QStringLiteral("format")].toString(QStringLiteral("fluent"));
 	const QJsonObject generated = obj[QStringLiteral("generatedFiles")].toObject();
 	for (auto it = generated.constBegin(); it != generated.constEnd(); ++it)
 		model.generatedFiles[it.key()] = it.value().toString();

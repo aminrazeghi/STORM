@@ -4,7 +4,9 @@
 #include "CaseWriter.h"
 #include "DictRenderer.h"
 #include "FluidDomain.h"
+#include "FoamEnvironment.h"
 #include "FoamJobRunner.h"
+#include "MeshImport.h"
 #include "../Logger.h"
 #include "solvers/ForkAdapter.h"
 #include "ProjectManager.h"
@@ -50,7 +52,21 @@ const QString kFeatureEdges = QStringLiteral("featureEdges");
 const QString kPolyMesh = QStringLiteral("constant/polyMesh");
 const QString kPolyMeshBackup = QStringLiteral("constant/polyMesh.beforeImport");
 // A source file whose path OpenFOAM cannot read is converted from this copy
-const QString kImportCopy = QStringLiteral("importing.msh");
+// A mesh file whose path OpenFOAM cannot read is converted from copies in the case
+// of this name, with each file's extension: importing.msh, or importing.vrt and
+// importing.cel of a STAR-CD set
+const QString kImportCopy = QStringLiteral("importing");
+
+void removeImportCopies(const QDir &caseDirectory) {
+  for (const QString &copy : caseDirectory.entryList({kImportCopy, kImportCopy + QStringLiteral(".*")}, QDir::Files))
+    QFile::remove(caseDirectory.filePath(copy));
+}
+
+// The converters' names and features of OpenCFD's newest, until told which OpenFOAM is in use
+const IForkAdapter &defaultImportAdapter() {
+  static const std::unique_ptr<IForkAdapter> adapter = IForkAdapter::create(FoamEnvironment::Variant::Esi);
+  return *adapter;
+}
 // An STL's path may hold what OpenFOAM cannot read, so tools get these in the case
 const QString kStlEditInput = QStringLiteral("stlEditing.in.stl");
 const QString kStlEditOutput = QStringLiteral("stlEditing.out.stl");
@@ -426,7 +442,11 @@ QVariantMap MeshWorkflow::importedMesh() const {
   const ImportedMesh &mesh = m_project->caseModel().importedMesh;
   if (!mesh.exists())
     return {};
-  return {{QStringLiteral("file"), mesh.file}, {QStringLiteral("scale"), mesh.scale}};
+  const MeshImport::Format *format = MeshImport::format(mesh.format);
+  return {{QStringLiteral("file"), mesh.file},
+          {QStringLiteral("scale"), mesh.scale},
+          {QStringLiteral("format"), mesh.format},
+          {QStringLiteral("formatLabel"), format ? format->label : mesh.format}};
 }
 
 QString MeshWorkflow::meshMethod() const {
@@ -2090,66 +2110,125 @@ void MeshWorkflow::checkMesh() {
                 m_jobCase, processors);
 }
 
+void MeshWorkflow::setInstallation(const QString &path) {
+  FoamEnvironment::Variant variant = FoamEnvironment::Variant::Esi;
+  QVersionNumber version;
+  if (!FoamEnvironment::peekRelease(path, variant, version)) {
+    variant = FoamEnvironment::Variant::Esi;
+    version = {};
+  }
+  m_installation = path;
+  m_importAdapter = IForkAdapter::create(variant, version);
+  emit meshImportFormatsChanged();
+}
+
+QVariantList MeshWorkflow::meshImportFormats() const {
+  const IForkAdapter &adapter = m_importAdapter ? *m_importAdapter : defaultImportAdapter();
+  std::function<bool(const QString &)> installed;
+  if (!m_installation.isEmpty())
+    installed = [path = m_installation](const QString &program) { return FoamEnvironment::hasProgram(path, program); };
+  QVariantList list;
+  for (const MeshImport::Format &format : MeshImport::formats())
+    list << MeshImport::describe(format, adapter, installed);
+  return list;
+}
+
 void MeshWorkflow::importFluentMesh(const QString &file, double scale) {
+  importMesh(QStringLiteral("fluent"), file, scale);
+}
+
+void MeshWorkflow::importMesh(const QString &formatId, const QString &file, double scale, const QString &options) {
   if (isBusy())
     return;
+  const MeshImport::Format *format = MeshImport::format(formatId);
+  if (!format) {
+    emit errorOccurred(tr("Ryujin does not know the mesh format %1.").arg(formatId));
+    return;
+  }
   if (!m_project->hasCase()) {
     emit errorOccurred(tr("Create or open a project with an OpenFOAM case."));
     return;
   }
-  if (!std::isfinite(scale) || scale <= 0) {
+  const IForkAdapter &adapter = m_importAdapter ? *m_importAdapter : defaultImportAdapter();
+  const QString program = adapter.meshConverter(format->id);
+  const bool scales = MeshImport::scales(*format, adapter.forkKey());
+  {
+    std::function<bool(const QString &)> installed;
+    if (!m_installation.isEmpty())
+      installed = [path = m_installation](const QString &name) { return FoamEnvironment::hasProgram(path, name); };
+    const QVariantMap described = MeshImport::describe(*format, adapter, installed);
+    if (!described.value(QStringLiteral("available")).toBool()) {
+      emit errorOccurred(described.value(QStringLiteral("reason")).toString());
+      return;
+    }
+  }
+  if (scales && (!std::isfinite(scale) || scale <= 0)) {
     emit errorOccurred(tr("The mesh's scale must be greater than zero."));
     return;
   }
-  if (!QFileInfo(file).isFile()) {
-    emit errorOccurred(tr("Cannot read the mesh file: %1").arg(file));
+  const QString absolute = QFileInfo(file).absoluteFilePath();
+  if (const QString problem = MeshImport::inputProblem(*format, absolute); !problem.isEmpty()) {
+    emit errorOccurred(problem);
     return;
   }
   if (m_runner->isRunning()) {
     emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before importing a mesh."));
     return;
   }
+  const QJsonDocument parsed = QJsonDocument::fromJson(options.toUtf8());
+  const QVariantMap values = parsed.isObject() ? parsed.object().toVariantMap() : QVariantMap();
   if (!writeSupportingFiles())
     return;
 
   QDir caseDirectory(m_project->caseDirectory());
-  QString source = QFileInfo(file).absoluteFilePath();
-  if (!foamPathProblem(source).isEmpty()) {
-    caseDirectory.remove(kImportCopy);
-    if (!QFile::copy(source, caseDirectory.filePath(kImportCopy))) {
-      emit errorOccurred(tr("Cannot copy the mesh file into the case: %1").arg(file));
-      return;
+  removeImportCopies(caseDirectory);
+  // The converter reads every file of a set, so any path it cannot read moves them all
+  const QStringList files = MeshImport::inputFiles(*format, absolute);
+  QString source = absolute;
+  const bool unreadable = std::any_of(files.cbegin(), files.cend(),
+                                      [](const QString &path) { return !foamPathProblem(path).isEmpty(); });
+  if (unreadable) {
+    for (const QString &path : files) {
+      // A gzipped file keeps both extensions, as the converter finds it by them
+      const QString name = QFileInfo(path).fileName();
+      const QString suffix = name.endsWith(QLatin1String(".gz"), Qt::CaseInsensitive)
+                                 ? QFileInfo(name.chopped(3)).suffix() + QStringLiteral(".gz")
+                                 : QFileInfo(name).suffix();
+      const QString copy = suffix.isEmpty() ? kImportCopy : kImportCopy + QLatin1Char('.') + suffix;
+      if (!QFile::copy(path, caseDirectory.filePath(copy))) {
+        removeImportCopies(caseDirectory);
+        emit errorOccurred(tr("Cannot copy the mesh file into the case: %1").arg(path));
+        return;
+      }
+      if (path == absolute)
+        source = copy;
     }
-    source = kImportCopy;
   }
   // The converter writes a mesh even from an unreadable file, so the old one
   // stays safe until the new one is known to be good
   QDir(caseDirectory.filePath(kPolyMeshBackup)).removeRecursively();
   if (caseDirectory.exists(kPolyMesh) && !caseDirectory.rename(kPolyMesh, kPolyMeshBackup)) {
-    caseDirectory.remove(kImportCopy);
+    removeImportCopies(caseDirectory);
     emit errorOccurred(tr("Cannot set the current mesh aside: %1").arg(caseDirectory.filePath(kPolyMesh)));
     return;
   }
 
-  QStringList arguments;
-  if (scale != 1)
-    arguments << QStringLiteral("-scale") << QString::number(scale, 'g', 17);
-  arguments << source;
-
+  const QStringList arguments = MeshImport::arguments(*format, adapter.forkKey(), source, scale, values);
   setReport({});
   m_currentJob = {};
-  m_importing = {QFileInfo(file).fileName(), scale};
+  m_importing = {QFileInfo(file).fileName(), scales ? scale : 1.0, format->id};
   m_jobCase = caseDirectory.path();
   m_step = Step::ImportMesh;
   emit availabilityChanged();
   beginOperation(std::make_unique<ImportMeshOperation>(
-      QJsonObject{{QStringLiteral("file"), m_importing.file}, {QStringLiteral("scale"), scale}}));
-  m_runner->run(QStringLiteral("fluentMeshToFoam"), arguments, m_jobCase);
+      QJsonObject{{QStringLiteral("file"), m_importing.file}, {QStringLiteral("scale"), m_importing.scale},
+                  {QStringLiteral("format"), format->id}}));
+  m_runner->run(program, arguments, m_jobCase);
 }
 
 void MeshWorkflow::finishImport() {
   QDir caseDirectory(m_jobCase);
-  caseDirectory.remove(kImportCopy);
+  removeImportCopies(caseDirectory);
 
   const FoamJobRunner::State state = m_runner->state();
   const bool completed = state == FoamJobRunner::State::Completed;
@@ -2161,9 +2240,14 @@ void MeshWorkflow::finishImport() {
     if (state == FoamJobRunner::State::Failed)
       emit errorOccurred(tr("%1 See the Console or the log: %2")
                              .arg(m_runner->errorString(), m_runner->logFilePath()));
-    else if (completed && !hasCells)
-      emit errorOccurred(tr("%1 holds no mesh that fluentMeshToFoam can read. It needs an ASCII Fluent mesh file.")
-                             .arg(m_importing.file));
+    else if (completed && !hasCells) {
+      // Converters exit 0 for a file they cannot understand
+      const MeshImport::Format *format = MeshImport::format(m_importing.format);
+      const IForkAdapter &adapter = m_importAdapter ? *m_importAdapter : defaultImportAdapter();
+      emit errorOccurred(tr("%1 holds no mesh that %2 can read. It needs: %3")
+                             .arg(m_importing.file, adapter.meshConverter(m_importing.format),
+                                  format ? format->summary : QString()));
+    }
     endOperation(false);
     return;
   }

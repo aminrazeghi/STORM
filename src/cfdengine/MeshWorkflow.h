@@ -27,6 +27,7 @@ struct FluidDomainResult;
 class ProjectManager;
 class History;
 class Operation;
+class IForkAdapter;
 
 /**
  * MeshWorkflow — the steps from an imported STL to a checked mesh, by blockMesh
@@ -50,6 +51,9 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(bool busy READ isBusy NOTIFY availabilityChanged)
   Q_PROPERTY(bool hasMesh READ hasMesh NOTIFY availabilityChanged)
   Q_PROPERTY(QVariantMap importedMesh READ importedMesh NOTIFY availabilityChanged)
+  // Every mesh format OpenFOAM can convert, as MeshImport::describe gives them for the
+  // OpenFOAM in use: whether it has the converter, and why not
+  Q_PROPERTY(QVariantList meshImportFormats READ meshImportFormats NOTIFY meshImportFormatsChanged)
   Q_PROPERTY(QVariantMap checkReport READ checkReport NOTIFY checkReportChanged)
   Q_PROPERTY(QString meshMethod READ meshMethod NOTIFY availabilityChanged)
   Q_PROPERTY(QVariantMap snappy READ snappy NOTIFY snappyChanged)
@@ -166,6 +170,10 @@ public:
   QVariantList meshingReadiness() const;
   /** Whether cfMesh's programs are in the OpenFOAM in use; true until told. */
   void setCfMeshAvailable(bool available);
+  /** The OpenFOAM in use, as its etc/bashrc or directory, for which mesh converters it
+   *  has. Until told, OpenCFD's names, each taken as there. */
+  void setInstallation(const QString &path);
+  QVariantList meshImportFormats() const;
   /** Sets the project's method, keeping every method's settings and the mesh in the
    *  case. Refused for an unknown or unavailable method, or without a case. */
   Q_INVOKABLE bool setMeshingMethod(const QString &method);
@@ -347,9 +355,14 @@ public:
    *  exist, as the surface would no longer be closed. */
   Q_INVOKABLE void removeStlPatch(const QString &id, const QString &name);
 
-  /** Converts an ASCII Fluent mesh into the case with fluentMeshToFoam, replacing
-   *  any mesh there. A conversion that fails or gives no cells leaves the old mesh
+  /** Converts a mesh made elsewhere into the case with the format's converter
+   *  (MeshImport), replacing any mesh there. options is a JSON object of the format's
+   *  options by key, as a script's object loses its entries on the way here. A file
+   *  OpenFOAM cannot read by its path (spaces) is converted from a copy in the case, with
+   *  the rest of its set. A conversion that fails or gives no cells leaves the old mesh
    *  in place. An imported mesh blocks generation until it is removed. */
+  Q_INVOKABLE void importMesh(const QString &format, const QString &file, double scale, const QString &options = {});
+  /** importMesh of an ASCII Fluent mesh, with fluentMeshToFoam. */
   Q_INVOKABLE void importFluentMesh(const QString &file, double scale);
   /** Deletes the case's mesh however it was made, with any step copies and
    *  processor directories. Settings and geometry stay. */
@@ -395,6 +408,7 @@ signals:
   void snappyPatchesChanged();
   void cfMeshChanged();
   void meshingMethodChanged();
+  void meshImportFormatsChanged();
   void meshingBlockedReasonChanged();
   void stepLabelChanged();
   void readinessChanged();
@@ -517,6 +531,9 @@ private:
   Step m_step = Step::None;
   QString m_jobCase;
   ImportedMesh m_importing;
+  // The OpenFOAM in use for the converters (setInstallation); empty when not told
+  QString m_installation;
+  std::shared_ptr<const IForkAdapter> m_importAdapter;
   QVector<Job> m_jobs;
   QString m_currentSurface;
   // snappyHexMesh's phase from its output: refine, snap, or layers

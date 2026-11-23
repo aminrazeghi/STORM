@@ -124,6 +124,8 @@ struct ImportedMesh {
 	// Name of the source file; empty if the mesh was not imported
 	QString file;
 	double scale = 1;
+	// Its format, a MeshImport id; projects from before other formats imported Fluent's
+	QString format = QStringLiteral("fluent");
 
 	bool exists() const { return !file.isEmpty(); }
 };
