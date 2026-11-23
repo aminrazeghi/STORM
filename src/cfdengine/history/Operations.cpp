@@ -235,6 +235,14 @@ QString ImportMeshOperation::label() const { return tr("Import mesh %1").arg(par
 
 bool ImportMeshOperation::afterRestore(ProjectManager &project, QString *error) const { return removeMesh(project, error); }
 
+QString RenumberMeshOperation::label() const { return tr("Renumber the mesh"); }
+
+QStringList RenumberMeshOperation::copiedPaths(const ProjectManager &project) const {
+  QStringList paths = processorDirectories(project);
+  paths.prepend(caseRelative(project, polyMesh));
+  return paths;
+}
+
 QString ReconstructOperation::label() const { return tr("Reconstruct the mesh"); }
 
 // The serial mesh it writes, and the decomposed one it deletes

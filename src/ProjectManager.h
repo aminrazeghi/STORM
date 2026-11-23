@@ -46,6 +46,7 @@ public:
     void setCfMesh(const CfMeshSettings &settings);
     void setMeshMethod(const QString &method);
     void setMeshingMethod(MeshingMethod method);
+    void setRenumberMesh(bool renumber);
     // The patches of an STL, by its base name. An empty list removes them.
     void setStlPatches(const QString &id, const QVector<StlPatch> &patches);
     // The case's physics: its scope tree, values, materials, and run steps' state

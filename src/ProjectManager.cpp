@@ -332,6 +332,11 @@ void ProjectManager::setMeshingMethod(MeshingMethod method) {
     markModified();
 }
 
+void ProjectManager::setRenumberMesh(bool renumber) {
+    m_case.renumberMesh = renumber;
+    markModified();
+}
+
 void ProjectManager::recordGeneratedFile(const QString &relativePath, const QString &hash) {
     m_case.generatedFiles[relativePath] = hash;
     markModified();

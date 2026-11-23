@@ -28,7 +28,7 @@ $Stage = Join-Path $Work 'Ryujin'
 # OpenFOAM programs the app runs; all of OpenFOAM's DLLs come along (solvers load function
 # objects, models and boundary conditions at run time).
 $OpenFoamPrograms = 'blockMesh', 'checkMesh', 'snappyHexMesh', 'surfaceFeatureExtract', 'surfaceCheck', 'surfaceTransformPoints', 'surfacePatch', 'surfaceClean', 'surfaceSubset', 'simpleFoam',
-                    'foamDictionary', 'fluentMeshToFoam', 'decomposePar', 'reconstructPar', 'reconstructParMesh',
+                    'foamDictionary', 'fluentMeshToFoam', 'decomposePar', 'reconstructPar', 'reconstructParMesh', 'renumberMesh',
                     'pimpleFoam', 'pisoFoam', 'icoFoam', 'interFoam', 'setFields', 'potentialFoam', 'topoSet'
 # Import Mesh's converters, copied where this OpenFOAM build has them: the app offers only those it finds
 $OptionalOpenFoamPrograms = 'ansysToFoam', 'cfx4ToFoam', 'ensightToFoam', 'fireToFoam', 'fluent3DMeshToFoam', 'gambitToFoam',

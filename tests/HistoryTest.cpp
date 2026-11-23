@@ -269,3 +269,72 @@ TEST_F(HistoryTest, TheHistorySurvivesReopeningAndKeepsOnlyTheNewestSnapshots) {
   ASSERT_TRUE(history.undo());
   EXPECT_NE(reopened.caseModel().stlPatches.value("part").first().type, type);
 }
+
+namespace {
+// Like renumberMesh -overwrite: the mesh in constant, ordered anew
+const char *const kFakeRenumberMesh = "echo \"renumberMesh $*\" >> ran\n"
+                                      "test -d constant/polyMesh || exit 1\n"
+                                      "echo renumbered >> constant/polyMesh/boundary\n";
+} // namespace
+
+TEST_F(HistoryTest, UndoingARenumberingBringsBackTheMeshInItsOldOrder) {
+  m_install.addProgram("renumberMesh", kFakeRenumberMesh);
+  createProject();
+  importStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+
+  m_workflow.renumberCurrentMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran().mid(ran().size() - 2), (QStringList{"renumberMesh -overwrite -no-fields", "checkMesh"}));
+  EXPECT_EQ(readFile(casePath("constant/polyMesh/boundary")), QByteArray("block\nrenumbered\n"));
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Renumber the mesh"));
+
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_EQ(readFile(casePath("constant/polyMesh/boundary")), QByteArray("block\n"));
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Generate the background mesh"));
+}
+
+TEST_F(HistoryTest, MergedStepsAreRenumberedAsAnOperationOfTheirOwnWhenAsked) {
+  m_install.addProgram("renumberMesh", kFakeRenumberMesh);
+  createProject();
+  importStl();
+  m_workflow.setRenumberMesh(true);
+  // Each step's mesh is not renumbered: a later step starts from it
+  for (const char *step : {"block", "castellated", "snapped"}) {
+    m_workflow.runSnappyStep(step);
+    ASSERT_TRUE(waitForJob());
+    ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  }
+  EXPECT_FALSE(ran().join('\n').contains("renumberMesh"));
+
+  m_workflow.mergeSnappySteps();
+  // It starts once the merge is recorded
+  ASSERT_TRUE(pumpUntil([&] {
+    return ran().contains("renumberMesh -overwrite -no-fields") && ran().last() == "checkMesh" && !m_workflow.isBusy();
+  })) << ran().join(", ").toStdString() << " | " << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran().mid(ran().size() - 2), (QStringList{"renumberMesh -overwrite -no-fields", "checkMesh"}));
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Renumber the mesh"));
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_FALSE(readFile(casePath("constant/polyMesh/boundary")).contains("renumbered"));
+}
+
+TEST_F(HistoryTest, MergingTheStepsIsAnOperation) {
+  createProject();
+  importStl();
+  for (const char *step : {"block", "castellated", "snapped"}) {
+    m_workflow.runSnappyStep(step);
+    ASSERT_TRUE(waitForJob());
+  }
+  // Its snapshot moves the steps' copies aside before it runs, which once made it refuse
+  m_workflow.mergeSnappySteps();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Merge the steps"));
+  EXPECT_FALSE(QFile::exists(casePath("meshSteps/snapped")));
+  EXPECT_EQ(ran().last(), QStringLiteral("checkMesh"));
+
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_TRUE(QFile::exists(casePath("meshSteps/snapped")));
+}

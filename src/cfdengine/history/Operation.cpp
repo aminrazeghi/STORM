@@ -86,6 +86,7 @@ std::unique_ptr<Operation> Operation::create(const QString &kind, const QJsonObj
     add([](const QJsonObject &p) { return std::make_unique<MergeStepsOperation>(p); });
     add([](const QJsonObject &p) { return std::make_unique<CfMeshOperation>(p); });
     add([](const QJsonObject &p) { return std::make_unique<ImproveMeshOperation>(p); });
+    add([](const QJsonObject &p) { return std::make_unique<RenumberMeshOperation>(p); });
     add([](const QJsonObject &p) { return std::make_unique<ImportMeshOperation>(p); });
     add([](const QJsonObject &p) { return std::make_unique<ReconstructOperation>(p); });
     add([](const QJsonObject &p) { return std::make_unique<DeleteMeshOperation>(p); });

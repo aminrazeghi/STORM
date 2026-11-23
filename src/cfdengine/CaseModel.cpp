@@ -752,6 +752,10 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 	else
 		obj.remove(QStringLiteral("meshMethod"));
 	obj[QStringLiteral("meshingMethod")] = meshingMethodId(meshingMethod);
+	if (renumberMesh)
+		obj[QStringLiteral("renumberMesh")] = true;
+	else
+		obj.remove(QStringLiteral("renumberMesh"));
 	if (importedMesh.exists())
 		obj[QStringLiteral("importedMesh")] = QJsonObject{{QStringLiteral("file"), importedMesh.file},
 		                                                  {QStringLiteral("scale"), importedMesh.scale},
@@ -797,6 +801,7 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 	model.cfMesh = CfMeshSettings::fromJson(obj[QStringLiteral("cfMesh")].toObject());
 	model.meshMethod = obj[QStringLiteral("meshMethod")].toString();
 	model.meshingMethod = meshingMethodFromId(obj[QStringLiteral("meshingMethod")].toString());
+	model.renumberMesh = obj[QStringLiteral("renumberMesh")].toBool(false);
 	if (model.meshingMethod == MeshingMethod::None)
 		model.meshingMethod = model.meshMethod == meshingMethodId(MeshingMethod::CfMesh) ? MeshingMethod::CfMesh
 		                                                                                : MeshingMethod::SnappyHexMesh;

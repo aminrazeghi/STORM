@@ -135,6 +135,11 @@ public:
     return it != kSince.cend() && (m_version.isNull() || m_version >= *it);
   }
 
+  QString renumberMeshNoFields() const override {
+    // renumberMesh.C: -no-fields from v2406 (v2406, v2512, v2606); v2306 has none
+    return m_version.isNull() || m_version >= QVersionNumber(2406) ? QStringLiteral("-no-fields") : QString();
+  }
+
   QString meshConverter(const QString &format) const override {
     // applications/utilities/mesh/conversion of v2306 to v2606, each but ccmToFoam run on
     // v2606 (MeshImportInstallTest). ccmToFoam is built only with ThirdParty's libccmio.
@@ -297,6 +302,9 @@ public:
       return QStringLiteral("%1 has wallHeatTransferCoeff instead, which Ryujin does not set up yet.").arg(releaseName());
     return IForkAdapter::missingFeatureReason(feature);
   }
+
+  // renumberMesh.C of 12 and 13
+  QString renumberMeshNoFields() const override { return QStringLiteral("-noFields"); }
 
   QString meshConverter(const QString &format) const override {
     // applications/utilities/mesh/conversion of 12 and 13, each but ccm26ToFoam run on 12

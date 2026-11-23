@@ -75,6 +75,8 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(bool fluidDomainAvailable READ fluidDomainAvailable CONSTANT)
   // The Meshing tab's method: "snappyHexMesh", "cfMesh", or "" without a project
   Q_PROPERTY(QString meshingMethod READ meshingMethodName NOTIFY meshingMethodChanged)
+  // Whether renumberMesh orders every mesh made before it is checked, for any method
+  Q_PROPERTY(bool renumberMesh READ renumberMesh WRITE setRenumberMesh NOTIFY renumberMeshChanged)
   Q_PROPERTY(QVariantList meshingMethods READ meshingMethods NOTIFY meshingMethodChanged)
   Q_PROPERTY(QVariantList meshingTools READ meshingTools NOTIFY meshingMethodChanged)
   Q_PROPERTY(QString meshingBlockedReason READ meshingBlockedReason NOTIFY meshingBlockedReasonChanged)
@@ -222,6 +224,15 @@ public:
   /** Runs improveMeshQuality on the mesh in the case, with the options in the settings,
    *  then checkMesh. */
   Q_INVOKABLE void improveCfMesh();
+  /** Runs renumberMesh -overwrite on the mesh in the case, however it was made or
+   *  imported (in parallel while it is decomposed), then checkMesh, as an operation of the
+   *  undo history. It orders the cells so the matrices' bandwidth is small, which the
+   *  solver's linear solvers run faster with; the cells themselves stay as they are. */
+  Q_INVOKABLE void renumberCurrentMesh();
+  bool renumberMesh() const;
+  /** Saved with the project: whether each mesh generated (blockMesh, snappyHexMesh in
+   *  one run or at Merge, cfMesh, Improve Mesh) is renumbered before it is checked. */
+  void setRenumberMesh(bool renumber);
   /** For each STL, writes its feature edges with surfaceFeatureEdges at the settings'
    *  angle, checks them with checkSurfaceMesh, and converts them with FMSToVTK for
    *  display. featureEdgesReady follows the last one. */
@@ -408,6 +419,7 @@ signals:
   void snappyPatchesChanged();
   void cfMeshChanged();
   void meshingMethodChanged();
+  void renumberMeshChanged();
   void meshImportFormatsChanged();
   void meshingBlockedReasonChanged();
   void stepLabelChanged();
@@ -422,7 +434,7 @@ signals:
   void cfMeshPatchPicked(const QString &target, const QString &patch);
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlCheck, StlSplit, StlClean, StlSubset, FluidDomain };
+  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlCheck, StlSplit, StlClean, StlSubset, FluidDomain };
   // What cfMesh reads from one STL: its file, the name of its surface, and its patches
   struct CfMeshInput {
     QString file;
@@ -462,6 +474,12 @@ private:
     QString viewFile;          // the .vtm a FMSToVTK job writes, relative to the case
   };
 
+  // renumberMesh after the jobs queued so far, where the project asks for it, before their
+  // checkMesh; it takes over showing the mesh, which is read once it is renumbered
+  void appendRenumberJob(int processors);
+  Job renumberJob(int processors) const;
+  // Whether the case holds a solution: a time directory other than 0, serial or decomposed
+  bool hasResults() const;
   void applySelectedBounds();
   void applyCfMeshValue(const QString &path, const QJsonValue &value);
   void onProjectOpened();
@@ -531,9 +549,10 @@ private:
   Step m_step = Step::None;
   QString m_jobCase;
   ImportedMesh m_importing;
-  // The OpenFOAM in use for the converters (setInstallation); empty when not told
+  // The OpenFOAM in use for the converters and renumberMesh's options (setInstallation);
+  // empty when not told
   QString m_installation;
-  std::shared_ptr<const IForkAdapter> m_importAdapter;
+  std::shared_ptr<const IForkAdapter> m_foamAdapter;
   QVector<Job> m_jobs;
   QString m_currentSurface;
   // snappyHexMesh's phase from its output: refine, snap, or layers

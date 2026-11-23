@@ -156,6 +156,17 @@ public:
   QStringList movedPaths(const ProjectManager &project) const override;
 };
 
+// renumberMesh changes the mesh in place, serial or decomposed, so both are copied; the
+// cells are the same, so the steps' copies stay
+class RenumberMeshOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("renumberMesh"); }
+  QString label() const override;
+  QStringList documentPaths(const ProjectManager &) const override { return {}; }
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
 // {file, scale}: from a file outside the project, so Allrun cannot make it
 class ImportMeshOperation : public MeshOperation {
 public:

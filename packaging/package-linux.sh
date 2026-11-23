@@ -36,7 +36,7 @@ MAKE_TAR=1
 # checkSurfaceMesh, FMSToVTK)
 OPENFOAM_PROGRAMS=(blockMesh checkMesh snappyHexMesh surfaceFeatureExtract surfaceCheck surfaceTransformPoints surfacePatch surfaceClean surfaceSubset simpleFoam foamDictionary fluentMeshToFoam
                    pimpleFoam pisoFoam icoFoam interFoam setFields potentialFoam topoSet
-                   decomposePar reconstructPar reconstructParMesh cartesianMesh tetMesh pMesh improveMeshQuality
+                   decomposePar reconstructPar reconstructParMesh renumberMesh cartesianMesh tetMesh pMesh improveMeshQuality
                    surfaceFeatureEdges checkSurfaceMesh FMSToVTK
                    ansysToFoam cfx4ToFoam ensightToFoam fireToFoam fluent3DMeshToFoam gambitToFoam gmshToFoam
                    ideasUnvToFoam kivaToFoam mshToFoam netgenNeutralToFoam plot3dToFoam star4ToFoam tetgenToFoam)

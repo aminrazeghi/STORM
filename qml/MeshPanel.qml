@@ -242,6 +242,29 @@ ColumnLayout {
                         visible: root.report.complete === true
                         report: root.report
                     }
+
+                    // renumberMesh, optional for every method
+                    SectionTitle { Layout.topMargin: 6; title: qsTr("Cell order") }
+                    AppCheckBox {
+                        Layout.fillWidth: true
+                        text: qsTr("Renumber each new mesh")
+                        checked: MeshWorkflow.renumberMesh
+                        enabled: ProjectManager.hasCase
+                        onToggled: MeshWorkflow.renumberMesh = checked
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 10
+                        color: Style.mutedText
+                        text: qsTr("renumberMesh orders the cells so neighbours are numbered close together, which the solver's linear solvers run faster with; the cells themselves do not change. When ticked, it runs after every mesh is generated, before the check.")
+                    }
+                    AppButton {
+                        Layout.fillWidth: true
+                        text: qsTr("Renumber Mesh Now")
+                        enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy
+                        onClicked: MeshWorkflow.renumberCurrentMesh()
+                    }
                 }
 
                 // What the last snappyHexMesh run's mesh shows, though it exited 0

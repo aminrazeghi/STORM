@@ -359,6 +359,9 @@ struct CaseModel {
 	// The method the Meshing tab is set to, whatever made the mesh in the case. A
 	// project from before it was saved starts with the one that made its mesh.
 	MeshingMethod meshingMethod = MeshingMethod::SnappyHexMesh;
+	// Whether renumberMesh orders the cells of every mesh made, for any method, before
+	// it is checked; saved only when on
+	bool renumberMesh = false;
 	// Hash of each file Ryujin generated, by path relative to the case
 	QMap<QString, QString> generatedFiles;
 	// Imported STL files, relative to the .foam file

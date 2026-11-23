@@ -983,6 +983,107 @@ TEST_F(MeshWorkflowTest, ParallelSnappyDecomposesRunsReconstructsAndTidiesUp) {
   EXPECT_TRUE(m_workflow.checkReport()["ok"].toBool());
 }
 
+// Like renumberMesh -overwrite: the mesh where it is, serial or decomposed
+const char *const kFakeRenumberMesh = "echo \"renumberMesh $*\" >> ran\n"
+                                      "test -d constant/polyMesh || test -d processor0 || exit 1\n";
+
+TEST_F(MeshWorkflowTest, RenumberingIsOffUntilAskedAndThenRunsBeforeTheCheck) {
+  m_install.addProgram("renumberMesh", kFakeRenumberMesh);
+  createProject();
+  importStl();
+  EXPECT_FALSE(m_workflow.renumberMesh());
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_FALSE(ran().join('\n').contains("renumberMesh"));
+
+  // The view reads the mesh once it is renumbered, not while it is
+  QStringList ranWhenShown;
+  QObject::connect(&m_workflow, &MeshWorkflow::meshReady, [&] { ranWhenShown = ran(); });
+  m_workflow.setRenumberMesh(true);
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran(), QStringList{"renumberMesh -overwrite -no-fields"});
+  EXPECT_EQ(ranWhenShown, QStringList{"renumberMesh -overwrite -no-fields"});
+  EXPECT_TRUE(m_workflow.checkReport()["ok"].toBool());
+
+  // Kept with the project
+  ASSERT_TRUE(m_project.saveProject());
+  EXPECT_TRUE(readFile(m_project.filePath()).contains("\"renumberMesh\": true"));
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(m_project.filePath()));
+  EXPECT_TRUE(reopened.caseModel().renumberMesh);
+}
+
+TEST_F(MeshWorkflowTest, ADecomposedMeshIsRenumberedInParallel) {
+  m_install.addProgram("renumberMesh", kFakeRenumberMesh);
+  createProject();
+  addStl();
+  m_workflow.setRenumberMesh(true);
+  m_workflow.setSnappyValue("processors", 2);
+  m_workflow.setSnappyOption("reconstruct", false);
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  // checkMesh -parallel goes through mpirun too
+  EXPECT_EQ(ran().mid(ran().size() - 3), (QStringList{"mpirun 2", "renumberMesh -overwrite -no-fields -parallel", "mpirun 2"}));
+
+  // And on request, with as many processes as the case has
+  m_workflow.renumberCurrentMesh();
+  ASSERT_TRUE(waitForJob());
+  // checkMesh -parallel goes through mpirun too
+  EXPECT_EQ(ran().mid(ran().size() - 3), (QStringList{"mpirun 2", "renumberMesh -overwrite -no-fields -parallel", "mpirun 2"}));
+}
+
+TEST_F(MeshWorkflowTest, AnImportedMeshCanBeRenumbered) {
+  m_install.addProgram("renumberMesh", kFakeRenumberMesh);
+  createProject();
+  m_workflow.renumberCurrentMesh();
+  EXPECT_EQ(m_errors.size(), 1);
+  m_errors.clear();
+
+  m_workflow.importFluentMesh(fluentFile(), 1);
+  ASSERT_TRUE(waitForJob());
+  m_workflow.renumberCurrentMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran(), QStringList{"renumberMesh -overwrite -no-fields"});
+  EXPECT_FALSE(m_workflow.importedMesh().isEmpty());
+}
+
+TEST_F(MeshWorkflowTest, RenumberingLeavesTheFieldsAsEachForkSays) {
+  m_install.addProgram("renumberMesh", kFakeRenumberMesh);
+  createProject();
+  importStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  // The Foundation's spelling, and none in v2306, which renumbers the fields too
+  for (const auto &[version, expected] : std::vector<std::pair<QByteArray, QString>>{
+           {"12", "renumberMesh -overwrite -noFields"}, {"v2306", "renumberMesh -overwrite"}}) {
+    FakeFoamInstall release(version);
+    m_workflow.setInstallation(release.bashrc());
+    m_workflow.renumberCurrentMesh();
+    ASSERT_TRUE(waitForJob());
+    ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+    EXPECT_EQ(ran().last(), expected);
+  }
+}
+
+TEST_F(MeshWorkflowTest, AMeshWithResultsIsNotRenumbered) {
+  m_install.addProgram("renumberMesh", kFakeRenumberMesh);
+  createProject();
+  importStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(QDir(m_project.caseDirectory()).mkpath("0.5"));
+
+  m_workflow.renumberCurrentMesh();
+  EXPECT_FALSE(m_workflow.isBusy());
+  ASSERT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(m_errors[0].contains("results"));
+  EXPECT_TRUE(ran().isEmpty());
+}
+
 TEST_F(MeshWorkflowTest, ParallelMeshCanStayDecomposedAndBeReconstructedLater) {
   createProject();
   addStl();
@@ -3082,4 +3183,54 @@ TEST_F(MeshWorkflowTest, PatchesOfTheMeshCanBeRenamedInTheCase) {
   EXPECT_FALSE(m_workflow.renameMeshPatch("intake", "2bad"));
   EXPECT_EQ(m_errors.size(), 2);
   EXPECT_FALSE(m_workflow.renameMeshPatch("missing", "other"));
+}
+
+// renumberMesh on a mesh Ryujin made, by each fork's real program: the mesh stays valid
+namespace {
+void renumbersARealMesh(const QString &bashrc) {
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  MeshWorkflow workflow(&project, &runner);
+  // As Application does, so the fork's options are used
+  workflow.setInstallation(bashrc);
+  QStringList errors;
+  QObject::connect(&workflow, &MeshWorkflow::errorOccurred, [&](const QString &message) { errors << message; });
+  ASSERT_TRUE(project.newProject(dir.path(), "box", "simpleFoam"));
+  workflow.setStlBounds({{"part", boundsList(0, 1, 0, 1, 0, 1)}});
+  workflow.setRenumberMesh(true);
+  workflow.generateMesh();
+  ASSERT_TRUE(pumpUntil([&] { return !workflow.isBusy(); }, 60000));
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  const QStringList logs = QDir(project.caseDirectory() + "/logs").entryList({"renumberMesh-*.log"});
+  ASSERT_EQ(logs.size(), 1);
+  EXPECT_TRUE(readFile(project.caseDirectory() + "/logs/" + logs[0]).contains("Writing mesh to \"constant\""));
+  EXPECT_TRUE(workflow.checkReport()["ok"].toBool());
+
+  // A field Ryujin wrote in 0/ is left as it is
+  const QByteArray field = "FoamFile { version 2.0; format ascii; class volScalarField; object p; }\n"
+                           "dimensions [0 2 -2 0 0 0 0];\ninternalField uniform 0;\n"
+                           "boundaryField { \".*\" { type zeroGradient; } }\n";
+  writeFile(project.caseDirectory() + "/0/p", field);
+  workflow.renumberCurrentMesh();
+  ASSERT_TRUE(pumpUntil([&] { return !workflow.isBusy(); }, 60000));
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  EXPECT_TRUE(workflow.checkReport()["ok"].toBool());
+  EXPECT_EQ(readFile(project.caseDirectory() + "/0/p"), field);
+}
+} // namespace
+
+TEST(MeshWorkflowInstallTest, RealRenumberMeshKeepsAValidMesh) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+  renumbersARealMesh(bashrc);
+}
+
+TEST(MeshWorkflowInstallTest, RealRenumberMeshKeepsAValidMeshOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+  renumbersARealMesh(bashrc);
 }

@@ -111,6 +111,11 @@ public:
   // "OpenFOAM v2606", "OpenFOAM 12"
   QString releaseName() const;
 
+  // ── Meshing utilities ──
+  // renumberMesh's option that leaves the fields alone, as Ryujin's 0/ files are uniform
+  // and hash-protected; empty where it has none, and the fields are renumbered too
+  virtual QString renumberMeshNoFields() const { return {}; }
+
   // ── Importing meshes ──
   // The program that converts a mesh format of MeshImport ("gmsh", "star3") into the
   // case, or empty where this fork has none

@@ -62,8 +62,9 @@ void removeImportCopies(const QDir &caseDirectory) {
     QFile::remove(caseDirectory.filePath(copy));
 }
 
-// The converters' names and features of OpenCFD's newest, until told which OpenFOAM is in use
-const IForkAdapter &defaultImportAdapter() {
+// The converters' and utilities' names and options of OpenCFD's newest, until told which
+// OpenFOAM is in use
+const IForkAdapter &defaultFoamAdapter() {
   static const std::unique_ptr<IForkAdapter> adapter = IForkAdapter::create(FoamEnvironment::Variant::Esi);
   return *adapter;
 }
@@ -1124,6 +1125,8 @@ QString MeshWorkflow::stepLabel() const {
     return tr("Checking mesh…");
   case Step::ImportMesh:
     return tr("Importing mesh…");
+  case Step::RenumberMesh:
+    return tr("Renumbering mesh…");
   case Step::SurfaceCheck:
     return m_currentSurface.isEmpty() ? tr("Checking surfaces…") : tr("Checking %1…").arg(m_currentSurface);
   case Step::FeatureExtract:
@@ -1846,10 +1849,12 @@ void MeshWorkflow::generateSnappyMesh(bool overwrite) {
   m_jobs.clear();
   appendSurfaceJobs();
   appendSnappyJobs(m_project->caseModel().snappy.reconstruct, {}, kViewCurrent);
+  const bool decomposed = m_project->caseModel().snappy.processors > 1 && !m_project->caseModel().snappy.reconstruct;
+  appendRenumberJob(decomposed ? m_project->caseModel().snappy.processors : 1);
   Job check;
   check.step = Step::CheckMesh;
   check.program = QStringLiteral("checkMesh");
-  if (m_project->caseModel().snappy.processors > 1 && !m_project->caseModel().snappy.reconstruct) {
+  if (decomposed) {
     check.arguments = {QStringLiteral("-parallel")};
     check.processors = m_project->caseModel().snappy.processors;
   }
@@ -1894,17 +1899,19 @@ void MeshWorkflow::runSnappyStep(const QString &step, bool overwrite) {
 }
 
 bool MeshWorkflow::applyMergeSnappySteps() {
-  if (isBusy() || !canMergeSteps())
-    return false;
-  if (m_runner->isRunning()) {
-    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before merging."));
-    return false;
-  }
+  // Checked by mergeSnappySteps: the operation's snapshot has moved the steps' copies
+  // aside already, so there is nothing left here to tell they were there
   // The case's mesh is already the last step's; the block's copy stays on display
   removeMeshCopies(kSteps.mid(1));
+  emit snappyFinished();
+  if (m_project->caseModel().renumberMesh) {
+    // Renumbered as an operation of its own once the merge is recorded, so undoing it and
+    // Allrun have its command; it shows the mesh when done
+    QMetaObject::invokeMethod(this, &MeshWorkflow::renumberCurrentMesh, Qt::QueuedConnection);
+    return true;
+  }
   emit meshGenerated();
   announceMesh(kViewCurrent);
-  emit snappyFinished();
   checkMesh();
   return true;
 }
@@ -2085,10 +2092,12 @@ void MeshWorkflow::generateMesh(bool overwrite) {
   block.step = Step::BlockMesh;
   block.program = QStringLiteral("blockMesh");
   block.showView = kViewCurrent;
+  m_jobs = {block};
+  appendRenumberJob(1);
   Job check;
   check.step = Step::CheckMesh;
   check.program = QStringLiteral("checkMesh");
-  m_jobs = {block, check};
+  m_jobs.append(check);
   startNextJob();
   emit availabilityChanged();
 }
@@ -2118,12 +2127,12 @@ void MeshWorkflow::setInstallation(const QString &path) {
     version = {};
   }
   m_installation = path;
-  m_importAdapter = IForkAdapter::create(variant, version);
+  m_foamAdapter = IForkAdapter::create(variant, version);
   emit meshImportFormatsChanged();
 }
 
 QVariantList MeshWorkflow::meshImportFormats() const {
-  const IForkAdapter &adapter = m_importAdapter ? *m_importAdapter : defaultImportAdapter();
+  const IForkAdapter &adapter = m_foamAdapter ? *m_foamAdapter : defaultFoamAdapter();
   std::function<bool(const QString &)> installed;
   if (!m_installation.isEmpty())
     installed = [path = m_installation](const QString &program) { return FoamEnvironment::hasProgram(path, program); };
@@ -2149,7 +2158,7 @@ void MeshWorkflow::importMesh(const QString &formatId, const QString &file, doub
     emit errorOccurred(tr("Create or open a project with an OpenFOAM case."));
     return;
   }
-  const IForkAdapter &adapter = m_importAdapter ? *m_importAdapter : defaultImportAdapter();
+  const IForkAdapter &adapter = m_foamAdapter ? *m_foamAdapter : defaultFoamAdapter();
   const QString program = adapter.meshConverter(format->id);
   const bool scales = MeshImport::scales(*format, adapter.forkKey());
   {
@@ -2243,7 +2252,7 @@ void MeshWorkflow::finishImport() {
     else if (completed && !hasCells) {
       // Converters exit 0 for a file they cannot understand
       const MeshImport::Format *format = MeshImport::format(m_importing.format);
-      const IForkAdapter &adapter = m_importAdapter ? *m_importAdapter : defaultImportAdapter();
+      const IForkAdapter &adapter = m_foamAdapter ? *m_foamAdapter : defaultFoamAdapter();
       emit errorOccurred(tr("%1 holds no mesh that %2 can read. It needs: %3")
                              .arg(m_importing.file, adapter.meshConverter(m_importing.format),
                                   format ? format->summary : QString()));
@@ -2759,6 +2768,7 @@ void MeshWorkflow::onProjectOpened() {
   emit snappySurfacesChanged();
   emit cfMeshChanged();
   emit meshingMethodChanged();
+  emit renumberMeshChanged();
   // A project from before the rest was kept
   const auto &patchesByStl = m_project->caseModel().stlPatches;
   for (const QString &id : patchesByStl.keys()) {
@@ -3266,10 +3276,102 @@ void MeshWorkflow::generateCfMesh(bool overwrite) {
   mesh.step = Step::CfMesh;
   mesh.program = m_project->caseModel().cfMesh.method;
   mesh.showView = kViewCurrent;
+  m_jobs = {mesh};
+  appendRenumberJob(1);
   Job check;
   check.step = Step::CheckMesh;
   check.program = QStringLiteral("checkMesh");
-  m_jobs = {mesh, check};
+  m_jobs.append(check);
+  startNextJob();
+  emit availabilityChanged();
+}
+
+bool MeshWorkflow::renumberMesh() const { return m_project->caseModel().renumberMesh; }
+
+void MeshWorkflow::setRenumberMesh(bool renumber) {
+  if (renumber == m_project->caseModel().renumberMesh)
+    return;
+  m_project->setRenumberMesh(renumber);
+  emit renumberMeshChanged();
+}
+
+MeshWorkflow::Job MeshWorkflow::renumberJob(int processors) const {
+  // Cuthill-McKee, both forks' default without a renumberMeshDict. Not the fields: those
+  // in 0/ are Ryujin's, uniform and hash-protected, which renumbering would rewrite (where
+  // the fork has no such option, v2306, they are rewritten). OpenCFD's also renumbers
+  // snappyHexMesh's cellLevel and pointLevel; the Foundation's (12) leaves them in the
+  // old order, which only a later snappyHexMesh step would read, and Ryujin renumbers only
+  // finished meshes.
+  const IForkAdapter &adapter = m_foamAdapter ? *m_foamAdapter : defaultFoamAdapter();
+  Job job;
+  job.step = Step::RenumberMesh;
+  job.program = QStringLiteral("renumberMesh");
+  job.arguments = {QStringLiteral("-overwrite")};
+  if (const QString noFields = adapter.renumberMeshNoFields(); !noFields.isEmpty())
+    job.arguments << noFields;
+  if (processors > 1) {
+    job.arguments << QStringLiteral("-parallel");
+    job.processors = processors;
+  }
+  return job;
+}
+
+void MeshWorkflow::appendRenumberJob(int processors) {
+  if (!m_project->caseModel().renumberMesh)
+    return;
+  Job renumber = renumberJob(processors);
+  if (!m_jobs.isEmpty())
+    std::swap(renumber.showView, m_jobs.last().showView);
+  m_jobs.append(renumber);
+}
+
+bool MeshWorkflow::hasResults() const {
+  const QDir caseDirectory(m_project->caseDirectory());
+  QStringList places{caseDirectory.path()};
+  if (const QStringList processors = processorDirectories(caseDirectory.path()); !processors.isEmpty())
+    places << caseDirectory.filePath(processors.first());
+  for (const QString &place : places) {
+    for (const QString &entry : QDir(place).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      bool number = false;
+      const double time = entry.toDouble(&number);
+      if (number && time != 0)
+        return true;
+    }
+  }
+  return false;
+}
+
+void MeshWorkflow::renumberCurrentMesh() {
+  if (isBusy())
+    return;
+  if (!hasMesh()) {
+    emit errorOccurred(tr("There is no mesh to renumber yet. Generate or import one first."));
+    return;
+  }
+  if (m_runner->isRunning()) {
+    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before renumbering the mesh."));
+    return;
+  }
+  // The solution's fields stay in the old order, so they would no longer match the mesh
+  if (hasResults()) {
+    emit errorOccurred(tr("The case holds results of a run, in the mesh's present order. Delete them first "
+                          "(Run from the start does), then renumber."));
+    return;
+  }
+  const int processors = meshDecomposed() ? static_cast<int>(processorDirectories(m_project->caseDirectory()).size()) : 1;
+  beginOperation(std::make_unique<RenumberMeshOperation>());
+  setReport({});
+  m_jobCase = m_project->caseDirectory();
+  Job renumber = renumberJob(processors);
+  renumber.showView = kViewCurrent;
+  Job check;
+  check.step = Step::CheckMesh;
+  check.program = QStringLiteral("checkMesh");
+  if (processors > 1) {
+    check.arguments = {QStringLiteral("-parallel")};
+    check.processors = processors;
+  }
+  m_jobs = {renumber, check};
   startNextJob();
   emit availabilityChanged();
 }
@@ -3305,11 +3407,13 @@ void MeshWorkflow::improveCfMesh() {
   if (!settings.constrainedCellsSet.isEmpty())
     improve.arguments << QStringLiteral("-constrainedCellsSet") << settings.constrainedCellsSet;
   improve.showView = kViewCurrent;
+  m_jobs = {improve};
+  appendRenumberJob(1);
   Job check;
   check.step = Step::CheckMesh;
   check.program = QStringLiteral("checkMesh");
   check.showView = kViewCurrent;
-  m_jobs = {improve, check};
+  m_jobs.append(check);
   startNextJob();
   emit availabilityChanged();
 }
@@ -3472,6 +3576,12 @@ void MeshWorkflow::cleanMesh() {
 }
 
 void MeshWorkflow::mergeSnappySteps() {
+  if (isBusy() || !canMergeSteps())
+    return;
+  if (m_runner->isRunning()) {
+    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before merging."));
+    return;
+  }
   recorded(std::make_unique<MergeStepsOperation>(), [&] { return applyMergeSnappySteps(); });
 }
 
