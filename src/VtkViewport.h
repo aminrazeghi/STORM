@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QThreadPool>
 #include <QTimer>
+#include <QSet>
 #include <QVector3D>
 #include <QVariantMap>
 
@@ -145,6 +146,15 @@ public:
   // Spheres of this radius at [{point: [x, y, z], kind}], kind being "seed", "rim", or
   // "location"; an empty list removes them
   Q_INVOKABLE void setPickMarkers(const QVariantList &markers, double radius);
+  // setFields regions drawn in the scene, each [{type, its selector's keys, stl,
+  // stlCentre, scale, translate, handles: [{origin, direction, role}], active}] as
+  // PhysicsSetup.selectorScene gives them: each shape see-through, and the active one's
+  // arrows draggable, reported by regionHandleDragged. An STL is read on a worker, once
+  // while it is unchanged. An empty list removes them.
+  Q_INVOKABLE void setRegionMarkers(const QVariantList &regions);
+  // The mesh faint and not pickable, so regions inside it show and their arrows can be
+  // reached; display only, on top of its style
+  Q_INVOKABLE void setMeshFaded(bool faded);
   // A run's results, in place of the mesh: the patches coloured by a field, and any
   // contours, slice, and streamlines (see ResultsRequest). Read on a worker; the newest
   // request wins. resultsShown or resultsFailed follows.
@@ -174,6 +184,11 @@ signals:
   void blockFaceDragged(int side, double position);
   // An arrow on the location in mesh is being dragged, along axis 0, 1, or 2
   void locationDragged(int axis, double position);
+  // An arrow of the active region is being dragged: handle is its index in the region's
+  // handles, distance how far the pointer has moved along its direction since the press
+  void regionHandleDragged(int handle, double distance);
+  // That drag has ended
+  void regionHandleReleased();
   // A point picked on an STL, with the picked triangle's normal (out of the part) and
   // the STL's diagonal
   void pointPicked(QString id, QVector3D point, QVector3D normal, double diagonal);
@@ -197,7 +212,8 @@ private:
   void finishStlLoad(quint64 ticket, const QString &filePath, bool newImport,
                      const std::shared_ptr<LoadedStl> &loaded);
   // From the render thread: tells the GUI of a drag's newest position, once
-  void queueDrag(bool location, int index, double position);
+  enum class DragKind { Face, Location, Region };
+  void queueDrag(DragKind kind, int index, double position);
 
   QThreadPool m_loadPool;
   // Each id's newest load; a load whose ticket is no longer here is dropped
@@ -219,6 +235,12 @@ private:
   QMutex m_dragMutex;
   PendingDrag m_faceDrag;
   PendingDrag m_locationDrag;
+  PendingDrag m_regionDrag;
+
+  // The regions asked for last, drawn again once an STL they need is read; the STLs read
+  // or being read, by path, size, and time
+  QVariantList m_regionMarkers;
+  QSet<QString> m_regionStls;
 
   // The newest block preview asked for, and whether drawing it is dispatched
   QVariantMap m_previewDivisions;

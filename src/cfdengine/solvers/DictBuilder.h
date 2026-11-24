@@ -91,6 +91,9 @@ public:
   DictFile *find(const QString &path);
   bool contains(const QString &path) const { return find(path) != nullptr; }
   QStringList paths() const;
+  // Moves a file to another path, keeping its header's location; false if there is none
+  // there or a file is at the new path already
+  bool rename(const QString &from, const QString &to);
   void clear() { m_files.clear(); }
   bool isEmpty() const { return m_files.empty(); }
 

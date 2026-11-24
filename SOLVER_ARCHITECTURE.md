@@ -2,7 +2,7 @@
 
 ## Scope
 
-This note describes the solver and configuration path in `src/cfdengine`, read alongside `CLAUDE.md`. Ryujin's documented project direction and current implementation are separate: the registry can describe many solver candidates, but only `simpleFoam`, the transient incompressible solvers (`icoFoam`, `pisoFoam`, `pimpleFoam`), the single-region buoyant solvers (`buoyantSimpleFoam`, `buoyantPimpleFoam`), and `interFoam` are documented as complete workflows; multi-region cases have structure without their physics, and other solvers stop at “not implemented yet.” The primary target is OpenCFD/ESI OpenFOAM v2306/v2606. Foundation 12 has case-generation adapter coverage, but is not an interchangeable supported app installation because meshing still relies on ESI utilities. The app does not discover arbitrary solvers from an installation.
+This note describes the solver and configuration path in `src/cfdengine`, read alongside `CLAUDE.md`. Ryujin's documented project direction and current implementation are separate: the registry can describe many solver candidates, but only `simpleFoam`, the transient incompressible solvers (`icoFoam`, `pisoFoam`, `pimpleFoam`), the single-region buoyant solvers (`buoyantSimpleFoam`, `buoyantPimpleFoam`), and the VoF solvers `interFoam` and `multiphaseInterFoam` are documented as complete workflows; multi-region cases have structure without their physics, and other solvers stop at “not implemented yet.” The primary target is OpenCFD/ESI OpenFOAM v2306/v2606. Foundation 12 has case-generation adapter coverage, but is not an interchangeable supported app installation because meshing still relies on ESI utilities. The app does not discover arbitrary solvers from an installation.
 
 ## Current strategy
 
@@ -22,7 +22,7 @@ Adding another solver that fits an existing family and existing modules is mostl
 
 Adding genuinely new physics is a mixed data/C++ change: catalog declarations alone do not write dictionaries. It generally needs a new `IPhysicsModule`, a factory registration, catalog/schema data, and tests. Adding a solver with a new algorithm or case structure may also need a new family implementation, registry factory branch, schema enum update, and possibly layout/interpreter support. Therefore the system is extensible, but it is not yet a drop-in, user-installable solver plugin system.
 
-Several requested solver names already appear in the registry, including `simpleFoam`, `chtMultiRegionFoam`, `interFoam` and `multiphaseInterFoam`. Their presence means definitions exist, not that their generated cases and end-to-end workflows are implemented. This matches `CLAUDE.md`: `simpleFoam`, `icoFoam`, `pisoFoam`, `pimpleFoam`, `buoyantSimpleFoam`, `buoyantPimpleFoam` and `interFoam` are complete on ESI v2606 and Foundation 12; multi-region solvers have structure but lack physics; other solvers are not implemented. Catalog TODOs also identify missing thermophysical options and multiphase per-phase/interphase models. Treat a registry definition as a candidate description, not a support claim.
+Several requested solver names already appear in the registry, including `simpleFoam`, `chtMultiRegionFoam`, `interFoam` and `multiphaseInterFoam`. Their presence means definitions exist, not that their generated cases and end-to-end workflows are implemented. This matches `CLAUDE.md`: `simpleFoam`, `icoFoam`, `pisoFoam`, `pimpleFoam`, `buoyantSimpleFoam`, `buoyantPimpleFoam`, `interFoam` and `multiphaseInterFoam` are complete on ESI v2606 and Foundation 12; multi-region solvers have structure but lack physics; other solvers are not implemented. Catalog TODOs also identify missing thermophysical options and multiphase per-phase/interphase models. Treat a registry definition as a candidate description, not a support claim.
 
 ## Transient incompressible solvers (icoFoam, pisoFoam, pimpleFoam)
 
@@ -96,6 +96,56 @@ Both fit the `segregated` family and the shared `thermoSinglePhase` blueprint (`
   - radiation;
   - non-Newtonian viscosity;
   - temperature-dependent (Sutherland, JANAF) properties.
+
+## Volume of fluid (interFoam, multiphaseInterFoam)
+
+Both use the `segregated` family and the shared `vof` blueprint. multiphaseInterFoam's entry only overrides the phases collection: no upper limit, every phase gets a fraction field (`fieldsFor: all`), and that field is `alpha_multiphase`. The `vof` module chooses the layout from what the region has: if every phase has a fraction field, it writes the N-phase layout. Nothing branches on the solver's id.
+
+- **Sources checked:**
+  - ESI v2606: `multiphaseInterFoam/multiphaseMixture` (it reads `phases`, `sigmas` and `solverDict("alpha")`'s `nAlphaSubCycles` and `cAlpha`; `alphas` is NO_READ; a pair without a sigma is fatal) and `topoSet/cellSources/surfaceToCell`;
+  - Foundation 12: `incompressibleMultiphaseVoF` (`alphaPredictor.C`, `incompressibleMultiphaseVoFMixture.C`) and `sets/cellSources/surfaceToCell`;
+  - tutorials: v2606 `multiphase/interFoam/laminar/damBreak` and `multiphaseInterFoam/laminar/damBreak4phase`, and 12's `incompressibleVoF/damBreakLaminar` and `incompressibleMultiphaseVoF/damBreak4phaseLaminar`.
+- **Phase order:**
+  - The collection's order is the solver's, and the Phases panel can change it (`PhysicsSetup.moveItem`). Settings are stored by phase name, so they follow a moved phase.
+  - interFoam solves `alpha.<first phase>`; the second phase is its complement and has no field. The panel says which phase is solved and which is the complement.
+  - multiphaseInterFoam solves every phase's fraction.
+- **Files:**
+  - **Two phases:** as before.
+  - **N phases, ESI:** `transportProperties` holds `phases` as a list of named transport dictionaries, plus `sigmas`.
+  - **N phases, Foundation:** `phaseProperties` holds `phases` and `sigmas`, and each phase has its own `physicalProperties.<phase>`.
+  - **N phases, both forks:**
+    - `"alpha.*"` controls (`nAlphaSubCycles 4`, `cAlpha 1`, no linear solver);
+    - `div(phi,alpha) Gauss vanLeer` and `div(phirb,alpha) Gauss linear`;
+    - `nCorrectors 2`;
+    - one sigma for each pair, in the phases' order.
+  - The walls of a multiphase fraction take zeroGradient only. Its contact angle condition is `alphaContactAngle` with every pair, not interFoam's `constantAlphaContactAngle`, which isn't offered.
+- **Initialization:**
+  - setFields with box, sphere, cylinder, or the inside or outside of a closed STL.
+  - Both forks' `surfaceToCell` require `file`, `outsidePoints`, `includeCut`, `includeInside`, `includeOutside`, `nearDistance` and `curvature`. "Outside" means the cells reached from the outside point without crossing the surface.
+  - The STL stays in the project's `geometry/`, so Export for HPC keeps it, but it isn't meshed. Writing the case copies it to `constant/triSurface/selectors/<name>.stl`, apart from meshing's renamed copies, and the dictionary reads it by `$FOAM_CASE`.
+  - Cells the surface cuts keep their starting value (`includeCut false`).
+  - setFields (and potentialFoam) rewrite `0/`, so such a case keeps the fields as written in `0.orig/`, and each run, and the exported Allrun, starts by replacing `0/` with a copy of it (`restoreInitialFields`). Rerunning, or running the export on a finer mesh, then starts from fields that fit.
+  - A surface selector may move and scale its STL (`translate`, `scale`, about the middle of the file's bounding box). The case then reads a moved copy of its own, `<name>_moved_<hash>.stl` (`Selector::surfaceCopyName`, `placedStl`), and the outside point is checked against the surface where it is.
+  - In the 3D view (`qml/RegionGizmo.qml`, `VtkViewport::setRegionMarkers`): while Initial Conditions shows, each region is drawn see-through with the mesh faded (`setMeshFaded`), and the chosen one has arrows (`Selector::handles`): a box's sides and three moving arrows, a sphere's radius, a cylinder's two ends and radius, an STL's scale and its outside point. A drag moves the arrow's value along its direction (`Selector::dragged`), landing on a round step about a hundredth of the mesh's diagonal, and is saved as it goes. A new shape starts inside the mesh.
+- **Validation before writing:**
+  - Fields carry `min` and `max` (a fraction from 0 to 1) and, for multiphase, `sumsToOne`. They are checked inside the domain, in each condition's values, and in each setFields region; a region keeps a fraction's starting value where it doesn't set it.
+  - Inflow fractions must also sum to 1. A backflow value defaults to the starting value, so a tank filled with air needs nothing more.
+  - Each pair's sigma must be a number of at least 0.
+  - Selectors must enclose something: a box's min below its max, a radius above 0, a cylinder with length, and an STL name OpenFOAM can read.
+  - A surface's STL must exist in `geometry/` and be closed, and its outside point must be outside it; otherwise inside and outside swap silently. `InitializationSurfaces` checks this in the panels and before writing.
+- **Validated:**
+  - Unit tests cover phase order and the solved fraction, multiphase files per fork, setFields in the pipeline, invalid fractions and selectors, and the surface selector's dictionary, checks and copy.
+  - `CaseSliceInstallTest.VoFSolversRun*` ran on v2306, v2606 and Foundation 12 (laminar, short runs):
+    - interFoam on damBreak, with water set by a box, a sphere, a cylinder, the inside of a closed STL, and the same STL at half its size moved into the air (its own moved copy). Both forks start with the same water fraction (0.233893), and v2606's setFields log shows each selection's cell count (the moved half-size tank 35 cells, the full one 100).
+    - multiphaseInterFoam on damBreak4phase, with four phases. Both forks report phase sums of exactly 1 at the start.
+- **Not validated:**
+  - RANS and LES with multiphaseInterFoam (laminar only was run);
+  - non-Newtonian phases ("not implemented yet");
+  - contact angles;
+  - an STL selector for a topoSet zone;
+  - Foundation 13;
+  - running from the app's window. The view's regions and arrows were tried on Xvfb with a cfMesh pipe (a box, a cylinder, and an STL: resizing, moving, and scaling, each saved), not the sphere's arrows.
+- **Known gap:** changing an STL's contents under the same name doesn't mark setFields as stale. Its step is hashed from the dictionaries, which don't change.
 
 ## Feedback and recommendations
 

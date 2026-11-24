@@ -1,10 +1,15 @@
 #include "PhysicsSetup.h"
 
 #include "../ProjectManager.h"
+#include "InitializationSurfaces.h"
 #include "solvers/BlueprintInterpreter.h"
+#include "solvers/Selector.h"
 #include "solvers/catalog/Catalog.h"
 #include "solvers/scope/ScopePath.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -514,10 +519,116 @@ bool PhysicsSetup::removeItem(const QString &collectionPath, const QString &name
   region->collections[segments[2]].removeAll(name);
   if (region->collections[segments[2]].isEmpty())
     region->collections.remove(segments[2]);
-  // Deleting an item deletes its settings; only a solver change keeps values dormant
+  // Deleting an item deletes its settings, and its pairs'; only a solver change keeps
+  // values dormant
   setup.values.removeWithin(ScopePath::item(segments[1], segments[2], name));
+  const QString pairs = ScopePath::region(segments[1]) + QStringLiteral("/pairs/") + segments[2] + QLatin1Char('/');
+  for (const QString &path : setup.values.paths(ScopePath::region(segments[1]) + QStringLiteral("/pairs/") + segments[2])) {
+    const QStringList members = path.mid(pairs.size()).section(QLatin1Char('/'), 0, 0).split(QLatin1Char('+'));
+    if (members.contains(name))
+      setup.values.remove(path);
+  }
   store(setup, true);
   return true;
+}
+
+bool PhysicsSetup::moveItem(const QString &collectionPath, const QString &name, int index) {
+  const QStringList segments = ScopePath::split(collectionPath);
+  CaseSetup setup = m_project->caseModel().setup;
+  RegionScope *region = segments.size() == 3 ? setup.tree.region(segments[1]) : nullptr;
+  if (!region)
+    return false;
+  QStringList &items = region->collections[segments[2]];
+  const int from = items.indexOf(name);
+  if (from < 0 || index < 0 || index >= items.size())
+    return false;
+  if (from == index)
+    return true;
+  // Settings are by name, so they follow the item
+  items.move(from, index);
+  store(setup, true);
+  return true;
+}
+
+QStringList PhysicsSetup::selectorSurfaces() const {
+  return m_project->hasProject() ? InitializationSurfaces::available(m_project->projectDirectory()) : QStringList();
+}
+
+QString PhysicsSetup::importSelectorSurface(const QString &path) {
+  if (!m_project->hasProject() || !QFileInfo(path).isFile())
+    return {};
+  // A name OpenFOAM reads, which no other file of geometry/ has unless it is this one
+  QString name = QFileInfo(path).completeBaseName();
+  name.replace(QRegularExpression(QStringLiteral(R"([^A-Za-z0-9_.\-])")), QStringLiteral("_"));
+  if (name.isEmpty() || name.front() == QLatin1Char('.') || name.front() == QLatin1Char('-'))
+    name.prepend(QLatin1Char('_'));
+  const QString base = name;
+  const QDir geometry(QDir(m_project->projectDirectory()).filePath(QStringLiteral("geometry")));
+  QDir().mkpath(geometry.path());
+  for (int i = 2; QFile::exists(geometry.filePath(name + QStringLiteral(".stl"))) &&
+                  QFileInfo(geometry.filePath(name + QStringLiteral(".stl"))).canonicalFilePath() != QFileInfo(path).canonicalFilePath();
+       ++i)
+    name = base + QString::number(i);
+  const QString target = geometry.filePath(name + QStringLiteral(".stl"));
+  if (QFileInfo(target).canonicalFilePath() != QFileInfo(path).canonicalFilePath() && !QFile::copy(path, target))
+    return {};
+  emit regionChanged();
+  return name;
+}
+
+namespace {
+
+QVariantList pointList(const Selector::Point &p) { return {p[0], p[1], p[2]}; }
+
+QJsonObject parseSelector(const QString &json) { return QJsonDocument::fromJson(json.toUtf8()).object(); }
+
+} // namespace
+
+// The STL frame of a surface selector, from the project's geometry/
+static bool surfaceFrame(const ProjectManager *project, const QJsonObject &selector, Selector::Point &centre, double &half,
+                         QString *file = nullptr) {
+  const QString name = Selector::surfaceName(selector);
+  if (name.isEmpty() || !project->hasProject())
+    return false;
+  const QString path = InitializationSurfaces::projectFile(project->projectDirectory(), name);
+  if (file)
+    *file = path;
+  return InitializationSurfaces::frame(path, centre, half);
+}
+
+QVariantMap PhysicsSetup::selectorScene(const QString &selectorJson) const {
+  const QJsonObject selector = parseSelector(selectorJson);
+  const QString type = selector.value(QStringLiteral("type")).toString();
+  static const QStringList kDrawn = {QStringLiteral("box"), QStringLiteral("sphere"), QStringLiteral("cylinder"), QStringLiteral("surface")};
+  if (!kDrawn.contains(type) || !Selector::problems(selector).isEmpty())
+    return {};
+  QVariantMap scene = selector.toVariantMap();
+  Selector::Point centre{};
+  double half = 0;
+  if (type == QLatin1String("surface")) {
+    QString file;
+    if (!surfaceFrame(m_project, selector, centre, half, &file))
+      return {};
+    scene.insert(QStringLiteral("stl"), file);
+    scene.insert(QStringLiteral("stlCentre"), pointList(centre));
+    scene.insert(QStringLiteral("scale"), Selector::surfaceScale(selector));
+    scene.insert(QStringLiteral("translate"), pointList(Selector::surfaceTranslate(selector)));
+  }
+  QVariantList handles;
+  for (const Selector::Handle &handle : Selector::handles(selector, centre, half))
+    handles.append(QVariantMap{{QStringLiteral("origin"), pointList(handle.origin)},
+                               {QStringLiteral("direction"), pointList(handle.direction)},
+                               {QStringLiteral("role"), handle.role}});
+  scene.insert(QStringLiteral("handles"), handles);
+  return scene;
+}
+
+QString PhysicsSetup::dragSelector(const QString &selectorJson, int handle, double distance, double step) const {
+  const QJsonObject selector = parseSelector(selectorJson);
+  Selector::Point centre{};
+  double half = 0;
+  surfaceFrame(m_project, selector, centre, half);
+  return QString::fromUtf8(QJsonDocument(Selector::dragged(selector, handle, distance, centre, half, step)).toJson(QJsonDocument::Compact));
 }
 
 QVariantList PhysicsSetup::issues() const {
@@ -525,7 +636,8 @@ QVariantList PhysicsSetup::issues() const {
   if (!instance)
     return {};
   QVariantList list;
-  for (const Issue &issue : instance->validate(instance->interpret(m_project->caseModel().setup)))
+  const EffectiveCase effective = instance->interpret(m_project->caseModel().setup);
+  for (const Issue &issue : instance->validate(effective) + InitializationSurfaces::check(effective, m_project->projectDirectory()))
     list.append(QVariantMap{{QStringLiteral("severity"), severityName(issue.severity)},
                             {QStringLiteral("message"), issue.message},
                             {QStringLiteral("target"), issue.target}});

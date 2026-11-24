@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "selectors.schema.json",
   "title": "Selector",
-  "description": "A part of the mesh, shared by setFields initialization, topoSet zones, and (later) snappyHexMesh's refinement regions. Points are in metres. A surface is an STL of the project, by its name, with the cells on one side. Fork keywords (a sphere's origin or centre) are the fork adapter's.",
+  "description": "A part of the mesh, shared by setFields initialization, topoSet zones, and (later) snappyHexMesh's refinement regions. Points are in metres. A surface is an STL of the project, by its name, with the cells on one side; translate and scale move it, each point p becoming centre + scale (p - centre) + translate about the middle of the file's bounding box. Fork keywords (a sphere's origin or centre) are the fork adapter's.",
   "oneOf": [
     { "$ref": "#/$defs/box" },
     { "$ref": "#/$defs/sphere" },
@@ -29,7 +29,8 @@
     "surface": {
       "type": "object", "required": ["type", "geometry", "side", "outsidePoint"], "additionalProperties": false,
       "properties": { "type": { "const": "surface" }, "geometry": { "type": "string" }, "side": { "enum": ["inside", "outside"] },
-                      "outsidePoint": { "$ref": "#/$defs/point" } }
+                      "outsidePoint": { "$ref": "#/$defs/point" },
+                      "translate": { "$ref": "#/$defs/point" }, "scale": { "type": "number", "minimum": 0 } }
     },
     "cellZone": {
       "type": "object", "required": ["type", "name"], "additionalProperties": false,

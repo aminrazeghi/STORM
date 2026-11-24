@@ -1126,10 +1126,12 @@
         "collections": {
           "phases": {
             "max": null,
+            "fieldTemplates": [
+              "alpha_multiphase"
+            ],
             "fieldsFor": "all"
           }
-        },
-        "_todo": "verify: N-phase transportProperties are not generated yet"
+        }
       },
       "tags": {
         "domain": [

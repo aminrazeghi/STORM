@@ -1,11 +1,15 @@
 #include "cfdengine/PhysicsSetup.h"
 #include "ProjectManager.h"
 
+#include <QDir>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
+
+#include <cmath>
 
 class PhysicsSetupTest : public ::testing::Test {
 protected:
@@ -393,6 +397,88 @@ TEST_F(PhysicsSetupTest, BuoyantSolversShowWhatTheirThermophysicsReads) {
   EXPECT_FALSE(find(m_setup.runControls(), "key", "maxCo").isEmpty());
   EXPECT_EQ(m_setup.solverInfo().value("timeStep").toString(), QStringLiteral("adjustable"));
   EXPECT_TRUE(m_setup.solverInfo().value("unfinished").toStringList().isEmpty());
+}
+
+// The phases panel: the order is the solver's and can be changed, interFoam solves the
+// first's fraction and the second is its complement, multiphaseInterFoam solves each;
+// a removed phase takes its pairs' settings with it; an STL for selectors is copied into
+// geometry/ under a name OpenFOAM reads
+TEST_F(PhysicsSetupTest, PhasesHaveAnOrderAndSaySolvedOrComplement) {
+  ASSERT_TRUE(m_setup.setSolver("interFoam"));
+  const QString phases = "regions/fluid/phases";
+  ASSERT_TRUE(m_setup.addItem(phases, "water"));
+  ASSERT_TRUE(m_setup.addItem(phases, "air"));
+  const auto items = [this] {
+    return m_setup.regionView().value("collections").toList().first().toMap().value("items").toList();
+  };
+  EXPECT_EQ(items()[0].toMap().value("fraction").toString(), QStringLiteral("alpha.water"));
+  EXPECT_TRUE(items()[1].toMap().value("fraction").toString().isEmpty());
+  EXPECT_EQ(items()[1].toMap().value("complementOf").toString(), QStringLiteral("alpha.water"));
+  EXPECT_EQ(m_setup.regionView().value("collections").toList().first().toMap().value("max").toInt(), 2);
+
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/water/material", "Water"));
+  ASSERT_TRUE(m_setup.moveItem(phases, "air", 0));
+  EXPECT_EQ(items()[0].toMap().value("name").toString(), QStringLiteral("air"));
+  EXPECT_EQ(items()[0].toMap().value("fraction").toString(), QStringLiteral("alpha.air"));
+  // Settings are by name, so the material moved with its phase
+  EXPECT_EQ(items()[1].toMap().value("material").toString(), QStringLiteral("Water"));
+  EXPECT_FALSE(m_setup.moveItem(phases, "air", 5));
+  EXPECT_FALSE(m_setup.moveItem(phases, "oil", 0));
+
+  ASSERT_TRUE(m_setup.setSolver("multiphaseInterFoam"));
+  ASSERT_TRUE(m_setup.addItem(phases, "oil"));
+  for (const QVariant &item : items())
+    EXPECT_EQ(item.toMap().value("fraction").toString(), "alpha." + item.toMap().value("name").toString());
+  EXPECT_EQ(m_setup.regionView().value("collections").toList().first().toMap().value("max").toInt(), -1);
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/pairs/phases/oil+water/sigma", 0.03));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/pairs/phases/air+water/sigma", 0.07));
+  ASSERT_TRUE(m_setup.removeItem(phases, "oil"));
+  EXPECT_FALSE(m_project.caseModel().setup.values.contains("regions/fluid/pairs/phases/oil+water/sigma"));
+  EXPECT_TRUE(m_project.caseModel().setup.values.contains("regions/fluid/pairs/phases/air+water/sigma"));
+
+  QTemporaryDir source;
+  const QString stl = source.filePath("my tank.stl");
+  QFile file(stl);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.write("solid t\nendsolid t\n");
+  file.close();
+  EXPECT_EQ(m_setup.importSelectorSurface(stl), QStringLiteral("my_tank"));
+  EXPECT_TRUE(QFile::exists(QDir(m_project.projectDirectory()).filePath("geometry/my_tank.stl")));
+  EXPECT_TRUE(m_setup.selectorSurfaces().contains("my_tank"));
+  // Another file of that name does not replace it
+  EXPECT_EQ(m_setup.importSelectorSurface(stl), QStringLiteral("my_tank2"));
+}
+
+// What the viewport draws of a setFields region, and what dragging its arrows makes of it
+TEST_F(PhysicsSetupTest, ARegionIsDrawnWithItsArrowsAndDraggingThemChangesIt) {
+  const QVariantMap box = m_setup.selectorScene(R"({"type":"box","min":[0,0,0],"max":[1,2,3]})");
+  EXPECT_EQ(box.value("type").toString(), "box");
+  const QVariantList handles = box.value("handles").toList();
+  ASSERT_EQ(handles.size(), 9);
+  EXPECT_EQ(handles[1].toMap().value("origin").toList(), (QVariantList{1.0, 1.0, 1.5}));
+  EXPECT_EQ(handles[1].toMap().value("role").toString(), "resize");
+  const QJsonObject grown = QJsonDocument::fromJson(m_setup.dragSelector(R"({"type":"box","min":[0,0,0],"max":[1,2,3]})", 1, 0.5).toUtf8()).object();
+  EXPECT_EQ(grown.value("max").toArray(), (QJsonArray{1.5, 2, 3}));
+  // Nothing to draw for a shape that selects nothing, or what has no shape
+  EXPECT_TRUE(m_setup.selectorScene(R"({"type":"sphere","centre":[0,0,0],"radius":0})").isEmpty());
+  EXPECT_TRUE(m_setup.selectorScene(R"({"type":"everything"})").isEmpty());
+
+  // An STL of the project, with where its file has it, and scaled about its middle
+  const QString geometry = QDir(m_project.projectDirectory()).filePath("geometry");
+  QDir().mkpath(geometry);
+  QFile file(QDir(geometry).filePath("tank.stl"));
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.write("solid t\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 2 0 0\n   vertex 0 2 0\n  endloop\n endfacet\nendsolid t\n");
+  file.close();
+  const QString surface = R"({"type":"surface","geometry":"tank","side":"inside","outsidePoint":[5,5,5]})";
+  const QVariantMap scene = m_setup.selectorScene(surface);
+  EXPECT_EQ(scene.value("stl").toString(), QDir(geometry).filePath("tank.stl"));
+  EXPECT_EQ(scene.value("stlCentre").toList(), (QVariantList{1.0, 1.0, 0.0}));
+  EXPECT_EQ(scene.value("handles").toList().size(), 7);
+  // The scale's arrow moves by half the diagonal (sqrt 2) per unit of scale
+  const QJsonObject scaled = QJsonDocument::fromJson(m_setup.dragSelector(surface, 3, std::sqrt(2.0)).toUtf8()).object();
+  EXPECT_NEAR(scaled.value("scale").toDouble(), 2, 1e-12);
+  EXPECT_TRUE(m_setup.selectorScene(R"({"type":"surface","geometry":"lake","side":"inside","outsidePoint":[5,5,5]})").isEmpty());
 }
 
 // QML writes through JSON: a QVariant made from a script's array loses its items

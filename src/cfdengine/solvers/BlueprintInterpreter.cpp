@@ -1,5 +1,7 @@
 #include "BlueprintInterpreter.h"
 
+#include "Selector.h"
+
 #include "Condition.h"
 #include "DictBuilder.h"
 #include "ForkAdapter.h"
@@ -10,6 +12,8 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QRegularExpression>
+
+#include <cmath>
 
 namespace {
 
@@ -121,7 +125,9 @@ private:
   void addons(const RegionScope &scope, EffectiveRegion &region);
   void fields(EffectiveRegion &region);
   void initialization(const RegionScope &scope, EffectiveRegion &region);
-  void positiveChecks(const EffectiveRegion &region);
+  void valueChecks(const EffectiveRegion &region);
+  void fractionChecks(const EffectiveRegion &region);
+  void selectorChecks(const EffectiveRegion &region);
   void interfaces();
   void patches(const RegionScope *scope, EffectiveRegion &region);
   EffectiveBc condition(const EffectiveRegion &region, const EffectivePatch &patch, const EffectiveField &field);
@@ -709,7 +715,9 @@ EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &
 
 void Run::checks(const EffectiveRegion &region) {
   addonChecks(region);
-  positiveChecks(region);
+  valueChecks(region);
+  fractionChecks(region);
+  selectorChecks(region);
   for (const EffectivePatch &patch : region.patches) {
     if (patch.role != QLatin1String("inlet"))
       continue;
@@ -735,17 +743,38 @@ void Run::checks(const EffectiveRegion &region) {
   }
 }
 
-void Run::positiveChecks(const EffectiveRegion &region) {
-  // An absolute temperature or pressure (fields.json's positive): its internal value and
-  // every value of its conditions, but a gradient
-  const auto nonPositive = [](const QJsonValue &value) { return value.isDouble() && value.toDouble() <= 0; };
+namespace {
+
+// What fields.json's positive, min, and max say is wrong with a value, or empty
+QString outOfBounds(const QJsonObject &spec, const QJsonValue &value) {
+  if (!value.isDouble())
+    return {};
+  const double number = value.toDouble();
+  const QString unit = spec.value(QStringLiteral("unit")).toString();
+  const QString suffix = unit.isEmpty() ? QString() : QLatin1Char(' ') + unit;
+  if (spec.value(QStringLiteral("positive")).toBool() && number <= 0)
+    return QStringLiteral("must be above 0%1, as it is absolute").arg(suffix);
+  const bool hasMin = spec.contains(QStringLiteral("min")), hasMax = spec.contains(QStringLiteral("max"));
+  const double low = spec.value(QStringLiteral("min")).toDouble(), high = spec.value(QStringLiteral("max")).toDouble();
+  if ((hasMin && number < low) || (hasMax && number > high)) {
+    if (hasMin && hasMax)
+      return QStringLiteral("must be between %1 and %2%3").arg(low).arg(high).arg(suffix);
+    return hasMin ? QStringLiteral("must be at least %1%2").arg(low).arg(suffix) : QStringLiteral("must be at most %1%2").arg(high).arg(suffix);
+  }
+  return {};
+}
+
+bool sumsToOne(double sum) { return std::abs(sum - 1) <= 1e-6; }
+
+} // namespace
+
+void Run::valueChecks(const EffectiveRegion &region) {
+  // An absolute temperature or pressure (positive), or a fraction (min 0, max 1): its
+  // internal value, every value of its conditions but a gradient, and what setFields sets
   for (const EffectiveField &field : region.fields) {
-    if (!field.spec.value(QStringLiteral("positive")).toBool())
-      continue;
     const QString label = field.spec.value(QStringLiteral("label")).toString();
-    if (nonPositive(field.internal))
-      error(QStringLiteral("The initial %1 (%2) must be above 0 %3.")
-                .arg(label.toLower(), field.name, field.spec.value(QStringLiteral("unit")).toString()),
+    if (const QString problem = outOfBounds(field.spec, field.internal); !problem.isEmpty())
+      error(QStringLiteral("The initial %1 (%2) %3.").arg(label.toLower(), field.name, problem),
             ScopePath::region(region.name) + QStringLiteral("/initialFields/") + field.name);
     for (const EffectivePatch &patch : region.patches) {
       const auto bc = patch.bcs.constFind(field.name);
@@ -756,13 +785,101 @@ void Run::positiveChecks(const EffectiveRegion &region) {
         const QString key = parameter.value(QStringLiteral("key")).toString();
         if (parameter.value(QStringLiteral("type")).toString() != QLatin1String("fieldValue") || key == QLatin1String("gradient"))
           continue;
-        if (nonPositive(bc->params.value(key)))
-          error(QStringLiteral("%1 on %2: %3 must be above 0 %4, as it is absolute.")
-                    .arg(field.name, patch.name, parameter.value(QStringLiteral("label")).toString(key),
-                         field.spec.value(QStringLiteral("unit")).toString()),
+        if (const QString problem = outOfBounds(field.spec, bc->params.value(key)); !problem.isEmpty())
+          error(QStringLiteral("%1 on %2: %3 %4.").arg(field.name, patch.name, parameter.value(QStringLiteral("label")).toString(key), problem),
                 ScopePath::patch(region.name, patch.name) + QLatin1Char('/') + field.name + QLatin1Char('/') + key);
       }
     }
+    for (const InitializationItem &item : region.initialization) {
+      if (const QString problem = outOfBounds(field.spec, item.values.value(field.name)); !problem.isEmpty())
+        error(QStringLiteral("Initialization %1: %2 %3.").arg(item.name, field.name, problem),
+              ScopePath::item(region.name, kInitialization, item.name) + QStringLiteral("/values/") + field.name);
+    }
+  }
+}
+
+void Run::fractionChecks(const EffectiveRegion &region) {
+  // Fractions that sum to 1 (fields.json's sumsToOne): every phase's, where each is solved
+  QStringList fractions;
+  for (const EffectiveField &field : region.fields) {
+    if (field.spec.value(QStringLiteral("sumsToOne")).toBool())
+      fractions << field.name;
+  }
+  if (fractions.size() < 2)
+    return;
+  const auto describe = [&](const QMap<QString, double> &values) {
+    QStringList parts;
+    for (const QString &name : fractions)
+      parts << QStringLiteral("%1 %2").arg(name).arg(values.value(name));
+    return parts.join(QStringLiteral(", "));
+  };
+  const auto total = [](const QMap<QString, double> &values) {
+    double sum = 0;
+    for (const double value : values)
+      sum += value;
+    return sum;
+  };
+
+  // Inside: the initial values, then what setFields sets everywhere (defaultFieldValues)
+  QMap<QString, double> defaults;
+  for (const QString &name : fractions)
+    defaults.insert(name, region.field(name)->internal.toDouble());
+  if (!sumsToOne(total(defaults)))
+    error(QStringLiteral("The initial phase fractions sum to %1 (%2), not 1: give the phase that fills the domain 1.")
+              .arg(total(defaults))
+              .arg(describe(defaults)),
+          ScopePath::region(region.name) + QStringLiteral("/initialFields"));
+  for (const InitializationItem &item : region.initialization) {
+    if (Selector::selectsEverything(item.selector)) {
+      for (const QString &name : fractions) {
+        if (item.values.contains(name))
+          defaults.insert(name, item.values.value(name).toDouble());
+      }
+    }
+  }
+  // In each region setFields sets: its values, and the others' starting values
+  for (const InitializationItem &item : region.initialization) {
+    bool setsOne = false;
+    QMap<QString, double> inside = defaults;
+    for (const QString &name : fractions) {
+      if (item.values.contains(name)) {
+        setsOne = true;
+        inside.insert(name, item.values.value(name).toDouble());
+      }
+    }
+    if (setsOne && !sumsToOne(total(inside)))
+      error(QStringLiteral("Initialization %1: the phase fractions there sum to %2 (%3), not 1. A fraction it does not set keeps "
+                           "its initial value.")
+                .arg(item.name)
+                .arg(total(inside))
+                .arg(describe(inside)),
+            ScopePath::item(region.name, kInitialization, item.name) + QStringLiteral("/values"));
+  }
+  // What flows in at an inlet, outlet, or opening: each fraction's fixed or backflow value
+  for (const EffectivePatch &patch : region.patches) {
+    QMap<QString, double> inflow;
+    for (const QString &name : fractions) {
+      const EffectiveBc bc = patch.bcs.value(name);
+      const QString key = bc.type == QLatin1String("fixedValue")    ? QStringLiteral("value")
+                          : bc.type == QLatin1String("inletOutlet") ? QStringLiteral("inletValue")
+                                                                    : QString();
+      if (!key.isEmpty() && bc.params.value(key).isDouble())
+        inflow.insert(name, bc.params.value(key).toDouble());
+    }
+    if (inflow.size() == fractions.size() && !sumsToOne(total(inflow)))
+      error(QStringLiteral("At %1 the phase fractions that flow in sum to %2 (%3), not 1: give the phase that enters there 1.")
+                .arg(patch.name)
+                .arg(total(inflow))
+                .arg(describe(inflow)),
+            ScopePath::patch(region.name, patch.name));
+  }
+}
+
+void Run::selectorChecks(const EffectiveRegion &region) {
+  for (const InitializationItem &item : region.initialization) {
+    for (const QString &problem : Selector::problems(item.selector))
+      error(QStringLiteral("Initialization %1: %2").arg(item.name, problem),
+            ScopePath::item(region.name, kInitialization, item.name) + QStringLiteral("/selector"));
   }
 }
 

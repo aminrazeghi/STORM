@@ -53,6 +53,8 @@ list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/WriteSettings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/StlFile.h
     ${CMAKE_CURRENT_SOURCE_DIR}/StlFile.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/InitializationSurfaces.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/InitializationSurfaces.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SurfaceCheckReport.h
     ${CMAKE_CURRENT_SOURCE_DIR}/SurfaceCheckReport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/VtmReader.h

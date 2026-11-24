@@ -52,6 +52,10 @@ protected:
   const IForkAdapter &adapter() const { return m_adapter; }
 
 private:
+  // Whether a run rewrites the starting fields before the solver: an init step
+  // (setFields with regions, potentialFoam, mapFields). Its fields are then written to
+  // 0.orig, and the run copies them to 0 first, so it can run again, on another mesh too.
+  bool restoresInitialFields(const EffectiveCase &effective) const;
   QList<Issue> write(const EffectiveCase &effective, DictBuilder &builder) const;
   QList<Issue> writeAddons(const EffectiveRegion &region, const ICaseLayout &layout, DictBuilder &builder) const;
   // ${item}, ${materialRho}, each parameter, a field's ${<key>Kind}, and a monitor's

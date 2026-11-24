@@ -357,7 +357,9 @@ TEST(SolverRegistryTest, TransientAndParallelCasesGetTheirBlocksAndSteps) {
   EXPECT_EQ(entry(builder, "system/decomposeParDict", {}, "numberOfSubdomains"), QStringLiteral("4"));
   QList<Command> pimpleSteps = pimple->runSteps(effective);
   pimpleSteps.removeIf([](const Command &command) { return command.program == QLatin1String("foamDictionary"); });
-  EXPECT_EQ(pimpleSteps, (QList<Command>{{"potentialFoam", {}, {}, false},
+  // potentialFoam rewrites U and p, so 0 is copied from 0.orig first
+  EXPECT_EQ(pimpleSteps, (QList<Command>{{"restore0Dir", {}, {}, false},
+                                                         {"potentialFoam", {}, {}, false},
                                                          {"decomposePar", {"-force"}, {}, false},
                                                          {"pimpleFoam", {"-parallel"}, {}, true},
                                                          {"reconstructPar", {}, {}, false}}));
@@ -450,6 +452,11 @@ void runPitzDaily(const QString &bashrc, FoamEnvironment::Variant variant, const
   QList<Command> steps = {{"blockMesh", {}, {}, false}};
   steps += solver->runSteps(effective);
   for (const Command &step : steps) {
+    // Ryujin's own step: 0 from 0.orig, where setFields or potentialFoam rewrites it
+    if (step.restoresInitialFields()) {
+      ASSERT_TRUE(restoreInitialFields(dir.path(), &error)) << error.toStdString();
+      continue;
+    }
     ASSERT_TRUE(runner.run(step.program, step.arguments, dir.path()));
     ASSERT_TRUE(pumpUntil([&] { return !runner.isRunning(); }, 120000));
     ASSERT_EQ(runner.state(), FoamJobRunner::State::Completed)

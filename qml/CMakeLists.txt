@@ -117,6 +117,8 @@ set(APP_QML_SOURCES
     qml/PatchEditor.qml
     qml/PatchListField.qml
     qml/PhaseCollection.qml
+    qml/PhaseRow.qml
+    qml/RegionGizmo.qml
     qml/PhysicsTreeRows.qml
     qml/PostTreeRows.qml
     qml/EyeToggle.qml

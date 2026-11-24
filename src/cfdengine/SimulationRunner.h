@@ -108,6 +108,9 @@ private:
   void setState(const QString &state, const QString &message = {});
   void startNext();
   void onJobStateChanged();
+  // The current step has ended well: recorded, and the next one started
+  void completeStep();
+
   void removeResults();
   void endOperation(bool succeeded);
 

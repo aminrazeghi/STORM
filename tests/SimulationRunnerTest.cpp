@@ -319,3 +319,60 @@ TEST_F(SimulationRunnerTest, TheCaseFollowsTheSettings) {
   EXPECT_TRUE(readFile(casePath("0/U")).contains("// mine"));
   EXPECT_TRUE(m_conflicts.isEmpty());
 }
+
+// potentialFoam, like setFields, rewrites the starting fields: they are kept in 0.orig and
+// each run copies them to 0 first, so it can run again, and Allrun can on another mesh
+TEST_F(SimulationRunnerTest, AStepThatRewrites0StartsFromACopyOf0Orig) {
+  // As the real one does, it writes its U over 0/U
+  m_install.addProgram("potentialFoam", "test -f 0/U || exit 3\necho '// potentialFoam was here' >> 0/U\n");
+  ASSERT_TRUE(m_physics.setValue("case/run/initializeFlow", true));
+  addMesh();
+  ASSERT_TRUE(m_simulation.writeCase());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  // The fields as written in 0.orig, and 0 a copy to run in
+  EXPECT_FALSE(readFile(casePath("0.orig/U")).isEmpty());
+  EXPECT_EQ(readFile(casePath("0/U")), readFile(casePath("0.orig/U")));
+  EXPECT_FALSE(m_project.caseModel().generatedFiles.value("0.orig/U").isEmpty());
+  QStringList labels;
+  for (const QVariant &step : m_simulation.steps())
+    labels << step.toMap().value("id").toString();
+  EXPECT_LT(labels.indexOf("restoreInitialFields"), labels.indexOf("potentialFoam")) << labels.join(' ').toStdString();
+  EXPECT_GE(labels.indexOf("restoreInitialFields"), 0);
+
+  // Something left in 0 from before goes, as the copy replaces it
+  QFile stale(casePath("0/stale"));
+  ASSERT_TRUE(stale.open(QIODevice::WriteOnly));
+  stale.close();
+  m_simulation.run();
+  ASSERT_TRUE(waitForRun());
+  ASSERT_EQ(m_simulation.state(), QStringLiteral("completed")) << m_simulation.message().toStdString();
+  EXPECT_EQ(readFile(casePath("0/U")).count("potentialFoam was here"), 1);
+  EXPECT_FALSE(QFile::exists(casePath("0/stale")));
+  EXPECT_FALSE(readFile(casePath("0.orig/U")).contains("potentialFoam"));
+
+  // Run again from the start: potentialFoam starts from 0.orig, not from what it wrote
+  m_simulation.run();
+  ASSERT_TRUE(waitForRun());
+  EXPECT_EQ(readFile(casePath("0/U")).count("potentialFoam was here"), 1);
+
+  // Following the settings leaves what potentialFoam wrote, as the fields did not change,
+  // and asks about nothing
+  m_simulation.setAutoSync(true);
+  ASSERT_TRUE(m_physics.setValue("case/time/endTime", 50));
+  ASSERT_TRUE(pumpUntil([&] { return readFile(casePath("system/controlDict")).contains("endTime         50;"); }));
+  EXPECT_TRUE(readFile(casePath("0/U")).contains("potentialFoam was here"));
+  // A field changed in the settings is written to both
+  ASSERT_TRUE(m_physics.setValueJson("regions/fluid/patches/inlet/U/speed", "7"));
+  ASSERT_TRUE(pumpUntil([&] { return readFile(casePath("0.orig/U")).contains("refValue        uniform -7;"); }))
+      << readFile(casePath("0.orig/U")).toStdString();
+  ASSERT_TRUE(pumpUntil([&] { return readFile(casePath("0/U")) == readFile(casePath("0.orig/U")); }));
+  EXPECT_TRUE(m_simulation.caseStatus().isEmpty()) << m_simulation.caseStatus().toStdString();
+  EXPECT_TRUE(m_conflicts.isEmpty());
+
+  // Allrun copies 0.orig to 0 in its place, before potentialFoam
+  const QString allrun = m_history.exportScript(false);
+  const qsizetype restore = allrun.indexOf("rm -rf 0 && cp -r 0.orig 0");
+  ASSERT_GE(restore, 0) << allrun.toStdString();
+  EXPECT_LT(restore, allrun.indexOf("run potentialFoam")) << allrun.toStdString();
+  EXPECT_FALSE(allrun.contains("run restore0Dir")) << allrun.toStdString();
+}

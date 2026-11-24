@@ -14,26 +14,33 @@ ColumnLayout {
 
     spacing: 6
 
+    readonly property var items: root.collection.items || []
+    readonly property int maximum: root.collection.max !== undefined ? root.collection.max : -1
+    readonly property bool everyFraction: items.length > 0 && items.every(function(item) { return item.fraction })
+
     SectionTitle { title: root.collection.name === "phases" ? qsTr("Phases") : root.collection.name }
+    Label {
+        Layout.fillWidth: true
+        visible: root.collection.name === "phases" && root.items.length > 0
+        wrapMode: Text.Wrap
+        font.pixelSize: 11
+        color: Style.textColor
+        text: root.everyFraction
+              ? qsTr("Each phase's fraction is solved, and in every cell they sum to 1: where one phase fills the domain, give it 1 in Initial Conditions, and at an opening give the phase that flows back in 1.")
+              : qsTr("The solver solves the first phase's fraction; the second's is 1 minus it. The arrows change which comes first.")
+    }
     Repeater {
-        model: root.collection.items || []
-        ColumnLayout {
-            id: phase
+        model: root.items
+        PhaseRow {
             required property var modelData
+            required property int index
             Layout.fillWidth: true
-            spacing: 3
-            RowLayout {
-                Layout.fillWidth: true
-                Text { Layout.fillWidth: true; text: phase.modelData.name; color: Style.white; font.pixelSize: 12; font.bold: true }
-                ToolButton { text: "×"; implicitWidth: 22; implicitHeight: 22; onClicked: PhysicsSetup.removeItem(root.collection.path, phase.modelData.name) }
-            }
-            ChoiceSettingRow {
-                Layout.fillWidth: true
-                label: qsTr("Material")
-                value: phase.modelData.material
-                choices: PhysicsSetup.materials("incompressibleFluid").map(function(material) { return material.name })
-                onEdited: function(text) { PhysicsSetup.setValueJson(phase.modelData.path + "/material", JSON.stringify(text) || "") }
-            }
+            phase: modelData
+            index: index
+            count: root.items.length
+            collectionPath: root.collection.path
+            materialKind: root.collection.materialKind || "incompressibleFluid"
+            removable: root.items.length > (root.collection.min || 0)
         }
     }
     Repeater {
@@ -60,7 +67,7 @@ ColumnLayout {
         TextField { id: nameField; Layout.fillWidth: true; placeholderText: qsTr("Phase name, e.g. water"); font.pixelSize: 11 }
         AppButton {
             text: qsTr("Add")
-            enabled: /^[A-Za-z_][A-Za-z0-9_]*$/.test(nameField.text)
+            enabled: /^[A-Za-z_][A-Za-z0-9_]*$/.test(nameField.text) && (root.maximum < 0 || root.items.length < root.maximum)
             onClicked: { PhysicsSetup.addItem(root.collection.path, nameField.text); nameField.text = "" }
         }
     }

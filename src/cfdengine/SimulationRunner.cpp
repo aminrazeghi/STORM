@@ -1,6 +1,8 @@
 #include "WriteSettings.h"
 #include "SimulationRunner.h"
 
+#include "InitializationSurfaces.h"
+
 #include "CaseWriter.h"
 #include "DictRenderer.h"
 #include "FoamJobRunner.h"
@@ -10,9 +12,11 @@
 #include "history/History.h"
 #include "history/Operations.h"
 #include "solvers/ForkAdapter.h"
+#include "solvers/ICaseLayout.h"
 #include "solvers/SolverRegistry.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -163,8 +167,9 @@ QVariantList SimulationRunner::steps() const {
       state = QStringLiteral("running");
     else if (m_state == QLatin1String("failed") && step.id == m_current.id)
       state = QStringLiteral("failed");
-    // A patch's type reads better as what it does
-    const QString label = step.stage == QLatin1String("patches")
+    // A patch's type reads better as what it does, and the copy of 0.orig is no program
+    const QString label = step.command.restoresInitialFields() ? tr("Copy 0.orig to 0, the starting fields as written")
+                          : step.stage == QLatin1String("patches")
                               ? tr("%1 becomes a %2 patch").arg(step.id.section(QLatin1Char(':'), 1), step.command.arguments.value(4))
                               : (QStringList{step.command.program} + step.command.arguments).join(QLatin1Char(' '));
     list.append(QVariantMap{{QStringLiteral("id"), step.id},
@@ -223,7 +228,10 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
     return refuse(tr("%1 cannot run on this OpenFOAM.").arg(m_project->solver()));
   const CaseSetup &setup = m_project->caseModel().setup;
   DictBuilder builder;
-  const QList<Issue> issues = solver->generate(solver->interpret(setup), builder);
+  const EffectiveCase effective = solver->interpret(setup);
+  QList<Issue> issues = solver->generate(effective, builder);
+  // The project's STLs the selectors read: present, closed, the outside point outside
+  issues += InitializationSurfaces::check(effective, m_project->projectDirectory());
   if (hasErrors(issues)) {
     QStringList errors;
     for (const Issue &issue : issues) {
@@ -254,7 +262,14 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
     const QByteArray rendered = renderFoamDictionary(*builder.find(path));
     // Only what changed is written
     QFile onDisk(QDir(caseDirectory).filePath(path));
-    if (onDisk.open(QIODevice::ReadOnly) && onDisk.readAll() == rendered)
+    const bool unchanged = onDisk.open(QIODevice::ReadOnly) && onDisk.readAll() == rendered;
+    // A starting field kept in 0.orig, where a run rewrites 0: 0 is the run's working copy,
+    // which each run replaces from 0.orig, so it follows a changed field, or one it lacks,
+    // without asking; a field setFields changed there and the settings did not stays
+    const QString working = CaseFile::workingField(path);
+    if (working != path && (!unchanged || !QFile::exists(QDir(caseDirectory).filePath(working))))
+      contents.insert(working, rendered);
+    if (unchanged)
       continue;
     contents.insert(path, rendered);
     const QString change =
@@ -283,6 +298,10 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
     return false;
   }
   setCaseStatus({});
+  // The STLs the selectors read, copied into the case where they differ
+  QString copyError;
+  if (!InitializationSurfaces::copy(effective, m_project->projectDirectory(), caseDirectory, &copyError))
+    return refuse(copyError);
   if (contents.isEmpty())
     return true;
 
@@ -403,6 +422,22 @@ void SimulationRunner::startNext() {
   if (m_queue.isEmpty())
     return;
   m_current = m_queue.takeFirst();
+  if (m_current.command.restoresInitialFields()) {
+    // Not an OpenFOAM program: 0 as Ryujin wrote it, replaced from 0.orig
+    setState(QStringLiteral("running"), tr("Copying 0.orig to 0"));
+    QString error;
+    if (!::restoreInitialFields(m_project->caseDirectory(), &error)) {
+      m_queue.clear();
+      endOperation(false);
+      setState(QStringLiteral("failed"), error);
+      emit errorOccurred(error);
+      return;
+    }
+    if (m_history)
+      m_history->recordBuiltin(m_current.command.program, m_project->caseDirectory());
+    completeStep();
+    return;
+  }
   m_ownsJob = true;
   setState(QStringLiteral("running"), tr("Running %1").arg(m_current.command.program));
   // The solver of a decomposed case runs on every process, with MPI
@@ -431,15 +466,38 @@ void SimulationRunner::onJobStateChanged() {
   const FoamJobRunner::State state = m_runner->state();
   const bool solve = m_current.stage == QLatin1String("solve");
   if (state == FoamJobRunner::State::Completed) {
+    completeStep();
+    return;
+  }
+  m_queue.clear();
+  if (solve)
+    emit resultsChanged();
+  endOperation(false);
+  if (state == FoamJobRunner::State::Cancelled) {
+    setState(QStringLiteral("stopped"), tr("Stopped at %1. Continue runs on from the latest time written.").arg(m_parser.time()));
+    return;
+  }
+  const QString reason = !m_parser.fatal().isEmpty() ? m_parser.fatal() : m_runner->errorString();
+  setState(QStringLiteral("failed"), tr("%1 failed: %2\nSee the Console or the log: %3")
+                                         .arg(m_current.command.program, reason, m_runner->logFilePath()));
+  emit errorOccurred(m_message);
+}
+
+void SimulationRunner::completeStep() {
+  const bool solve = m_current.stage == QLatin1String("solve");
+  {
     m_operationChanged = true;
     CaseSetup setup = m_project->caseModel().setup;
-    // A step that sets fields (setFields, potentialFoam) changes files Ryujin wrote: they
-    // are as Ryujin left them, not edited
+    // A step that sets fields (setFields, potentialFoam) rewrites 0, Ryujin's working copy
+    // of 0.orig, and so does the copy itself: what is there now is Ryujin's, not an edit
     const QDir caseDirectory(m_project->caseDirectory());
-    for (const QString &input : m_current.inputFiles) {
-      QFile file(caseDirectory.filePath(input));
-      if (!solve && input.startsWith(QLatin1String("0/")) && file.open(QIODevice::ReadOnly))
-        m_project->recordGeneratedFile(input, contentHash(file.readAll()));
+    if (!solve) {
+      for (const QString &input : m_current.inputFiles) {
+        const QString working = CaseFile::workingField(input);
+        QFile file(caseDirectory.filePath(working));
+        if (working != input && file.open(QIODevice::ReadOnly))
+          m_project->recordGeneratedFile(working, contentHash(file.readAll()));
+      }
     }
     pipeline(setup).markDone(m_current.id, setup.pipeline);
     m_project->setSetup(setup);
@@ -460,18 +518,5 @@ void SimulationRunner::onJobStateChanged() {
     else
       setState(QStringLiteral("completed"), tr("Ran to the end time, %1.").arg(m_parser.time()));
     Logger::info(tr("%1 finished: %2").arg(m_project->solver(), m_message));
-    return;
   }
-  m_queue.clear();
-  if (solve)
-    emit resultsChanged();
-  endOperation(false);
-  if (state == FoamJobRunner::State::Cancelled) {
-    setState(QStringLiteral("stopped"), tr("Stopped at %1. Continue runs on from the latest time written.").arg(m_parser.time()));
-    return;
-  }
-  const QString reason = !m_parser.fatal().isEmpty() ? m_parser.fatal() : m_runner->errorString();
-  setState(QStringLiteral("failed"), tr("%1 failed: %2\nSee the Console or the log: %3")
-                                         .arg(m_current.command.program, reason, m_runner->logFilePath()));
-  emit errorOccurred(m_message);
 }

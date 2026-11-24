@@ -131,6 +131,17 @@ const DictFile *DictBuilder::find(const QString &path) const {
   return it == m_files.end() ? nullptr : &it->second;
 }
 
+bool DictBuilder::rename(const QString &from, const QString &to) {
+  const auto it = m_files.find(from);
+  if (it == m_files.end() || m_files.count(to) > 0)
+    return false;
+  DictFile file = std::move(it->second);
+  m_files.erase(it);
+  file.path = to;
+  m_files.emplace(to, std::move(file));
+  return true;
+}
+
 QStringList DictBuilder::paths() const {
   QStringList list;
   for (const auto &[path, file] : m_files)

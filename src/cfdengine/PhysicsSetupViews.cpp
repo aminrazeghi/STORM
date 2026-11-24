@@ -254,12 +254,27 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
   for (const EffectiveCollection &collection : region->collections) {
     if (collection.name.startsWith(QLatin1String("addons.")) || collection.name == kInitialization)
       continue;
+    // Each item's fraction field, if it has one (alpha.<phase>): interFoam solves only
+    // the first phase's, the second being 1 - it; multiphaseInterFoam solves each
+    const Blueprint::CollectionSpec *spec = definition->blueprint.collection(collection.name);
     QVariantList items;
-    for (const EffectiveItem &item : collection.items)
+    QString solvedFraction;
+    for (const EffectiveItem &item : collection.items) {
+      QString fraction;
+      for (const EffectiveField &field : region->fields) {
+        if (field.item == item.name && field.spec.value(QStringLiteral("scope")).toString() == QLatin1String("phase"))
+          fraction = field.name;
+      }
+      if (solvedFraction.isEmpty())
+        solvedFraction = fraction;
       items.append(QVariantMap{{QStringLiteral("name"), item.name},
                                {QStringLiteral("path"), ScopePath::item(region->name, collection.name, item.name)},
                                {QStringLiteral("material"), item.materialName},
+                               {QStringLiteral("fraction"), fraction},
+                               // A phase without its own field: 1 minus the others'
+                               {QStringLiteral("complementOf"), fraction.isEmpty() ? solvedFraction : QString()},
                                {QStringLiteral("values"), item.values.toVariantMap()}});
+    }
     QVariantList pairs;
     for (auto it = collection.pairs.cbegin(); it != collection.pairs.cend(); ++it)
       pairs.append(QVariantMap{{QStringLiteral("pair"), it.key()},
@@ -267,6 +282,10 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
                                {QStringLiteral("values"), it.value().toVariantMap()}});
     collections.append(QVariantMap{{QStringLiteral("name"), collection.name},
                                    {QStringLiteral("path"), regionPath + QLatin1Char('/') + collection.name},
+                                   {QStringLiteral("min"), spec ? spec->min : 0},
+                                   // -1 for no limit
+                                   {QStringLiteral("max"), spec && spec->max != Blueprint::kUnlimited ? spec->max : -1},
+                                   {QStringLiteral("materialKind"), spec ? spec->materialKind : QString()},
                                    {QStringLiteral("items"), items},
                                    {QStringLiteral("pairs"), pairs}});
   }

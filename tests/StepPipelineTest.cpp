@@ -51,8 +51,11 @@ TEST(StepPipelineTest, SetFieldsRunsOnlyWithInitializationItems) {
   const auto adapter = esi();
   const auto inter = registry.createSolver("interFoam", *adapter);
   const StepPipeline withItems = inter->pipeline(inter->interpret(damBreak()), {{"blockMesh", {}, {}, false}});
-  EXPECT_EQ(ids(withItems), (QStringList{"mesh:0:blockMesh", "setFields", "solve"}));
-  EXPECT_EQ(withItems.step("setFields")->inputFiles, (QStringList{"system/setFieldsDict", "0/alpha.water"}));
+  // setFields rewrites 0, so the fields are kept in 0.orig and copied to 0 first
+  EXPECT_EQ(ids(withItems), (QStringList{"mesh:0:blockMesh", "restoreInitialFields", "setFields", "solve"}));
+  EXPECT_EQ(withItems.step("setFields")->inputFiles, (QStringList{"system/setFieldsDict", "0.orig/alpha.water"}));
+  EXPECT_EQ(withItems.step("restoreInitialFields")->inputFiles, (QStringList{"0.orig/U", "0.orig/alpha.water", "0.orig/p_rgh"}));
+  EXPECT_TRUE(withItems.step("restoreInitialFields")->command.restoresInitialFields());
 
   CaseSetup none = damBreak();
   none.tree.regions.first().collections.remove("initialization");

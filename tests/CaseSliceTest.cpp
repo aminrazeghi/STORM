@@ -4,6 +4,9 @@
 #include "cfdengine/CaseWriter.h"
 #include "cfdengine/DictRenderer.h"
 #include "cfdengine/FoamJobRunner.h"
+#include "cfdengine/InitializationSurfaces.h"
+#include "cfdengine/StlFile.h"
+#include "cfdengine/solvers/Selector.h"
 #include "cfdengine/solvers/BlueprintInterpreter.h"
 #include "cfdengine/solvers/SolverRegistry.h"
 
@@ -127,7 +130,7 @@ TEST(CaseSliceTest, InterFoamBreaksADam) {
   DictBuilder builder;
   const QList<Issue> issues = inter->generate(effective, builder);
   ASSERT_FALSE(hasErrors(issues)) << issues.first().message.toStdString();
-  EXPECT_EQ(builder.paths(), sorted({"0/U", "0/p_rgh", "0/alpha.water", "constant/g", "constant/transportProperties",
+  EXPECT_EQ(builder.paths(), sorted({"0.orig/U", "0.orig/p_rgh", "0.orig/alpha.water", "constant/g", "constant/transportProperties",
                                      "constant/turbulenceProperties", "system/controlDict", "system/fvSchemes",
                                      "system/fvSolution", "system/setFieldsDict"}));
   EXPECT_EQ(entry(builder, "constant/transportProperties", {}, "phases"), QStringLiteral("(water air)"));
@@ -149,14 +152,14 @@ TEST(CaseSliceTest, InterFoamBreaksADam) {
   EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "p_rghFinal"}, "relTol"), QStringLiteral("0"));
   EXPECT_EQ(entry(builder, "system/fvSolution", {"PIMPLE"}, "momentumPredictor"), QStringLiteral("no"));
   EXPECT_EQ(entry(builder, "system/fvSolution", {"PIMPLE"}, "nCorrectors"), QStringLiteral("3"));
-  EXPECT_EQ(entry(builder, "0/U", {"boundaryField", "atmosphere"}, "type"), QStringLiteral("pressureInletOutletVelocity"));
-  EXPECT_EQ(entry(builder, "0/U", {"boundaryField", "leftWall"}, "type"), QStringLiteral("noSlip"));
-  EXPECT_EQ(entry(builder, "0/p_rgh", {"boundaryField", "atmosphere"}, "type"), QStringLiteral("prghTotalPressure"));
-  EXPECT_EQ(entry(builder, "0/p_rgh", {"boundaryField", "lowerWall"}, "type"), QStringLiteral("fixedFluxPressure"));
-  EXPECT_EQ(entry(builder, "0/p_rgh", {}, "dimensions"), QStringLiteral("[1 -1 -2 0 0 0 0]"));
-  EXPECT_EQ(entry(builder, "0/alpha.water", {"boundaryField", "atmosphere"}, "type"), QStringLiteral("inletOutlet"));
-  EXPECT_EQ(entry(builder, "0/alpha.water", {"boundaryField", "atmosphere"}, "inletValue"), QStringLiteral("uniform 0"));
-  EXPECT_EQ(entry(builder, "0/alpha.water", {"boundaryField", "defaultFaces"}, "type"), QStringLiteral("empty"));
+  EXPECT_EQ(entry(builder, "0.orig/U", {"boundaryField", "atmosphere"}, "type"), QStringLiteral("pressureInletOutletVelocity"));
+  EXPECT_EQ(entry(builder, "0.orig/U", {"boundaryField", "leftWall"}, "type"), QStringLiteral("noSlip"));
+  EXPECT_EQ(entry(builder, "0.orig/p_rgh", {"boundaryField", "atmosphere"}, "type"), QStringLiteral("prghTotalPressure"));
+  EXPECT_EQ(entry(builder, "0.orig/p_rgh", {"boundaryField", "lowerWall"}, "type"), QStringLiteral("fixedFluxPressure"));
+  EXPECT_EQ(entry(builder, "0.orig/p_rgh", {}, "dimensions"), QStringLiteral("[1 -1 -2 0 0 0 0]"));
+  EXPECT_EQ(entry(builder, "0.orig/alpha.water", {"boundaryField", "atmosphere"}, "type"), QStringLiteral("inletOutlet"));
+  EXPECT_EQ(entry(builder, "0.orig/alpha.water", {"boundaryField", "atmosphere"}, "inletValue"), QStringLiteral("uniform 0"));
+  EXPECT_EQ(entry(builder, "0.orig/alpha.water", {"boundaryField", "defaultFaces"}, "type"), QStringLiteral("empty"));
   EXPECT_TRUE(text(builder, "system/setFieldsDict")
                   .contains("defaultFieldValues\n(\n    volScalarFieldValue alpha.water 0\n);\n\nregions\n(\n    boxToCell\n    {\n"
                             "        box             (0 0 -1) (0.1461 0.292 1);\n        fieldValues\n        (\n"
@@ -165,14 +168,14 @@ TEST(CaseSliceTest, InterFoamBreaksADam) {
   QList<Command> steps = inter->runSteps(effective);
   // Each patch's type first (StepPipelineTest.PatchTypesFollowTheRoles)
   steps.removeIf([](const Command &command) { return command.program == QLatin1String("foamDictionary"); });
-  EXPECT_EQ(steps, (QList<Command>{{"setFields", {}, {}, false}, {"interFoam", {}, {}, false}}));
+  EXPECT_EQ(steps, (QList<Command>{{"restore0Dir", {}, {}, false}, {"setFields", {}, {}, false}, {"interFoam", {}, {}, false}}));
 
   // Foundation 12: as incompressibleVoF/damBreakLaminar has it
   const auto onFoundation = foundation();
   const auto vof = registry.createSolver("interFoam", *onFoundation);
   DictBuilder foundationFiles;
   ASSERT_FALSE(hasErrors(vof->generate(vof->interpret(damBreak()), foundationFiles)));
-  EXPECT_EQ(foundationFiles.paths(), sorted({"0/U", "0/p_rgh", "0/alpha.water", "constant/g", "constant/phaseProperties",
+  EXPECT_EQ(foundationFiles.paths(), sorted({"0.orig/U", "0.orig/p_rgh", "0.orig/alpha.water", "constant/g", "constant/phaseProperties",
                                              "constant/physicalProperties.air", "constant/physicalProperties.water",
                                              "constant/momentumTransport", "system/controlDict", "system/fvSchemes",
                                              "system/fvSolution", "system/setFieldsDict"}));
@@ -335,7 +338,7 @@ namespace {
 // Writes the case into a temporary directory with the tutorial's blockMeshDict, and runs
 // blockMesh and its steps with this installation
 void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QString &solverId, const CaseSetup &setup,
-             const QString &tutorial, const QString &expected) {
+             const QString &tutorial, const QString &expected, const QString &projectDirectory = {}) {
   FoamEnvironment environment(bashrc);
   ASSERT_TRUE(environment.found()) << environment.error().toStdString();
   ASSERT_EQ(environment.variant(), variant);
@@ -350,6 +353,12 @@ void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QStr
   QTemporaryDir dir;
   QString error;
   ASSERT_TRUE(writeDictionaries(dir.path(), builder, &error)) << error.toStdString();
+  // The project's STLs the selectors read, as writing the case copies them
+  if (!projectDirectory.isEmpty()) {
+    const QList<Issue> surfaceIssues = InitializationSurfaces::check(effective, projectDirectory);
+    ASSERT_FALSE(hasErrors(surfaceIssues)) << surfaceIssues.first().message.toStdString();
+    ASSERT_TRUE(InitializationSurfaces::copy(effective, projectDirectory, dir.path(), &error)) << error.toStdString();
+  }
   const QString blockMeshDict = QDir(environment.root()).filePath("tutorials/" + tutorial + "/system/blockMeshDict");
   ASSERT_TRUE(QFile::copy(blockMeshDict, dir.filePath("system/blockMeshDict"))) << blockMeshDict.toStdString();
 
@@ -358,6 +367,11 @@ void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QStr
   QList<Command> steps = {{"blockMesh", {}, {}, false}};
   steps += solver->runSteps(effective);
   for (const Command &step : steps) {
+    // Ryujin's own step: 0 from 0.orig, where setFields or potentialFoam rewrites it
+    if (step.restoresInitialFields()) {
+      ASSERT_TRUE(restoreInitialFields(dir.path(), &error)) << error.toStdString();
+      continue;
+    }
     ASSERT_TRUE(runner.run(step.program, step.arguments, dir.path()));
     ASSERT_TRUE(pumpUntil([&] { return !runner.isRunning(); }, 300000));
     ASSERT_EQ(runner.state(), FoamJobRunner::State::Completed)
@@ -793,4 +807,344 @@ TEST(CaseSliceTest, BuoyantInitialConditionsStartFromTheAbsolutePressure) {
   DictBuilder operating;
   ASSERT_FALSE(hasErrors(solver->generate(solver->interpret(setup), operating)));
   EXPECT_EQ(entry(operating, "system/fvSolution", {"PIMPLE"}, "pRefValue"), QStringLiteral("200000"));
+}
+
+namespace {
+
+// damBreak with water placed by each kind of selector: a sphere, a cylinder along z, and
+// the inside of a closed STL of the project, which this writes into its geometry/
+CaseSetup damBreakShapes(const QString &projectDirectory) {
+  CaseSetup setup = shortDamBreak();
+  QDir(projectDirectory).mkpath("geometry");
+  writeBoxStl(QDir(projectDirectory).filePath("geometry/tank.stl"), {0.35, 0.1, -1}, {0.5, 0.25, 1});
+  RegionScope &region = setup.tree.regions.first();
+  const QString base = ScopePath::item("fluid", "initialization", "");
+  const auto add = [&](const QString &item, const QJsonObject &selector) {
+    region.collections["initialization"] << item;
+    setup.values.set(base + item + "/selector", selector);
+    setup.values.set(base + item + "/values/alpha.water", 1);
+  };
+  add("drop", QJsonObject{{"type", "sphere"}, {"centre", QJsonArray{0.45, 0.45, 0.007}}, {"radius", 0.05}});
+  add("jet", QJsonObject{{"type", "cylinder"}, {"p1", QJsonArray{0.2, 0.45, -1}}, {"p2", QJsonArray{0.2, 0.45, 1}}, {"radius", 0.04}});
+  add("tank", QJsonObject{{"type", "surface"}, {"geometry", "tank"}, {"side", "inside"}, {"outsidePoint", QJsonArray{0.05, 0.5, 0.007}}});
+  // The same STL at half its size, moved into air (x 0.2525 to 0.3275, y 0.2925 to 0.3675),
+  // which the case reads as a moved copy of its own
+  add("movedTank", QJsonObject{{"type", "surface"}, {"geometry", "tank"}, {"side", "inside"}, {"outsidePoint", QJsonArray{0.05, 0.5, 0.007}},
+                               {"translate", QJsonArray{-0.135, 0.155, 0}}, {"scale", 0.5}});
+  return setup;
+}
+
+CaseSetup shortDamBreak4phase() {
+  CaseSetup setup = damBreak4phase();
+  setup.values.set("case/time/endTime", 0.005);
+  setup.values.set("case/time/writeInterval", 0.005);
+  return setup;
+}
+
+void runVoFCases(const QString &bashrc, FoamEnvironment::Variant variant) {
+  const bool esi = variant == FoamEnvironment::Variant::Esi;
+  QTemporaryDir project;
+  runCase(bashrc, variant, "interFoam", damBreakShapes(project.path()),
+          esi ? "multiphase/interFoam/laminar/damBreak/damBreak" : "incompressibleVoF/damBreakLaminar", "0.005/alpha.water",
+          project.path());
+  runCase(bashrc, variant, "multiphaseInterFoam", shortDamBreak4phase(),
+          esi ? "multiphase/multiphaseInterFoam/laminar/damBreak4phase" : "incompressibleMultiphaseVoF/damBreak4phaseLaminar",
+          "0.005/alpha.mercury");
+}
+
+} // namespace
+
+// interFoam initialised by a sphere, a cylinder, and an STL's inside, and
+// multiphaseInterFoam's four phases, on their tutorials' meshes
+TEST(CaseSliceInstallTest, VoFSolversRunOnEsi) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+  runVoFCases(bashrc, FoamEnvironment::Variant::Esi);
+}
+
+TEST(CaseSliceInstallTest, VoFSolversRunOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+  runVoFCases(bashrc, FoamEnvironment::Variant::Foundation);
+}
+
+// interFoam solves the first phase's fraction: the phases' order decides which, and the
+// other is its complement, with no field of its own
+TEST(CaseSliceTest, InterFoamSolvesTheFirstPhasesFraction) {
+  SolverRegistry registry;
+  CaseSetup setup = damBreak();
+  setup.tree.regions.first().collections["phases"] = QStringList{"air", "water"};
+  // damFill's water column, now given as air's complement there
+  setup.values.removeWithin("regions/fluid/initialization/damFill/values");
+  setup.values.set("regions/fluid/initialization/damFill/values/alpha.air", 0);
+  setup.values.set("regions/fluid/initialFields/alpha.air", 1);
+  setup.values.set("regions/fluid/patches/atmosphere/alpha.air/inletValue", 1);
+  for (const auto &adapter : {esi(), foundation()}) {
+    SCOPED_TRACE(adapter->forkKey().toStdString());
+    const auto solver = registry.createSolver("interFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(setup);
+    EXPECT_EQ(sorted(effective.regions.first().fieldNames()), sorted({"U", "p_rgh", "alpha.air"}));
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(effective, builder);
+    ASSERT_FALSE(hasErrors(issues)) << errorsOf(issues).join('\n').toStdString();
+    EXPECT_EQ(entry(builder, adapter->name(ForkName::VoFPhasesDict), {}, "phases"), QStringLiteral("(air water)"));
+    EXPECT_NE(node(builder, "system/fvSolution", {"solvers", "\"alpha.air.*\""}), nullptr);
+    EXPECT_FALSE(builder.contains("0.orig/alpha.water"));
+    EXPECT_EQ(entry(builder, "0.orig/alpha.air", {}, "internalField"), QStringLiteral("uniform 1"));
+    EXPECT_EQ(entry(builder, "0.orig/alpha.air", {"boundaryField", "atmosphere"}, "inletValue"), QStringLiteral("uniform 1"));
+  }
+}
+
+// multiphaseInterFoam's N phases as damBreak4phase has them in each fork: every phase's
+// fraction, its transport, each pair's surface tension, the fractions' controls, and the
+// setFields regions giving each fraction
+TEST(CaseSliceTest, MultiphaseInterFoamWritesEveryPhaseOnEachFork) {
+  SolverRegistry registry;
+  CaseSetup setup = damBreak4phase();
+  setup.values.set("regions/fluid/pairs/phases/mercury+oil/sigma", 0.05);
+  for (const auto &adapter : {esi(), foundation()}) {
+    const bool onEsi = adapter->forkKey() == QLatin1String("esi");
+    SCOPED_TRACE(adapter->forkKey().toStdString());
+    const auto solver = registry.createSolver("multiphaseInterFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(setup);
+    EXPECT_EQ(sorted(effective.regions.first().fieldNames()),
+              sorted({"U", "p_rgh", "alpha.water", "alpha.oil", "alpha.mercury", "alpha.air"}));
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(effective, builder);
+    ASSERT_FALSE(hasErrors(issues)) << errorsOf(issues).join('\n').toStdString();
+
+    const QString phases = adapter->name(ForkName::VoFPhasesDict);
+    const QString text = QString::fromUtf8(renderFoamDictionary(*builder.find(phases)));
+    // Each pair once, in the phases' order
+    EXPECT_TRUE(text.contains("(water oil) 0.07")) << text.toStdString();
+    EXPECT_TRUE(text.contains("(oil mercury) 0.05")) << text.toStdString();
+    EXPECT_TRUE(text.contains("(mercury air) 0.07")) << text.toStdString();
+    EXPECT_EQ(text.count(") 0.0"), 6);
+    if (onEsi) {
+      // A list of each phase's transport, in order
+      EXPECT_LT(text.indexOf("water"), text.indexOf("mercury"));
+      EXPECT_TRUE(text.contains("transportModel  Newtonian;")) << text.toStdString();
+      EXPECT_TRUE(text.contains("rho             13529;")) << text.toStdString();
+      EXPECT_FALSE(builder.contains("constant/physicalProperties.water"));
+    } else {
+      EXPECT_EQ(entry(builder, phases, {}, "phases"), QStringLiteral("(water oil mercury air)"));
+      for (const char *phase : {"water", "oil", "mercury", "air"})
+        EXPECT_EQ(entry(builder, QStringLiteral("constant/physicalProperties.") + phase, {}, "viscosityModel"), QStringLiteral("constant"))
+            << phase;
+      EXPECT_EQ(entry(builder, "constant/physicalProperties.mercury", {}, "rho"), QStringLiteral("13529"));
+    }
+    EXPECT_FALSE(text.contains("sigma "));
+
+    for (const char *phase : {"water", "oil", "mercury", "air"})
+      EXPECT_EQ(entry(builder, QStringLiteral("0.orig/alpha.") + phase, {"boundaryField", "leftWall"}, "type"), QStringLiteral("zeroGradient"));
+    EXPECT_EQ(entry(builder, "0.orig/alpha.air", {}, "internalField"), QStringLiteral("uniform 1"));
+    EXPECT_EQ(entry(builder, "0.orig/alpha.air", {"boundaryField", "atmosphere"}, "inletValue"), QStringLiteral("uniform 1"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "\"alpha.*\""}, "nAlphaSubCycles"), QStringLiteral("4"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "\"alpha.*\""}, "cAlpha"), QStringLiteral("1"));
+    EXPECT_FALSE(node(builder, "system/fvSolution", {"solvers", "\"alpha.*\""})->contains("solver"));
+    EXPECT_EQ(node(builder, "system/fvSolution", {"solvers", "\"alpha.water.*\""}), nullptr);
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,alpha)"), QStringLiteral("Gauss vanLeer"));
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phirb,alpha)"), QStringLiteral("Gauss linear"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"PIMPLE"}, "nCorrectors"), QStringLiteral("2"));
+    EXPECT_EQ(entry(builder, "system/controlDict", {}, onEsi ? "application" : "solver"),
+              onEsi ? QStringLiteral("multiphaseInterFoam") : QStringLiteral("incompressibleMultiphaseVoF"));
+
+    const QString fields = QString::fromUtf8(renderFoamDictionary(*builder.find("system/setFieldsDict")));
+    EXPECT_TRUE(fields.contains("volScalarFieldValue alpha.air 1")) << fields.toStdString();
+    EXPECT_EQ(fields.count("boxToCell"), 3);
+    EXPECT_EQ(fields.count("volScalarFieldValue alpha.mercury"), 4);
+  }
+  // The wall's interFoam contact angle is not multiphaseInterFoam's
+  const auto onEsi = esi();
+  const auto solver = registry.createSolver("multiphaseInterFoam", *onEsi);
+  const EffectiveCase interpreted = solver->interpret(setup);
+  for (const EffectivePatch &patch : interpreted.regions.first().patches) {
+    if (patch.role == QLatin1String("wall"))
+      EXPECT_FALSE(patch.bcs.value("alpha.water").allowed.contains("constantAlphaContactAngle"));
+  }
+}
+
+// setFields runs before the solver, after the patches' types, reading its dictionary and
+// the fields it sets
+TEST(CaseSliceTest, SetFieldsRunsBeforeTheSolverWithTheFieldsItSets) {
+  SolverRegistry registry;
+  const auto adapter = esi();
+  const auto solver = registry.createSolver("multiphaseInterFoam", *adapter);
+  const StepPipeline pipeline = solver->pipeline(solver->interpret(damBreak4phase()));
+  QStringList ids;
+  for (const PipelineStep &step : pipeline.steps())
+    ids << step.id;
+  ASSERT_TRUE(ids.contains("setFields"));
+  EXPECT_LT(ids.indexOf("setFields"), ids.indexOf("solve"));
+  const PipelineStep &setFields = pipeline.steps()[ids.indexOf("setFields")];
+  for (const char *input : {"system/setFieldsDict", "0.orig/alpha.water", "0.orig/alpha.oil", "0.orig/alpha.mercury", "0.orig/alpha.air"})
+    EXPECT_TRUE(setFields.inputFiles.contains(input)) << input;
+  // Without regions to set, no setFields
+  CaseSetup uniform = damBreak4phase();
+  uniform.tree.regions.first().collections.remove("initialization");
+  QStringList without;
+  const StepPipeline uniformPipeline = solver->pipeline(solver->interpret(uniform));
+  for (const PipelineStep &step : uniformPipeline.steps())
+    without << step.id;
+  EXPECT_FALSE(without.contains("setFields"));
+}
+
+// What cannot make valid phase fractions is refused: fractions outside 0 to 1, fractions
+// that do not sum to 1 inside, in a setFields region (one it does not set keeps its
+// starting value), or where they flow in, a negative surface tension, and selectors that
+// select nothing
+TEST(CaseSliceTest, InvalidFractionsAndSelectorsAreRefused) {
+  SolverRegistry registry;
+  const auto adapter = esi();
+  const auto refused = [&](const char *solverId, const CaseSetup &setup, const QString &part) {
+    const auto solver = registry.createSolver(solverId, *adapter);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(solver->interpret(setup), builder);
+    EXPECT_TRUE(hasMessage(issues, Issue::Severity::Error, part)) << part.toStdString() << ":\n" << errorsOf(issues).join('\n').toStdString();
+    EXPECT_TRUE(builder.isEmpty());
+  };
+  const QString item = "regions/fluid/initialization/damFill";
+
+  CaseSetup above = damBreak();
+  above.values.set(item + "/values/alpha.water", 1.5);
+  refused("interFoam", above, "Initialization damFill: alpha.water must be between 0 and 1");
+  CaseSetup negative = damBreak();
+  negative.values.set("regions/fluid/initialFields/alpha.water", -0.1);
+  refused("interFoam", negative, "The initial phase fraction (alpha.water) must be between 0 and 1");
+  CaseSetup backflow = damBreak();
+  backflow.values.set("regions/fluid/patches/atmosphere/alpha.water/inletValue", 2);
+  refused("interFoam", backflow, "alpha.water on atmosphere: Value of backflow must be between 0 and 1");
+  CaseSetup sigma = damBreak();
+  sigma.values.set("regions/fluid/pairs/phases/air+water/sigma", -1);
+  refused("interFoam", sigma, "surface tension between air and water");
+
+  CaseSetup inside = damBreak4phase();
+  inside.values.set("regions/fluid/initialFields/alpha.air", 0.5);
+  refused("multiphaseInterFoam", inside, "The initial phase fractions sum to 0.5");
+  CaseSetup partly = damBreak4phase();
+  partly.values.remove("regions/fluid/initialization/waterColumn/values/alpha.air");
+  refused("multiphaseInterFoam", partly, "Initialization waterColumn: the phase fractions there sum to 2");
+  CaseSetup opening = damBreak4phase();
+  // Backflow is each fraction's starting value unless set, so air's 1 already sums to 1
+  opening.values.set("regions/fluid/patches/atmosphere/alpha.water/inletValue", 1);
+  refused("multiphaseInterFoam", opening, "At atmosphere the phase fractions that flow in sum to 2");
+
+  const auto withSelector = [&](const QJsonObject &selector) {
+    CaseSetup setup = damBreak();
+    setup.values.set(item + "/selector", selector);
+    return setup;
+  };
+  refused("interFoam", withSelector({{"type", "box"}, {"min", QJsonArray{0, 0.3, 0}}, {"max", QJsonArray{1, 0.2, 1}}}),
+          "the box's min y (0.3) must be below its max (0.2)");
+  refused("interFoam", withSelector({{"type", "sphere"}, {"centre", QJsonArray{0, 0, 0}}, {"radius", 0}}), "the radius must be above 0");
+  refused("interFoam",
+          withSelector({{"type", "cylinder"}, {"p1", QJsonArray{0, 0, 0}}, {"p2", QJsonArray{0, 0, 0}}, {"radius", 0.1}}),
+          "axis has no length");
+  refused("interFoam",
+          withSelector({{"type", "surface"}, {"geometry", "my tank"}, {"side", "inside"}, {"outsidePoint", QJsonArray{0, 0, 0}}}),
+          "name OpenFOAM cannot read");
+  refused("interFoam", withSelector({{"type", "surface"}, {"side", "inside"}}), "choose where it applies");
+}
+
+// A surface selector: surfaceToCell in both forks, reading the case's copy of the
+// project's STL, with the cells on the side chosen; the STL must exist, be closed, and
+// have the outside point outside it
+TEST(CaseSliceTest, SurfaceSelectorsReadACheckedCopyOfTheProjectsStl) {
+  SolverRegistry registry;
+  QTemporaryDir project;
+  QDir(project.path()).mkpath("geometry");
+  ASSERT_TRUE(writeBoxStl(project.filePath("geometry/tank.stl"), {0.35, 0.1, -1}, {0.5, 0.25, 1}));
+  CaseSetup setup = damBreak();
+  const QString item = "regions/fluid/initialization/damFill";
+  setup.values.set(item + "/selector",
+                   QJsonObject{{"type", "surface"}, {"geometry", "tank"}, {"side", "outside"}, {"outsidePoint", QJsonArray{0.05, 0.5, 0.007}}});
+  for (const auto &adapter : {esi(), foundation()}) {
+    SCOPED_TRACE(adapter->forkKey().toStdString());
+    const auto solver = registry.createSolver("interFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(setup);
+    DictBuilder builder;
+    ASSERT_FALSE(hasErrors(solver->generate(effective, builder)));
+    const DictNode *fields = node(builder, "system/setFieldsDict", {});
+    const QString text = QString::fromUtf8(renderFoamDictionary(*builder.find("system/setFieldsDict")));
+    EXPECT_TRUE(text.contains("surfaceToCell")) << text.toStdString();
+    EXPECT_TRUE(text.contains("file            \"$FOAM_CASE/constant/triSurface/selectors/tank.stl\";")) << text.toStdString();
+    EXPECT_TRUE(text.contains("outsidePoints   ((0.05 0.5 0.007));")) << text.toStdString();
+    EXPECT_TRUE(text.contains("includeInside   false;")) << text.toStdString();
+    EXPECT_TRUE(text.contains("includeOutside  true;")) << text.toStdString();
+    EXPECT_NE(fields, nullptr);
+    EXPECT_EQ(InitializationSurfaces::names(effective), QStringList{"tank"});
+    EXPECT_TRUE(InitializationSurfaces::check(effective, project.path()).isEmpty());
+  }
+  const auto onEsi = esi();
+  const auto solver = registry.createSolver("interFoam", *onEsi);
+  QTemporaryDir caseDir;
+  QString error;
+  ASSERT_TRUE(InitializationSurfaces::copy(solver->interpret(setup), project.path(), caseDir.path(), &error)) << error.toStdString();
+  EXPECT_EQ(readFile(caseDir.filePath("constant/triSurface/selectors/tank.stl")), readFile(project.filePath("geometry/tank.stl")));
+
+  const auto problem = [&](const CaseSetup &changed, const QString &part) {
+    const QList<Issue> issues = InitializationSurfaces::check(solver->interpret(changed), project.path());
+    EXPECT_TRUE(hasMessage(issues, Issue::Severity::Error, part)) << part.toStdString();
+  };
+  CaseSetup inside = setup;
+  inside.values.set(item + "/selector/outsidePoint", QJsonArray{0.4, 0.2, 0});
+  inside.values.set(item + "/selector",
+                    QJsonObject{{"type", "surface"}, {"geometry", "tank"}, {"side", "inside"}, {"outsidePoint", QJsonArray{0.4, 0.2, 0}}});
+  problem(inside, "the outside point (0.4 0.2 0) is inside tank");
+  CaseSetup missing = setup;
+  missing.values.set(item + "/selector",
+                     QJsonObject{{"type", "surface"}, {"geometry", "lake"}, {"side", "inside"}, {"outsidePoint", QJsonArray{0, 0, 0}}});
+  problem(missing, "the project has no STL lake");
+  // An open box: one face left out
+  QFile open(project.filePath("geometry/open.stl"));
+  ASSERT_TRUE(open.open(QIODevice::WriteOnly));
+  const QByteArray closed = readFile(project.filePath("geometry/tank.stl"));
+  open.write(closed.left(closed.indexOf("  facet", closed.indexOf("endfacet") + 1)) + "endsolid box\n");
+  open.close();
+  CaseSetup notClosed = setup;
+  notClosed.values.set(item + "/selector",
+                       QJsonObject{{"type", "surface"}, {"geometry", "open"}, {"side", "inside"}, {"outsidePoint", QJsonArray{0, 0, 0}}});
+  problem(notClosed, "open is not a closed surface");
+}
+
+TEST(CaseSliceTest, AMovedSurfaceSelectorReadsAMovedCopyAndIsCheckedWhereItIs) {
+  SolverRegistry registry;
+  QTemporaryDir project;
+  QDir(project.path()).mkpath("geometry");
+  ASSERT_TRUE(writeBoxStl(project.filePath("geometry/tank.stl"), {0, 0, -1}, {0.1, 0.1, 1}));
+  CaseSetup setup = damBreak();
+  const QString item = "regions/fluid/initialization/damFill";
+  // Moved 0.3 along x and twice as large: x from 0.25 to 0.45
+  const QJsonObject selector{{"type", "surface"}, {"geometry", "tank"}, {"side", "inside"}, {"outsidePoint", QJsonArray{0.05, 0.5, 0.007}},
+                             {"translate", QJsonArray{0.3, 0, 0}}, {"scale", 2}};
+  setup.values.set(item + "/selector", selector);
+  const auto onEsi = esi();
+  const auto solver = registry.createSolver("interFoam", *onEsi);
+  const EffectiveCase effective = solver->interpret(setup);
+  DictBuilder builder;
+  ASSERT_FALSE(hasErrors(solver->generate(effective, builder)));
+  const QString copyName = Selector::surfaceCopyName(selector);
+  ASSERT_TRUE(copyName.startsWith("tank_moved_"));
+  const QString text = QString::fromUtf8(renderFoamDictionary(*builder.find("system/setFieldsDict")));
+  EXPECT_TRUE(text.contains("\"$FOAM_CASE/constant/triSurface/selectors/" + copyName + ".stl\"")) << text.toStdString();
+  EXPECT_TRUE(InitializationSurfaces::check(effective, project.path()).isEmpty());
+
+  QTemporaryDir caseDir;
+  QString error;
+  ASSERT_TRUE(InitializationSurfaces::copy(effective, project.path(), caseDir.path(), &error)) << error.toStdString();
+  std::array<double, 3> low{}, high{};
+  ASSERT_TRUE(stlBounds(caseDir.filePath("constant/triSurface/selectors/" + copyName + ".stl"), low, high));
+  EXPECT_NEAR(low[0], 0.25, 1e-9);
+  EXPECT_NEAR(high[0], 0.45, 1e-9);
+  EXPECT_NEAR(high[2], 2, 1e-9);
+
+  // A point inside the moved surface, though outside the file's, swaps inside and outside
+  CaseSetup inside = setup;
+  QJsonObject wrong = selector;
+  wrong.insert("outsidePoint", QJsonArray{0.4, 0.05, 0});
+  inside.values.set(item + "/selector", wrong);
+  EXPECT_TRUE(hasMessage(InitializationSurfaces::check(solver->interpret(inside), project.path()), Issue::Severity::Error,
+                         "is inside tank"));
 }

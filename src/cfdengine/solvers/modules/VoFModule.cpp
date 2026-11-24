@@ -2,6 +2,41 @@
 
 #include "../ForkAdapter.h"
 #include "../ICaseLayout.h"
+#include "../scope/ScopePath.h"
+
+namespace {
+
+// The phases' surface tension, "(a b) sigma" for each pair, in the phases' order
+QStringList sigmaLines(const EffectiveCollection &phases) {
+  QStringList lines;
+  const QStringList names = phases.itemNames();
+  for (int i = 0; i < names.size(); ++i) {
+    for (int j = i + 1; j < names.size(); ++j)
+      lines << QStringLiteral("(%1 %2) %3")
+                   .arg(names[i], names[j])
+                   .arg(phases.pairs.value(ScopePath::pairKey(names[i], names[j])).value(QStringLiteral("sigma")).toDouble());
+  }
+  return lines;
+}
+
+} // namespace
+
+QList<Issue> VoFModule::validate(const EffectiveRegion &region) const {
+  QList<Issue> issues;
+  const EffectiveCollection *phases = region.collection(QStringLiteral("phases"));
+  if (!phases)
+    return issues;
+  // Every pair's surface tension: both forks' solvers stop without one (v2606
+  // multiphaseMixture::surfaceTensionForce, 12 incompressibleMultiphaseVoFMixture)
+  for (auto it = phases->pairs.cbegin(); it != phases->pairs.cend(); ++it) {
+    const QJsonValue sigma = it.value().value(QStringLiteral("sigma"));
+    if (!sigma.isDouble() || sigma.toDouble() < 0)
+      issues << Issue::error(QStringLiteral("The surface tension between %1 must be a number of at least 0 N/m.")
+                                 .arg(QString(it.key()).replace(QLatin1Char('+'), QStringLiteral(" and "))),
+                             ScopePath::region(region.name) + QStringLiteral("/pairs/phases/") + it.key() + QStringLiteral("/sigma"));
+  }
+  return issues;
+}
 
 QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
   const EffectiveRegion &region = context.region;
@@ -9,47 +44,72 @@ QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
   const EffectiveCollection *phases = region.collection(QStringLiteral("phases"));
   if (!phases || phases->items.size() < 2)
     return {Issue::error(QStringLiteral("Volume of fluid needs two phases."))};
-  if (phases->items.size() > 2)
-    return {Issue::notImplemented(QStringLiteral("volume of fluid with more than two phases"))};
   const QStringList names = phases->itemNames();
-  const double sigma = phases->pairs.value(phases->pairs.firstKey()).value(QStringLiteral("sigma")).toDouble();
+  // interFoam solves the first phase's fraction, the second being its complement;
+  // multiphaseInterFoam solves every phase's (its blueprint gives each a field)
+  const bool everyFraction = region.hasField(QStringLiteral("alpha.") + names.last());
+  if (!everyFraction && names.size() > 2)
+    return {Issue::error(QStringLiteral("Two-phase volume of fluid takes two phases; %1 has %2.").arg(region.name).arg(names.size()))};
 
-  // ESI: transportProperties holds the phases, each one's transport, and sigma
-  // (damBreak/damBreak); Foundation: phaseProperties holds the phases and sigma, and
-  // physicalProperties.<phase> each one (damBreakLaminar)
-  DictNode &phasesDict = context.file(adapter.name(ForkName::VoFPhasesDict)).root;
-  phasesDict.set(QStringLiteral("phases"), QStringLiteral("(%1)").arg(names.join(QLatin1Char(' '))));
   const QString perPhase = adapter.name(ForkName::PhasePropertiesDict);
-  for (const EffectiveItem &phase : phases->items) {
-    DictNode &properties = perPhase.isEmpty() ? phasesDict.sub(phase.name)
-                                              : context.file(perPhase + QLatin1Char('.') + phase.name).root;
+  DictNode &phasesDict = context.file(adapter.name(ForkName::VoFPhasesDict)).root;
+  const auto writeTransport = [&](const EffectiveItem &phase, DictNode &properties) {
     properties.set(adapter.name(ForkName::ViscosityModelKey), adapter.name(ForkName::NewtonianViscosity))
         .set(QStringLiteral("nu"), phase.material.value(QStringLiteral("nu")).toDouble())
         .set(QStringLiteral("rho"), phase.material.value(QStringLiteral("rho")).toDouble());
+  };
+  if (!everyFraction) {
+    // ESI: transportProperties holds the phases, each one's transport, and sigma
+    // (damBreak/damBreak); Foundation: phaseProperties holds the phases and sigma, and
+    // physicalProperties.<phase> each one (damBreakLaminar)
+    phasesDict.set(QStringLiteral("phases"), QStringLiteral("(%1)").arg(names.join(QLatin1Char(' '))));
+    for (const EffectiveItem &phase : phases->items)
+      writeTransport(phase, perPhase.isEmpty() ? phasesDict.sub(phase.name) : context.file(perPhase + QLatin1Char('.') + phase.name).root);
+    phasesDict.set(QStringLiteral("sigma"), phases->pairs.value(phases->pairs.firstKey()).value(QStringLiteral("sigma")).toDouble());
+  } else {
+    // ESI: transportProperties' phases is a list of each phase's transport, and sigmas
+    // every pair's (multiphaseInterFoam/laminar/damBreak4phase); Foundation: phaseProperties
+    // names the phases and has sigmas, and physicalProperties.<phase> each one
+    // (incompressibleMultiphaseVoF/damBreak4phaseLaminar)
+    if (perPhase.isEmpty()) {
+      for (const EffectiveItem &phase : phases->items)
+        writeTransport(phase, phasesDict.listItem(QStringLiteral("phases"), phase.name));
+    } else {
+      phasesDict.set(QStringLiteral("phases"), QStringLiteral("(%1)").arg(names.join(QLatin1Char(' '))));
+      for (const EffectiveItem &phase : phases->items)
+        writeTransport(phase, context.file(perPhase + QLatin1Char('.') + phase.name).root);
+    }
+    phasesDict.setList(QStringLiteral("sigmas"), sigmaLines(*phases));
   }
-  phasesDict.set(QStringLiteral("sigma"), sigma);
 
   DictNode &div = context.schemes().sub(QStringLiteral("divSchemes"));
   div.set(QStringLiteral("div(rhoPhi,U)"), QStringLiteral("Gauss linearUpwind grad(U)"));
-  if (adapter.supports(QStringLiteral("vof:interfaceCompression"))) {
+  if (!everyFraction && adapter.supports(QStringLiteral("vof:interfaceCompression"))) {
     div.set(QStringLiteral("div(phi,alpha)"), QStringLiteral("Gauss interfaceCompression vanLeer 1"));
   } else {
+    // Both forks' multiphase solvers compress by phirb (damBreak4phase)
     div.set(QStringLiteral("div(phi,alpha)"), QStringLiteral("Gauss vanLeer"));
     div.set(QStringLiteral("div(phirb,alpha)"), QStringLiteral("Gauss linear"));
   }
   div.set(QStringLiteral("div(((rho*nuEff)*dev2(T(grad(U)))))"), QStringLiteral("Gauss linear"));
 
-  // The fraction of the first phase, by MULES, and the pressure, as damBreak solves them
-  DictNode &alpha = context.linearSolver(QStringLiteral("\"alpha.%1.*\"").arg(names.first()));
-  alpha.set(QStringLiteral("nAlphaCorr"), 2).set(QStringLiteral("nAlphaSubCycles"), 1);
-  if (adapter.supports(QStringLiteral("vof:cAlpha")))
-    alpha.set(QStringLiteral("cAlpha"), 1);
-  alpha.set(QStringLiteral("MULESCorr"), QStringLiteral("yes"))
-      .set(QStringLiteral("nLimiterIter"), 5)
-      .set(QStringLiteral("solver"), QStringLiteral("smoothSolver"))
-      .set(QStringLiteral("smoother"), QStringLiteral("symGaussSeidel"))
-      .set(QStringLiteral("tolerance"), 1e-08)
-      .set(QStringLiteral("relTol"), 0);
+  if (!everyFraction) {
+    // The fraction of the first phase, by MULES, as damBreak solves it
+    DictNode &alpha = context.linearSolver(QStringLiteral("\"alpha.%1.*\"").arg(names.first()));
+    alpha.set(QStringLiteral("nAlphaCorr"), 2).set(QStringLiteral("nAlphaSubCycles"), 1);
+    if (adapter.supports(QStringLiteral("vof:cAlpha")))
+      alpha.set(QStringLiteral("cAlpha"), 1);
+    alpha.set(QStringLiteral("MULESCorr"), QStringLiteral("yes"))
+        .set(QStringLiteral("nLimiterIter"), 5)
+        .set(QStringLiteral("solver"), QStringLiteral("smoothSolver"))
+        .set(QStringLiteral("smoother"), QStringLiteral("symGaussSeidel"))
+        .set(QStringLiteral("tolerance"), 1e-08)
+        .set(QStringLiteral("relTol"), 0);
+  } else {
+    // Every fraction's controls, which both forks require (solverDict("alpha"):
+    // nAlphaSubCycles and cAlpha), as damBreak4phase has them; no linear solver
+    context.linearSolver(QStringLiteral("\"alpha.*\"")).set(QStringLiteral("nAlphaSubCycles"), 4).set(QStringLiteral("cAlpha"), 1);
+  }
   context.linearSolver(QStringLiteral("\"pcorr.*\""))
       .set(QStringLiteral("solver"), QStringLiteral("PCG"))
       .set(QStringLiteral("preconditioner"), QStringLiteral("DIC"))
@@ -72,7 +132,7 @@ QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
   context.solution()
       .sub(adapter.algorithmDict(QStringLiteral("pimple")))
       .set(QStringLiteral("momentumPredictor"), QStringLiteral("no"))
-      .set(QStringLiteral("nCorrectors"), 3);
+      .set(QStringLiteral("nCorrectors"), everyFraction ? 2 : 3);
   context.caseFile(CaseFile::controlDict()).root.set(QStringLiteral("maxAlphaCo"), 1).set(QStringLiteral("maxDeltaT"), 1);
   return {};
 }

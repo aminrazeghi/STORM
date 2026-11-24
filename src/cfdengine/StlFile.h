@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <array>
+
 /**
  * What an STL file holds, as OpenFOAM's tools and the viewport see it. A part is a
  * named solid. A part whose triangles are not together in the file is written as
@@ -38,6 +40,16 @@ struct StlClosure {
   bool closed() const { return triangles > 0 && openEdges == 0 && nonManifoldEdges == 0 && misorientedEdges == 0; }
 };
 StlClosure stlClosure(const QString &path);
+// Whether a point is inside a closed STL, by the parity of a ray's crossings; false for a
+// file that cannot be read. Meaningful only where stlClosure says it is closed.
+bool stlContains(const QString &path, const std::array<double, 3> &point);
+// The corners of a file's bounding box; false for a file with no triangles or that
+// cannot be read
+bool stlBounds(const QString &path, std::array<double, 3> &min, std::array<double, 3> &max);
+// The file with each point p moved to centre + scale (p - centre) + translate, as one
+// ASCII solid of this name with each facet's normal; empty for a file with no triangles
+QByteArray placedStl(const QString &path, const std::array<double, 3> &centre, double scale,
+                     const std::array<double, 3> &translate, const QString &solid);
 // Rewrites an ASCII file without its solids that have no triangles, which
 // surfaceSubset leaves for each part it removed. A binary file is left as it is.
 // Returns false and sets error if the file cannot be read or written.

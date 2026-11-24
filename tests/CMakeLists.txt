@@ -44,6 +44,7 @@ qt_add_executable(ryujinTests
     CaseLayoutTest.cpp
     StepPipelineTest.cpp
     CaseSliceTest.cpp
+    SelectorTest.cpp
     HistoryTest.cpp
     NumericsOverridesTest.cpp
     SolverLogParserTest.cpp

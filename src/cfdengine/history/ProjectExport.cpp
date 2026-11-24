@@ -2,6 +2,8 @@
 
 #include "ProjectManager.h"
 #include "cfdengine/RyujinBanner.h"
+#include "cfdengine/solvers/Command.h"
+#include "cfdengine/solvers/ICaseLayout.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -166,6 +168,13 @@ QString buildScript(const History &history, const ProjectManager &project, bool 
         if (recorded && !recorded->contains(it.value()))
           recorded->append(it.value());
       }
+      // Ryujin's own copy of 0.orig to 0, before the steps that rewrite 0: on a mesh
+      // made again (finer, elsewhere) they start from fields that fit it
+      if (command.program == Command::restoreInitialFields()) {
+        lines << prefix + QStringLiteral("echo \"Copying 0.orig to 0\"") << prefix + QStringLiteral("rm -rf 0 && cp -r 0.orig 0");
+        any = true;
+        continue;
+      }
       QStringList words;
       for (const QString &argument : command.arguments)
         words << quoted(argument);
@@ -321,6 +330,9 @@ bool write(const History &history, const ProjectManager &project, const QString 
         << QStringLiteral("cd \"${0%/*}/case\" || exit 1") << QStringLiteral("rm -rf logs");
   if (!includeMesh)
     clean << QStringLiteral("rm -rf constant/polyMesh processor*");
+  // The starting fields as written, where setFields or potentialFoam rewrote 0
+  if (QFileInfo(QDir(project.caseDirectory()).filePath(CaseFile::originalInitialTime())).isDir())
+    clean << QStringLiteral("rm -rf 0 && cp -r 0.orig 0");
   clean << QString();
 
   const QVariantMap info = summary(history, project, includeMesh);

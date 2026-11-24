@@ -311,6 +311,11 @@ void runWithMonitors(const QString &bashrc, FoamEnvironment::Variant variant, co
   QList<Command> steps = {{"blockMesh", {}, {}, false}};
   steps += solver->runSteps(effective);
   for (const Command &step : steps) {
+    // Ryujin's own step: 0 from 0.orig, where setFields or potentialFoam rewrites it
+    if (step.restoresInitialFields()) {
+      ASSERT_TRUE(restoreInitialFields(dir.path(), &error)) << error.toStdString();
+      continue;
+    }
     ASSERT_TRUE(runner.run(step.program, step.arguments, dir.path()));
     ASSERT_TRUE(pumpUntil([&] { return !runner.isRunning(); }, 300000));
     ASSERT_EQ(runner.state(), FoamJobRunner::State::Completed)

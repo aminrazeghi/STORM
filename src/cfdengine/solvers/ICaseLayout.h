@@ -42,8 +42,21 @@ QString topoSetDict();
 QString g();
 // A surface of the project as OpenFOAM's tools read it
 QString triSurface(const QString &name);
+// The copy of a project's STL a selector reads (surfaceToCell), apart from meshing's
+// copies in constant/triSurface, which meshing renames and replaces
+QString selectorSurface(const QString &name);
 // The file of a field in the time directory 0
 QString field(const QString &name);
+// Where a case whose run rewrites its starting fields (setFields, potentialFoam) keeps
+// the fields as Ryujin wrote them: "0.orig/U" for "0/U" (after the layout, so
+// "0.orig/fluid/T" too), and each run starts by copying 0.orig to 0. Anything outside 0
+// is returned as it is.
+QString originalField(const QString &path);
+// The other way: "0/U" for "0.orig/U"; anything outside 0.orig as it is
+QString workingField(const QString &path);
+// The directories themselves
+QString initialTime();
+QString originalInitialTime();
 // "constant", "system", or "0": the directory a logical file is in, which is its
 // FoamFile header's location
 QString location(const QString &file);

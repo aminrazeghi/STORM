@@ -65,6 +65,10 @@ public:
   // snappyHexMesh leaves a block mesh); if not, its snapshot is put back and dropped
   void end(Operation *operation, bool succeeded, bool changed = true);
   Operation *running() const { return m_running ? m_running->operation.get() : nullptr; }
+  // A step of the running operation that Ryujin does itself rather than through an
+  // OpenFOAM program, such as copying 0.orig to 0 (Command::restoreInitialFields), so
+  // Allrun repeats it in its place among the commands
+  void recordBuiltin(const QString &program, const QString &workingDirectory);
 
   bool canUndo() const;
   QString undoLabel() const;

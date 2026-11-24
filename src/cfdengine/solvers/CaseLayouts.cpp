@@ -28,7 +28,19 @@ QString setFieldsDict() { return QStringLiteral("system/setFieldsDict"); }
 QString topoSetDict() { return QStringLiteral("system/topoSetDict"); }
 QString g() { return QStringLiteral("constant/g"); }
 QString triSurface(const QString &name) { return QStringLiteral("constant/triSurface/") + name + QStringLiteral(".stl"); }
+QString selectorSurface(const QString &name) { return QStringLiteral("constant/triSurface/selectors/") + name + QStringLiteral(".stl"); }
 QString field(const QString &name) { return QStringLiteral("0/") + name; }
+
+QString initialTime() { return QStringLiteral("0"); }
+QString originalInitialTime() { return QStringLiteral("0.orig"); }
+
+QString originalField(const QString &path) {
+  return path.startsWith(QLatin1String("0/")) ? originalInitialTime() + path.mid(1) : path;
+}
+
+QString workingField(const QString &path) {
+  return path.startsWith(QLatin1String("0.orig/")) ? initialTime() + path.mid(originalInitialTime().size()) : path;
+}
 
 QString location(const QString &file) { return file.section(QLatin1Char('/'), 0, 0); }
 

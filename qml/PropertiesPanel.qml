@@ -277,6 +277,9 @@ FloatingPanel {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: root.currentTab === "boundaries"
+                active: root.currentTab === "boundaries"
+                viewport: root.vtkViewport
+                meshBounds: root.meshInfo && root.meshInfo.bounds ? root.meshInfo.bounds : [0, 1, 0, 1, 0, 1]
                 tool: root.currentTool
                 treePatch: root.chosen.kind === "bcPatch" ? root.chosen.id : ""
             }

@@ -249,7 +249,31 @@ QList<Issue> SolverBase::write(const EffectiveCase &effective, DictBuilder &buil
     issues += generateAlgorithm(effective, ModuleContext{effective, region, *layout, m_adapter, builder, steady()});
   for (const EffectiveRegion &region : effective.regions)
     NumericsOverrides::apply(region, *layout, builder);
+  // The starting fields as Ryujin writes them go to 0.orig when a run rewrites 0
+  if (restoresInitialFields(effective)) {
+    for (const QString &path : builder.paths()) {
+      if (path.startsWith(CaseFile::initialTime() + QLatin1Char('/')))
+        builder.rename(path, CaseFile::originalField(path));
+    }
+  }
   return issues;
+}
+
+bool SolverBase::restoresInitialFields(const EffectiveCase &effective) const {
+  if (m_initDefinition && effective.caseValue(QStringLiteral("run/initializeFlow")).toBool())
+    return true;
+  if (effective.initializationTool == QLatin1String("setFields")) {
+    for (const EffectiveRegion &region : effective.regions) {
+      if (!region.initialization.isEmpty())
+        return true;
+    }
+  }
+  for (const Blueprint::StepSpec &spec : m_definition.blueprint.steps) {
+    const QString stage = spec.command.isEmpty() ? m_catalog.step(spec.id).value(QStringLiteral("stage")).toString() : spec.stage;
+    if (stage == QLatin1String("init"))
+      return true;
+  }
+  return false;
 }
 
 QList<Issue> SolverBase::generate(const EffectiveCase &effective, DictBuilder &builder) const {
@@ -327,6 +351,23 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
 
   if (InitializationWriter::needsTopoSet(effective))
     catalogStep(QStringLiteral("topoSet"), QStringLiteral("topoSet"), {}, {});
+  // 0 as Ryujin wrote it, from 0.orig, before the first step that rewrites it; its inputs
+  // are every starting field, so a changed one makes the run start again from here
+  const bool restores = restoresInitialFields(effective);
+  if (restores) {
+    QStringList originals;
+    for (const QString &path : files.paths()) {
+      if (path.startsWith(CaseFile::originalInitialTime() + QLatin1Char('/')))
+        originals << path;
+    }
+    steps.add({QStringLiteral("restoreInitialFields"), QStringLiteral("init"),
+               Command{Command::restoreInitialFields(), {}, {}, false}, originals, {}});
+  }
+  // A field's file as this case writes it
+  const auto fieldFile = [&layout, restores](const QString &name, const QString &region) {
+    const QString path = layout->pathFor(CaseFile::field(name), region);
+    return restores ? CaseFile::originalField(path) : path;
+  };
   for (const Blueprint::StepSpec &spec : m_definition.blueprint.steps) {
     if (spec.command.isEmpty()) {
       catalogStep(spec.id, spec.id, {}, {});
@@ -344,7 +385,7 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
     QStringList inputs;
     if (!effective.regions.isEmpty()) {
       const QString region = effective.regions.first().name;
-      inputs << layout->pathFor(CaseFile::fvSolution(), region) << layout->pathFor(CaseFile::field(QStringLiteral("U")), region);
+      inputs << layout->pathFor(CaseFile::fvSolution(), region) << fieldFile(QStringLiteral("U"), region);
     }
     steps.add({command.program, QStringLiteral("init"), command, inputs, {}});
   }
@@ -356,7 +397,7 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
       QStringList fields;
       for (const InitializationItem &item : region.initialization) {
         for (auto it = item.values.cbegin(); it != item.values.cend(); ++it) {
-          const QString path = layout->pathFor(CaseFile::field(it.key()), region.name);
+          const QString path = fieldFile(it.key(), region.name);
           if (!fields.contains(path))
             fields << path;
         }

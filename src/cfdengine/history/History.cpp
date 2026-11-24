@@ -194,6 +194,11 @@ void History::record(const QString &program, const QStringList &arguments, const
   m_running->foamVersion = foamVersion;
 }
 
+void History::recordBuiltin(const QString &program, const QString &workingDirectory) {
+  if (m_running)
+    record(program, {}, workingDirectory, 1, m_running->foamVersion);
+}
+
 // ── Undoing ──
 
 bool History::canUndo() const { return !m_entries.empty() && m_entries.back()->undoable && undoBlockedReason().isEmpty(); }

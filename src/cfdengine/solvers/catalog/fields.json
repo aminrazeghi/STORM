@@ -152,13 +152,25 @@
     },
     "alpha": {
       "group": "phases", "name": "alpha.${phase}", "label": "Phase fraction", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 0 0 0 0]",
-      "unit": "", "scope": "phase", "internalDefault": 0,
+      "unit": "", "scope": "phase", "internalDefault": 0, "min": 0, "max": 1,
       "bcByRole": {
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
         "outlet": { "allowed": ["zeroGradient", "inletOutlet"], "default": "zeroGradient" },
         "opening": { "allowed": ["inletOutlet"], "default": "inletOutlet" },
         "wall": { "allowed": ["zeroGradient", "constantAlphaContactAngle"], "default": "zeroGradient" }
-      }
+      },
+      "_source": "interFoam's one solved fraction, of the first phase; the second is 1 - it (v2606 multiphase/interFoam/laminar/damBreak, 12 incompressibleVoF/damBreakLaminar)"
+    },
+    "alpha_multiphase": {
+      "group": "phases", "name": "alpha.${phase}", "label": "Phase fraction", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 0 0 0 0]",
+      "unit": "", "scope": "phase", "internalDefault": 0, "min": 0, "max": 1, "sumsToOne": true,
+      "bcByRole": {
+        "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
+        "outlet": { "allowed": ["zeroGradient", "inletOutlet"], "default": "zeroGradient" },
+        "opening": { "allowed": ["inletOutlet"], "default": "inletOutlet" },
+        "wall": { "allowed": ["zeroGradient"], "default": "zeroGradient" }
+      },
+      "_source": "Every phase's fraction, each solved, summing to 1 (v2606 multiphaseInterFoam/laminar/damBreak4phase, 12 incompressibleMultiphaseVoF/damBreak4phaseLaminar). Their contact angle is alphaContactAngle with every pair, not interFoam's constantAlphaContactAngle, so walls take zeroGradient"
     },
     "U_phase": {
       "group": "phases", "name": "U.${phase}", "label": "Phase velocity", "kind": "vector", "class": "volVectorField", "dimensions": "[0 1 -1 0 0 0 0]",

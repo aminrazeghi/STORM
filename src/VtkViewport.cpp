@@ -19,6 +19,10 @@
 #include <vtkAlgorithm.h>
 #include <vtkActorCollection.h>
 #include <vtkArrowSource.h>
+#include <vtkBoundingBox.h>
+#include <vtkCubeSource.h>
+#include <vtkCylinderSource.h>
+#include <vtkTransform.h>
 #include <vtkBillboardTextActor3D.h>
 #include <vtkCallbackCommand.h>
 #include <vtkCamera.h>
@@ -70,6 +74,7 @@
 #include <QDebug>
 #include <QFile>
 #include <QFileInfo>
+#include <QDateTime>
 #include <QDir>
 #include <QMap>
 #include <QHash>
@@ -370,6 +375,22 @@ struct MyVtkData : vtkObject {
   bool showingResults = false;
   // The streamlines' line of seeds (setSeedLine)
   std::vector<vtkSmartPointer<vtkActor>> seedLine;
+  // setFields regions (setRegionMarkers): their shapes, and the active one's arrows, each
+  // from origin along direction, length long
+  struct RegionHandle {
+    vtkSmartPointer<vtkActor> actor;
+    double origin[3];
+    double direction[3];
+    double length;
+    QString role;
+  };
+  std::vector<vtkSmartPointer<vtkActor>> regionMarkers;
+  std::vector<RegionHandle> regionHandles;
+  int draggedRegionHandle = -1;
+  // The STLs regions show, read on a worker, by path, size, and time
+  QHash<QString, vtkSmartPointer<vtkPolyData>> regionStls;
+  // The mesh faint while regions show (setMeshFaded)
+  bool meshFaded = false;
 
   // The light theme's view: light background, dark grid, text, and preview lines
   bool lightTheme = false;
@@ -426,6 +447,35 @@ void setLocationHandleActive(MyVtkData *vtk, int axis, bool active) {
     else
       handle->GetProperty()->SetColor(tint[0] / 255.0, tint[1] / 255.0, tint[2] / 255.0);
   }
+}
+
+// A region's arrow: white while dragged, else by what it does: moving along an axis in
+// that axis's tint, resizing orange, the outside point yellow
+void setRegionHandleActive(MyVtkData *vtk, int index, bool active) {
+  if (index < 0 || index >= int(vtk->regionHandles.size()))
+    return;
+  const auto &handle = vtk->regionHandles[index];
+  vtkProperty *property = handle.actor->GetProperty();
+  if (active) {
+    property->SetColor(1, 1, 1);
+    return;
+  }
+  if (handle.role == QLatin1String("resize")) {
+    property->SetColor(1.0, 0.6, 0.2);
+    return;
+  }
+  if (handle.role == QLatin1String("point")) {
+    property->SetColor(0.95, 0.85, 0.25);
+    return;
+  }
+  for (int axis = 0; axis < 3; ++axis) {
+    if (std::abs(handle.direction[axis]) > 0.99) {
+      const unsigned char *tint = kAxisTints[axis];
+      property->SetColor(tint[0] / 255.0, tint[1] / 255.0, tint[2] / 255.0);
+      return;
+    }
+  }
+  property->SetColor(1.0, 0.6, 0.2);
 }
 
 // The same in every tab: red in, green out, grey walls. Style.qml has these too.
@@ -502,7 +552,8 @@ public:
     }
     this->LastPickedActor = nullptr;
 
-    if (startFaceDrag(picker->GetActor(), clickPos) || startLocationDrag(picker->GetActor(), clickPos))
+    if (startFaceDrag(picker->GetActor(), clickPos) || startLocationDrag(picker->GetActor(), clickPos) ||
+        startRegionDrag(picker->GetActor(), clickPos))
       return;
 
     if (Data && (Data->partSelection || !Data->pointPickStl.isEmpty())) {
@@ -525,8 +576,10 @@ public:
     startLeftDrag();
   }
 
+  bool dragging() const { return Data && (Data->draggedSide >= 0 || Data->draggedLocationAxis >= 0 || Data->draggedRegionHandle >= 0); }
+
   virtual void OnMouseMove() override {
-    if (!Data || (Data->draggedSide < 0 && Data->draggedLocationAxis < 0)) {
+    if (!dragging()) {
       vtkInteractorStyleTrackballCamera::OnMouseMove();
       return;
     }
@@ -535,7 +588,9 @@ public:
     const double dy = position[1] - DragStart[1];
     if (DragPixelsSquared > 0) {
       const double value = DragValue + (dx * DragPixels[0] + dy * DragPixels[1]) / DragPixelsSquared;
-      if (Data->draggedSide >= 0 && FaceDragged)
+      if (Data->draggedRegionHandle >= 0 && RegionDragged)
+        RegionDragged(Data->draggedRegionHandle, value);
+      else if (Data->draggedSide >= 0 && FaceDragged)
         FaceDragged(Data->draggedSide, value);
       else if (Data->draggedLocationAxis >= 0 && LocationDragged)
         LocationDragged(Data->draggedLocationAxis, value);
@@ -543,7 +598,7 @@ public:
   }
 
   virtual void OnLeftButtonUp() override {
-    if (!Data || (Data->draggedSide < 0 && Data->draggedLocationAxis < 0)) {
+    if (!dragging()) {
       vtkInteractorStyleTrackballCamera::OnLeftButtonUp();
       // A drag turns the camera; only a click selects
       const int *position = this->GetInteractor()->GetEventPosition();
@@ -557,18 +612,26 @@ public:
       SelectionPressed = false;
       return;
     }
-    if (Data->draggedSide >= 0)
+    if (Data->draggedRegionHandle >= 0) {
+      setRegionHandleActive(Data, Data->draggedRegionHandle, false);
+      if (RegionReleased)
+        RegionReleased();
+    } else if (Data->draggedSide >= 0) {
       setHandleActive(Data, Data->draggedSide, false);
-    else
+    } else {
       setLocationHandleActive(Data, Data->draggedLocationAxis, false);
+    }
     Data->draggedSide = -1;
     Data->draggedLocationAxis = -1;
+    Data->draggedRegionHandle = -1;
     this->GetInteractor()->Render();
   }
 
   vtkWeakPointer<MyVtkData> Data;
   std::function<void(int side, double position)> FaceDragged;
   std::function<void(int axis, double position)> LocationDragged;
+  std::function<void(int handle, double distance)> RegionDragged;
+  std::function<void()> RegionReleased;
   std::function<void(const QString &id, const QStringList &parts)> PartsSelected;
   std::function<void(const QString &id, const QVector3D &point, const QVector3D &normal, double diagonal)> PointPicked;
 
@@ -765,6 +828,41 @@ private:
       return true;
     }
     return false;
+  }
+
+  bool startRegionDrag(vtkActor *picked, const int *clickPos) {
+    if (!Data || !picked)
+      return false;
+    for (int index = 0; index < int(Data->regionHandles.size()); ++index) {
+      const auto &handle = Data->regionHandles[index];
+      if (handle.actor != picked)
+        continue;
+      Data->draggedRegionHandle = index;
+      setRegionHandleActive(Data, index, true);
+      // Distance from where it is now, along its own direction
+      double to[3];
+      for (int axis = 0; axis < 3; ++axis)
+        to[axis] = handle.origin[axis] + handle.length * handle.direction[axis];
+      measureAlong(handle.origin, to, handle.length, clickPos);
+      DragValue = 0;
+      return true;
+    }
+    return false;
+  }
+
+  void measureAlong(const double *from, const double *to, double length, const int *clickPos) {
+    DragStart[0] = clickPos[0];
+    DragStart[1] = clickPos[1];
+    double a[3], b[3];
+    vtkRenderer *renderer = this->GetDefaultRenderer();
+    ComputeWorldToDisplay(renderer, from[0], from[1], from[2], a);
+    ComputeWorldToDisplay(renderer, to[0], to[1], to[2], b);
+    DragPixels[0] = (b[0] - a[0]) / length;
+    DragPixels[1] = (b[1] - a[1]) / length;
+    const double onScreen = std::hypot(b[0] - a[0], b[1] - a[1]);
+    // An arrow pointing at the viewer has no direction to drag in
+    DragPixelsSquared = onScreen < 4 ? 0 : DragPixels[0] * DragPixels[0] + DragPixels[1] * DragPixels[1];
+    this->GetInteractor()->Render();
   }
 
   void measureDrag(vtkActor *picked, int axis, const int *clickPos) {
@@ -993,7 +1091,9 @@ void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
   patch->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
   patch->GetProperty()->SetLighting(vtk->meshStyle != QLatin1String("solid"));
   // See-through keeps whatever is inside the outer patches in sight
-  patch->GetProperty()->SetOpacity(vtk->meshStyle == QLatin1String("transparent") ? 0.25 : 1.0);
+  const double opacity = vtk->meshStyle == QLatin1String("transparent") ? 0.25 : 1.0;
+  // Faded, regions inside it show through even a solid style
+  patch->GetProperty()->SetOpacity(vtk->meshFaded ? std::min(opacity, 0.12) : opacity);
 }
 
 void removeMeshPatches(MyVtkData *vtk) {
@@ -1245,8 +1345,14 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   vtkNew<MouseInteractorHighLightActor> style;
   style->SetDefaultRenderer(renderer);
   style->Data = vtk.GetPointer();
-  style->FaceDragged = [this](int side, double position) { queueDrag(false, side, position); };
-  style->LocationDragged = [this](int axis, double position) { queueDrag(true, axis, position); };
+  style->FaceDragged = [this](int side, double position) { queueDrag(DragKind::Face, side, position); };
+  style->LocationDragged = [this](int axis, double position) { queueDrag(DragKind::Location, axis, position); };
+  style->RegionDragged = [this](int handle, double distance) { queueDrag(DragKind::Region, handle, distance); };
+  style->RegionReleased = [this] {
+    // Through the timer, after the drag's last position: queued calls to a QQuickVTKItem
+    // are not delivered
+    QMetaObject::invokeMethod(m_cameraTimer, [this] { emit regionHandleReleased(); }, Qt::QueuedConnection);
+  };
   style->PartsSelected = [this](const QString &id, const QStringList &parts) { reportPartSelection(id, parts); };
   style->PointPicked = [this](const QString &id, const QVector3D &point, const QVector3D &normal, double diagonal) {
     // Through the timer: queued calls to a QQuickVTKItem are not delivered
@@ -1324,24 +1430,29 @@ VtkViewport::~VtkViewport() {
 // Called on the render thread for every mouse move of a drag. Qt delivers moves
 // faster than a large scene renders, and each move would rebuild the preview and
 // render again, so the GUI hears of the newest position once per batch of moves.
-void VtkViewport::queueDrag(bool location, int index, double position) {
+void VtkViewport::queueDrag(DragKind kind, int index, double position) {
+  const auto pendingOf = [this](DragKind of) -> PendingDrag & {
+    return of == DragKind::Location ? m_locationDrag : of == DragKind::Region ? m_regionDrag : m_faceDrag;
+  };
   QMutexLocker lock(&m_dragMutex);
-  PendingDrag &drag = location ? m_locationDrag : m_faceDrag;
+  PendingDrag &drag = pendingOf(kind);
   const bool queued = drag.queued;
   drag = {index, position, true};
   if (queued)
     return;
   // Through the timer: queued calls to a QQuickVTKItem are not delivered
-  QMetaObject::invokeMethod(m_cameraTimer, [this, location] {
+  QMetaObject::invokeMethod(m_cameraTimer, [this, kind, pendingOf] {
     PendingDrag latest;
     {
       QMutexLocker lock(&m_dragMutex);
-      PendingDrag &pending = location ? m_locationDrag : m_faceDrag;
+      PendingDrag &pending = pendingOf(kind);
       latest = pending;
       pending.queued = false;
     }
-    if (location)
+    if (kind == DragKind::Location)
       emit locationDragged(latest.index, latest.position);
+    else if (kind == DragKind::Region)
+      emit regionHandleDragged(latest.index, latest.position);
     else
       emit blockFaceDragged(latest.index, latest.position);
   }, Qt::QueuedConnection);
@@ -2101,6 +2212,257 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
     }
     vtk->renderer->ResetCameraClippingRange();
     // Dispatching schedules the next frame, which renders it
+  });
+}
+
+namespace {
+
+// The key a region's STL is read under: its path, size, and time, so an edited file is
+// read again
+QString regionStlKey(const QString &path) {
+  const QFileInfo info(path);
+  return QStringLiteral("%1|%2|%3").arg(info.absoluteFilePath()).arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch());
+}
+
+// An arrow from origin along a unit direction, length long: vtkArrowSource points along +x
+vtkSmartPointer<vtkTransform> arrowTransform(const double origin[3], const double direction[3], double length) {
+  auto transform = vtkSmartPointer<vtkTransform>::New();
+  transform->Translate(origin);
+  const double x[3] = {1, 0, 0};
+  double turn[3];
+  vtkMath::Cross(x, direction, turn);
+  const double sine = vtkMath::Norm(turn);
+  const double cosine = vtkMath::Dot(x, direction);
+  if (sine > 1e-9)
+    transform->RotateWXYZ(vtkMath::DegreesFromRadians(std::atan2(sine, cosine)), turn);
+  else if (cosine < 0)
+    transform->RotateWXYZ(180, 0, 0, 1);
+  transform->Scale(length, length, length);
+  return transform;
+}
+
+} // namespace
+
+void VtkViewport::setRegionMarkers(const QVariantList &regions) {
+  m_regionMarkers = regions;
+  // STLs not read yet are read on a worker, then everything is drawn again
+  for (const QVariant &entry : regions) {
+    const QString path = entry.toMap().value(QStringLiteral("stl")).toString();
+    if (path.isEmpty())
+      continue;
+    const QString key = regionStlKey(path);
+    if (m_regionStls.contains(key))
+      continue;
+    m_regionStls.insert(key);
+    m_loadPool.start([this, path, key] {
+      vtkNew<vtkSTLReader> reader;
+      reader->SetFileName(path.toLocal8Bit().constData());
+      reader->Update();
+      auto surface = vtkSmartPointer<vtkPolyData>::New();
+      surface->ShallowCopy(reader->GetOutput());
+      QMetaObject::invokeMethod(m_cameraTimer, [this, key, surface] {
+        dispatch_async([key, surface](vtkRenderWindow *, vtkUserData userData) {
+          if (auto *vtk = MyVtkData::SafeDownCast(userData))
+            vtk->regionStls.insert(key, surface);
+        });
+        setRegionMarkers(m_regionMarkers);
+      }, Qt::QueuedConnection);
+    });
+  }
+
+  QVariantList scene = regions;
+  for (QVariant &entry : scene) {
+    QVariantMap region = entry.toMap();
+    const QString path = region.value(QStringLiteral("stl")).toString();
+    if (!path.isEmpty())
+      region.insert(QStringLiteral("stlKey"), regionStlKey(path));
+    entry = region;
+  }
+  dispatch_async([scene](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    for (const auto &marker : vtk->regionMarkers)
+      vtk->renderer->RemoveActor(marker);
+    vtk->regionMarkers.clear();
+    vtk->regionHandles.clear();
+
+    // Arrows sized to the mesh and the regions together, so they are seen whichever is larger
+    vtkBoundingBox reach;
+    for (const auto &patch : vtk->meshPatches)
+      reach.AddBounds(patch->GetBounds());
+    const auto add = [vtk](vtkPolyData *data, double opacity, bool lit) {
+      vtkNew<vtkPolyDataMapper> mapper;
+      mapper->SetInputData(data);
+      mapper->ScalarVisibilityOff();
+      vtkNew<vtkActor> actor;
+      actor->SetMapper(mapper);
+      actor->SetPickable(false);
+      actor->GetProperty()->SetOpacity(opacity);
+      actor->GetProperty()->SetLighting(lit);
+      vtk->renderer->AddActor(actor);
+      vtk->regionMarkers.emplace_back(actor.GetPointer());
+      return actor.GetPointer();
+    };
+    const auto output = [](vtkAlgorithm *source) {
+      source->Update();
+      auto data = vtkSmartPointer<vtkPolyData>::New();
+      data->ShallowCopy(vtkPolyData::SafeDownCast(source->GetOutputDataObject(0)));
+      return data;
+    };
+
+    struct Drawn {
+      vtkActor *shape;
+      QVariantMap region;
+    };
+    std::vector<Drawn> drawn;
+    for (const QVariant &entry : scene) {
+      const QVariantMap region = entry.toMap();
+      const QString type = region.value(QStringLiteral("type")).toString();
+      const bool active = region.value(QStringLiteral("active")).toBool();
+      vtkSmartPointer<vtkPolyData> shape;
+      vtkSmartPointer<vtkTransform> placement;
+      if (type == QLatin1String("box")) {
+        const std::vector<double> low = doubles(region.value(QStringLiteral("min")));
+        const std::vector<double> high = doubles(region.value(QStringLiteral("max")));
+        if (low.size() != 3 || high.size() != 3)
+          continue;
+        vtkNew<vtkCubeSource> box;
+        box->SetBounds(low[0], high[0], low[1], high[1], low[2], high[2]);
+        shape = output(box);
+      } else if (type == QLatin1String("sphere")) {
+        const std::vector<double> centre = doubles(region.value(QStringLiteral("centre")));
+        if (centre.size() != 3)
+          continue;
+        vtkNew<vtkSphereSource> sphere;
+        sphere->SetCenter(centre[0], centre[1], centre[2]);
+        sphere->SetRadius(region.value(QStringLiteral("radius")).toDouble());
+        sphere->SetThetaResolution(40);
+        sphere->SetPhiResolution(24);
+        shape = output(sphere);
+      } else if (type == QLatin1String("cylinder")) {
+        const std::vector<double> p1 = doubles(region.value(QStringLiteral("p1")));
+        const std::vector<double> p2 = doubles(region.value(QStringLiteral("p2")));
+        if (p1.size() != 3 || p2.size() != 3)
+          continue;
+        double along[3] = {p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]};
+        const double height = vtkMath::Normalize(along);
+        if (!(height > 0))
+          continue;
+        // vtkCylinderSource stands along +y about the origin
+        vtkNew<vtkCylinderSource> cylinder;
+        cylinder->SetRadius(region.value(QStringLiteral("radius")).toDouble());
+        cylinder->SetHeight(height);
+        cylinder->SetResolution(48);
+        shape = output(cylinder);
+        placement = vtkSmartPointer<vtkTransform>::New();
+        placement->Translate(0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1]), 0.5 * (p1[2] + p2[2]));
+        const double y[3] = {0, 1, 0};
+        double turn[3];
+        vtkMath::Cross(y, along, turn);
+        const double sine = vtkMath::Norm(turn);
+        if (sine > 1e-9)
+          placement->RotateWXYZ(vtkMath::DegreesFromRadians(std::atan2(sine, vtkMath::Dot(y, along))), turn);
+        else if (along[1] < 0)
+          placement->RotateWXYZ(180, 1, 0, 0);
+      } else if (type == QLatin1String("surface")) {
+        shape = vtk->regionStls.value(region.value(QStringLiteral("stlKey")).toString());
+        const std::vector<double> centre = doubles(region.value(QStringLiteral("stlCentre")));
+        const std::vector<double> move = doubles(region.value(QStringLiteral("translate")));
+        if (!shape || centre.size() != 3 || move.size() != 3)
+          continue;
+        // centre + scale (p - centre) + translate, as the case's copy has it
+        const double scale = region.value(QStringLiteral("scale"), 1.0).toDouble();
+        placement = vtkSmartPointer<vtkTransform>::New();
+        placement->Translate(centre[0] + move[0], centre[1] + move[1], centre[2] + move[2]);
+        placement->Scale(scale, scale, scale);
+        placement->Translate(-centre[0], -centre[1], -centre[2]);
+      } else {
+        continue;
+      }
+      vtkActor *actor = add(shape, active ? 0.35 : 0.18, true);
+      if (placement)
+        actor->SetUserTransform(placement);
+      // The active region in cyan, the others muted
+      if (active)
+        actor->GetProperty()->SetColor(0.30, 0.80, 0.95);
+      else
+        actor->GetProperty()->SetColor(0.60, 0.65, 0.75);
+      // Its outline, so a see-through shape keeps its edges
+      vtkNew<vtkFeatureEdges> edges;
+      edges->SetInputData(shape);
+      edges->BoundaryEdgesOn();
+      edges->FeatureEdgesOn();
+      edges->SetFeatureAngle(30);
+      edges->ManifoldEdgesOff();
+      edges->NonManifoldEdgesOff();
+      vtkActor *outline = add(output(edges), active ? 0.9 : 0.5, false);
+      if (placement)
+        outline->SetUserTransform(placement);
+      outline->GetProperty()->SetColor(active ? 0.30 : 0.60, active ? 0.80 : 0.65, active ? 0.95 : 0.75);
+      outline->GetProperty()->SetLineWidth(active ? 2 : 1);
+      double bounds[6];
+      actor->GetBounds(bounds);
+      reach.AddBounds(bounds);
+      drawn.push_back({actor, region});
+    }
+    const double diagonal = reach.IsValid() ? reach.GetDiagonalLength() : 1.0;
+    const double arrowLength = 0.12 * (diagonal > 0 ? diagonal : 1.0);
+
+    for (const Drawn &item : drawn) {
+      // A surface's outside point, a yellow ball
+      const std::vector<double> outside = doubles(item.region.value(QStringLiteral("outsidePoint")));
+      if (outside.size() == 3) {
+        vtkNew<vtkSphereSource> ball;
+        ball->SetCenter(outside[0], outside[1], outside[2]);
+        ball->SetRadius(0.012 * diagonal);
+        ball->SetThetaResolution(16);
+        ball->SetPhiResolution(12);
+        add(output(ball), 1.0, false)->GetProperty()->SetColor(0.95, 0.85, 0.25);
+      }
+      if (!item.region.value(QStringLiteral("active")).toBool())
+        continue;
+      vtkNew<vtkArrowSource> source;
+      source->SetShaftRadius(0.05);
+      source->SetTipRadius(0.14);
+      source->SetTipLength(0.3);
+      const vtkSmartPointer<vtkPolyData> arrow = output(source);
+      for (const QVariant &entry : item.region.value(QStringLiteral("handles")).toList()) {
+        const QVariantMap spec = entry.toMap();
+        const std::vector<double> origin = doubles(spec.value(QStringLiteral("origin")));
+        const std::vector<double> direction = doubles(spec.value(QStringLiteral("direction")));
+        if (origin.size() != 3 || direction.size() != 3)
+          continue;
+        MyVtkData::RegionHandle handle;
+        for (int axis = 0; axis < 3; ++axis) {
+          handle.origin[axis] = origin[axis];
+          handle.direction[axis] = direction[axis];
+        }
+        handle.length = arrowLength;
+        handle.role = spec.value(QStringLiteral("role")).toString();
+        handle.actor = add(arrow, 1.0, true);
+        handle.actor->SetUserTransform(arrowTransform(handle.origin, handle.direction, arrowLength));
+        handle.actor->SetPickable(true);
+        vtk->regionHandles.push_back(handle);
+        const int index = int(vtk->regionHandles.size()) - 1;
+        setRegionHandleActive(vtk, index, index == vtk->draggedRegionHandle);
+      }
+    }
+    // A drag whose handles are gone has nothing to move
+    if (vtk->draggedRegionHandle >= int(vtk->regionHandles.size()))
+      vtk->draggedRegionHandle = -1;
+    vtk->renderer->ResetCameraClippingRange();
+  });
+}
+
+void VtkViewport::setMeshFaded(bool faded) {
+  dispatch_async([faded](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || vtk->meshFaded == faded)
+      return;
+    vtk->meshFaded = faded;
+    for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+      applyMeshDisplay(vtk, it.key(), it.value());
   });
 }
 

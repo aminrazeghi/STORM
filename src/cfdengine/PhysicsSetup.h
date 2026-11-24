@@ -97,8 +97,24 @@ public:
   // Adds or removes an item of a collection, "regions/<r>/<collection>"
   Q_INVOKABLE bool addItem(const QString &collectionPath, const QString &name);
   Q_INVOKABLE bool removeItem(const QString &collectionPath, const QString &name);
+  // Moves an item to a place in its collection: the phases' order is the solver's, and
+  // interFoam solves the first one's fraction
+  Q_INVOKABLE bool moveItem(const QString &collectionPath, const QString &name, int index);
+  // The STLs of the project's geometry/ a surface selector can name, by name
+  Q_INVOKABLE QStringList selectorSurfaces() const;
+  // Copies an STL into the project's geometry/ for selectors only (it is not meshed) under
+  // a name OpenFOAM reads; returns that name, or empty if it could not
+  Q_INVOKABLE QString importSelectorSurface(const QString &path);
   // {severity: "error"|"warning"|"info", message, target}
   Q_INVOKABLE QVariantList issues() const;
+  // What the viewport draws of a selector, given as JSON text: the selector's own keys,
+  // and for a surface the STL's file (stl), the middle of its bounding box (stlCentre);
+  // and the arrows that move and resize it (Selector::handles), handles: [{origin,
+  // direction, role}]. Empty for a selector it cannot draw.
+  Q_INVOKABLE QVariantMap selectorScene(const QString &selectorJson) const;
+  // The selector, as JSON text, after its handle moved distance, landing on multiples of
+  // step (Selector::dragged)
+  Q_INVOKABLE QString dragSelector(const QString &selectorJson, int handle, double distance, double step = 0) const;
 
   // ── Views for the setup panels (PhysicsSetupViews.cpp) ──
   // A region as the solver sees it, "" for the first: its module options, material,

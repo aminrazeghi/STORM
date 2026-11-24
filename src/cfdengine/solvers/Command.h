@@ -9,6 +9,12 @@
  * go through FoamJobRunner, never ShellRunner.
  */
 struct Command {
+  // Not an OpenFOAM program: the run copies 0.orig to 0 itself, replacing 0, before the
+  // steps that rewrite the starting fields, as OpenFOAM's restore0Dir does; an exported
+  // Allrun does it with rm and cp
+  static QString restoreInitialFields() { return QStringLiteral("restore0Dir"); }
+  bool restoresInitialFields() const { return program == restoreInitialFields(); }
+
   QString program;
   QStringList arguments;
   // Relative to the case directory; empty for the case itself

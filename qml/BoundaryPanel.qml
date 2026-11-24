@@ -15,6 +15,11 @@ ColumnLayout {
     property string patch: ""
     // From the project tree: what it chose, which a choice here then replaces
     property string treePatch: ""
+    // The 3D view, and whether the tab shows, for the regions of Initial Conditions
+    property var viewport: null
+    property bool active: false
+    // The mesh's [xMin, xMax, yMin, yMax, zMin, zMax], where a new region starts
+    property var meshBounds: [0, 1, 0, 1, 0, 1]
     onTreePatchChanged: if (treePatch !== "") patch = treePatch
 
     property var view: ({})
@@ -114,6 +119,9 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.tool === "initial"
                     view: root.view
+                    viewport: root.viewport
+                    shown: root.active && root.tool === "initial"
+                    meshBounds: root.meshBounds
                 }
 
                 IssueList { Layout.fillWidth: true; issues: root.view.issues || [] }

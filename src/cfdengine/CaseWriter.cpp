@@ -2,9 +2,11 @@
 
 #include "DictRenderer.h"
 #include "solvers/DictBuilder.h"
+#include "solvers/ICaseLayout.h"
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
@@ -65,6 +67,32 @@ bool writeCaseFile(const QString &caseDirectory, const QString &relativePath,
   if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size() || !file.commit()) {
     *error = QStringLiteral("Cannot write file: ") + path;
     return false;
+  }
+  return true;
+}
+
+bool restoreInitialFields(const QString &caseDirectory, QString *error) {
+  const QDir caseDir(caseDirectory);
+  const QString original = caseDir.filePath(CaseFile::originalInitialTime());
+  const QString working = caseDir.filePath(CaseFile::initialTime());
+  if (!QFileInfo(original).isDir()) {
+    if (error)
+      *error = QStringLiteral("The case has no %1 to start from: write the case again.").arg(CaseFile::originalInitialTime());
+    return false;
+  }
+  // Replaced: what a step wrote there last time goes
+  QDir(working).removeRecursively();
+  QDir().mkpath(working);
+  QDirIterator files(original, QDir::Files, QDirIterator::Subdirectories);
+  while (files.hasNext()) {
+    const QString from = files.next();
+    const QString to = QDir(working).filePath(QDir(original).relativeFilePath(from));
+    QDir().mkpath(QFileInfo(to).absolutePath());
+    if (!QFile::copy(from, to)) {
+      if (error)
+        *error = QStringLiteral("Cannot copy %1 to %2.").arg(from, to);
+      return false;
+    }
   }
   return true;
 }

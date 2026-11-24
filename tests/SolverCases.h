@@ -11,6 +11,8 @@
 #include <QFile>
 #include <QJsonArray>
 
+#include <array>
+
 #include <memory>
 
 namespace cases {
@@ -113,6 +115,69 @@ inline CaseSetup cavity() {
   setup.values.set(QStringLiteral("case/time/endTime"), 0.025);
   setup.values.set(QStringLiteral("case/time/writeInterval"), 0.025);
   return setup;
+}
+
+// damBreak4phase's tank (both forks' tutorial): water, oil, mercury, and air, each phase's
+// fraction set by setFields boxes as the tutorial's setFieldsDict, and air flowing back in
+// at the atmosphere
+inline CaseSetup damBreak4phase() {
+  CaseSetup setup = damBreak();
+  RegionScope &region = setup.tree.regions.first();
+  const QString name = region.name;
+  const QStringList phases = {QStringLiteral("water"), QStringLiteral("oil"), QStringLiteral("mercury"), QStringLiteral("air")};
+  region.collections.insert(QStringLiteral("phases"), phases);
+  setup.materials.append({QStringLiteral("Oil"), QStringLiteral("incompressibleFluid"),
+                          QJsonObject{{QStringLiteral("nu"), 1e-06}, {QStringLiteral("rho"), 500}}});
+  setup.materials.append({QStringLiteral("Mercury"), QStringLiteral("incompressibleFluid"),
+                          QJsonObject{{QStringLiteral("nu"), 1.125e-07}, {QStringLiteral("rho"), 13529}}});
+  const QStringList materials = {QStringLiteral("Water"), QStringLiteral("Oil"), QStringLiteral("Mercury"), QStringLiteral("Air")};
+  for (int i = 0; i < phases.size(); ++i)
+    setup.values.set(ScopePath::item(name, QStringLiteral("phases"), phases[i]) + QStringLiteral("/material"), materials[i]);
+  setup.values.set(ScopePath::region(name) + QStringLiteral("/initialFields/alpha.air"), 1);
+  setup.values.set(ScopePath::patch(name, QStringLiteral("atmosphere")) + QStringLiteral("/alpha.air/inletValue"), 1);
+  // The tutorial's three boxes, each giving every fraction
+  setup.values.removeWithin(ScopePath::item(name, QStringLiteral("initialization"), QStringLiteral("damFill")));
+  const struct {
+    const char *item;
+    const char *phase;
+    QJsonArray min, max;
+  } boxes[] = {{"waterColumn", "water", {0, 0, -1}, {0.1461, 0.292, 1}},
+               {"oilColumn", "oil", {0.1461, 0, -1}, {0.2922, 0.292, 1}},
+               {"mercuryPool", "mercury", {0, 0, -1}, {0.1461, 0.1, 1}}};
+  QStringList items;
+  for (const auto &box : boxes) {
+    items << QLatin1String(box.item);
+    const QString item = ScopePath::item(name, QStringLiteral("initialization"), QLatin1String(box.item));
+    setup.values.set(item + QStringLiteral("/selector"),
+                     QJsonObject{{QStringLiteral("type"), QStringLiteral("box")}, {QStringLiteral("min"), box.min}, {QStringLiteral("max"), box.max}});
+    for (const QString &phase : phases)
+      setup.values.set(item + QStringLiteral("/values/alpha.") + phase, phase == QLatin1String(box.phase) ? 1 : 0);
+  }
+  region.collections.insert(QStringLiteral("initialization"), items);
+  return setup;
+}
+
+// A closed box as an ASCII STL, its faces outward
+inline bool writeBoxStl(const QString &path, const std::array<double, 3> &low, const std::array<double, 3> &high) {
+  const auto corner = [&](int i) { return std::array<double, 3>{i & 1 ? high[0] : low[0], i & 2 ? high[1] : low[1], i & 4 ? high[2] : low[2]}; };
+  // Each face as two triangles, counter-clockwise seen from outside
+  const int faces[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+  QByteArray text = "solid box\n";
+  const auto vertex = [&](int i) {
+    const auto p = corner(i);
+    text += QStringLiteral("      vertex %1 %2 %3\n").arg(p[0]).arg(p[1]).arg(p[2]).toUtf8();
+  };
+  for (const auto &face : faces) {
+    for (const auto &triangle : {std::array<int, 3>{face[0], face[1], face[2]}, std::array<int, 3>{face[0], face[2], face[3]}}) {
+      text += "  facet normal 0 0 0\n    outer loop\n";
+      for (const int i : triangle)
+        vertex(i);
+      text += "    endloop\n  endfacet\n";
+    }
+  }
+  text += "endsolid box\n";
+  QFile file(path);
+  return file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
 }
 
 // buoyantCavity's closed box of air (both forks' tutorial): a hot and a cold side wall,

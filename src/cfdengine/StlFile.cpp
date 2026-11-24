@@ -122,15 +122,10 @@ QStringList stlPartNames(const QString &path) {
 	return parts;
 }
 
-StlClosure stlClosure(const QString &path) {
-	StlClosure closure;
-	QFile file(path);
-	if (!file.open(QIODevice::ReadOnly))
-		return closure;
-	const QByteArray contents = file.readAll();
-	closure.solids = stlPartNames(path).size();
+namespace {
 
-	// Corners as they are written, so the same point in two triangles is one vertex
+// Every triangle's corners as they are written, three a triangle
+std::vector<std::array<double, 3>> readCorners(const QByteArray &contents) {
 	std::vector<std::array<double, 3>> corners;
 	if (isBinary(contents)) {
 		for (qint64 at = kBinaryHeader; at + kBinaryTriangle <= contents.size(); at += kBinaryTriangle) {
@@ -146,6 +141,108 @@ StlClosure stlClosure(const QString &path) {
 				corners.push_back({words[1].toDouble(), words[2].toDouble(), words[3].toDouble()});
 		}
 	}
+	return corners;
+}
+
+} // namespace
+
+bool stlContains(const QString &path, const std::array<double, 3> &point) {
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly))
+		return false;
+	const std::vector<std::array<double, 3>> corners = readCorners(file.readAll());
+	// A direction unlikely to graze an edge or lie in a face of a meshed shape
+	const std::array<double, 3> direction{0.5773, 0.5779, 0.5767};
+	const auto sub = [](const std::array<double, 3> &a, const std::array<double, 3> &b) {
+		return std::array<double, 3>{a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+	};
+	const auto cross = [](const std::array<double, 3> &a, const std::array<double, 3> &b) {
+		return std::array<double, 3>{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+	};
+	const auto dot = [](const std::array<double, 3> &a, const std::array<double, 3> &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+	int crossings = 0;
+	for (size_t at = 0; at + 2 < corners.size(); at += 3) {
+		// Möller–Trumbore: the ray from the point crosses this triangle ahead of it
+		const auto edge1 = sub(corners[at + 1], corners[at]);
+		const auto edge2 = sub(corners[at + 2], corners[at]);
+		const auto h = cross(direction, edge2);
+		const double det = dot(edge1, h);
+		if (std::abs(det) < 1e-300)
+			continue;
+		const auto s = sub(point, corners[at]);
+		const double u = dot(s, h) / det;
+		if (u < 0 || u > 1)
+			continue;
+		const auto q = cross(s, edge1);
+		const double v = dot(direction, q) / det;
+		if (v < 0 || u + v > 1)
+			continue;
+		if (dot(edge2, q) / det > 0)
+			++crossings;
+	}
+	return crossings % 2 == 1;
+}
+
+bool stlBounds(const QString &path, std::array<double, 3> &min, std::array<double, 3> &max) {
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly))
+		return false;
+	const std::vector<std::array<double, 3>> corners = readCorners(file.readAll());
+	if (corners.empty())
+		return false;
+	min = max = corners.front();
+	for (const auto &corner : corners) {
+		for (int i = 0; i < 3; ++i) {
+			min[i] = std::min(min[i], corner[i]);
+			max[i] = std::max(max[i], corner[i]);
+		}
+	}
+	return true;
+}
+
+QByteArray placedStl(const QString &path, const std::array<double, 3> &centre, double scale,
+                     const std::array<double, 3> &translate, const QString &solid) {
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly))
+		return {};
+	std::vector<std::array<double, 3>> corners = readCorners(file.readAll());
+	if (corners.size() < 3)
+		return {};
+	for (auto &corner : corners) {
+		for (int i = 0; i < 3; ++i)
+			corner[i] = centre[i] + scale * (corner[i] - centre[i]) + translate[i];
+	}
+	QByteArray out = "solid " + solid.toUtf8() + '\n';
+	const auto number = [](double value) { return QByteArray::number(value, 'g', 10); };
+	for (size_t at = 0; at + 2 < corners.size(); at += 3) {
+		const auto &a = corners[at];
+		const auto &b = corners[at + 1];
+		const auto &c = corners[at + 2];
+		const std::array<double, 3> u{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+		const std::array<double, 3> v{c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+		std::array<double, 3> n{u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+		const double length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+		if (length > 0)
+			n = {n[0] / length, n[1] / length, n[2] / length};
+		out += "  facet normal " + number(n[0]) + ' ' + number(n[1]) + ' ' + number(n[2]) + "\n    outer loop\n";
+		for (const auto *corner : {&a, &b, &c})
+			out += "      vertex " + number((*corner)[0]) + ' ' + number((*corner)[1]) + ' ' + number((*corner)[2]) + '\n';
+		out += "    endloop\n  endfacet\n";
+	}
+	out += "endsolid " + solid.toUtf8() + '\n';
+	return out;
+}
+
+StlClosure stlClosure(const QString &path) {
+	StlClosure closure;
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly))
+		return closure;
+	const QByteArray contents = file.readAll();
+	closure.solids = stlPartNames(path).size();
+
+	// Corners as they are written, so the same point in two triangles is one vertex
+	const std::vector<std::array<double, 3>> corners = readCorners(contents);
 	closure.triangles = int(corners.size() / 3);
 	if (closure.triangles == 0)
 		return closure;

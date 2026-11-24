@@ -226,6 +226,9 @@ void Catalog::crossCheck() {
 }
 
 QString Catalog::fieldIdByName(const QString &name) const {
+  // A field's id first: two fields may share a name (alpha and alpha_multiphase)
+  if (m_fields.contains(name))
+    return name;
   for (auto it = m_fields.begin(); it != m_fields.end(); ++it) {
     if (it.value().toObject().value(QStringLiteral("name")).toString() == name)
       return it.key();
