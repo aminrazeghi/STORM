@@ -111,6 +111,13 @@ qt_add_qml_module(appRyujin
         icons/view-pan.svg
         icons/view-zoom.svg
         icons/view-fit.svg
+        icons/time-play.svg
+        icons/time-pause.svg
+        icons/time-next.svg
+        icons/time-previous.svg
+        icons/time-first.svg
+        icons/time-last.svg
+        icons/time-loop.svg
         icons/view-home.svg
         icons/view-style.svg
         icons/view-solid.svg

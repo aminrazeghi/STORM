@@ -12,6 +12,8 @@ ToolButton {
 
     implicitWidth: chevron ? 44 : 34
     implicitHeight: 34
+    // Dimmed while it cannot be used
+    opacity: enabled ? 1 : 0.35
     padding: 0
     ToolTip.text: tip
     ToolTip.visible: hovered && tip !== "" && !(chevron && active)

@@ -236,13 +236,7 @@ ApplicationWindow {
             // The gizmo moves left of the graphs when they cover the view's top right
             rightInset: graphsPanel.visible && graphsPanel.y < y + 130 ? Math.max(0, x + width - graphsPanel.x - 6) : 0
             onUndoRequested: mainWindow.undo()
-            infoText: {
-                if (!ProjectManager.hasProject)
-                    return ""
-                const tab = ribbon.tabs.find(function(entry) { return entry.id === propertiesPanel.currentTab })
-                const tool = propertiesPanel.title
-                return !tab ? "" : tab.label === tool ? tab.label : tab.label + "  /  " + tool
-            }
+            timeControlsShown: ProjectManager.hasProject && propertiesPanel.currentTab === "results" && Results.hasResults
         }
 
         Ribbon {

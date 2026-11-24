@@ -6,6 +6,8 @@ import QtQuick
 QtObject {
     // The saved time, the latest when empty
     property string time: ""
+    // Whether playing through the times goes back to the first after the last
+    property bool loop: false
 
     // The patches, coloured by a field
     property bool surfaceOn: true

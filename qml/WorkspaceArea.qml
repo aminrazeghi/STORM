@@ -7,7 +7,8 @@ Rectangle {
     id: root
     property alias vtkViewport: vtkView
     property bool locationKeysEnabled: false
-    property string infoText: ""
+    // The saved times' controls at the top of the view, for the Postprocessing tab
+    property bool timeControlsShown: false
     // How much of the view's right side a panel covers at its top, which the gizmo moves
     // clear of
     property real rightInset: 0
@@ -68,23 +69,12 @@ Rectangle {
     // included
     Item { id: focusHolder }
 
-    Rectangle {
+    TimeControls {
         anchors.top: parent.top
         anchors.topMargin: 14
         anchors.horizontalCenter: parent.horizontalCenter
-        visible: root.infoText !== ""
-        implicitWidth: viewInfo.implicitWidth + 18
-        implicitHeight: 24
-        radius: 4
-        color: Style.viewTray
-        border.color: Style.viewTrayBorder
-        Text {
-            id: viewInfo
-            anchors.centerIn: parent
-            text: root.infoText
-            color: Style.viewIcon
-            font.pixelSize: 10
-        }
+        visible: root.timeControlsShown
+        viewport: vtkView
     }
 
     ViewGizmo {
