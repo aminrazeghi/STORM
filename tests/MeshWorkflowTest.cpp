@@ -145,6 +145,26 @@ grep -q writesnothing "$in" && { : > "$out"; exit 0; }
 { cat "$in"; echo transformed; } > "$out"
 )SH";
 
+// Like the real one, reading the .stlb copy as binary: an ASCII file of one solid
+const char *const kFakeSurfaceConvert = R"SH(echo "surfaceConvert $*" >> ran
+case "$1" in *.stlb) ;; *) exit 3 ;; esac
+grep -q failconvert "$1" && { echo '--> FOAM FATAL ERROR: (openfoam-2606)'; echo 'Cannot read.'; exit 1; }
+printf 'solid patch0\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid patch0\n' > "$2"
+)SH";
+
+// A binary STL of one triangle per entry, its header starting like an ASCII file
+QByteArray binaryStl(int triangles, const QByteArray &header = "solid exported") {
+  QByteArray contents = header.leftJustified(80, ' ', true);
+  const quint32 count = triangles;
+  contents.append(reinterpret_cast<const char *>(&count), 4);
+  for (int i = 0; i < triangles; ++i) {
+    const float values[12] = {0, 0, 1, 0, 0, float(i), 1, 0, float(i), 0, 1, float(i)};
+    contents.append(reinterpret_cast<const char *>(values), sizeof(values));
+    contents.append(2, '\0');
+  }
+  return contents;
+}
+
 // Like the real one: it reads constant/triSurface, writes <name>_patched.stl there,
 // and writes nothing with no edge sharp enough, which a "smooth" STL stands for
 const char *const kFakeSurfacePatch = R"SH(test "$1" = "-dict" && test -f "$2" || exit 3
@@ -200,6 +220,7 @@ protected:
     m_install.addProgram("surfaceFeatureExtract", "test -f system/surfaceFeatureExtractDict || exit 3\necho surfaceFeatureExtract >> ran\n");
     m_install.addProgram("snappyHexMesh", kFakeSnappyHexMesh);
     m_install.addProgram("surfaceTransformPoints", kFakeSurfaceTransformPoints);
+    m_install.addProgram("surfaceConvert", kFakeSurfaceConvert);
     m_install.addProgram("surfacePatch", kFakeSurfacePatch);
     m_install.addProgram("surfaceClean", kFakeSurfaceClean);
     m_install.addProgram("surfaceSubset", kFakeSurfaceSubset);
@@ -1544,6 +1565,18 @@ TEST(StlFileTest, CombiningKeepsEveryTriangleAndLeavesTheRestAsParts) {
   EXPECT_LT(written.indexOf("vertex 0 0 4"), written.indexOf("solid b"));
 }
 
+TEST(StlFileTest, ABinaryStlIsToldByItsSizeNotItsHeader) {
+  QTemporaryDir dir;
+  const QString binary = dir.filePath("b.stl"), ascii = dir.filePath("a.stl"), cut = dir.filePath("c.stl");
+  writeFile(binary, binaryStl(3));
+  writeFile(ascii, kPartedStl);
+  writeFile(cut, binaryStl(3).chopped(10));
+  EXPECT_TRUE(isBinaryStl(binary));
+  EXPECT_FALSE(isBinaryStl(ascii));
+  EXPECT_FALSE(isBinaryStl(cut));
+  EXPECT_FALSE(isBinaryStl(dir.filePath("missing.stl")));
+}
+
 TEST(StlFileTest, ABinaryStlIsOnePartAndCombinesToAscii) {
   QTemporaryDir dir;
   const QString path = dir.filePath("s.stl"), target = dir.filePath("t.stl");
@@ -1847,6 +1880,42 @@ TEST_F(MeshWorkflowTest, RenamingCannotTakeAnotherStlsName) {
   EXPECT_EQ(readFile(m_dir.filePath("box/geometry/b.stl")), QByteArray("two"));
   EXPECT_EQ(readFile(m_dir.filePath("box/geometry/a.stl")), QByteArray("one"));
   EXPECT_FALSE(m_errors.isEmpty() && m_project.geometryFiles().size() != 2);
+}
+
+TEST_F(MeshWorkflowTest, ABinaryStlIsConvertedToAsciiWhenImported) {
+  createProject();
+  QStringList edited;
+  QObject::connect(&m_workflow, &MeshWorkflow::stlEdited, [&](const QString &path) { edited << path; });
+  addStl(binaryStl(2), "part.stl");
+  const QString copy = m_dir.filePath("box/geometry/part.stl");
+  ASSERT_TRUE(isBinaryStl(copy));
+
+  QCoreApplication::processEvents();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran().last(), QStringLiteral("surfaceConvert stlEditing.in.stlb stlEditing.out.stl"));
+  EXPECT_FALSE(isBinaryStl(copy));
+  EXPECT_EQ(stlPartNames(copy), QStringList{"patch0"});
+  EXPECT_EQ(edited, QStringList{copy});
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/stlEditing.in.stlb"));
+  // The source is left as it was, and an ASCII STL is not converted
+  EXPECT_TRUE(isBinaryStl(m_dir.filePath("part.stl")));
+  const int before = ran().size();
+  addStl("solid a\nendsolid a\n", "b.stl");
+  QCoreApplication::processEvents();
+  EXPECT_FALSE(m_workflow.convertBinaryStls());
+  EXPECT_EQ(ran().size(), before);
+}
+
+TEST_F(MeshWorkflowTest, ABinaryStlSurfaceConvertFailsOnIsReportedOnce) {
+  createProject();
+  addStl(binaryStl(1, "failconvert"), "part.stl");
+  QCoreApplication::processEvents();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(m_errors.size(), 1);
+  EXPECT_TRUE(isBinaryStl(m_dir.filePath("box/geometry/part.stl")));
+  EXPECT_FALSE(m_workflow.convertBinaryStls());
+  EXPECT_EQ(m_errors.size(), 1);
 }
 
 TEST_F(MeshWorkflowTest, AnStlsUnitScalesItIntoMetres) {
@@ -2854,6 +2923,34 @@ TEST(MeshWorkflowInstallTest, SnappyMeshesAroundARealStlAndReportsWhatGoesWrong)
 
 // A box whose triangles are shuffled, so its faces' triangles are not next to each
 // other, as in a real STL: a face is then written as several solid blocks of one name
+TEST(MeshWorkflowInstallTest, RealSurfaceConvertMakesABinaryStlWithAnAsciiHeaderAscii) {
+  for (const char *variable : {"STORM_TEST_BASHRC", "STORM_TEST_FOUNDATION_BASHRC"}) {
+    const QString bashrc = qEnvironmentVariable(variable);
+    if (bashrc.isEmpty())
+      continue;
+    SCOPED_TRACE(variable);
+    QTemporaryDir dir;
+    ProjectManager project;
+    FoamJobRunner runner;
+    runner.setFoamBashrc(bashrc);
+    MeshWorkflow workflow(&project, &runner);
+    QStringList errors;
+    QObject::connect(&workflow, &MeshWorkflow::errorOccurred, [&](const QString &message) { errors << message; });
+    ASSERT_TRUE(project.newProject(dir.path(), "convert", "simpleFoam"));
+    // Its header starts with "solid", which OpenFOAM reads as ASCII and fails on
+    const QString stl = dir.filePath("part.stl");
+    writeFile(stl, binaryStl(4));
+    ASSERT_TRUE(project.addGeometry(stl));
+    QCoreApplication::processEvents();
+    ASSERT_TRUE(pumpUntil([&] { return !workflow.isBusy(); }, 60000));
+    ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+    const QString copy = project.geometryFiles().first();
+    EXPECT_FALSE(isBinaryStl(copy));
+    EXPECT_EQ(readFile(copy).count("facet normal"), 4);
+    EXPECT_EQ(stlPartNames(copy), QStringList{"patch0"});
+  }
+}
+
 TEST(MeshWorkflowInstallTest, RealCleanAndSubsetKeepTheSolidsAndReportTheTriangles) {
   const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())

@@ -34,7 +34,7 @@ MAKE_TAR=1
 # cfMesh's programs, which OpenFOAM 2606 ships, with its library in libmeshLibrary: the three
 # meshers, improveMeshQuality, and the surface tools of its feature edges (surfaceFeatureEdges,
 # checkSurfaceMesh, FMSToVTK)
-OPENFOAM_PROGRAMS=(blockMesh checkMesh snappyHexMesh surfaceFeatureExtract surfaceCheck surfaceTransformPoints surfacePatch surfaceClean surfaceSubset simpleFoam foamDictionary fluentMeshToFoam
+OPENFOAM_PROGRAMS=(blockMesh checkMesh snappyHexMesh surfaceFeatureExtract surfaceCheck surfaceTransformPoints surfaceConvert surfacePatch surfaceClean surfaceSubset simpleFoam foamDictionary fluentMeshToFoam
                    pimpleFoam pisoFoam icoFoam interFoam setFields potentialFoam topoSet
                    decomposePar reconstructPar reconstructParMesh renumberMesh cartesianMesh tetMesh pMesh improveMeshQuality
                    surfaceFeatureEdges checkSurfaceMesh FMSToVTK

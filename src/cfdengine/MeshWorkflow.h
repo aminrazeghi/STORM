@@ -311,6 +311,13 @@ public:
   Q_INVOKABLE void splitStl(const QString &id, double featureAngle);
   /** Runs surfaceCheck on one STL and reports through stlChecked. */
   Q_INVOKABLE void checkStl(const QString &id);
+  /** Converts the project's binary STLs to ASCII with surfaceConvert, one at a time,
+   *  as OpenFOAM's tools read ASCII STL reliably: a binary file whose header starts
+   *  with "solid" is read as ASCII and fails. The copy given to surfaceConvert is named
+   *  .stlb, which OpenFOAM always reads as binary. Runs after each import and when a
+   *  project opens; a file it could not convert is not tried again. Not an undo
+   *  operation: the file's surface is the same. Returns whether a conversion started. */
+  Q_INVOKABLE bool convertBinaryStls();
   /** Runs surfaceClean on one STL: removes duplicate and illegal triangles, then
    *  collapses edges shorter than minLength (m) and triangles of quality below
    *  minQuality (0 to 1, equilateral 1). Reports through stlRepaired. */
@@ -434,7 +441,7 @@ signals:
   void cfMeshPatchPicked(const QString &target, const QString &patch);
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlCheck, StlSplit, StlClean, StlSubset, FluidDomain };
+  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, FluidDomain };
   // What cfMesh reads from one STL: its file, the name of its surface, and its patches
   struct CfMeshInput {
     QString file;
@@ -573,6 +580,8 @@ private:
   QString m_pendingStep;
   Job m_currentJob;
   QString m_stlJobId;
+  // Binary STLs surfaceConvert failed on, by path and modification time
+  QSet<QString> m_unconvertibleStls;
   QString m_shownMeshView = QStringLiteral("current");
   // The extraction running, if any: its output directory, and what to do with its STL
   QThread *m_fluidThread = nullptr;

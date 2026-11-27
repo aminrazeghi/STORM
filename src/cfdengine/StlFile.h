@@ -19,6 +19,10 @@
 // includes every binary STL, has one part of this name.
 extern const QString kUnnamedStlPart;
 QStringList stlBlockNames(const QString &path);
+// Whether the file is a binary STL, by its header's triangle count and its size: a
+// binary file's header may start with "solid", which OpenFOAM then reads as ASCII and
+// fails on. Reads only the header.
+bool isBinaryStl(const QString &path);
 // Each part once, in the order they first appear
 QStringList stlPartNames(const QString &path);
 

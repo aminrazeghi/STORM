@@ -71,6 +71,7 @@ const IForkAdapter &defaultFoamAdapter() {
 // An STL's path may hold what OpenFOAM cannot read, so tools get these in the case
 const QString kStlEditInput = QStringLiteral("stlEditing.in.stl");
 const QString kStlEditOutput = QStringLiteral("stlEditing.out.stl");
+const QString kStlBinaryInput = QStringLiteral("stlEditing.in.stlb");
 // surfacePatch only reads constant/triSurface, and writes <name>_patched.stl beside it
 const QString kStlSplitInput = QStringLiteral("constant/triSurface/stlEditing.stl");
 const QString kStlSplitOutput = QStringLiteral("constant/triSurface/stlEditing_patched.stl");
@@ -258,6 +259,9 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
                        &MeshWorkflow::domainChanged, &MeshWorkflow::checkReportChanged, &MeshWorkflow::stlChanged})
     connect(this, changed, this, &MeshWorkflow::readinessChanged);
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::readinessChanged);
+  // Queued, so an import has finished (and the units question opened) first
+  connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
+  connect(m_project, &ProjectManager::projectOpened, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
 }
 
 MeshWorkflow::~MeshWorkflow() {
@@ -1150,6 +1154,8 @@ QString MeshWorkflow::stepLabel() const {
     return tr("Improving mesh…");
   case Step::StlTransform:
     return tr("Transforming the STL…");
+  case Step::StlConvert:
+    return tr("Converting the STL to ASCII…");
   case Step::StlCheck:
     return tr("Checking the STL…");
   case Step::StlSplit:
@@ -2299,9 +2305,11 @@ bool MeshWorkflow::startStlJob(Step step, const QString &id, const QString &prog
   if (!writeSupportingFiles())
     return false;
   QDir caseDirectory(m_project->caseDirectory());
-  const QString input = step == Step::StlSplit ? kStlSplitInput : kStlEditInput;
+  const QString input = step == Step::StlSplit     ? kStlSplitInput
+                        : step == Step::StlConvert ? kStlBinaryInput
+                                                   : kStlEditInput;
   caseDirectory.mkpath(QFileInfo(input).path());
-  for (const QString &leftover : {kStlEditInput, kStlEditOutput, kStlSplitInput, kStlSplitOutput})
+  for (const QString &leftover : {kStlEditInput, kStlEditOutput, kStlBinaryInput, kStlSplitInput, kStlSplitOutput})
     caseDirectory.remove(leftover);
   if (!QFile::copy(file, caseDirectory.filePath(input))) {
     emit errorOccurred(tr("Cannot copy %1 into the case.").arg(file));
@@ -2312,7 +2320,7 @@ bool MeshWorkflow::startStlJob(Step step, const QString &id, const QString &prog
   m_jobCase = caseDirectory.path();
   m_step = step;
   emit availabilityChanged();
-  if (step != Step::StlCheck)
+  if (step != Step::StlCheck && step != Step::StlConvert)
     beginOperation(std::make_unique<StlFileOperation>(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("tool"), stlTool(step, arguments)}}));
   m_runner->run(program, arguments, m_jobCase);
   return true;
@@ -2420,6 +2428,23 @@ void MeshWorkflow::replaceStl(const QString &output, QString *error) {
     emit snappySurfacesChanged();
     emit stlEdited(file);
   }
+}
+
+bool MeshWorkflow::convertBinaryStls() {
+  if (isBusy() || m_runner->isRunning() || !m_project->hasCase())
+    return false;
+  for (const QString &file : m_project->geometryFiles()) {
+    const QString key = file + QLatin1Char('@') + QString::number(QFileInfo(file).lastModified().toMSecsSinceEpoch());
+    if (m_unconvertibleStls.contains(key) || !isBinaryStl(file))
+      continue;
+    // Tried once: a failure is reported and not repeated for this file
+    m_unconvertibleStls.insert(key);
+    const QString id = QFileInfo(file).completeBaseName();
+    Logger::info(tr("%1 is a binary STL; converting it to ASCII with surfaceConvert, as OpenFOAM reads ASCII STL reliably.")
+                     .arg(QFileInfo(file).fileName()));
+    return startStlJob(Step::StlConvert, id, QStringLiteral("surfaceConvert"), {kStlBinaryInput, kStlEditOutput});
+  }
+  return false;
 }
 
 void MeshWorkflow::checkStl(const QString &id) {
@@ -2662,6 +2687,12 @@ void MeshWorkflow::finishStlJob(Step step) {
     }
   } else if (step == Step::StlTransform && completed && sameCase) {
     replaceStl(output, &error);
+  } else if (step == Step::StlConvert && completed && sameCase) {
+    replaceStl(output, &error);
+    if (error.isEmpty()) {
+      m_unconvertibleStls.clear();
+      Logger::info(tr("%1 is now an ASCII STL.").arg(m_stlJobId));
+    }
   } else if ((step == Step::StlClean || step == Step::StlSubset) && completed && sameCase) {
     finishStlRepair(step, &error);
   } else if (step == Step::StlSplit && completed && sameCase) {
@@ -2689,7 +2720,7 @@ void MeshWorkflow::finishStlJob(Step step) {
     if (error.isEmpty())
       emit stlSplit(m_stlJobId, solids);
   }
-  for (const QString &leftover : {kStlEditInput, kStlEditOutput, kStlSplitInput, kStlSplitOutput, kStlSplitDict, kStlSubsetDict})
+  for (const QString &leftover : {kStlEditInput, kStlEditOutput, kStlBinaryInput, kStlSplitInput, kStlSplitOutput, kStlSplitDict, kStlSubsetDict})
     QDir(caseDirectory).remove(leftover);
   emit availabilityChanged();
   if (!error.isEmpty())
@@ -2837,11 +2868,13 @@ void MeshWorkflow::onJobStateChanged() {
     finishImport();
     return;
   }
-  if (step == Step::StlTransform || step == Step::StlCheck || step == Step::StlSplit || step == Step::StlClean ||
-      step == Step::StlSubset) {
+  if (step == Step::StlTransform || step == Step::StlConvert || step == Step::StlCheck || step == Step::StlSplit ||
+      step == Step::StlClean || step == Step::StlSubset) {
     const bool completed = m_runner->state() == FoamJobRunner::State::Completed && m_jobCase == m_project->caseDirectory();
     finishStlJob(step);
     endOperation(completed);
+    // The next binary STL, or one that waited for this job
+    QMetaObject::invokeMethod(this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
     return;
   }
 

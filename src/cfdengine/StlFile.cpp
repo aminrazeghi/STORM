@@ -33,6 +33,22 @@ bool isBinary(const QByteArray &contents) {
 	return contents.size() == kBinaryHeader + qint64(triangles) * kBinaryTriangle;
 }
 
+} // namespace
+
+bool isBinaryStl(const QString &path) {
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly))
+		return false;
+	const QByteArray header = file.read(kBinaryHeader);
+	if (header.size() < kBinaryHeader)
+		return false;
+	quint32 triangles = 0;
+	std::memcpy(&triangles, header.constData() + 80, sizeof(triangles));
+	return file.size() == kBinaryHeader + qint64(triangles) * kBinaryTriangle;
+}
+
+namespace {
+
 bool isSolidLine(const QByteArray &line) {
 	return line == "solid" || line.startsWith("solid ") || line.startsWith("solid\t");
 }
