@@ -1,4 +1,4 @@
-; Inno Setup script for the Ryujin installer; run by packaging/package-windows.ps1, which
+; Inno Setup script for the STORM installer; run by packaging/package-windows.ps1, which
 ; passes AppVersion, SourceDir (the assembled app), OutputDir and RepoRoot.
 ;
 ; Installs per user without administrator rights. OpenFOAM cannot run from a path with spaces
@@ -11,22 +11,22 @@
 
 [Setup]
 AppId={{B3E1D9A4-7C52-4F06-A1D8-5E2C9F7B6A31}
-AppName=Ryujin
+AppName=STORM
 AppVersion={#AppVersion}
-AppVerName=Ryujin {#AppVersion}
+AppVerName=STORM {#AppVersion}
 AppPublisher=amin razeghiyadaki
 AppPublisherURL=https://github.com/aminrazeghi/STORM
 DefaultDirName={code:DefaultInstallDir}
-DefaultGroupName=Ryujin
+DefaultGroupName=STORM
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-OutputBaseFilename=ryujin-{#AppVersion}-windows-x86_64-setup
-SetupIconFile={#RepoRoot}\packaging\windows\ryujin.ico
-UninstallDisplayIcon={app}\appRyujin.exe
+OutputBaseFilename=storm-{#AppVersion}-windows-x86_64-setup
+SetupIconFile={#RepoRoot}\packaging\windows\storm.ico
+UninstallDisplayIcon={app}\appSTORM.exe
 LicenseFile={#SourceDir}\licenses\MS-MPI\MicrosoftMPI_Redistributable_EULA.rtf
 InfoBeforeFile={#SourceDir}\licenses\README.txt
 Compression=lzma2/max
@@ -40,11 +40,11 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Ryujin"; Filename: "{app}\appRyujin.exe"
-Name: "{autodesktop}\Ryujin"; Filename: "{app}\appRyujin.exe"; Tasks: desktopicon
+Name: "{autoprograms}\STORM"; Filename: "{app}\appSTORM.exe"
+Name: "{autodesktop}\STORM"; Filename: "{app}\appSTORM.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\appRyujin.exe"; Description: "Start Ryujin"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\appSTORM.exe"; Description: "Start STORM"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // True when OpenFOAM cannot use Path: spaces or characters outside printable ASCII.
@@ -61,16 +61,16 @@ begin
     end;
 end;
 
-// %LOCALAPPDATA%\Programs\Ryujin, unless the user name puts a space or non-ASCII character in
-// it; then C:\Ryujin.
+// %LOCALAPPDATA%\Programs\STORM, unless the user name puts a space or non-ASCII character in
+// it; then C:\STORM.
 function DefaultInstallDir(Param: String): String;
 begin
   if IsAdminInstallMode then
-    Result := ExpandConstant('{sd}\Ryujin')
+    Result := ExpandConstant('{sd}\STORM')
   else
-    Result := ExpandConstant('{localappdata}\Programs\Ryujin');
+    Result := ExpandConstant('{localappdata}\Programs\STORM');
   if PathProblem(Result) then
-    Result := ExpandConstant('{sd}\Ryujin');
+    Result := ExpandConstant('{sd}\STORM');
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -78,8 +78,8 @@ begin
   Result := True;
   if (CurPageID = wpSelectDir) and PathProblem(WizardDirValue) then
   begin
-    MsgBox('OpenFOAM, which Ryujin runs, cannot work from a folder whose path contains spaces or ' +
-           'non-ASCII characters.' + #13#10#13#10 + 'Choose a folder such as ' + ExpandConstant('{sd}') + '\Ryujin.',
+    MsgBox('OpenFOAM, which STORM runs, cannot work from a folder whose path contains spaces or ' +
+           'non-ASCII characters.' + #13#10#13#10 + 'Choose a folder such as ' + ExpandConstant('{sd}') + '\STORM.',
            mbError, MB_OK);
     Result := False;
   end;

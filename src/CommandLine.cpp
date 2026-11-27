@@ -7,8 +7,8 @@
 
 #include "cfdengine/GeometryConverter.h"
 
-#ifndef RYUJIN_VERSION
-#define RYUJIN_VERSION "unknown"
+#ifndef STORM_VERSION
+#define STORM_VERSION "unknown"
 #endif
 
 namespace CommandLine {
@@ -18,20 +18,20 @@ bool requested(const QByteArray &value) {
   return v == "1" || v == "true";
 }
 
-QString version() { return QStringLiteral(RYUJIN_VERSION); }
+QString version() { return QStringLiteral(STORM_VERSION); }
 
 QString helpText() {
   return QStringLiteral(
-      "Usage: RYUJIN_CLI=1 ryujin [options]\n"
-      "       ryujin [--new <folder>] [file]\n"
+      "Usage: STORM_CLI=1 storm [options]\n"
+      "       storm [--new <folder>] [file]\n"
       "\n"
-      "Ryujin sets up, runs and shows OpenFOAM simulations. With RYUJIN_CLI set to 1 or\n"
+      "STORM sets up, runs and shows OpenFOAM simulations. With STORM_CLI set to 1 or\n"
       "true it reads the options below; without it, it opens its window, taking --new\n"
       "and a file the same way.\n"
       "\n"
       "Options:\n"
       "  -h, --help            Show this help and exit\n"
-      "  -v, --version         Show Ryujin's version and exit\n"
+      "  -v, --version         Show STORM's version and exit\n"
       "  -n, --new <folder>    Open the window and create a project in this folder, which\n"
       "                        must not exist yet; its parent must. The folder's name is\n"
       "                        the project's: letters, digits, '_', '-' and '.'\n"
@@ -45,7 +45,7 @@ QString helpText() {
       "      --mesh-processors <n>     For snappyHexMesh (cfMesh runs serially)\n"
       "      --solver-processors <n>   For the solver\n"
       "\n"
-      "Example: ryujin --new ~/Ryujin-Projects/wing -p 8 wing.stl\n")
+      "Example: storm --new ~/STORM-Projects/wing -p 8 wing.stl\n")
       .arg(GeometryConverter::stepSupported() ? QStringLiteral("an STL, OBJ or STEP") : QStringLiteral("an STL or OBJ"));
 }
 
@@ -182,7 +182,7 @@ QString geometryFileProblem(const QString &path) {
   if (GeometryConverter::isStep(path))
     return GeometryConverter::stepSupported()
                ? QString()
-               : QStringLiteral("%1 is a STEP file, which this build of Ryujin cannot read").arg(path);
+               : QStringLiteral("%1 is a STEP file, which this build of STORM cannot read").arg(path);
   return QStringLiteral("%1 is not an STL, OBJ, or STEP file").arg(path);
 }
 
@@ -197,14 +197,14 @@ int run(const Command &command, QTextStream &out, QTextStream &err) {
     out << helpText();
     break;
   case Command::Version:
-    out << "Ryujin " << version() << "\n";
+    out << "STORM " << version() << "\n";
     break;
   case Command::Error:
-    err << "ryujin: " << command.error << "\nTry --help.\n";
+    err << "storm: " << command.error << "\nTry --help.\n";
     code = 2;
     break;
   case Command::Window:
-    err << "ryujin: a project or a file needs the window\n";
+    err << "storm: a project or a file needs the window\n";
     code = 2;
     break;
   }

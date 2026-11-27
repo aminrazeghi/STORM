@@ -6,7 +6,7 @@ import AppConfig
 import History
 import "."
 
-// File → Export for HPC: the case, the final STLs, and Allrun with the commands Ryujin ran
+// File → Export for HPC: the case, the final STLs, and Allrun with the commands STORM ran
 Dialog {
     id: root
     modal: true
@@ -47,7 +47,7 @@ Dialog {
             wrapMode: Text.Wrap
             color: Style.textColor
             font.pixelSize: 11
-            text: qsTr("Writes %1-hpc (or %1-hpc.zip) into the folder: the case, the project's STLs as they are now, and Allrun, the OpenFOAM commands Ryujin ran, to run with standard OpenFOAM, such as on a cluster. Geometry edits are not in Allrun: their result, the final STLs, is exported.")
+            text: qsTr("Writes %1-hpc (or %1-hpc.zip) into the folder: the case, the project's STLs as they are now, and Allrun, the OpenFOAM commands STORM ran, to run with standard OpenFOAM, such as on a cluster. Geometry edits are not in Allrun: their result, the final STLs, is exported.")
                   .arg(ProjectManager.projectName)
         }
         RowLayout {

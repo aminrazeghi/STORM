@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ryujinTests LANGUAGES CXX)
+project(stormTests LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,7 @@ qt_standard_project_setup()
 # ── Test executable ───────────────────────────────────────────────────────────
 # We compile the classes under test directly so the test binary has no dependency on
 # the main app target.
-qt_add_executable(ryujinTests
+qt_add_executable(stormTests
     ShellRunnerTest.cpp
     GeometryConverterTest.cpp
     SystemMemoryTest.cpp
@@ -59,36 +59,36 @@ qt_add_executable(ryujinTests
     FluidDomainTest.cpp
     FakeFoamInstall.h
     # src/ classes that need only Qt Core, listed by src/CMakeLists.txt and its subdirectories
-    ${RYUJIN_CORE_SOURCES}
+    ${STORM_CORE_SOURCES}
 )
 
-target_include_directories(ryujinTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(stormTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
-qt_add_resources(ryujinTests "solvers"
-    PREFIX "/ryujin/solvers"
-    BASE ${RYUJIN_SOLVER_DATA_BASE}
-    FILES ${RYUJIN_SOLVER_DATA}
+qt_add_resources(stormTests "solvers"
+    PREFIX "/storm/solvers"
+    BASE ${STORM_SOLVER_DATA_BASE}
+    FILES ${STORM_SOLVER_DATA}
 )
 # The schema is checked against the registry in the tests, from the source tree
-target_compile_definitions(ryujinTests PRIVATE
-    RYUJIN_SOLVERS_DIR="${CMAKE_SOURCE_DIR}/src/cfdengine/solvers"
-    RYUJIN_TEST_LOGS_DIR="${CMAKE_SOURCE_DIR}/tests/logs"
-    RYUJIN_TEST_MONITORS_DIR="${CMAKE_SOURCE_DIR}/tests/monitors"
-    RYUJIN_TEST_MESHES_DIR="${CMAKE_SOURCE_DIR}/tests/meshes")
+target_compile_definitions(stormTests PRIVATE
+    STORM_SOLVERS_DIR="${CMAKE_SOURCE_DIR}/src/cfdengine/solvers"
+    STORM_TEST_LOGS_DIR="${CMAKE_SOURCE_DIR}/tests/logs"
+    STORM_TEST_MONITORS_DIR="${CMAKE_SOURCE_DIR}/tests/monitors"
+    STORM_TEST_MESHES_DIR="${CMAKE_SOURCE_DIR}/tests/meshes")
 
-target_link_libraries(ryujinTests
+target_link_libraries(stormTests
     PRIVATE GTest::gtest_main
     PRIVATE Qt6::Core
     PRIVATE pantor::inja
 )
 if(WIN32)
-    target_link_libraries(ryujinTests PRIVATE psapi)
+    target_link_libraries(stormTests PRIVATE psapi)
 endif()
-if(RYUJIN_HAS_FLUIDX)
-    target_link_libraries(ryujinTests PRIVATE ryujin_fluidx)
+if(STORM_HAS_FLUIDX)
+    target_link_libraries(stormTests PRIVATE storm_fluidx)
 endif()
-ryujin_link_occt(ryujinTests)
+storm_link_occt(stormTests)
 
 # ── CTest discovery ───────────────────────────────────────────────────────────
 include(GoogleTest)
-gtest_discover_tests(ryujinTests)
+gtest_discover_tests(stormTests)

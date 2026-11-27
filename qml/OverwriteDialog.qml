@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "."
 
-// Asks before replacing a generated file that was changed outside Ryujin
+// Asks before replacing a generated file that was changed outside STORM
 Dialog {
     id: root
     title: qsTr("Overwrite edited file?")
@@ -21,7 +21,7 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Style.textColor
-            text: qsTr("%1 was changed outside Ryujin. Generating will replace those changes:").arg(root.file)
+            text: qsTr("%1 was changed outside STORM. Generating will replace those changes:").arg(root.file)
         }
         ScrollView {
             Layout.fillWidth: true

@@ -3,9 +3,9 @@
 #include <QString>
 #include <QStringList>
 
-// Turns an OBJ or STEP file into an ASCII STL the rest of Ryujin reads, one solid per part:
+// Turns an OBJ or STEP file into an ASCII STL the rest of STORM reads, one solid per part:
 // an OBJ's groups or objects, a STEP's bodies (by their names in the file). STEP needs
-// OpenCASCADE (RYUJIN_HAS_OCCT); OBJ needs nothing.
+// OpenCASCADE (STORM_HAS_OCCT); OBJ needs nothing.
 namespace GeometryConverter {
 
 struct Result {

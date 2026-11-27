@@ -203,7 +203,7 @@ public:
   Q_INVOKABLE void setPatchName(int side, const QString &name);
 
   /** Writes the dictionaries and runs blockMesh. A blockMeshDict changed outside
-   *  Ryujin is kept, and overwriteConfirmationRequired emitted, unless overwrite
+   *  STORM is kept, and overwriteConfirmationRequired emitted, unless overwrite
    *  is true. */
   Q_INVOKABLE void generateMesh(bool overwrite = false);
   Q_INVOKABLE void checkMesh();
@@ -238,7 +238,7 @@ public:
    *  display. featureEdgesReady follows the last one. */
   Q_INVOKABLE void extractFeatureEdges();
   /** Writes system/meshDict and the surfaces, runs cartesianMesh in serial, then
-   *  checkMesh. Files changed outside Ryujin are handled as in generateMesh. */
+   *  checkMesh. Files changed outside STORM are handled as in generateMesh. */
   Q_INVOKABLE void generateCfMesh(bool overwrite = false);
   /** Checks an imported STL's surface and reports it through stlClosureReported:
    *  later if it is not checked yet, as a worker thread reads the file. */
@@ -247,13 +247,13 @@ public:
    *  cfMeshBlockedReason then say; cfMeshChanged follows each check. */
   bool isCheckingStls() const { return !m_closureChecks.isEmpty(); }
   /** Runs surfaceCheck on each STL, blockMesh, the feature utility, snappyHexMesh,
-   *  and checkMesh, stopping at the first failure. Files changed outside Ryujin
+   *  and checkMesh, stopping at the first failure. Files changed outside STORM
    *  are handled as in generateMesh. */
   Q_INVOKABLE void generateSnappyMesh(bool overwrite = false);
   /** Runs one step on its own: "block" (with the surface checks and feature
    *  utility), then "castellated", "snapped", and "layers", each starting from a copy
    *  of the mesh before it, so a step can be repeated. Later steps' meshes are
-   *  deleted. Files changed outside Ryujin are handled as in generateMesh. */
+   *  deleted. Files changed outside STORM are handled as in generateMesh. */
   Q_INVOKABLE void runSnappyStep(const QString &step, bool overwrite = false);
   /** Makes the last step's mesh the case's only snappyHexMesh mesh, deleting the
    *  copies of the steps, and checks it. */

@@ -61,7 +61,7 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
     for (const auto &[name, solver] : m_adapter.regionSolvers(regions))
       control.sub(QStringLiteral("regionSolvers")).set(name, solver);
   }
-  // The latest time, so a run goes on from its last write, in Ryujin or out of it; a run
+  // The latest time, so a run goes on from its last write, in STORM or out of it; a run
   // from the start deletes the times first
   control.set(QStringLiteral("startFrom"), effective.caseValue(QStringLiteral("time/startFrom"), QStringLiteral("latestTime")).toString())
       .set(QStringLiteral("startTime"), 0)
@@ -249,7 +249,7 @@ QList<Issue> SolverBase::write(const EffectiveCase &effective, DictBuilder &buil
     issues += generateAlgorithm(effective, ModuleContext{effective, region, *layout, m_adapter, builder, steady()});
   for (const EffectiveRegion &region : effective.regions)
     NumericsOverrides::apply(region, *layout, builder);
-  // The starting fields as Ryujin writes them go to 0.orig when a run rewrites 0
+  // The starting fields as STORM writes them go to 0.orig when a run rewrites 0
   if (restoresInitialFields(effective)) {
     for (const QString &path : builder.paths()) {
       if (path.startsWith(CaseFile::initialTime() + QLatin1Char('/')))
@@ -351,7 +351,7 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
 
   if (InitializationWriter::needsTopoSet(effective))
     catalogStep(QStringLiteral("topoSet"), QStringLiteral("topoSet"), {}, {});
-  // 0 as Ryujin wrote it, from 0.orig, before the first step that rewrites it; its inputs
+  // 0 as STORM wrote it, from 0.orig, before the first step that rewrites it; its inputs
   // are every starting field, so a changed one makes the run start again from here
   const bool restores = restoresInitialFields(effective);
   if (restores) {

@@ -1,4 +1,4 @@
-"""Ryujin logo v3: full emblem + compact icon from the original Great-Wave drawing.
+"""STORM logo v3: full emblem + compact icon from the original Great-Wave drawing.
 
 Water   -> banded contours of a velocity-like scalar (area-targeted bands).
 Lines   -> evenly spaced streamlines of the original's flow-line orientation field,
@@ -257,8 +257,8 @@ def full():
     print("streamlines:", len(sl))
     lines_d = "".join(smooth_path(p) for p in sl)
     s = svg(bands, PAL, lines_d, 2.6, 0.5, trace(ink, turd=20, alpha=1.0),
-            trace(foam, turd=30, alpha=1.0), 5, "Ryujin emblem")
-    open(f"{OUT}/ryujin_emblem.svg", "w").write(s)
+            trace(foam, turd=30, alpha=1.0), 5, "STORM emblem")
+    open(f"{OUT}/storm_emblem.svg", "w").write(s)
 
 # ================================================================== COMPACT ICON
 def icon():
@@ -288,8 +288,8 @@ def icon():
     lines_d = "".join(smooth_path(p, 20) for p in sl)
     print("icon streamlines:", len(sl))
     s = svg(bands, cols, lines_d, 11, 0.55, "", trace(f, turd=500, alpha=1.2, blur=3), 18,
-            "Ryujin icon")
-    open(f"{OUT}/ryujin_icon.svg", "w").write(s)
+            "STORM icon")
+    open(f"{OUT}/storm_icon.svg", "w").write(s)
 
 if __name__ == "__main__":
     full()

@@ -62,7 +62,7 @@
         "opening": { "allowed": ["prghTotalPressure"], "default": "prghTotalPressure" },
         "wall": { "allowed": ["fixedFluxPressure"], "default": "fixedFluxPressure" }
       },
-      "_source": "p_rgh = p - rho*gh, absolute in both forks: v2606 has no pRef, and Ryujin writes no constant/pRef for 12, whose buoyancy.C then takes 0. So prghPressure's p and prghTotalPressure's p0 are absolute pressures in both. Both forks set p_rgh from p before the first step (v2606 createFields.H, 12 hydrostaticInitialisation.C), so its start is p's"
+      "_source": "p_rgh = p - rho*gh, absolute in both forks: v2606 has no pRef, and STORM writes no constant/pRef for 12, whose buoyancy.C then takes 0. So prghPressure's p and prghTotalPressure's p0 are absolute pressures in both. Both forks set p_rgh from p before the first step (v2606 createFields.H, 12 hydrostaticInitialisation.C), so its start is p's"
     },
     "T": {
       "group": "energy", "name": "T", "label": "Temperature", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 1 0 0 0]",

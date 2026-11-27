@@ -708,7 +708,7 @@
         "output": "series",
         "unit": "W/m²"
       },
-      "_todo": "verify: no solver Ryujin writes solves energy yet, so this has not run (v2606 and 12 sources: patches, min, max, integral)"
+      "_todo": "verify: no solver STORM writes solves energy yet, so this has not run (v2606 and 12 sources: patches, min, max, integral)"
     },
     "heatTransferCoeff": {
       "label": "Heat-transfer coefficient",
@@ -741,7 +741,7 @@
         "about": "The heat-transfer coefficient on the walls from the wall heat flux and a reference temperature, written as a field at each write time. It has no graph.",
         "output": "fields"
       },
-      "_todo": "verify: no solver Ryujin writes solves energy yet (v2606 heatTransferCoeff, htcModel fixedReferenceTemperature with Tref)"
+      "_todo": "verify: no solver STORM writes solves energy yet (v2606 heatTransferCoeff, htcModel fixedReferenceTemperature with Tref)"
     },
     "timeAverage": {
       "label": "Time-averaged fields",

@@ -20,7 +20,7 @@ TEST(SnapshotTest, CopiedMovedAndAbsentPathsComeBackAsTheyWere) {
   Snapshot snapshot;
   QString error;
   const QJsonObject document{{"geometry", QJsonArray{"geometry/a.stl"}}, {"snappyHexMesh", QJsonObject{{"layers", 3}}}};
-  ASSERT_TRUE(snapshot.capture(dir.filePath(".ryujin/history/0001"), project.path(), document,
+  ASSERT_TRUE(snapshot.capture(dir.filePath(".storm/history/0001"), project.path(), document,
                                {"geometry", "snappyHexMesh/location", "snappyHexMesh/layers"}, {"case/system", "case/new.txt"},
                                {"case/meshSteps"}, &error))
       << error.toStdString();

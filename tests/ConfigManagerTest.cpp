@@ -28,7 +28,7 @@ protected:
   }
   void TearDown() override {
     qunsetenv("XDG_CONFIG_HOME");
-    qunsetenv("RYUJIN_SHIPPED_OPENFOAM");
+    qunsetenv("STORM_SHIPPED_OPENFOAM");
     if (m_previousHome.isEmpty())
       qunsetenv("HOME");
     else
@@ -56,7 +56,7 @@ protected:
 TEST_F(ConfigManagerTest, ProjectsDirectoryDefaultsUnderHomeAndIsSaved) {
   useHomeWithInstalls({});
   ConfigManager config;
-  EXPECT_EQ(config.projectsDirectory(), m_home.filePath("Ryujin-Projects"));
+  EXPECT_EQ(config.projectsDirectory(), m_home.filePath("STORM-Projects"));
   EXPECT_FALSE(QDir(config.projectsDirectory()).exists());
   EXPECT_TRUE(config.ensureProjectsDirectory());
   EXPECT_TRUE(QDir(config.projectsDirectory()).exists());
@@ -65,7 +65,7 @@ TEST_F(ConfigManagerTest, ProjectsDirectoryDefaultsUnderHomeAndIsSaved) {
   ConfigManager reopened;
   EXPECT_EQ(reopened.projectsDirectory(), m_home.filePath("elsewhere"));
   reopened.setProjectsDirectory("  ");
-  EXPECT_EQ(reopened.projectsDirectory(), m_home.filePath("Ryujin-Projects"));
+  EXPECT_EQ(reopened.projectsDirectory(), m_home.filePath("STORM-Projects"));
 }
 
 TEST_F(ConfigManagerTest, PreviousProjectsAreFoundOrRememberedNewestFirstWithTheirScreenshots) {
@@ -100,25 +100,6 @@ TEST_F(ConfigManagerTest, PreviousProjectsAreFoundOrRememberedNewestFirstWithThe
   EXPECT_TRUE(projects[0].toMap()["preview"].toString().startsWith("file:"));
   EXPECT_EQ(projects[1].toMap()["file"].toString(), found);
   EXPECT_TRUE(projects[1].toMap()["preview"].toString().isEmpty());
-}
-
-TEST_F(ConfigManagerTest, MigratesLegacyStormConfig) {
-  writeConfig(m_configRoot.path() + "/STORM", "nord");
-
-  ConfigManager config;
-
-  EXPECT_EQ(config.theme(), QStringLiteral("nord"));
-  EXPECT_TRUE(QFile::exists(m_configRoot.path() + "/Ryujin/config.json"));
-  EXPECT_TRUE(QFile::exists(m_configRoot.path() + "/STORM/config.json"));
-}
-
-TEST_F(ConfigManagerTest, ExistingConfigIsNotOverwrittenByLegacyConfig) {
-  writeConfig(m_configRoot.path() + "/STORM", "nord");
-  writeConfig(m_configRoot.path() + "/Ryujin", "dracula");
-
-  ConfigManager config;
-
-  EXPECT_EQ(config.theme(), QStringLiteral("dracula"));
 }
 
 TEST_F(ConfigManagerTest, DetectsHomeInstallsNewestFirstWithEsiBeforeFoundation) {
@@ -176,7 +157,7 @@ TEST_F(ConfigManagerTest, ShippedOpenFoamIsTheDefaultAndUserCanSwitchToInstalled
   ASSERT_TRUE(info.open(QIODevice::WriteOnly));
   info.write("api=2606\npatch=0\n");
   info.close();
-  qputenv("RYUJIN_SHIPPED_OPENFOAM", shipped.root().toLocal8Bit());
+  qputenv("STORM_SHIPPED_OPENFOAM", shipped.root().toLocal8Bit());
 
   ConfigManager config;
   const QString bashrc = QFileInfo(shipped.bashrc()).canonicalFilePath();
@@ -194,7 +175,7 @@ TEST_F(ConfigManagerTest, ShippedOpenFoamIsTheDefaultAndUserCanSwitchToInstalled
   // The choice is kept; the shipped path is not, as an AppImage moves on each run
   ConfigManager reloaded;
   EXPECT_FALSE(reloaded.useShippedOpenFoam());
-  QFile saved(m_configRoot.filePath("Ryujin/config.json"));
+  QFile saved(m_configRoot.filePath("STORM/config.json"));
   ASSERT_TRUE(saved.open(QIODevice::ReadOnly));
   EXPECT_FALSE(saved.readAll().contains(shipped.root().toLocal8Bit()));
 }

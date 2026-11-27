@@ -22,7 +22,7 @@ $DepsDir = $env:DEPS_DIR ?? 'C:\deps'
 
 function Log($message) { Write-Host "==> $message" -ForegroundColor Cyan }
 New-Item -ItemType Directory -Force -Path $DepsDir | Out-Null
-$work = Join-Path ([System.IO.Path]::GetTempPath()) "ryujin-deps"
+$work = Join-Path ([System.IO.Path]::GetTempPath()) "storm-deps"
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 
 # ---------------------------------------------------------------------------------------------

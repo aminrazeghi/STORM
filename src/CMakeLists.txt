@@ -1,14 +1,14 @@
 # Sources of the app's QML module, gathered from each subdirectory's CMakeLists.txt.
 # main.cpp and Application are in the root CMakeLists.txt's qt_add_executable.
 #
-#   RYUJIN_CORE_SOURCES   Qt Core only; the tests compile these too
-#   RYUJIN_GUI_SOURCES    VTK and Qt Quick; the app only
+#   STORM_CORE_SOURCES   Qt Core only; the tests compile these too
+#   STORM_GUI_SOURCES    VTK and Qt Quick; the app only
 #   APP_SOURCES           both, for qt_add_qml_module
-#   RYUJIN_SOLVER_DATA    solvers.json and the catalogs, bundled under :/ryujin/solvers
-#                         relative to RYUJIN_SOLVER_DATA_BASE
+#   STORM_SOLVER_DATA    solvers.json and the catalogs, bundled under :/storm/solvers
+#                         relative to STORM_SOLVER_DATA_BASE
 add_subdirectory(cfdengine)
 
-list(APPEND RYUJIN_CORE_SOURCES
+list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/CommandLine.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CommandLine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ConfigManager.h
@@ -27,7 +27,7 @@ list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.cpp
 )
 
-set(RYUJIN_GUI_SOURCES
+set(STORM_GUI_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/CurrentProject.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CurrentProject.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectViewItemModel.h
@@ -44,8 +44,8 @@ set(RYUJIN_GUI_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.cpp
 )
 
-set(RYUJIN_CORE_SOURCES ${RYUJIN_CORE_SOURCES} PARENT_SCOPE)
-set(RYUJIN_GUI_SOURCES ${RYUJIN_GUI_SOURCES} PARENT_SCOPE)
-set(APP_SOURCES ${RYUJIN_CORE_SOURCES} ${RYUJIN_GUI_SOURCES} PARENT_SCOPE)
-set(RYUJIN_SOLVER_DATA ${RYUJIN_SOLVER_DATA} PARENT_SCOPE)
-set(RYUJIN_SOLVER_DATA_BASE ${RYUJIN_SOLVER_DATA_BASE} PARENT_SCOPE)
+set(STORM_CORE_SOURCES ${STORM_CORE_SOURCES} PARENT_SCOPE)
+set(STORM_GUI_SOURCES ${STORM_GUI_SOURCES} PARENT_SCOPE)
+set(APP_SOURCES ${STORM_CORE_SOURCES} ${STORM_GUI_SOURCES} PARENT_SCOPE)
+set(STORM_SOLVER_DATA ${STORM_SOLVER_DATA} PARENT_SCOPE)
+set(STORM_SOLVER_DATA_BASE ${STORM_SOLVER_DATA_BASE} PARENT_SCOPE)

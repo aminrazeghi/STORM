@@ -235,7 +235,7 @@ struct CfMeshRenaming {
 };
 
 /**
- * CfMeshSettings — everything Ryujin writes to cfMesh's system/meshDict, and the
+ * CfMeshSettings — everything STORM writes to cfMesh's system/meshDict, and the
  * options of improveMeshQuality and surfaceFeatureEdges. cfMesh has no block: its
  * cells fill the surfaces' bounds, so it shares nothing with BlockMeshSettings or
  * SnappySettings.
@@ -362,7 +362,7 @@ struct CaseModel {
 	// Whether renumberMesh orders the cells of every mesh made, for any method, before
 	// it is checked; saved only when on
 	bool renumberMesh = false;
-	// Hash of each file Ryujin generated, by path relative to the case
+	// Hash of each file STORM generated, by path relative to the case
 	QMap<QString, QString> generatedFiles;
 	// Imported STL files, relative to the .foam file
 	QStringList geometry;

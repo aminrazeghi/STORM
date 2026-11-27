@@ -15,13 +15,13 @@ class ProjectManager;
  * ProjectExport — the project as a folder to run elsewhere, such as on a cluster:
  *
  *   <folder>/<name>-hpc/
- *   ├── Allrun       the OpenFOAM commands Ryujin ran, in order, logged to case/logs/
+ *   ├── Allrun       the OpenFOAM commands STORM ran, in order, logged to case/logs/
  *   ├── Allclean     removes what Allrun makes
  *   ├── README.txt   what is in it, and what it could not repeat
  *   ├── geometry/    the project's STLs as they are now
  *   ├── recorded/    dictionaries as earlier commands read them, by hash
  *   └── case/        the case without its mesh (unless included), logs, results,
- *                    processor*, or Ryujin's copies of mesh steps
+ *                    processor*, or STORM's copies of mesh steps
  *
  * The Geometry tab's operations are not in Allrun, as some are not OpenFOAM's: the
  * final STLs are exported instead. Of each chain (the mesh, the feature edges) only

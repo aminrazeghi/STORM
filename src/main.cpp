@@ -11,7 +11,7 @@
 #endif
 
 int main(int argc, char *argv[]) {
-  if (CommandLine::requested(qgetenv("RYUJIN_CLI"))) {
+  if (CommandLine::requested(qgetenv("STORM_CLI"))) {
 #ifdef _WIN32
     // A GUI program has no console: print into the one it was started from, if any
     if (AttachConsole(ATTACH_PARENT_PROCESS)) {
@@ -32,7 +32,7 @@ int main(int argc, char *argv[]) {
       // here, where it was asked for
       const QString problem = CommandLine::windowProblem(command);
       if (!problem.isEmpty()) {
-        err << "ryujin: " << QString(problem).replace('\n', "\nryujin: ") << "\n";
+        err << "storm: " << QString(problem).replace('\n', "\nstorm: ") << "\n";
         return 2;
       }
     }

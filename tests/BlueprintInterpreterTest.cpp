@@ -102,7 +102,7 @@ TEST_F(BlueprintInterpreterTest, RegionsCoupleAtTheirInterface) {
 
 TEST_F(BlueprintInterpreterTest, ANewCollectionTypeNeedsNoCode) {
   // A test-only solver whose blueprint has species, each with a mass fraction
-  QJsonObject root = QJsonDocument::fromJson(readFile(RYUJIN_SOLVERS_DIR "/solvers.json")).object();
+  QJsonObject root = QJsonDocument::fromJson(readFile(STORM_SOLVERS_DIR "/solvers.json")).object();
   QJsonArray solvers = root["solvers"].toArray();
   QJsonObject species = solvers[1].toObject();
   ASSERT_EQ(species["id"].toString(), QStringLiteral("simpleFoam"));

@@ -25,8 +25,8 @@ struct CaseSetup;
  * FoamJobRunner, with the solver's output parsed for its residuals as it runs.
  *
  * Writing generates with the fork of the installation in use, refuses a case with
- * errors, and asks before replacing a file edited outside Ryujin (as meshing does);
- * meshing's placeholder dictionaries count as Ryujin's. Each written file's hash is
+ * errors, and asks before replacing a file edited outside STORM (as meshing does);
+ * meshing's placeholder dictionaries count as STORM's. Each written file's hash is
  * recorded. Writing is an operation of the undo history, and so is a run, whose undoing
  * deletes the solution after asking.
  *
@@ -48,7 +48,7 @@ class SimulationRunner : public QObject {
   Q_PROPERTY(double currentTime READ currentTime NOTIFY residualsChanged)
   Q_PROPERTY(double courantMax READ courantMax NOTIFY residualsChanged)
   // Why the case's files do not follow the settings now (errors, or files edited outside
-  // Ryujin); empty when they do
+  // STORM); empty when they do
   Q_PROPERTY(QString caseStatus READ caseStatus NOTIFY caseStatusChanged)
   // Changes with each residual read, for the plot to repaint
   Q_PROPERTY(int revision READ revision NOTIFY residualsChanged)
@@ -74,7 +74,7 @@ public:
   const SolverLogParser &parser() const { return m_parser; }
 
   // Writes the case's dictionaries and fields; false if it has errors, or a file was
-  // edited outside Ryujin and overwrite is false (overwriteConfirmationRequired)
+  // edited outside STORM and overwrite is false (overwriteConfirmationRequired)
   Q_INVOKABLE bool writeCase(bool overwrite = false);
   // Writes the case if needed, then runs its steps. From the start, earlier results are
   // deleted first (the UI asks); continuing runs the solver from its latest time.
@@ -97,7 +97,7 @@ signals:
   void caseStatusChanged();
 
 private:
-  // controlDict starts from the latest time, so Continue, and a run outside Ryujin, go on
+  // controlDict starts from the latest time, so Continue, and a run outside STORM, go on
   // from the last solution written; a run from the start deletes the times first
   bool write(bool overwrite, bool sync = false);
   // The residuals earlier runs wrote, up to upTo, for the plot to go on from

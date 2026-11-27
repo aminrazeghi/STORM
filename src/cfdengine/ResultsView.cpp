@@ -87,7 +87,7 @@ bool ResultsView::openInParaView() {
       return false;
     }
   }
-  // Without what Ryujin set for itself, such as its Qt Quick style
+  // Without what STORM set for itself, such as its Qt Quick style
   if (!TerminalLauncher::startDetached(program, {marker}, m_project->caseDirectory())) {
     emit errorOccurred(tr("Cannot start ParaView: %1").arg(program));
     return false;

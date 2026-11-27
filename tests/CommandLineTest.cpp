@@ -53,7 +53,7 @@ TEST(CommandLineTest, VersionIsTheAboutDialogs) {
   for (const QString &option : {QStringLiteral("--version"), QStringLiteral("-v")}) {
     const Result r = runWith({option});
     EXPECT_EQ(r.code, 0);
-    EXPECT_EQ(r.out, "Ryujin " + CommandLine::version() + "\n");
+    EXPECT_EQ(r.out, "STORM " + CommandLine::version() + "\n");
     EXPECT_TRUE(r.err.isEmpty());
   }
 }
@@ -69,7 +69,7 @@ TEST(CommandLineTest, HelpListsTheOptions) {
     EXPECT_TRUE(r.out.contains("--processors <n>"));
     EXPECT_TRUE(r.out.contains("--mesh-processors <n>"));
     EXPECT_TRUE(r.out.contains("--solver-processors <n>"));
-    EXPECT_TRUE(r.out.contains("RYUJIN_CLI"));
+    EXPECT_TRUE(r.out.contains("STORM_CLI"));
     EXPECT_EQ(r.out.contains("STEP"), GeometryConverter::stepSupported());
     EXPECT_TRUE(r.err.isEmpty());
   }

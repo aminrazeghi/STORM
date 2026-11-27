@@ -31,7 +31,7 @@ TEST(CaseLayoutTest, NoWriterBuildsACasePathItself) {
   const QStringList allowed = {"ICaseLayout.h", "CaseLayouts.h", "CaseLayouts.cpp", "ForkAdapter.h", "ForkAdapter.cpp"};
   QStringList offenders;
   int files = 0;
-  QDirIterator it(QStringLiteral(RYUJIN_SOLVERS_DIR), {"*.h", "*.cpp"}, QDir::Files, QDirIterator::Subdirectories);
+  QDirIterator it(QStringLiteral(STORM_SOLVERS_DIR), {"*.h", "*.cpp"}, QDir::Files, QDirIterator::Subdirectories);
   while (it.hasNext()) {
     const QString path = it.next();
     ++files;

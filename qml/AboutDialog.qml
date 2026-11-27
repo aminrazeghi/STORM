@@ -6,7 +6,7 @@ Window {
     id: aboutWindow
     // The release version: a tag v<version> must match it (.github/workflows/build.yml)
     readonly property string version: "0.1.2"
-    title: qsTr("About Ryujin")
+    title: qsTr("About STORM")
     width: 500
     height: 300
     minimumWidth: 400
@@ -23,7 +23,7 @@ Window {
 
         Image {
             id: logo
-            source: "../icons/icons/ryujin_emblem.svg"
+            source: "../icons/icons/storm_emblem.svg"
             sourceSize: Qt.size(128, 128)
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 64
@@ -32,7 +32,7 @@ Window {
         }
 
         Label {
-            text: "Ryujin"
+            text: "STORM"
             font.pixelSize: 24
             font.bold: true
             color: Style.textColor

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Ryujin and packages it for Linux x86_64 as an AppImage and a tar.gz, with Qt, VTK,
+# Builds STORM and packages it for Linux x86_64 as an AppImage and a tar.gz, with Qt, VTK,
 # the OpenFOAM tools it runs (blockMesh, snappyHexMesh, the solver) and Open MPI for parallel
 # runs shipped with it.
 #
@@ -19,9 +19,9 @@ set -euo pipefail
 # ---------------------------------------------------------------------------------------------
 # Settings
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="Ryujin"
-PKG_NAME="ryujin"
-APP_BIN="appRyujin"
+APP_NAME="STORM"
+PKG_NAME="storm"
+APP_BIN="appSTORM"
 ARCH="x86_64"
 BUILD_DIR="$ROOT/build/package"
 OUT_DIR="$ROOT/dist"
@@ -200,7 +200,7 @@ info "output:   $OUT_DIR"
 # 1. Release build
 if [ "$SKIP_BUILD" -eq 0 ]; then
     log "Building (Release) in $BUILD_DIR"
-    cmake -S "$ROOT" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DRYUJIN_BUILD_TESTS=OFF ${VTK_DIR:+-DVTK_DIR="$VTK_DIR"} >/dev/null
+    cmake -S "$ROOT" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DSTORM_BUILD_TESTS=OFF ${VTK_DIR:+-DVTK_DIR="$VTK_DIR"} >/dev/null
     cmake --build "$BUILD_DIR" --target "$APP_BIN" --parallel "$(nproc)"
 fi
 [ -x "$BUILD_DIR/$APP_BIN" ] || die "$BUILD_DIR/$APP_BIN not found (build first or drop --skip-build)"
@@ -293,7 +293,7 @@ grep -q '^export WM_PROJECT_DIR=' "$bashrc" || die "unexpected $bashrc: no WM_PR
 sed -i '/^export WM_PROJECT_DIR=/c\export WM_PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." \&\& pwd -P)"  # relocatable (bundled)' "$bashrc"
 sed -i 's/^export WM_MPLIB=.*/export WM_MPLIB=SYSTEMOPENMPI  # bundled Open MPI, see etc\/config.sh\/prefs.sys-openmpi/' "$bashrc"
 cat > "$OF_DEST/etc/config.sh/prefs.sys-openmpi" <<'EOF'
-# Ryujin: the Open MPI bundled next to this OpenFOAM (usr/openmpi). It is relocatable:
+# STORM: the Open MPI bundled next to this OpenFOAM (usr/openmpi). It is relocatable:
 # the *_PREFIX variables tell Open MPI, PRRTE and PMIx where it is installed now.
 export MPI_ARCH_PATH="$(cd "$WM_PROJECT_DIR/../openmpi" && pwd -P)"
 export OPAL_PREFIX="$MPI_ARCH_PATH" PRTE_PREFIX="$MPI_ARCH_PATH" PMIX_PREFIX="$MPI_ARCH_PATH"
@@ -393,8 +393,8 @@ Terminal=false
 EOF
 mkdir -p "$USR/share/applications" "$USR/share/icons/hicolor/256x256/apps"
 cp "$APPDIR/$PKG_NAME.desktop" "$USR/share/applications/"
-cp "$ROOT/linux_build/Ryujin.png" "$APPDIR/$PKG_NAME.png"
-cp "$ROOT/linux_build/Ryujin.png" "$USR/share/icons/hicolor/256x256/apps/$PKG_NAME.png"
+cp "$ROOT/linux_build/STORM.png" "$APPDIR/$PKG_NAME.png"
+cp "$ROOT/linux_build/STORM.png" "$USR/share/icons/hicolor/256x256/apps/$PKG_NAME.png"
 ln -sf "$PKG_NAME.png" "$APPDIR/.DirIcon"
 
 licenses="$USR/share/licenses"
@@ -514,7 +514,7 @@ APPIMAGE="$OUT_DIR/$PKG_NAME-$VERSION-$ARCH.AppImage"
 if [ "$MAKE_TAR" -eq 1 ]; then
     log "Creating $(basename "$TARBALL")"
     top="$PKG_NAME-$VERSION"
-    ln -sf AppRun "$APPDIR/$PKG_NAME"       # ./ryujin starts the unpacked app
+    ln -sf AppRun "$APPDIR/$PKG_NAME"       # ./storm starts the unpacked app
     tar -C "$WORK" --owner=0 --group=0 --transform "s,^AppDir,$top," -czf "$TARBALL" AppDir
     rm -f "$APPDIR/$PKG_NAME"
     info "$(du -h "$TARBALL" | cut -f1)  $TARBALL"

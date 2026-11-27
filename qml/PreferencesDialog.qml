@@ -107,8 +107,8 @@ Window {
             Item {
                 id: themeTab
                 readonly property var themes: [
-                    { id: "ryujin-dark",  label: "Ryujin Dark",  dark: true,  swatches: ["#1f232b","#242a33","#3988e8","#e7ebf1"] },
-                    { id: "ryujin-light", label: "Ryujin Light", dark: false, swatches: ["#e9ecf1","#f6f7f9","#2f7de1","#1f2630"] },
+                    { id: "storm-dark",  label: "STORM Dark",  dark: true,  swatches: ["#1f232b","#242a33","#3988e8","#e7ebf1"] },
+                    { id: "storm-light", label: "STORM Light", dark: false, swatches: ["#e9ecf1","#f6f7f9","#2f7de1","#1f2630"] },
                 ]
 
                 ScrollView {
@@ -125,7 +125,7 @@ Window {
 
                             delegate: Rectangle {
                                 // Any name from an older version is the dark one
-                                property bool isSelected: (ConfigManager.theme === "ryujin-light") === (modelData.id === "ryujin-light")
+                                property bool isSelected: (ConfigManager.theme === "storm-light") === (modelData.id === "storm-light")
                                 width: 148; height: 86
                                 color: modelData.swatches[0]
                                 radius: 8
@@ -423,8 +423,8 @@ Window {
                                     enabled: ConfigManager.shippedOpenFoamPath !== ""
                                     checked: usingShipped
                                     text: ConfigManager.shippedOpenFoamPath !== ""
-                                        ? qsTr("Shipped with Ryujin (%1)").arg(ConfigManager.shippedOpenFoamVersion)
-                                        : qsTr("Shipped with Ryujin (not in this build)")
+                                        ? qsTr("Shipped with STORM (%1)").arg(ConfigManager.shippedOpenFoamVersion)
+                                        : qsTr("Shipped with STORM (not in this build)")
                                     contentItem: Text {
                                         text: shippedOption.text; font: shippedOption.font; color: Style.white
                                         opacity: shippedOption.enabled ? 1 : 0.5

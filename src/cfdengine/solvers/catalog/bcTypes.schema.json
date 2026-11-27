@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "bcTypes.schema.json",
   "title": "Boundary condition types",
-  "description": "By the name Ryujin uses; the fork adapter maps a name or fork keyword that differs. render.uniform is written when every fieldValue parameter is uniform, render.varying (if any) when one varies in time; ${param} is the parameter's value as written there. constrains says what the condition fixes, for the over-constrained and pressure-reference checks. requires holds solver facets the region's options must have, such as {\"turbulence\": [\"rans\"]}. A constraint type is the condition of a patch of that role, always, and cannot be edited.",
+  "description": "By the name STORM uses; the fork adapter maps a name or fork keyword that differs. render.uniform is written when every fieldValue parameter is uniform, render.varying (if any) when one varies in time; ${param} is the parameter's value as written there. constrains says what the condition fixes, for the over-constrained and pressure-reference checks. requires holds solver facets the region's options must have, such as {\"turbulence\": [\"rans\"]}. A constraint type is the condition of a patch of that role, always, and cannot be edited.",
   "type": "object",
   "required": ["bcTypes"],
   "additionalProperties": false,

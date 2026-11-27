@@ -1,7 +1,7 @@
 #include "ProjectExport.h"
 
 #include "ProjectManager.h"
-#include "cfdengine/RyujinBanner.h"
+#include "cfdengine/StormBanner.h"
 #include "cfdengine/solvers/Command.h"
 #include "cfdengine/solvers/ICaseLayout.h"
 
@@ -83,7 +83,7 @@ MeshState meshState(const std::vector<const History::Entry *> &effective, const 
   }
   if (chain.empty() || !chain.front()->operation->resetsChain()) {
     state.reproducible = false;
-    state.reason = tr("The mesh was made before Ryujin recorded the commands it runs.");
+    state.reason = tr("The mesh was made before STORM recorded the commands it runs.");
     return state;
   }
   for (const History::Entry *entry : chain) {
@@ -91,7 +91,7 @@ MeshState meshState(const std::vector<const History::Entry *> &effective, const 
       state.reproducible = false;
       state.reason = entry->operation->kind() == QLatin1String("importMesh")
                          ? tr("The mesh was imported from a file outside the project.")
-                         : tr("%1 was done by Ryujin itself, which no command repeats.").arg(entry->operation->label());
+                         : tr("%1 was done by STORM itself, which no command repeats.").arg(entry->operation->label());
       return state;
     }
   }
@@ -108,8 +108,8 @@ QString buildScript(const History &history, const ProjectManager &project, bool 
   const MeshState mesh = meshState(effective, project);
 
   QStringList lines;
-  lines << QStringLiteral("#!/bin/bash") << ryujinBanner(QStringLiteral("# ")) << QStringLiteral("#")
-        << QStringLiteral("# Allrun: the OpenFOAM commands Ryujin ran on project %1, in order.").arg(project.projectName())
+  lines << QStringLiteral("#!/bin/bash") << stormBanner(QStringLiteral("# ")) << QStringLiteral("#")
+        << QStringLiteral("# Allrun: the OpenFOAM commands STORM ran on project %1, in order.").arg(project.projectName())
         << QStringLiteral("# Written %1%2.")
                .arg(QDateTime::currentDateTime().toString(Qt::ISODate),
                     foamVersion.isEmpty() ? QString() : QStringLiteral(", recorded with OpenFOAM %1").arg(foamVersion))
@@ -153,7 +153,7 @@ QString buildScript(const History &history, const ProjectManager &project, bool 
       continue;
     // Every command runs, meshing too, whether or not the mesh is included, so the
     // mesh can be made elsewhere, finer or without copying it; only one from outside
-    // the project, or done by Ryujin itself, would not run as it did
+    // the project, or done by STORM itself, would not run as it did
     const bool skipped = !operation.reproducible();
     const QString prefix = skipped ? QStringLiteral("# ") : QString();
     const QString why = skipped ? tr(" (not run: it cannot be repeated from the export)") : QString();
@@ -168,7 +168,7 @@ QString buildScript(const History &history, const ProjectManager &project, bool 
         if (recorded && !recorded->contains(it.value()))
           recorded->append(it.value());
       }
-      // Ryujin's own copy of 0.orig to 0, before the steps that rewrite 0: on a mesh
+      // STORM's own copy of 0.orig to 0, before the steps that rewrite 0: on a mesh
       // made again (finer, elsewhere) they start from fields that fit it
       if (command.program == Command::restoreInitialFields()) {
         lines << prefix + QStringLiteral("echo \"Copying 0.orig to 0\"") << prefix + QStringLiteral("rm -rf 0 && cp -r 0.orig 0");
@@ -187,7 +187,7 @@ QString buildScript(const History &history, const ProjectManager &project, bool 
     }
   }
   if (!any)
-    lines << QString() << QStringLiteral("# Ryujin has recorded no OpenFOAM commands for this project yet.");
+    lines << QString() << QStringLiteral("# STORM has recorded no OpenFOAM commands for this project yet.");
   lines << QString() << QStringLiteral("echo \"Done\"") << QString();
   return lines.join(QLatin1Char('\n'));
 }
@@ -291,10 +291,10 @@ bool write(const History &history, const ProjectManager &project, const QString 
   QStringList recorded;
   const QString allrun = buildScript(history, project, includeMesh, &recorded);
 
-  // The case, without what Allrun makes or what only Ryujin uses
+  // The case, without what Allrun makes or what only STORM uses
   const auto skip = [includeMesh](const QString &path) {
     const QString top = path.section(QLatin1Char('/'), 0, 0);
-    if (path == QLatin1String("logs") || path == CasePaths::meshSteps || path == QLatin1String(".ryujin") ||
+    if (path == QLatin1String("logs") || path == CasePaths::meshSteps || path == QLatin1String(".storm") ||
         path == QLatin1String("constant/polyMesh.beforeImport") || isTimeDirectory(path) ||
         QFileInfo(path).fileName().startsWith(QLatin1String("stlEditing")))
       return true;
@@ -326,7 +326,7 @@ bool write(const History &history, const ProjectManager &project, const QString 
   }
 
   QStringList clean{QStringLiteral("#!/bin/bash")};
-  clean << ryujinBanner(QStringLiteral("# ")) << QStringLiteral("#") << QStringLiteral("# Allclean: removes what Allrun makes")
+  clean << stormBanner(QStringLiteral("# ")) << QStringLiteral("#") << QStringLiteral("# Allclean: removes what Allrun makes")
         << QStringLiteral("cd \"${0%/*}/case\" || exit 1") << QStringLiteral("rm -rf logs");
   if (!includeMesh)
     clean << QStringLiteral("rm -rf constant/polyMesh processor*");
@@ -336,14 +336,14 @@ bool write(const History &history, const ProjectManager &project, const QString 
   clean << QString();
 
   const QVariantMap info = summary(history, project, includeMesh);
-  QStringList readme = ryujinBanner();
+  QStringList readme = stormBanner();
   readme << QString() << QStringList{
-      tr("%1, exported by Ryujin on %2.").arg(project.projectName(), QDateTime::currentDateTime().toString(Qt::ISODate)), QString(),
-      tr("Allrun     the OpenFOAM commands Ryujin ran, in order; each logs to case/logs/."),
+      tr("%1, exported by STORM on %2.").arg(project.projectName(), QDateTime::currentDateTime().toString(Qt::ISODate)), QString(),
+      tr("Allrun     the OpenFOAM commands STORM ran, in order; each logs to case/logs/."),
       tr("           Load OpenFOAM first. Parallel steps use $MPIRUN (default: mpirun -np)."),
       tr("Allclean   removes what Allrun makes."),
       tr("case/      the OpenFOAM case: system/, constant/ (with triSurface/, the STLs it meshes), 0/ if any."),
-      tr("geometry/  the project's STLs as they are now. Ryujin's Geometry tab edits are not in"),
+      tr("geometry/  the project's STLs as they are now. STORM's Geometry tab edits are not in"),
       tr("           Allrun, as some are not OpenFOAM's; these are their result."),
       tr("recorded/  dictionaries as earlier commands read them, which Allrun copies into place before"),
       tr("           each, such as snappyHexMeshDict for each of separate snappyHexMesh steps."),

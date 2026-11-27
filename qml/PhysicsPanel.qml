@@ -58,7 +58,7 @@ ColumnLayout {
                         wrapMode: Text.Wrap
                         font.pixelSize: 11
                         color: Style.textColor
-                        text: qsTr("Not chosen yet. Answer the questions below and Ryujin suggests one; Boundary Conditions, Numerics, and Run open once a solver is chosen.")
+                        text: qsTr("Not chosen yet. Answer the questions below and STORM suggests one; Boundary Conditions, Numerics, and Run open once a solver is chosen.")
                     }
                     SolverCard {
                         visible: PhysicsSetup.hasSolver
@@ -72,7 +72,7 @@ ColumnLayout {
                         wrapMode: Text.Wrap
                         font.pixelSize: 11
                         color: Style.warningColor
-                        text: qsTr("Ryujin cannot write this solver's case yet: %1.").arg((root.info.unfinished || []).join("; "))
+                        text: qsTr("STORM cannot write this solver's case yet: %1.").arg((root.info.unfinished || []).join("; "))
                     }
 
                     SectionTitle { title: PhysicsSetup.hasSolver ? qsTr("Find another solver") : qsTr("Find a solver"); Layout.topMargin: 6 }
@@ -159,7 +159,7 @@ ColumnLayout {
                         wrapMode: Text.Wrap
                         font.pixelSize: 11
                         color: Style.mutedText
-                        text: qsTr("z is up in Ryujin's view. Setting g to zero turns gravity off without changing the solver.")
+                        text: qsTr("z is up in STORM's view. Setting g to zero turns gravity off without changing the solver.")
                     }
                 }
 
@@ -209,7 +209,7 @@ ColumnLayout {
                         wrapMode: Text.Wrap
                         font.pixelSize: 11
                         color: Style.warningColor
-                        text: qsTr("Its settings are not editable yet, and Ryujin cannot write this part of the case.")
+                        text: qsTr("Its settings are not editable yet, and STORM cannot write this part of the case.")
                     }
                 }
 

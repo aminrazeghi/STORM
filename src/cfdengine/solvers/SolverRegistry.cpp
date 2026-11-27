@@ -67,8 +67,8 @@ QByteArray readResource(const QString &path, QStringList &errors) {
 SolverRegistry::SolverRegistry(QObject *parent) : SolverRegistry(Catalog::bundled(), parent) {
   // The bundled file is held to its schema as well
   QStringList problems;
-  const QByteArray json = readResource(QStringLiteral(":/ryujin/solvers/solvers.json"), problems);
-  const QByteArray schema = readResource(QStringLiteral(":/ryujin/solvers/solvers.schema.json"), problems);
+  const QByteArray json = readResource(QStringLiteral(":/storm/solvers/solvers.json"), problems);
+  const QByteArray schema = readResource(QStringLiteral(":/storm/solvers/solvers.schema.json"), problems);
   for (const QString &error : JsonSchema(QJsonDocument::fromJson(schema).object()).errors(QJsonDocument::fromJson(json).object()))
     problems << QStringLiteral("solvers.json: ") + error;
   m_errors = problems + m_errors;
@@ -76,7 +76,7 @@ SolverRegistry::SolverRegistry(QObject *parent) : SolverRegistry(Catalog::bundle
 
 SolverRegistry::SolverRegistry(const Catalog &catalog, QObject *parent) : QObject(parent), m_catalog(catalog) {
   QStringList problems;
-  const QByteArray json = readResource(QStringLiteral(":/ryujin/solvers/solvers.json"), problems);
+  const QByteArray json = readResource(QStringLiteral(":/storm/solvers/solvers.json"), problems);
   if (problems.isEmpty())
     load(json);
   m_errors = problems + m_errors;

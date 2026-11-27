@@ -5,7 +5,7 @@ snappyHexMesh-ready geometry: a multi-solid ASCII STL with `walls` plus one soli
 a JSON report, and in exact mode a BREP and STEP solid.
 
 The library is plain C++17 with no Qt, VTK or OpenCASCADE types in its public headers
-(`include/fluidx/`). It is intended to be embedded in the Ryujin GUI later.
+(`include/fluidx/`). It is intended to be embedded in the STORM GUI later.
 
 ## Contents
 

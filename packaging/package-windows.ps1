@@ -1,4 +1,4 @@
-# Builds Ryujin and packages it for Windows x64 as an installer (Inno Setup), with Qt, VTK,
+# Builds STORM and packages it for Windows x64 as an installer (Inno Setup), with Qt, VTK,
 # the OpenFOAM programs it runs (OpenCFD's MinGW build) and MS-MPI for parallel runs shipped with it.
 #
 #   packaging/package-windows.ps1 [-OutDir DIR] [-SkipBuild]
@@ -23,7 +23,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 $BuildDir = Join-Path $Root 'build\package'
 $OutDir = [System.IO.Path]::GetFullPath($OutDir, (Get-Location).Path)
 $Work = Join-Path $OutDir 'work'
-$Stage = Join-Path $Work 'Ryujin'
+$Stage = Join-Path $Work 'STORM'
 
 # OpenFOAM programs the app runs; all of OpenFOAM's DLLs come along (solvers load function
 # objects, models and boundary conditions at run time).
@@ -58,7 +58,7 @@ $Arch = Split-Path -Leaf (Split-Path -Parent $OpenFoamBin.FullName)
 $Version = [regex]::Match((Get-Content -Raw "$Root\qml\AboutDialog.qml"), 'readonly property string version: "([^"]*)"').Groups[1].Value
 if (-not $Version) { throw 'cannot read the version from qml/AboutDialog.qml' }
 
-Log "Ryujin $Version for Windows x64"
+Log "STORM $Version for Windows x64"
 Info "Qt:       $QtDir"
 Info "VTK:      $VtkPrefix"
 Info "OpenFOAM: $OpenFoamDir ($Arch)"
@@ -68,10 +68,10 @@ Info "MS-MPI:   $MsMpiDir"
 # 1. Release build
 if (-not $SkipBuild) {
     Log "Building (Release) in $BuildDir"
-    cmake -S $Root -B $BuildDir -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$QtDir" "-DVTK_DIR=$VtkDir" -DRYUJIN_BUILD_TESTS=OFF | Out-Null
-    cmake --build $BuildDir --config Release --target appRyujin --parallel
+    cmake -S $Root -B $BuildDir -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$QtDir" "-DVTK_DIR=$VtkDir" -DSTORM_BUILD_TESTS=OFF | Out-Null
+    cmake --build $BuildDir --config Release --target appSTORM --parallel
 }
-$Exe = Join-Path $BuildDir 'Release\appRyujin.exe'
+$Exe = Join-Path $BuildDir 'Release\appSTORM.exe'
 if (-not (Test-Path $Exe)) { throw "$Exe not found (build first or drop -SkipBuild)" }
 
 # ---------------------------------------------------------------------------------------------
@@ -84,11 +84,11 @@ Copy-Item $Exe $Stage
 Log 'Copying VTK libraries'
 Copy-Item "$VtkPrefix\bin\*.dll" $Stage
 
-# windeployqt only follows the imports of the binaries it is given: appRyujin.exe does not use Qt
+# windeployqt only follows the imports of the binaries it is given: appSTORM.exe does not use Qt
 # Widgets, but VTK's Qt module does (Qt6Widgets, Qt6OpenGLWidgets), so it gets the VTK DLLs too.
 Log 'Deploying Qt (windeployqt)'
 $vtkQt = Get-ChildItem "$Stage\vtk*Qt*.dll" | ForEach-Object FullName
-& "$QtDir\bin\windeployqt.exe" --release --qmldir "$Root\qml" --no-translations --no-system-d3d-compiler "$Stage\appRyujin.exe" @vtkQt | Out-Null
+& "$QtDir\bin\windeployqt.exe" --release --qmldir "$Root\qml" --no-translations --no-system-d3d-compiler "$Stage\appSTORM.exe" @vtkQt | Out-Null
 
 # Not imported by name, so nothing else notices when it goes missing: the app sets this style.
 if (-not (Test-Path "$Stage\qml\QtQuick\Controls\Fusion")) { throw 'the Fusion style was not deployed; the app cannot start without it' }
@@ -168,7 +168,7 @@ Copy-Item "$Root\third-party\fluidx\third_party\pmp-library\LICENSE.txt" "$Licen
 Copy-Item "$Root\third-party\fluidx\third_party\eigen\COPYING.MPL2" "$Licenses\Eigen\"
 $QtVersion = Split-Path -Leaf (Split-Path -Parent $QtDir)
 @"
-Ryujin $Version bundles third-party software under its own licenses:
+STORM $Version bundles third-party software under its own licenses:
 
   OpenFOAM ($OpenFoamName, OpenCFD's Windows build)   GPL-3.0-or-later   $OpenFoamName
       Source: https://develop.openfoam.com/Development/openfoam
@@ -242,8 +242,8 @@ if (-not $iscc) {
         Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
 }
 if (-not $iscc -or -not (Test-Path $iscc)) { throw 'Inno Setup (ISCC.exe) not found; install it or set ISCC' }
-& $iscc /Q "/DAppVersion=$Version" "/DSourceDir=$Stage" "/DOutputDir=$OutDir" "/DRepoRoot=$Root" "$Root\packaging\windows\ryujin.iss"
-$Setup = Join-Path $OutDir "ryujin-$Version-windows-x86_64-setup.exe"
+& $iscc /Q "/DAppVersion=$Version" "/DSourceDir=$Stage" "/DOutputDir=$OutDir" "/DRepoRoot=$Root" "$Root\packaging\windows\storm.iss"
+$Setup = Join-Path $OutDir "storm-$Version-windows-x86_64-setup.exe"
 if (-not (Test-Path $Setup)) { throw "installer not created: $Setup" }
 Info ("{0:N0} MB  {1}" -f ((Get-Item $Setup).Length / 1MB), $Setup)
 Log 'Done'

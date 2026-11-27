@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Ryujin
+Name=STORM
 Comment=Desktop GUI for OpenFOAM simulations
-Exec=Ryujin
-Icon=Ryujin
+Exec=STORM
+Icon=STORM
 Categories=Science;Engineering;
 Terminal=false

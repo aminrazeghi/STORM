@@ -48,7 +48,7 @@ QString selectorSurface(const QString &name);
 // The file of a field in the time directory 0
 QString field(const QString &name);
 // Where a case whose run rewrites its starting fields (setFields, potentialFoam) keeps
-// the fields as Ryujin wrote them: "0.orig/U" for "0/U" (after the layout, so
+// the fields as STORM wrote them: "0.orig/U" for "0/U" (after the layout, so
 // "0.orig/fluid/T" too), and each run starts by copying 0.orig to 0. Anything outside 0
 // is returned as it is.
 QString originalField(const QString &path);

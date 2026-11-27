@@ -31,7 +31,7 @@ bool isStep(const QString &path) {
 }
 
 bool stepSupported() {
-#ifdef RYUJIN_HAS_OCCT
+#ifdef STORM_HAS_OCCT
   return true;
 #else
   return false;
@@ -189,10 +189,10 @@ Result objToStl(const QString &source, const QString &stl) {
   return result;
 }
 
-#ifndef RYUJIN_HAS_OCCT
+#ifndef STORM_HAS_OCCT
 Result stepToStl(const QString &source, const QString &, const StepOptions &) {
   Result result;
-  result.error = QObject::tr("This build of Ryujin cannot read STEP files (%1): it was built without OpenCASCADE.")
+  result.error = QObject::tr("This build of STORM cannot read STEP files (%1): it was built without OpenCASCADE.")
                      .arg(QFileInfo(source).fileName());
   return result;
 }

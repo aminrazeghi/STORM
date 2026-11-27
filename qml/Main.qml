@@ -21,8 +21,8 @@ ApplicationWindow {
     visible: true
     flags: Qt.Window | Qt.FramelessWindowHint
     title: ProjectManager.hasProject
-        ? "Ryujin — " + ProjectManager.projectName + (ProjectManager.isModified ? " •" : "")
-        : "Ryujin"
+        ? "STORM — " + ProjectManager.projectName + (ProjectManager.isModified ? " •" : "")
+        : "STORM"
     // Seen between the panels, as part of the 3D view
     color: Style.viewBackground
 

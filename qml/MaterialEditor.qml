@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import PhysicsSetup
 import "."
 
-// The material of a region or a phase: its properties, which the database (Ryujin's
+// The material of a region or a phase: its properties, which the database (STORM's
 // starter materials, such as air and water) fills in; changing a starter material's
 // property makes a copy of the user's
 ColumnLayout {
@@ -17,7 +17,7 @@ ColumnLayout {
     property var properties: []
 
     readonly property var materials: kind !== "" ? PhysicsSetup.materials(kind) : []
-    // Ryujin's own materials of the kind: air and water for a fluid
+    // STORM's own materials of the kind: air and water for a fluid
     readonly property var database: materials.filter(function(material) { return !material.user })
 
     spacing: 4

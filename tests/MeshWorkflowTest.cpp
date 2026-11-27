@@ -440,7 +440,7 @@ TEST_F(MeshWorkflowTest, ReopeningKeepsSavedDomainOverLoadedStl) {
   importStl(); // the viewport reloads it from the project
   EXPECT_EQ(m_project.caseModel().blockMesh.max[0], 5);
 
-  // No false alarm: the dictionary on disk is the one Ryujin wrote
+  // No false alarm: the dictionary on disk is the one STORM wrote
   m_workflow.setDomainValue("cells", 0, 7);
   m_workflow.generateMesh();
   ASSERT_TRUE(waitForJob());
@@ -492,7 +492,7 @@ TEST_F(MeshWorkflowTest, ManualEditIsKeptUntilOverwriteIsConfirmed) {
   EXPECT_EQ(m_meshReady.size(), 1);
 }
 
-TEST_F(MeshWorkflowTest, DictionaryNotWrittenByRyujinCountsAsEdited) {
+TEST_F(MeshWorkflowTest, DictionaryNotWrittenByStormCountsAsEdited) {
   createProject();
   importStl();
   writeFile(dictPath(), "hand written\n");
@@ -517,7 +517,7 @@ TEST_F(MeshWorkflowTest, MeshingLeavesExistingSolverFilesAlone) {
   EXPECT_TRUE(m_conflicts.isEmpty());
 }
 
-// Binary meshes read several times faster; an older placeholder Ryujin wrote and nobody
+// Binary meshes read several times faster; an older placeholder STORM wrote and nobody
 // edited asks for them too, and follows the project's settings, while one the user
 // edited stays as it is
 TEST_F(MeshWorkflowTest, MeshesAreWrittenInBinary) {
@@ -2459,11 +2459,11 @@ TEST(CheckMeshReportTest, TruncatedOutputIsIncomplete) {
   EXPECT_FALSE(CheckMeshReport::parse("Create mesh for time = 0\n--> FOAM FATAL ERROR\n").complete);
 }
 
-// Set RYUJIN_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
+// Set STORM_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
 TEST(MeshWorkflowInstallTest, GeneratedCaseIsAcceptedByRealBlockMeshAndCheckMesh) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -2516,11 +2516,11 @@ TEST(MeshWorkflowInstallTest, GeneratedCaseIsAcceptedByRealBlockMeshAndCheckMesh
   }
 }
 
-// Set RYUJIN_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
+// Set STORM_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
 TEST(MeshWorkflowInstallTest, NamedPatchesSurviveARoundTripThroughARealFluentMesh) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -2598,9 +2598,9 @@ QByteArray octahedron(double r) {
 } // namespace
 
 TEST(MeshWorkflowInstallTest, FeatureOptionsAreAcceptedByTheRealToolsAndChangeWhatIsExtracted) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -2664,11 +2664,11 @@ TEST(MeshWorkflowInstallTest, FeatureOptionsAreAcceptedByTheRealToolsAndChangeWh
   EXPECT_TRUE(workflow.checkReport()["complete"].toBool());
 }
 
-// Set RYUJIN_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
+// Set STORM_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
 TEST(MeshWorkflowInstallTest, SnappyMeshesAroundARealStlAndReportsWhatGoesWrong) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -2855,9 +2855,9 @@ TEST(MeshWorkflowInstallTest, SnappyMeshesAroundARealStlAndReportsWhatGoesWrong)
 // A box whose triangles are shuffled, so its faces' triangles are not next to each
 // other, as in a real STL: a face is then written as several solid blocks of one name
 TEST(MeshWorkflowInstallTest, RealCleanAndSubsetKeepTheSolidsAndReportTheTriangles) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -2917,9 +2917,9 @@ TEST(MeshWorkflowInstallTest, RealCleanAndSubsetKeepTheSolidsAndReportTheTriangl
 }
 
 TEST(MeshWorkflowInstallTest, SplitOfAShuffledStlCountsPartsNotBlocks) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -2956,9 +2956,9 @@ TEST(MeshWorkflowInstallTest, SplitOfAShuffledStlCountsPartsNotBlocks) {
 }
 
 TEST(MeshWorkflowInstallTest, OnePatchRefinedAndWithLayersIsWhatTheRealMeshHas) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -3042,9 +3042,9 @@ TEST(MeshWorkflowInstallTest, OnePatchRefinedAndWithLayersIsWhatTheRealMeshHas) 
 }
 
 TEST(MeshWorkflowInstallTest, PatchesOfAnStlAreRealPatchesInTheMeshAndTheSurfaceStaysClosed) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -3185,7 +3185,7 @@ TEST_F(MeshWorkflowTest, PatchesOfTheMeshCanBeRenamedInTheCase) {
   EXPECT_FALSE(m_workflow.renameMeshPatch("missing", "other"));
 }
 
-// renumberMesh on a mesh Ryujin made, by each fork's real program: the mesh stays valid
+// renumberMesh on a mesh STORM made, by each fork's real program: the mesh stays valid
 namespace {
 void renumbersARealMesh(const QString &bashrc) {
   QTemporaryDir dir;
@@ -3208,7 +3208,7 @@ void renumbersARealMesh(const QString &bashrc) {
   EXPECT_TRUE(readFile(project.caseDirectory() + "/logs/" + logs[0]).contains("Writing mesh to \"constant\""));
   EXPECT_TRUE(workflow.checkReport()["ok"].toBool());
 
-  // A field Ryujin wrote in 0/ is left as it is
+  // A field STORM wrote in 0/ is left as it is
   const QByteArray field = "FoamFile { version 2.0; format ascii; class volScalarField; object p; }\n"
                            "dimensions [0 2 -2 0 0 0 0];\ninternalField uniform 0;\n"
                            "boundaryField { \".*\" { type zeroGradient; } }\n";
@@ -3222,15 +3222,15 @@ void renumbersARealMesh(const QString &bashrc) {
 } // namespace
 
 TEST(MeshWorkflowInstallTest, RealRenumberMeshKeepsAValidMesh) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   renumbersARealMesh(bashrc);
 }
 
 TEST(MeshWorkflowInstallTest, RealRenumberMeshKeepsAValidMeshOnFoundation) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   renumbersARealMesh(bashrc);
 }

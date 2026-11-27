@@ -4,7 +4,7 @@
 #include "../IPhysicsModule.h"
 
 /**
- * Gravity: constant/g from the option "g" (z is up in Ryujin, so (0 0 -9.81) by
+ * Gravity: constant/g from the option "g" (z is up in STORM, so (0 0 -9.81) by
  * default), and p_rgh in place of kinematic p.
  */
 class GravityModule : public IPhysicsModule {

@@ -2059,7 +2059,7 @@ bool MeshWorkflow::writeSupportingFiles() {
       emit errorOccurred(error);
       return false;
     }
-    // Ryujin's, so the solver's setup may replace them without asking
+    // STORM's, so the solver's setup may replace them without asking
     m_project->recordGeneratedFile(path, contentHash(contents));
   }
   return true;
@@ -2151,7 +2151,7 @@ void MeshWorkflow::importMesh(const QString &formatId, const QString &file, doub
     return;
   const MeshImport::Format *format = MeshImport::format(formatId);
   if (!format) {
-    emit errorOccurred(tr("Ryujin does not know the mesh format %1.").arg(formatId));
+    emit errorOccurred(tr("STORM does not know the mesh format %1.").arg(formatId));
     return;
   }
   if (!m_project->hasCase()) {
@@ -3297,10 +3297,10 @@ void MeshWorkflow::setRenumberMesh(bool renumber) {
 
 MeshWorkflow::Job MeshWorkflow::renumberJob(int processors) const {
   // Cuthill-McKee, both forks' default without a renumberMeshDict. Not the fields: those
-  // in 0/ are Ryujin's, uniform and hash-protected, which renumbering would rewrite (where
+  // in 0/ are STORM's, uniform and hash-protected, which renumbering would rewrite (where
   // the fork has no such option, v2306, they are rewritten). OpenCFD's also renumbers
   // snappyHexMesh's cellLevel and pointLevel; the Foundation's (12) leaves them in the
-  // old order, which only a later snappyHexMesh step would read, and Ryujin renumbers only
+  // old order, which only a later snappyHexMesh step would read, and STORM renumbers only
   // finished meshes.
   const IForkAdapter &adapter = m_foamAdapter ? *m_foamAdapter : defaultFoamAdapter();
   Job job;

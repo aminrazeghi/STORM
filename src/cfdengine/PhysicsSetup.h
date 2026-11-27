@@ -37,7 +37,7 @@ class PhysicsSetup : public QObject {
   Q_PROPERTY(QString solver READ solver NOTIFY solverChanged)
   Q_PROPERTY(bool hasSolver READ hasSolver NOTIFY solverChanged)
   // The chosen solver: its definition, modules, fields, run steps, the models it allows,
-  // and "unfinished": what of its case Ryujin cannot generate yet. Empty with none.
+  // and "unfinished": what of its case STORM cannot generate yet. Empty with none.
   Q_PROPERTY(QVariantMap solverInfo READ solverInfo NOTIFY solverChanged)
   // The first region's module settings as the solver uses them, "<module>.<setting>"
   Q_PROPERTY(QVariantMap regionValues READ regionValues NOTIFY regionChanged)

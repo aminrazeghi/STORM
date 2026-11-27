@@ -1,6 +1,6 @@
-# fluidx in Ryujin
+# fluidx in STORM
 
-A copy of fluidx's library, the parts Ryujin builds: `include/`, `src/core/`, and
+A copy of fluidx's library, the parts STORM builds: `include/`, `src/core/`, and
 `src/mesh/` (the STL backend), taken from commit `43a2f78` of the fluidx repository, which
 has no public remote yet. Its CLI, GUI, tests, examples, and OpenCASCADE (B-rep) backend are
 not here, so the README's build instructions describe the full project, not this copy.

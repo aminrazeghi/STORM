@@ -45,7 +45,7 @@ ColumnLayout {
                     wrapMode: Text.Wrap
                     font.pixelSize: 11
                     color: Style.textColor
-                    text: qsTr("Ryujin cannot generate this solver's numerics yet.")
+                    text: qsTr("STORM cannot generate this solver's numerics yet.")
                 }
 
                 // ── Discretization: each fvSchemes dictionary ──

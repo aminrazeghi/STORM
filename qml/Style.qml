@@ -20,7 +20,7 @@ QtObject {
         green: "#56b77a", orange: "#d9a45c", red: "#df7474"
     })
     // Any other saved name, from an older version, is the dark one
-    readonly property var _p: currentTheme === "ryujin-light" ? _light : _dark
+    readonly property var _p: currentTheme === "storm-light" ? _light : _dark
 
     property bool   isDark:           _p.dark
 

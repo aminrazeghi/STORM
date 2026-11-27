@@ -130,7 +130,7 @@ Rectangle {
                 }
                 Rectangle { Layout.fillWidth: true; Layout.margins: 10; implicitHeight: 1; color: Style.sidebarLine }
                 WelcomeSideItem { label: qsTr("Preferences"); onClicked: root.preferencesRequested() }
-                WelcomeSideItem { label: qsTr("About Ryujin"); onClicked: root.aboutRequested() }
+                WelcomeSideItem { label: qsTr("About STORM"); onClicked: root.aboutRequested() }
                 Item { Layout.fillHeight: true }
             }
         }

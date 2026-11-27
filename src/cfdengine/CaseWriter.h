@@ -28,7 +28,7 @@ class DictBuilder;
 bool writeDictionaries(const QString &caseDirectory, const DictBuilder &builder, QString *error);
 
 // Replaces the case's 0 with a copy of its 0.orig, as OpenFOAM's restore0Dir does: the
-// starting fields as Ryujin wrote them, before setFields or potentialFoam rewrites them
+// starting fields as STORM wrote them, before setFields or potentialFoam rewrites them
 // (Command::restoreInitialFields). False, with error, if there is no 0.orig or a copy fails.
 bool restoreInitialFields(const QString &caseDirectory, QString *error);
 

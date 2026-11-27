@@ -11,7 +11,7 @@
 
 /**
  * ResidualHistory — the initial residuals a case's runs wrote through the residuals
- * function object Ryujin puts in controlDict (functions/residuals): ESI's solverInfo,
+ * function object STORM puts in controlDict (functions/residuals): ESI's solverInfo,
  * postProcessing/residuals/<start>/solverInfo.dat with <field>_initial columns, or
  * Foundation's residuals, residuals.dat with a column per field. Both write a vector's
  * components apart (Ux, Uy, ...), as SolverLogParser reads them from the log, so a run

@@ -32,7 +32,7 @@ protected:
                                                   "test -f failnext && { echo '--> FOAM FATAL ERROR: (openfoam-2306)'; "
                                                   "echo 'Bad transport'; echo; exit 1; }\n"
                                                   "echo \"$(grep startFrom system/controlDict)\" > startFrom\n"
-                                                  "cat '" RYUJIN_TEST_LOGS_DIR "/esi-simpleFoam.log'\n"
+                                                  "cat '" STORM_TEST_LOGS_DIR "/esi-simpleFoam.log'\n"
                                                   "test -f slow && sleep 30\n"
                                                   // The residuals function object, as v2606's solverInfo writes
                                                   // them: from the time it started at, one row a step
@@ -86,7 +86,7 @@ TEST_F(SimulationRunnerTest, WritingTheCaseReplacesMeshingsPlaceholdersButAsksBe
   // As meshing leaves them
   ASSERT_TRUE(writeCaseFile(m_project.caseDirectory(), "system/controlDict", renderDefaultControlDict("simpleFoam"), nullptr));
   ASSERT_TRUE(writeCaseFile(m_project.caseDirectory(), "system/fvSchemes", renderDefaultFvSchemes(), nullptr));
-  // One from before the header had the wordmark is Ryujin's too
+  // One from before the header had the wordmark is STORM's too
   const QByteArray solution = renderDefaultFvSolution();
   ASSERT_TRUE(writeCaseFile(m_project.caseDirectory(), "system/fvSolution",
                             "/* an older header */\n" + solution.mid(solution.indexOf("FoamFile")), nullptr));
@@ -269,30 +269,30 @@ void runPitzDaily(const QString &bashrc, const QString &tutorial, int processors
 } // namespace
 
 TEST(SimulationRunnerInstallTest, PitzDailyRunsFromTheProjectOnEsi) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   runPitzDaily(bashrc, "incompressible/simpleFoam/pitzDaily");
 }
 
 TEST(SimulationRunnerInstallTest, PitzDailyRunsFromTheProjectOnFoundation) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   runPitzDaily(bashrc, "incompressibleFluid/pitzDailySteady");
 }
 
 TEST(SimulationRunnerInstallTest, PitzDailyRunsInParallelOnEsi) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   runPitzDaily(bashrc, "incompressible/simpleFoam/pitzDaily", 2);
 }
 
 TEST(SimulationRunnerInstallTest, PitzDailyRunsInParallelOnFoundation) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   runPitzDaily(bashrc, "incompressibleFluid/pitzDailySteady", 2);
 }
 
@@ -308,7 +308,7 @@ TEST_F(SimulationRunnerTest, TheCaseFollowsTheSettings) {
   // Following the settings is not an undo operation
   EXPECT_NE(m_history.undoLabel(), QStringLiteral("Write the case"));
 
-  // An edit outside Ryujin stops it, and says so
+  // An edit outside STORM stops it, and says so
   QFile edited(casePath("0/U"));
   ASSERT_TRUE(edited.open(QIODevice::Append));
   edited.write("// mine\n");

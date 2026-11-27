@@ -1,5 +1,5 @@
 # Physics modules: the dictionary entries each module writes
-list(APPEND RYUJIN_CORE_SOURCES
+list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/CompressibleFlowModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CompressibleFlowModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/DriftFluxModule.h
@@ -18,4 +18,4 @@ list(APPEND RYUJIN_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/VoFModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/VoFModule.cpp
 )
-set(RYUJIN_CORE_SOURCES ${RYUJIN_CORE_SOURCES} PARENT_SCOPE)
+set(STORM_CORE_SOURCES ${STORM_CORE_SOURCES} PARENT_SCOPE)

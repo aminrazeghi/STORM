@@ -126,7 +126,7 @@ public:
       return true;
     // Monitors Foundation has no function object for: present in the sources of v2306
     // to v2606, and run on v2606 (MonitorsInstallTest) but for heatTransferCoeff, as no
-    // solver Ryujin writes solves energy yet. surfaceFieldValue's uniformity and
+    // solver STORM writes solves energy yet. surfaceFieldValue's uniformity and
     // weightedUniformity (src/functionObjects/field/fieldValues/surfaceFieldValue),
     // continuityError, valueAverage, and heatTransferCoeff (src/functionObjects/field)
     static const QStringList kMonitors = {QStringLiteral("monitor:uniformity"), QStringLiteral("monitor:continuityError"),
@@ -178,7 +178,7 @@ public:
   // Meshing still uses ESI's utilities, such as surfaceFeatureExtract, so the
   // workflow cannot run here yet; names below serve case generation
   QString unsupportedReason() const override {
-    return QStringLiteral("Ryujin does not support OpenFOAM Foundation releases yet. "
+    return QStringLiteral("STORM does not support OpenFOAM Foundation releases yet. "
                           "Choose an OpenCFD/ESI release (vNNNN).");
   }
   QStringList requiredPrograms() const override { return {}; }
@@ -308,7 +308,7 @@ public:
     if (feature == QLatin1String("monitor:valueAverage"))
       return QStringLiteral("%1 has no valueAverage function object.").arg(releaseName());
     if (feature == QLatin1String("monitor:heatTransferCoeff"))
-      return QStringLiteral("%1 has wallHeatTransferCoeff instead, which Ryujin does not set up yet.").arg(releaseName());
+      return QStringLiteral("%1 has wallHeatTransferCoeff instead, which STORM does not set up yet.").arg(releaseName());
     return IForkAdapter::missingFeatureReason(feature);
   }
 
@@ -344,7 +344,7 @@ public:
 class UnknownAdapter : public IForkAdapter {
 public:
   QString unsupportedReason() const override {
-    return QStringLiteral("Ryujin does not recognize this OpenFOAM release. "
+    return QStringLiteral("STORM does not recognize this OpenFOAM release. "
                           "Choose an OpenCFD/ESI release (vNNNN).");
   }
   QStringList requiredPrograms() const override { return {}; }

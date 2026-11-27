@@ -17,7 +17,7 @@ using namespace cases;
 namespace {
 
 QJsonObject sourceJson(const QString &relative) {
-  return QJsonDocument::fromJson(readFile(QStringLiteral(RYUJIN_SOLVERS_DIR "/") + relative)).object();
+  return QJsonDocument::fromJson(readFile(QStringLiteral(STORM_SOLVERS_DIR "/") + relative)).object();
 }
 
 // The schemas of the catalog, by file name, for cross-file references

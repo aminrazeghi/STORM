@@ -607,12 +607,12 @@ TEST_F(CfMeshWorkflowTest, SurfacesListWhatCfMeshWouldTake) {
   EXPECT_EQ(surface["patches"].toStringList(), (QStringList{"inlet", "outlet", "walls"}));
 }
 
-// Set RYUJIN_TEST_BASHRC to an installed OpenFOAM's etc/bashrc that ships cartesianMesh
+// Set STORM_TEST_BASHRC to an installed OpenFOAM's etc/bashrc that ships cartesianMesh
 // (OpenFOAM 2606 does) to run this
 TEST(CfMeshInstallTest, RealCartesianMeshMakesACheckedMeshFromAClosedStl) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -649,9 +649,9 @@ TEST(CfMeshInstallTest, RealCartesianMeshMakesACheckedMeshFromAClosedStl) {
 // Layers on one patch alone add cells, and more than with no layers at all, while layers
 // on every wall (the global count) add more again
 TEST(CfMeshInstallTest, PatchLayersAloneGrowLayersOnlyOnThatPatch) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -1032,9 +1032,9 @@ TEST(VtmReaderTest, ACellReferringToAMissingPointIsRefused) {
 
 // Each method, improveMeshQuality, and the feature edges, from the real programs
 TEST(CfMeshInstallTest, EveryMethodMakesACheckedMeshAndTheMeshCanBeImproved) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;
@@ -1089,9 +1089,9 @@ TEST(CfMeshInstallTest, EveryMethodMakesACheckedMeshAndTheMeshCanBeImproved) {
 // Every block of the settings that the meshDict can take, set through the same path
 // the panels use, so cfMesh has to accept each one
 TEST(CfMeshInstallTest, EverySectionOfTheSettingsIsAcceptedByCfMesh) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir dir;
   ProjectManager project;

@@ -19,7 +19,7 @@
 
 namespace {
 
-const QString kHistoryDirectory = QStringLiteral(".ryujin/history");
+const QString kHistoryDirectory = QStringLiteral(".storm/history");
 const QString kIndexFile = QStringLiteral("history.json");
 const QString kFilesDirectory = QStringLiteral("files");
 
@@ -344,7 +344,7 @@ bool History::exportProject(const QString &folder, bool includeMesh, bool zip) {
   }
   // A zip is made from a folder written beside it for the while, so a <name>-hpc folder
   // already there does not stop it
-  QTemporaryDir staging(QDir(folder).filePath(QStringLiteral(".ryujin-export-XXXXXX")));
+  QTemporaryDir staging(QDir(folder).filePath(QStringLiteral(".storm-export-XXXXXX")));
   if (zip && !staging.isValid()) {
     emit errorOccurred(tr("Cannot write into %1: %2").arg(folder, staging.errorString()));
     return false;

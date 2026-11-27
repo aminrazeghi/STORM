@@ -5,7 +5,7 @@
 #include <QStringList>
 #include <QTextStream>
 
-// Ryujin's arguments. With RYUJIN_CLI=1 or true, main reads them before any GUI object exists:
+// STORM's arguments. With STORM_CLI=1 or true, main reads them before any GUI object exists:
 // --help and --version print and exit, and a new project or a geometry file starts the window
 // with them. Without it, the window takes those the same way and leaves anything else alone.
 namespace CommandLine {
@@ -21,7 +21,7 @@ struct Command {
   QString error;   // Error: what is wrong with the arguments
 };
 
-// Whether this value of RYUJIN_CLI asks for the command line: 1 or true, in any case
+// Whether this value of STORM_CLI asks for the command line: 1 or true, in any case
 bool requested(const QByteArray &value);
 
 // The arguments after the program's name: --help (-h) or --version (-v) alone, or any of

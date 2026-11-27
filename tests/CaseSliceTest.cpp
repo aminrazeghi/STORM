@@ -367,7 +367,7 @@ void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QStr
   QList<Command> steps = {{"blockMesh", {}, {}, false}};
   steps += solver->runSteps(effective);
   for (const Command &step : steps) {
-    // Ryujin's own step: 0 from 0.orig, where setFields or potentialFoam rewrites it
+    // STORM's own step: 0 from 0.orig, where setFields or potentialFoam rewrites it
     if (step.restoresInitialFields()) {
       ASSERT_TRUE(restoreInitialFields(dir.path(), &error)) << error.toStdString();
       continue;
@@ -426,11 +426,11 @@ CaseSetup shortDamBreak() {
 
 } // namespace
 
-// Set RYUJIN_TEST_BASHRC to an installed ESI OpenFOAM's etc/bashrc to run this
+// Set STORM_TEST_BASHRC to an installed ESI OpenFOAM's etc/bashrc to run this
 TEST(CaseSliceInstallTest, TheSlicesRunOnEsi) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   runCase(bashrc, FoamEnvironment::Variant::Esi, "simpleFoam", shortScalarRun(), "incompressible/simpleFoam/pitzDaily", "5/s");
   runCase(bashrc, FoamEnvironment::Variant::Esi, "interFoam", shortDamBreak(), "multiphase/interFoam/laminar/damBreak/damBreak",
           "0.005/alpha.water");
@@ -439,9 +439,9 @@ TEST(CaseSliceInstallTest, TheSlicesRunOnEsi) {
 // The transient incompressible solvers: icoFoam on its cavity, pisoFoam and pimpleFoam
 // on pitzDaily, each written as the fork has it
 TEST(CaseSliceInstallTest, TransientIncompressibleSolversRunOnEsi) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   runCase(bashrc, FoamEnvironment::Variant::Esi, "icoFoam", cavity(), "incompressible/icoFoam/cavity/cavity", "0.025/U");
   runCase(bashrc, FoamEnvironment::Variant::Esi, "pisoFoam", shortTransientPitzDaily(), "incompressible/pisoFoam/LES/pitzDaily",
           "5e-05/U");
@@ -449,11 +449,11 @@ TEST(CaseSliceInstallTest, TransientIncompressibleSolversRunOnEsi) {
           "5e-05/U");
 }
 
-// Set RYUJIN_TEST_FOUNDATION_BASHRC to run this: each is foamRun's incompressibleFluid
+// Set STORM_TEST_FOUNDATION_BASHRC to run this: each is foamRun's incompressibleFluid
 TEST(CaseSliceInstallTest, TransientIncompressibleSolversRunOnFoundation) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "icoFoam", cavity(), "incompressibleFluid/cavity", "0.025/U");
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "pisoFoam", shortTransientPitzDaily(), "incompressibleFluid/pitzDailySteady",
           "5e-05/U");
@@ -461,12 +461,12 @@ TEST(CaseSliceInstallTest, TransientIncompressibleSolversRunOnFoundation) {
           "incompressibleFluid/pitzDailySteady", "5e-05/U");
 }
 
-// Set RYUJIN_TEST_FOUNDATION_BASHRC to an installed Foundation OpenFOAM (11 or later)'s
+// Set STORM_TEST_FOUNDATION_BASHRC to an installed Foundation OpenFOAM (11 or later)'s
 // etc/bashrc to run this
 TEST(CaseSliceInstallTest, TheSlicesRunOnFoundation) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "simpleFoam", shortScalarRun(), "incompressibleFluid/pitzDailySteady", "5/s");
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "interFoam", shortDamBreak(), "incompressibleVoF/damBreakLaminar",
           "0.005/alpha.water");
@@ -506,17 +506,17 @@ void runBuoyantCases(const QString &bashrc, FoamEnvironment::Variant variant) {
 // and Boussinesq water on buoyantCavity, and buoyantPimpleFoam with k-ε and Boussinesq
 // water on hotRoom
 TEST(CaseSliceInstallTest, BuoyantSolversRunOnEsi) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   runBuoyantCases(bashrc, FoamEnvironment::Variant::Esi);
 }
 
-// Set RYUJIN_TEST_FOUNDATION_BASHRC to run this: each is foamRun's fluid module
+// Set STORM_TEST_FOUNDATION_BASHRC to run this: each is foamRun's fluid module
 TEST(CaseSliceInstallTest, BuoyantSolversRunOnFoundation) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   runBuoyantCases(bashrc, FoamEnvironment::Variant::Foundation);
 }
 
@@ -857,16 +857,16 @@ void runVoFCases(const QString &bashrc, FoamEnvironment::Variant variant) {
 // interFoam initialised by a sphere, a cylinder, and an STL's inside, and
 // multiphaseInterFoam's four phases, on their tutorials' meshes
 TEST(CaseSliceInstallTest, VoFSolversRunOnEsi) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   runVoFCases(bashrc, FoamEnvironment::Variant::Esi);
 }
 
 TEST(CaseSliceInstallTest, VoFSolversRunOnFoundation) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   runVoFCases(bashrc, FoamEnvironment::Variant::Foundation);
 }
 

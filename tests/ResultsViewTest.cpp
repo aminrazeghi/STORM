@@ -41,12 +41,12 @@ TEST(ResultsViewTest, TheSavedTimesAreReadInOrderAndParaViewIsFoundOrNot) {
   qputenv("PATH", path);
 }
 
-TEST(ResultsViewTest, ParaViewStartsFromAPathWithItsNewlineOrFromPathWithoutRyujinsStyle) {
+TEST(ResultsViewTest, ParaViewStartsFromAPathWithItsNewlineOrFromPathWithoutStormsStyle) {
   QTemporaryDir dir;
   ProjectManager project;
   ASSERT_TRUE(project.newProject(dir.path(), "run", "simpleFoam"));
   ResultsView results(&project);
-  // A ParaView that records what it was given and whether Ryujin's style reached it
+  // A ParaView that records what it was given and whether STORM's style reached it
   QDir().mkpath(dir.filePath("bin"));
   const QString paraview = dir.filePath("bin/paraview");
   QFile script(paraview);

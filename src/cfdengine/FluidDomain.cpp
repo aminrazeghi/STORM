@@ -7,7 +7,7 @@
 
 #include <cmath>
 
-#ifdef RYUJIN_HAS_FLUIDX
+#ifdef STORM_HAS_FLUIDX
 #include <fluidx/Extractor.hpp>
 
 #include <exception>
@@ -21,7 +21,7 @@ QVariantList toList(const std::array<double, 3> &point) {
   return {point[0], point[1], point[2]};
 }
 
-#ifdef RYUJIN_HAS_FLUIDX
+#ifdef STORM_HAS_FLUIDX
 // How far along the ray from origin the surface is first crossed (Moller-Trumbore), or
 // infinity
 double distanceToSurface(const fluidx::TriangleMesh &mesh, const fluidx::Point3 &origin, const fluidx::Point3 &direction) {
@@ -97,7 +97,7 @@ QVariantMap FluidDomainResult::toVariant() const {
 }
 
 bool fluidDomainAvailable() {
-#ifdef RYUJIN_HAS_FLUIDX
+#ifdef STORM_HAS_FLUIDX
   return true;
 #else
   return false;
@@ -106,7 +106,7 @@ bool fluidDomainAvailable() {
 
 QString fluidDomainRequestProblem(const FluidDomainRequest &request) {
   if (!fluidDomainAvailable())
-    return QObject::tr("This build of Ryujin cannot extract fluid domains: it was built without fluidx.");
+    return QObject::tr("This build of STORM cannot extract fluid domains: it was built without fluidx.");
   if (request.openings.isEmpty() && !request.autoOpenings)
     return QObject::tr("Add at least one opening: a point on the rim of each place the fluid leaves the part.");
   static const QRegularExpression word(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
@@ -147,7 +147,7 @@ FluidDomainResult extractFluidDomain(const FluidDomainRequest &request) {
     result.errors << problem;
     return result;
   }
-#ifdef RYUJIN_HAS_FLUIDX
+#ifdef STORM_HAS_FLUIDX
   const auto point = [](const std::array<double, 3> &p) { return fluidx::Point3{p[0], p[1], p[2]}; };
   const auto array = [](const fluidx::Point3 &p) { return std::array<double, 3>{p.x, p.y, p.z}; };
 

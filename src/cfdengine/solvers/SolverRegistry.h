@@ -35,7 +35,7 @@ public:
     bool narrows = true;
   };
 
-  // Loads the bundled :/ryujin/solvers/solvers.json, checked against its schema, with
+  // Loads the bundled :/storm/solvers/solvers.json, checked against its schema, with
   // the bundled catalog
   explicit SolverRegistry(QObject *parent = nullptr);
   // With another catalog, which must outlive the registry and its solvers; for tests

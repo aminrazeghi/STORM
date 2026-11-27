@@ -1,6 +1,6 @@
-# Ryujin
+# STORM
 
-Ryujin (previously known as STORM) is a GUI for OpenFOAM. The name comes from Ryūjin, the Japanese dragon god symbolizing the power of the ocean.
+STORM (Simulation Toolkit for OpenFOAM Runs and Monitoring) is a GUI for OpenFOAM.
 
 
 # TODOs:
@@ -30,7 +30,7 @@ On Windows, in PowerShell 7 with Visual Studio 2022 (C++), CMake and 7-Zip:
 
 ```powershell
 packaging/ci/install-deps-windows.ps1   # Qt, VTK, OpenFOAM for Windows, MS-MPI, Inno Setup (into C:\deps)
-packaging/package-windows.ps1           # Release build and dist/ryujin-<version>-windows-x86_64-setup.exe
+packaging/package-windows.ps1           # Release build and dist/storm-<version>-windows-x86_64-setup.exe
 ```
 
 Pushing a tag `v<version>` matching the version in `qml/AboutDialog.qml` builds both on GitHub and

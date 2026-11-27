@@ -4,7 +4,7 @@ import Simulation
 import "."
 
 // Whether the case's files follow the settings: they are rewritten shortly after each
-// change, unless the setup has errors or a file was edited outside Ryujin
+// change, unless the setup has errors or a file was edited outside STORM
 Label {
     wrapMode: Text.Wrap
     font.pixelSize: 10

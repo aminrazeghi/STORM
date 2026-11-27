@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(Ryujin VERSION 0.1 LANGUAGES CXX C)
+project(STORM VERSION 0.1 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,12 +42,12 @@ set_source_files_properties(qml/ResultsSettings.qml PROPERTIES QT_QML_SINGLETON_
 include(cmake/Occt.cmake)
 
 # The release version, kept in one place: the About dialog, which a release tag must match
-file(STRINGS qml/AboutDialog.qml RYUJIN_VERSION_LINE REGEX "readonly property string version:")
-string(REGEX REPLACE ".*version: \"([^\"]*)\".*" "\\1" RYUJIN_VERSION "${RYUJIN_VERSION_LINE}")
-if(NOT RYUJIN_VERSION MATCHES "^[0-9]")
+file(STRINGS qml/AboutDialog.qml STORM_VERSION_LINE REGEX "readonly property string version:")
+string(REGEX REPLACE ".*version: \"([^\"]*)\".*" "\\1" STORM_VERSION "${STORM_VERSION_LINE}")
+if(NOT STORM_VERSION MATCHES "^[0-9]")
     message(FATAL_ERROR "No version found in qml/AboutDialog.qml")
 endif()
-add_compile_definitions(RYUJIN_VERSION="${RYUJIN_VERSION}")
+add_compile_definitions(STORM_VERSION="${STORM_VERSION}")
 # Re-read it when the dialog changes
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS qml/AboutDialog.qml)
 
@@ -55,43 +55,43 @@ add_subdirectory(qml)
 add_subdirectory(src)
 
 # The packaging scripts turn this off: tests download GoogleTest and are not shipped
-option(RYUJIN_BUILD_TESTS "Build the tests" ON)
+option(STORM_BUILD_TESTS "Build the tests" ON)
 
 
 add_subdirectory(third-party)
 include(cmake/Fluidx.cmake)
 
-if(RYUJIN_BUILD_TESTS)
+if(STORM_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
 
-qt_add_executable(appRyujin
+qt_add_executable(appSTORM
     src/main.cpp
     src/Application.h
     src/Application.cpp
 )
 
-target_include_directories(appRyujin PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(appSTORM PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
-qt_add_qml_module(appRyujin
-    URI Ryujin
+qt_add_qml_module(appSTORM
+    URI STORM
     VERSION 1.0
     QML_FILES
         ${APP_QML_SOURCES}
     SOURCES
         ${APP_SOURCES}
     RESOURCES
-        linux_build/Ryujin.png
-        icons/icons/ryujin_icon.svg
-        icons/icons/ryujin_emblem.svg
-        icons/icons/ryujin_png_icons/ryujin_icon_16.png
-        icons/icons/ryujin_png_icons/ryujin_icon_24.png
-        icons/icons/ryujin_png_icons/ryujin_icon_32.png
-        icons/icons/ryujin_png_icons/ryujin_icon_48.png
-        icons/icons/ryujin_png_icons/ryujin_icon_64.png
-        icons/icons/ryujin_png_icons/ryujin_icon_128.png
-        icons/icons/ryujin_png_icons/ryujin_icon_256.png
+        linux_build/STORM.png
+        icons/icons/storm_icon.svg
+        icons/icons/storm_emblem.svg
+        icons/icons/storm_png_icons/storm_icon_16.png
+        icons/icons/storm_png_icons/storm_icon_24.png
+        icons/icons/storm_png_icons/storm_icon_32.png
+        icons/icons/storm_png_icons/storm_icon_48.png
+        icons/icons/storm_png_icons/storm_icon_64.png
+        icons/icons/storm_png_icons/storm_icon_128.png
+        icons/icons/storm_png_icons/storm_icon_256.png
         icons/setup.png
         icons/gear.png
         icons/tech.png
@@ -174,7 +174,7 @@ qt_add_qml_module(appRyujin
         icons/app-terminal.svg
 )
 
-set_target_properties(appRyujin PROPERTIES
+set_target_properties(appSTORM PROPERTIES
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     MACOSX_BUNDLE TRUE
@@ -183,45 +183,45 @@ set_target_properties(appRyujin PROPERTIES
 
 if(WIN32)
     # The icon in the executable; windows.h must leave min and max alone
-    target_sources(appRyujin PRIVATE packaging/windows/ryujin.rc)
-    target_compile_definitions(appRyujin PRIVATE NOMINMAX)
+    target_sources(appSTORM PRIVATE packaging/windows/storm.rc)
+    target_compile_definitions(appSTORM PRIVATE NOMINMAX)
     # SystemMemory's GetProcessMemoryInfo
-    target_link_libraries(appRyujin PRIVATE psapi)
+    target_link_libraries(appSTORM PRIVATE psapi)
     if(MSVC)
-        target_compile_options(appRyujin PRIVATE /utf-8)
+        target_compile_options(appSTORM PRIVATE /utf-8)
     endif()
-    set_target_properties(appRyujin PROPERTIES
+    set_target_properties(appSTORM PROPERTIES
         VS_DEBUGGER_ENVIRONMENT "PATH=%PATH%;${VTK_DIR}/Bin/Debug;${QT_TOP}/bin;${QT_TOP}/plugins/platforms"
         LINK_FLAGS_DEBUG "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
         LINK_FLAGS_RELEASE "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
     )
-    set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT appRyujin)
+    set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT appSTORM)
 endif()
 
 # The solver registry and the catalogs, read by SolverRegistry and Catalog
-qt_add_resources(appRyujin "solvers"
-    PREFIX "/ryujin/solvers"
-    BASE ${RYUJIN_SOLVER_DATA_BASE}
-    FILES ${RYUJIN_SOLVER_DATA}
+qt_add_resources(appSTORM "solvers"
+    PREFIX "/storm/solvers"
+    BASE ${STORM_SOLVER_DATA_BASE}
+    FILES ${STORM_SOLVER_DATA}
 )
 
-target_link_libraries(appRyujin
+target_link_libraries(appSTORM
     PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick
     PRIVATE ${VTK_LIBRARIES}
     PRIVATE pantor::inja
 )
-if(RYUJIN_HAS_FLUIDX)
-    target_link_libraries(appRyujin PRIVATE ryujin_fluidx)
+if(STORM_HAS_FLUIDX)
+    target_link_libraries(appSTORM PRIVATE storm_fluidx)
 endif()
-ryujin_link_occt(appRyujin)
+storm_link_occt(appSTORM)
 
 vtk_module_autoinit(
-    TARGETS appRyujin
+    TARGETS appSTORM
     MODULES ${VTK_LIBRARIES}
 )
 
 include(GNUInstallDirs)
-install(TARGETS appRyujin
+install(TARGETS appSTORM
     BUNDLE DESTINATION .
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}

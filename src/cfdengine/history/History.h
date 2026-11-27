@@ -20,7 +20,7 @@ class ProjectManager;
  * before it ran and the OpenFOAM commands it ran. Undo is linear: only the newest
  * can be undone, so nothing is left made from what was undone.
  *
- * It lives in <project>/.ryujin/history: history.json, a directory per snapshot, and
+ * It lives in <project>/.storm/history: history.json, a directory per snapshot, and
  * files/, the contents of the case's system/ when each command ran, by hash. The
  * newest kLimit operations keep their snapshots; older ones keep only their commands,
  * while Export for HPC still needs them.
@@ -65,7 +65,7 @@ public:
   // snappyHexMesh leaves a block mesh); if not, its snapshot is put back and dropped
   void end(Operation *operation, bool succeeded, bool changed = true);
   Operation *running() const { return m_running ? m_running->operation.get() : nullptr; }
-  // A step of the running operation that Ryujin does itself rather than through an
+  // A step of the running operation that STORM does itself rather than through an
   // OpenFOAM program, such as copying 0.orig to 0 (Command::restoreInitialFields), so
   // Allrun repeats it in its place among the commands
   void recordBuiltin(const QString &program, const QString &workingDirectory);

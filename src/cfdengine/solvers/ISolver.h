@@ -21,7 +21,7 @@ struct LogPattern {
 };
 
 /**
- * ISolver — what the rest of Ryujin uses of a solver. A solver is its definition from
+ * ISolver — what the rest of STORM uses of a solver. A solver is its definition from
  * solvers.json (with its blueprint), a family class, and the physics modules it
  * composes. It holds no case state, so one instance serves any number of cases: each
  * call is given the case, as a CaseSetup or the EffectiveCase interpret() makes of it.

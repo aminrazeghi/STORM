@@ -69,7 +69,7 @@ ColumnLayout {
     Label { text: qsTr("Numerical accuracy"); color: Style.textColor; font.pixelSize: 11; Layout.topMargin: 6 }
     AppCheckBox {
         text: qsTr("Double Precision")
-        // OpenFOAM's build decides it: the one Ryujin ships is double precision, and
+        // OpenFOAM's build decides it: the one STORM ships is double precision, and
         // another would need its own binaries
         checked: true
         enabled: false
@@ -80,7 +80,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 10
         color: Style.mutedText
-        text: qsTr("Fixed by the OpenFOAM build in use. Another precision needs other OpenFOAM binaries, which Ryujin does not ship yet.")
+        text: qsTr("Fixed by the OpenFOAM build in use. Another precision needs other OpenFOAM binaries, which STORM does not ship yet.")
     }
 
     AdvancedSection {

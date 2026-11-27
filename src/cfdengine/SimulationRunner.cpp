@@ -241,7 +241,7 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
     return refuse(tr("The case cannot be written yet:\n%1").arg(errors.join(QLatin1Char('\n'))));
   }
 
-  // What would replace a file edited outside Ryujin; meshing's placeholders are Ryujin's
+  // What would replace a file edited outside STORM; meshing's placeholders are STORM's
   const QString caseDirectory = m_project->caseDirectory();
   // controlDict's names the solver the project had when meshing wrote it
   // with the write settings or, as older ones were, without
@@ -290,7 +290,7 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
   }
   if (!conflicts.isEmpty() && !overwrite) {
     if (sync) {
-      setCaseStatus(tr("Not updated: %1 changed outside Ryujin. Write Case Only replaces them, after asking.")
+      setCaseStatus(tr("Not updated: %1 changed outside STORM. Write Case Only replaces them, after asking.")
                         .arg(conflicts.join(QStringLiteral(", "))));
       return false;
     }
@@ -423,7 +423,7 @@ void SimulationRunner::startNext() {
     return;
   m_current = m_queue.takeFirst();
   if (m_current.command.restoresInitialFields()) {
-    // Not an OpenFOAM program: 0 as Ryujin wrote it, replaced from 0.orig
+    // Not an OpenFOAM program: 0 as STORM wrote it, replaced from 0.orig
     setState(QStringLiteral("running"), tr("Copying 0.orig to 0"));
     QString error;
     if (!::restoreInitialFields(m_project->caseDirectory(), &error)) {
@@ -488,8 +488,8 @@ void SimulationRunner::completeStep() {
   {
     m_operationChanged = true;
     CaseSetup setup = m_project->caseModel().setup;
-    // A step that sets fields (setFields, potentialFoam) rewrites 0, Ryujin's working copy
-    // of 0.orig, and so does the copy itself: what is there now is Ryujin's, not an edit
+    // A step that sets fields (setFields, potentialFoam) rewrites 0, STORM's working copy
+    // of 0.orig, and so does the copy itself: what is there now is STORM's, not an edit
     const QDir caseDirectory(m_project->caseDirectory());
     if (!solve) {
       for (const QString &input : m_current.inputFiles) {

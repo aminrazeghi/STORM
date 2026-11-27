@@ -7,7 +7,7 @@
 namespace {
 
 QString log(const QString &name) {
-  QFile file(QStringLiteral(RYUJIN_TEST_LOGS_DIR "/") + name);
+  QFile file(QStringLiteral(STORM_TEST_LOGS_DIR "/") + name);
   return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
 }
 

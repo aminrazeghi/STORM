@@ -199,7 +199,7 @@ public:
   QStringList movedPaths(const ProjectManager &project) const override;
 };
 
-// {name, newName}: the boundary files are edited by Ryujin, which no command repeats
+// {name, newName}: the boundary files are edited by STORM, which no command repeats
 class RenameMeshPatchOperation : public MeshOperation {
 public:
   using MeshOperation::MeshOperation;

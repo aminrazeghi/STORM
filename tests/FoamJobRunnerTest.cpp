@@ -169,11 +169,11 @@ TEST_F(FoamJobRunnerTest, CaseInAPathWithSpacesFailsWithAClearMessage) {
   EXPECT_TRUE(m_runner.errorString().contains("contains spaces")) << m_runner.errorString().toStdString();
 }
 
-// Set RYUJIN_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
+// Set STORM_TEST_BASHRC to an installed OpenFOAM's etc/bashrc to run this
 TEST(FoamJobRunnerInstallTest, RunsBlockMeshFromRealInstallation) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
 
   QTemporaryDir caseDir;
   FoamJobRunner runner;

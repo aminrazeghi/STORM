@@ -64,7 +64,7 @@ public:
   virtual QString chain() const { return {}; }
   virtual bool resetsChain() const { return false; }
   virtual bool supersedes(const Operation &earlier) const;
-  // Whether its commands alone remake what it did; false for one done in Ryujin
+  // Whether its commands alone remake what it did; false for one done in STORM
   // itself, or from a file outside the project
   virtual bool reproducible() const { return true; }
 

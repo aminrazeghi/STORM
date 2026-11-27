@@ -7,7 +7,7 @@
 #include <QStringList>
 
 /**
- * JsonSchema — the part of JSON Schema (2020-12) that Ryujin's own schemas use, as Qt
+ * JsonSchema — the part of JSON Schema (2020-12) that STORM's own schemas use, as Qt
  * has no validator: type (a name or a list of names, "null" included), enum, const,
  * required, properties, additionalProperties, items, minItems, maxItems, minimum,
  * maximum, pattern, oneOf, anyOf, and $ref to "#/$defs/x" or to "<file>#/$defs/x" of

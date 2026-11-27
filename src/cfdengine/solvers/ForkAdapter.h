@@ -66,7 +66,7 @@ public:
   static std::unique_ptr<IForkAdapter> create(FoamEnvironment::Variant variant, const QVersionNumber &version = {});
 
   // ── The installation ──
-  // Empty when Ryujin's workflow can use this distribution
+  // Empty when STORM's workflow can use this distribution
   virtual QString unsupportedReason() const = 0;
   // The programs the workflow runs
   virtual QStringList requiredPrograms() const = 0;
@@ -90,7 +90,7 @@ public:
   virtual QString name(ForkName name) const = 0;
   // The fvSolution block of a pressure–velocity algorithm: simple, piso, or pimple
   virtual QString algorithmDict(const QString &algorithm) const = 0;
-  // A boundary condition's name in this fork, from the name Ryujin uses for it
+  // A boundary condition's name in this fork, from the name STORM uses for it
   virtual QString bcName(const QString &bc) const { return bc; }
   // The entries a fork keyword of the catalogs ("@scalarTransport.D") stands for in this
   // fork, given its value: one key in one fork, several or another in the next
@@ -114,7 +114,7 @@ public:
   QString releaseName() const;
 
   // ── Meshing utilities ──
-  // renumberMesh's option that leaves the fields alone, as Ryujin's 0/ files are uniform
+  // renumberMesh's option that leaves the fields alone, as STORM's 0/ files are uniform
   // and hash-protected; empty where it has none, and the fields are renumbered too
   virtual QString renumberMeshNoFields() const { return {}; }
 
@@ -133,7 +133,7 @@ protected:
 };
 
 /**
- * Why Ryujin's workflow cannot use this installation, or an empty string if it
+ * Why STORM's workflow cannot use this installation, or an empty string if it
  * can. Separates a broken installation from a working but unsupported one.
  */
 QString foamInstallationProblem(const FoamEnvironment &environment);

@@ -2,7 +2,7 @@
 
 ## Scope
 
-This note describes the solver and configuration path in `src/cfdengine`, read alongside `CLAUDE.md`. Ryujin's documented project direction and current implementation are separate: the registry can describe many solver candidates, but only `simpleFoam`, the transient incompressible solvers (`icoFoam`, `pisoFoam`, `pimpleFoam`), the single-region buoyant solvers (`buoyantSimpleFoam`, `buoyantPimpleFoam`), and the VoF solvers `interFoam` and `multiphaseInterFoam` are documented as complete workflows; multi-region cases have structure without their physics, and other solvers stop at “not implemented yet.” The primary target is OpenCFD/ESI OpenFOAM v2306/v2606. Foundation 12 has case-generation adapter coverage, but is not an interchangeable supported app installation because meshing still relies on ESI utilities. The app does not discover arbitrary solvers from an installation.
+This note describes the solver and configuration path in `src/cfdengine`, read alongside `CLAUDE.md`. STORM's documented project direction and current implementation are separate: the registry can describe many solver candidates, but only `simpleFoam`, the transient incompressible solvers (`icoFoam`, `pisoFoam`, `pimpleFoam`), the single-region buoyant solvers (`buoyantSimpleFoam`, `buoyantPimpleFoam`), and the VoF solvers `interFoam` and `multiphaseInterFoam` are documented as complete workflows; multi-region cases have structure without their physics, and other solvers stop at “not implemented yet.” The primary target is OpenCFD/ESI OpenFOAM v2306/v2606. Foundation 12 has case-generation adapter coverage, but is not an interchangeable supported app installation because meshing still relies on ESI utilities. The app does not discover arbitrary solvers from an installation.
 
 ## Current strategy
 
@@ -35,7 +35,7 @@ These three fit the existing `segregated` family and `incompressibleSinglePhase`
 - **Time step:** `timeStep` in `solvers.json` (`SolverDefinition::adjustableTimeStep`) decides both controlDict and the Run controls.
   - `icoFoam` and `pisoFoam` are `fixed`. Their v2606 sources never call `setDeltaT`, and the tutorials fix the step: v2606 `icoFoam/cavity` and `pisoFoam/*`, and 12's `incompressibleFluid/cavity` and `pitzDailyLES`. They get no `adjustTimeStep` or `maxCo`, `writeControl runTime`, and no Courant control in the Run tab.
   - `pimpleFoam` is `adjustable`, as `pitzDaily` has it in both forks.
-  - Foundation's `incompressibleFluid` could adjust the step for all three; Ryujin keeps it fixed for icoFoam and pisoFoam so each solver behaves the same on both forks.
+  - Foundation's `incompressibleFluid` could adjust the step for all three; STORM keeps it fixed for icoFoam and pisoFoam so each solver behaves the same on both forks.
 - **Algorithm blocks:**
   - On ESI, `PISO` holds `nCorrectors` and `nNonOrthogonalCorrectors` only. Its `pisoControl` is a `pimpleControl` reading `PISO`, with one outer corrector by default.
   - `PIMPLE` also gets `nOuterCorrectors 1`.
@@ -64,7 +64,7 @@ Both fit the `segregated` family and the shared `thermoSinglePhase` blueprint (`
   - The heat of formation is `Hf` on ESI (`hConstThermo.C` reads only that) and `hf` on Foundation (`ForkName::HeatOfFormationKey`).
   - Each value of the option lists the material properties it reads (`materialProperties`). The Physics panel shows only those, and `CatalogTest` checks that they match what the module writes.
 - **Pressure:**
-  - `p` is calculated everywhere (`p_buoyant`). `p_rgh` (`p_rgh_buoyant`) is absolute in both forks: ESI has no pRef, and Ryujin writes no `constant/pRef` for Foundation, whose `buoyancy.C` then takes 0.
+  - `p` is calculated everywhere (`p_buoyant`). `p_rgh` (`p_rgh_buoyant`) is absolute in both forks: ESI has no pRef, and STORM writes no `constant/pRef` for Foundation, whose `buoyancy.C` then takes 0.
   - So the outlet's `prghPressure` `p` and `prghTotalPressure` `p0` are absolute pressures, and the presets default to 100000 Pa (`inputDefaults`).
   - Both forks set `p_rgh` from `p` before the first step, so `p_rgh` starts from `p` (`initialFrom`) and is not offered as an initial value.
   - A closed domain's `pRefValue` defaults to p's initial value, because v2606's buoyantPimpleFoam sets p at the reference cell to it.

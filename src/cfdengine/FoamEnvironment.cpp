@@ -78,7 +78,7 @@ void FoamEnvironment::sourceBashrc(const QString &path) {
 	shell.start(QStringLiteral("/bin/bash"),
 	            {QStringLiteral("-c"),
 	             QStringLiteral("rc=\"$1\"; set --; source \"$rc\" >/dev/null 2>&1; exec env -0"),
-	             QStringLiteral("ryujin"), bashrc});
+	             QStringLiteral("storm"), bashrc});
 	if (!shell.waitForFinished(30000) || shell.exitStatus() != QProcess::NormalExit ||
 	    shell.exitCode() != 0) {
 		shell.kill();

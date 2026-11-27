@@ -10,8 +10,8 @@
 #include <QVector>
 
 /**
- * Catalog — what Ryujin knows about physics as data, from the JSON files in
- * :/ryujin/solvers/catalog/: modules (their options and fields), fields (with the
+ * Catalog — what STORM knows about physics as data, from the JSON files in
+ * :/storm/solvers/catalog/: modules (their options and fields), fields (with the
  * conditions each patch role may take), boundary-condition types, patch presets,
  * addons, materials, and the selector schema. Each file is checked against its schema
  * when loaded, and the files against each other (a field a module names must exist,

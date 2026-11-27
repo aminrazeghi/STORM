@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "solvers.schema.json",
-  "title": "Ryujin solver registry",
+  "title": "STORM solver registry",
   "description": "Solvers are data: each names a family (the C++ class), a blueprint (the shape of its case: regions and their modules, collections such as phases, interfaces, initialization, file layout, and extra run steps), its tags per facet, and how each OpenFOAM fork runs it. Shared blueprints sit under blueprints; a solver takes one by blueprintRef, changed by overrides (a JSON merge patch: objects merge, other values and lists replace, null removes), or has its own blueprint. SolverRegistry also checks that tags belong to their facet and that modules, fields, and steps exist in the catalog. Keys starting with an underscore, such as \"_todo\": \"verify\", are notes.",
   "type": "object",
   "required": [

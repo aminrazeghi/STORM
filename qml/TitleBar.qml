@@ -49,13 +49,13 @@ Rectangle {
         spacing: 6
 
         Image {
-            source: "../icons/icons/ryujin_icon.svg"
+            source: "../icons/icons/storm_icon.svg"
             visible: status === Image.Ready
             sourceSize: Qt.size(18, 18)
             Layout.preferredWidth: 18
             Layout.preferredHeight: 18
         }
-        Text { text: "Ryujin"; color: Style.white; font.pixelSize: 13; font.bold: true }
+        Text { text: "STORM"; color: Style.white; font.pixelSize: 13; font.bold: true }
         TitleBarButton {
             icon.source: "../icons/view-home.svg"
             tip: qsTr("Welcome screen")
@@ -184,14 +184,14 @@ Rectangle {
     FileDialog {
         id: openProjectDialog
         title: qsTr("Open Project")
-        nameFilters: ["Ryujin project files (*.foam)", "All files (*)"]
+        nameFilters: ["STORM project files (*.foam)", "All files (*)"]
         onAccepted: ProjectManager.openProject(ConfigManager.localPath(selectedFile))
     }
     FileDialog {
         id: saveProjectAsDialog
         title: qsTr("Save Project As")
         fileMode: FileDialog.SaveFile
-        nameFilters: ["Ryujin project files (*.foam)", "All files (*)"]
+        nameFilters: ["STORM project files (*.foam)", "All files (*)"]
         defaultSuffix: "foam"
         onAccepted: ProjectManager.saveProjectAs(ConfigManager.localPath(selectedFile))
     }

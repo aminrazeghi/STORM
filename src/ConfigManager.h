@@ -32,7 +32,7 @@ class ConfigManager : public QObject
     // Whether the one in use has cfMesh, so cfMesh can be the meshing method
     Q_PROPERTY(bool cfMeshAvailable READ cfMeshAvailable NOTIFY activeOpenFoamPathChanged)
     Q_PROPERTY(QString paraviewPath READ paraviewPath WRITE setParaviewPath NOTIFY paraviewPathChanged)
-    // Where new projects go. An empty value goes back to the default, ~/Ryujin-Projects
+    // Where new projects go. An empty value goes back to the default, ~/STORM-Projects
     Q_PROPERTY(QString projectsDirectory READ projectsDirectory WRITE setProjectsDirectory NOTIFY projectsDirectoryChanged)
 
 public:

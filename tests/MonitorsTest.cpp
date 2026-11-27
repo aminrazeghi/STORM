@@ -23,7 +23,7 @@ namespace {
 
 // Trimmed copies of what pitzDaily's run wrote with each candidate function object, on
 // v2606 and Foundation 12
-QString fixture(const QString &path) { return QStringLiteral(RYUJIN_TEST_MONITORS_DIR "/") + path; }
+QString fixture(const QString &path) { return QStringLiteral(STORM_TEST_MONITORS_DIR "/") + path; }
 
 MonitorFiles::Series readFixture(const QString &fork, const QString &dir) {
   MonitorFiles::Reader reader;
@@ -311,7 +311,7 @@ void runWithMonitors(const QString &bashrc, FoamEnvironment::Variant variant, co
   QList<Command> steps = {{"blockMesh", {}, {}, false}};
   steps += solver->runSteps(effective);
   for (const Command &step : steps) {
-    // Ryujin's own step: 0 from 0.orig, where setFields or potentialFoam rewrites it
+    // STORM's own step: 0 from 0.orig, where setFields or potentialFoam rewrites it
     if (step.restoresInitialFields()) {
       ASSERT_TRUE(restoreInitialFields(dir.path(), &error)) << error.toStdString();
       continue;
@@ -349,21 +349,21 @@ CaseSetup damBreakWithCourant() {
 
 } // namespace
 
-// Set RYUJIN_TEST_BASHRC to an installed ESI OpenFOAM's etc/bashrc to run this
+// Set STORM_TEST_BASHRC to an installed ESI OpenFOAM's etc/bashrc to run this
 TEST(MonitorsInstallTest, EveryMonitorRecordsOnEsi) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   runWithMonitors(bashrc, FoamEnvironment::Variant::Esi, "simpleFoam", shortRun(withEveryMonitor(), 5), "incompressible/simpleFoam/pitzDaily");
   runWithMonitors(bashrc, FoamEnvironment::Variant::Esi, "interFoam", damBreakWithCourant(), "multiphase/interFoam/laminar/damBreak/damBreak");
 }
 
-// Set RYUJIN_TEST_FOUNDATION_BASHRC to an installed Foundation OpenFOAM (11 or later)'s
+// Set STORM_TEST_FOUNDATION_BASHRC to an installed Foundation OpenFOAM (11 or later)'s
 // etc/bashrc to run this
 TEST(MonitorsInstallTest, EveryMonitorRecordsOnFoundation) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   runWithMonitors(bashrc, FoamEnvironment::Variant::Foundation, "simpleFoam", shortRun(withEveryMonitor(), 5), "incompressibleFluid/pitzDailySteady");
   runWithMonitors(bashrc, FoamEnvironment::Variant::Foundation, "interFoam", damBreakWithCourant(), "incompressibleVoF/damBreakLaminar");
 }

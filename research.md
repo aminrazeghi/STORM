@@ -1,15 +1,15 @@
-# Ryujin — Research Notes
+# STORM — Research Notes
 
 ## OpenFOAM background
 
-OpenFOAM is an open-source CFD toolbox. It has no native GUI; cases are plain directories containing dictionaries (`system/`, `constant/`, `0/`). Ryujin's job is to wrap this file-based workflow in a UI similar to ANSYS Fluent.
+OpenFOAM is an open-source CFD toolbox. It has no native GUI; cases are plain directories containing dictionaries (`system/`, `constant/`, `0/`). STORM's job is to wrap this file-based workflow in a UI similar to ANSYS Fluent.
 
 ### Key concepts
 
 - **Case directory** — root folder of a simulation. Contains `system/controlDict`, `system/fvSchemes`, `system/fvSolution`, `constant/transportProperties`, and time directories (e.g. `0/`).
-- **Solver** — an executable (e.g. `simpleFoam`) invoked from the case root. Ryujin runs solvers via `ShellRunner`.
+- **Solver** — an executable (e.g. `simpleFoam`) invoked from the case root. STORM runs solvers via `ShellRunner`.
 - **blockMesh / snappyHexMesh** — mesh generation utilities run before the solver.
-- **ParaView** — post-processing tool; Ryujin stores its path in `ConfigManager.paraviewPath` for later integration.
+- **ParaView** — post-processing tool; STORM stores its path in `ConfigManager.paraviewPath` for later integration.
 
 ### Solvers currently exposed in the UI
 
@@ -23,7 +23,7 @@ OpenFOAM is an open-source CFD toolbox. It has no native GUI; cases are plain di
 
 ## VTK integration approach
 
-Ryujin uses `QQuickVtkItem` (from `third-party/`) to embed a VTK render window inside a Qt Quick scene. This bridge is needed because VTK's `QVTKOpenGLNativeWidget` is a QWidget and cannot be placed directly inside a QML scene graph.
+STORM uses `QQuickVtkItem` (from `third-party/`) to embed a VTK render window inside a Qt Quick scene. This bridge is needed because VTK's `QVTKOpenGLNativeWidget` is a QWidget and cannot be placed directly inside a QML scene graph.
 
 Key constraint: VTK renders into its own OpenGL context on a separate thread. Qt Quick also uses OpenGL. To avoid conflicts, the app forces `QSGRendererInterface::OpenGLRhi` and uses `QVTKRenderWindowAdapter::defaultFormat()` as the surface format before any window is created.
 
@@ -63,7 +63,7 @@ Material theme variant (`Material.Dark` / `Material.Light`) is set on `Applicati
 
 ## Configuration storage
 
-`ConfigManager` reads/writes a JSON file. Path is resolved via `QStandardPaths::AppConfigLocation` (typically `~/.config/Ryujin/`). Properties:
+`ConfigManager` reads/writes a JSON file. Path is resolved via `QStandardPaths::AppConfigLocation` (typically `~/.config/STORM/`). Properties:
 
 ```json
 {
@@ -89,4 +89,4 @@ Material theme variant (`Material.Dark` / `Material.Light`) is set on `Applicati
 - CMake preset `localvtk` targets a developer machine with Qt6 + VTK under `~/.local`.
 - `QT_QML_GENERATE_QMLLS_INI ON` generates `.qmlls.ini` for the QML language server automatically on each `qt6_add_qml_module` call.
 - Tests use CTest; currently one test file: `tests/ShellRunnerTest.cpp`.
-- The `third-party/` directory is its own CMake subdirectory building a static library `qquickvtkitem`, linked privately into `appRyujin`.
+- The `third-party/` directory is its own CMake subdirectory building a static library `qquickvtkitem`, linked privately into `appSTORM`.

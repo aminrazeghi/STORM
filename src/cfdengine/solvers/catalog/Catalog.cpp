@@ -9,7 +9,7 @@
 
 namespace {
 
-const QString kDirectory = QStringLiteral(":/ryujin/solvers/catalog/");
+const QString kDirectory = QStringLiteral(":/storm/solvers/catalog/");
 const QStringList kData = {QStringLiteral("modules"), QStringLiteral("fields"), QStringLiteral("bcTypes"),
                            QStringLiteral("bcPresets"), QStringLiteral("addons"), QStringLiteral("materials"),
                            QStringLiteral("numerics")};

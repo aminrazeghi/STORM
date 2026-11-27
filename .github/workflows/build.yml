@@ -60,7 +60,7 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: ryujin-linux-x86_64
+          name: storm-linux-x86_64
           path: |
             dist/*.AppImage
             dist/*.tar.gz
@@ -101,7 +101,7 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: ryujin-windows-x86_64
+          name: storm-windows-x86_64
           path: |
             dist/*.exe
             dist/SHA256SUMS-windows.txt
@@ -117,7 +117,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
-          pattern: ryujin-*
+          pattern: storm-*
           merge-multiple: true
           path: dist
 
@@ -130,5 +130,5 @@ jobs:
           [[ "$GITHUB_REF_NAME" == *-* ]] && prerelease="--prerelease"
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Ryujin ${GITHUB_REF_NAME#v}" \
+            --title "STORM ${GITHUB_REF_NAME#v}" \
             --generate-notes --verify-tag $prerelease

@@ -272,7 +272,7 @@ TEST(SolverRegistryTest, SimpleFoamGeneratesPitzDailysFilesOnEsi) {
   EXPECT_EQ(entry(builder, "constant/turbulenceProperties", {}, "simulationType"), QStringLiteral("RAS"));
   EXPECT_EQ(entry(builder, "constant/turbulenceProperties", {"RAS"}, "RASModel"), QStringLiteral("kEpsilon"));
   EXPECT_EQ(entry(builder, "system/fvSchemes", {"ddtSchemes"}, "default"), QStringLiteral("steadyState"));
-  // Ryujin's steady defaults, from a case that converges where pitzDaily's schemes did not
+  // STORM's steady defaults, from a case that converges where pitzDaily's schemes did not
   EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "default"), QStringLiteral("bounded Gauss upwind"));
   EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,U)"), QStringLiteral("bounded Gauss upwind"));
   EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,epsilon)"), QStringLiteral("bounded Gauss upwind"));
@@ -452,7 +452,7 @@ void runPitzDaily(const QString &bashrc, FoamEnvironment::Variant variant, const
   QList<Command> steps = {{"blockMesh", {}, {}, false}};
   steps += solver->runSteps(effective);
   for (const Command &step : steps) {
-    // Ryujin's own step: 0 from 0.orig, where setFields or potentialFoam rewrites it
+    // STORM's own step: 0 from 0.orig, where setFields or potentialFoam rewrites it
     if (step.restoresInitialFields()) {
       ASSERT_TRUE(restoreInitialFields(dir.path(), &error)) << error.toStdString();
       continue;
@@ -472,21 +472,21 @@ void runPitzDaily(const QString &bashrc, FoamEnvironment::Variant variant, const
 
 } // namespace
 
-// Set RYUJIN_TEST_BASHRC to an installed ESI OpenFOAM's etc/bashrc to run this
+// Set STORM_TEST_BASHRC to an installed ESI OpenFOAM's etc/bashrc to run this
 TEST(SolverRegistryInstallTest, SimpleFoamRunsOnTheGeneratedEsiCase) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   runPitzDaily(bashrc, FoamEnvironment::Variant::Esi, "incompressible/simpleFoam/pitzDaily", "kEpsilon");
   runPitzDaily(bashrc, FoamEnvironment::Variant::Esi, "incompressible/simpleFoam/pitzDaily", "kOmegaSST");
 }
 
-// Set RYUJIN_TEST_FOUNDATION_BASHRC to an installed Foundation OpenFOAM (11 or later)'s
+// Set STORM_TEST_FOUNDATION_BASHRC to an installed Foundation OpenFOAM (11 or later)'s
 // etc/bashrc to run this
 TEST(SolverRegistryInstallTest, SimpleFoamRunsOnTheGeneratedFoundationCase) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   runPitzDaily(bashrc, FoamEnvironment::Variant::Foundation, "incompressibleFluid/pitzDailySteady", "kEpsilon");
   runPitzDaily(bashrc, FoamEnvironment::Variant::Foundation, "incompressibleFluid/pitzDailySteady", "kOmegaSST");
 }

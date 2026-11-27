@@ -21,7 +21,7 @@ public:
   QList<Issue> contribute(const ModuleContext &context) const override;
 
   // The material's properties an equation of state reads, as the thermophysical
-  // properties write them; empty for one Ryujin does not write
+  // properties write them; empty for one STORM does not write
   static QStringList materialProperties(const QString &equationOfState);
 };
 

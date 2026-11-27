@@ -60,12 +60,12 @@ QString TerminalLauncher::foamBashrc(const QString &openFoamPath) {
 }
 
 QString TerminalLauncher::rcText(const QString &bashrc, const QString &folder) {
-  return QStringLiteral("# Written by Ryujin for a terminal in a project: the user's own settings, then OpenFOAM\n"
+  return QStringLiteral("# Written by STORM for a terminal in a project: the user's own settings, then OpenFOAM\n"
                         "[ -f \"$HOME/.bashrc\" ] && . \"$HOME/.bashrc\"\n"
                         "if . %1 && [ -n \"$WM_PROJECT_DIR\" ]; then\n"
                         "    echo \"OpenFOAM $WM_PROJECT_VERSION is loaded ($WM_PROJECT_DIR).\"\n"
                         "else\n"
-                        "    echo \"Ryujin could not load OpenFOAM from %2.\"\n"
+                        "    echo \"STORM could not load OpenFOAM from %2.\"\n"
                         "fi\n"
                         "cd %3\n")
       .arg(quoted(bashrc), bashrc, quoted(folder));
@@ -142,7 +142,7 @@ QString TerminalLauncher::open(const QString &folder, const QString &openFoamPat
 
 QProcessEnvironment TerminalLauncher::externalEnvironment() {
   QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-  // Application.cpp sets the Qt Quick style for Ryujin alone
+  // Application.cpp sets the Qt Quick style for STORM alone
   environment.remove(QStringLiteral("QT_QUICK_CONTROLS_STYLE"));
   // The AppImage's own variables
   for (const char *name : {"APPDIR", "APPIMAGE", "ARGV0", "OWD"})

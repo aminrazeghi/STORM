@@ -202,7 +202,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 11
         color: Style.warningColor
-        text: qsTr("This build of Ryujin was made without fluidx, which extracts fluid domains.")
+        text: qsTr("This build of STORM was made without fluidx, which extracts fluid domains.")
     }
 
     SectionTitle { title: qsTr("Fluid domain"); Layout.topMargin: 6 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a relocatable Open MPI for shipping with Ryujin (packaging/package-linux.sh).
+# Builds a relocatable Open MPI for shipping with STORM (packaging/package-linux.sh).
 #
 #   packaging/build-openmpi.sh PREFIX
 #

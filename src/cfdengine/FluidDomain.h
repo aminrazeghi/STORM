@@ -14,7 +14,7 @@
  * flooded up to the rims of the openings, and each opening is capped. The result is a
  * closed STL with one solid of walls and one per opening, named for its patch.
  *
- * Builds without fluidx (RYUJIN_HAS_FLUIDX unset) have none of this, and say so.
+ * Builds without fluidx (STORM_HAS_FLUIDX unset) have none of this, and say so.
  */
 
 struct FluidOpening {

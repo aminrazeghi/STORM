@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Ryujin 1.0
+import STORM 1.0
 import "."
 
 Rectangle {

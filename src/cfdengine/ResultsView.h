@@ -30,7 +30,7 @@ public:
 
   // Reads the times again, after a run
   Q_INVOKABLE void refresh();
-  // Starts ParaView on the case's case.foam, apart from Ryujin
+  // Starts ParaView on the case's case.foam, apart from STORM
   Q_INVOKABLE bool openInParaView();
 
   // The time directories of a case directory, sorted by time

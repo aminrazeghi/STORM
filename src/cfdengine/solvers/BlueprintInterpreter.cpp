@@ -888,7 +888,7 @@ void Run::addonChecks(const EffectiveRegion &region) {
   for (const EffectivePatch &patch : region.patches)
     patchNames << patch.name;
   const QStringList fieldNames = region.fieldNames();
-  // controlDict's functions by name: the residuals Ryujin always writes, and each addon's
+  // controlDict's functions by name: the residuals STORM always writes, and each addon's
   QSet<QString> functionNames = {QStringLiteral("residuals")};
   for (const EffectiveAddon &instance : region.addons) {
     const QJsonObject addon = m_catalog.addon(instance.addon);

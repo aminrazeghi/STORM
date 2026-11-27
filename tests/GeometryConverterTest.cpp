@@ -8,7 +8,7 @@
 #include "cfdengine/GeometryConverter.h"
 #include "cfdengine/StlFile.h"
 
-#ifdef RYUJIN_HAS_OCCT
+#ifdef STORM_HAS_OCCT
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <STEPCAFControl_Writer.hxx>
@@ -120,7 +120,7 @@ TEST(GeometryConverterTest, ABrokenObjSaysWhereAndWritesNothing) {
   EXPECT_FALSE(QFile::exists(stl));
 }
 
-#ifdef RYUJIN_HAS_OCCT
+#ifdef STORM_HAS_OCCT
 // An assembly in millimetres: a 100 mm box and a named cylinder placed beside it, twice
 TEST(GeometryConverterTest, StepBodiesBecomeNamedSolidsInMetresAndClosed) {
   QTemporaryDir dir;

@@ -8,7 +8,7 @@
 
 /**
  * TerminalLauncher — opens the system's terminal in a folder, and starts other programs
- * of the user's (ParaView) without what Ryujin set for itself.
+ * of the user's (ParaView) without what STORM set for itself.
  *
  * There is no portable "default terminal", so each platform's usual ones are tried:
  *
@@ -38,7 +38,7 @@ QString rcText(const QString &bashrc, const QString &folder);
 // a bashrc; the program that was, or empty
 QString open(const QString &folder, const QString &openFoamPath = {});
 
-// The environment for programs of the user's: without what Ryujin sets for itself
+// The environment for programs of the user's: without what STORM sets for itself
 QProcessEnvironment externalEnvironment();
 bool startDetached(const QString &program, const QStringList &arguments, const QString &workingDirectory);
 

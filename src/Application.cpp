@@ -40,17 +40,17 @@ Application::Application(int argc, char *argv[])
 
   m_app = new QGuiApplication(argc, argv);
 
-  m_app->setDesktopFileName("Ryujin");
+  m_app->setDesktopFileName("STORM");
   // The compact icon, drawn for small sizes, at each size it was made in
   QIcon icon;
   for (const int size : {16, 24, 32, 48, 64, 128, 256})
-    icon.addFile(QStringLiteral(":/qt/qml/Ryujin/icons/icons/ryujin_png_icons/ryujin_icon_%1.png").arg(size), QSize(size, size));
+    icon.addFile(QStringLiteral(":/qt/qml/STORM/icons/icons/storm_png_icons/storm_icon_%1.png").arg(size), QSize(size, size));
   m_app->setWindowIcon(icon);
 
   m_engine = new QQmlApplicationEngine();
 
   // A new project and a geometry file on the command line, after Qt took its own options;
-  // anything else is left alone here (RYUJIN_CLI reads those)
+  // anything else is left alone here (STORM_CLI reads those)
   const CommandLine::Command command = CommandLine::parse(m_app->arguments().mid(1));
   if (command.kind == CommandLine::Command::Window) {
     m_startupError = CommandLine::windowProblem(command);
@@ -266,5 +266,5 @@ void Application::setupQmlEngine() {
       m_engine, &QQmlApplicationEngine::objectCreationFailed, m_app,
       []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
 
-  m_engine->loadFromModule("Ryujin", "Main");
+  m_engine->loadFromModule("STORM", "Main");
 }

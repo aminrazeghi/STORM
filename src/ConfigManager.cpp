@@ -12,7 +12,7 @@
 
 namespace {
 
-// RYUJIN_SHIPPED_OPENFOAM (an installation directory) overrides where the
+// STORM_SHIPPED_OPENFOAM (an installation directory) overrides where the
 // packaging scripts put it: <app>/../openfoam, or <app>/OpenFOAM-v* on Windows
 QString findShippedOpenFoam() {
 #ifdef Q_OS_WIN
@@ -21,7 +21,7 @@ QString findShippedOpenFoam() {
     const bool windows = false;
 #endif
     const QString relativeBashrc = QStringLiteral("etc/bashrc");
-    const QString override = qEnvironmentVariable("RYUJIN_SHIPPED_OPENFOAM");
+    const QString override = qEnvironmentVariable("STORM_SHIPPED_OPENFOAM");
     if (!override.isEmpty()) {
         if (windows)
             return QFileInfo(override).isDir() ? QDir(override).absolutePath() : QString();
@@ -44,7 +44,7 @@ QString findShippedOpenFoam() {
 } // namespace
 
 ConfigManager::ConfigManager(QObject *parent)
-    : QObject(parent), m_theme(QStringLiteral("ryujin-dark"))
+    : QObject(parent), m_theme(QStringLiteral("storm-dark"))
 {
     init();
     load();
@@ -53,26 +53,17 @@ ConfigManager::ConfigManager(QObject *parent)
 void ConfigManager::init()
 {
     const QString configRoot = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
-    QString configDir = configRoot + "/Ryujin";
+    QString configDir = configRoot + "/STORM";
     QDir dir(configDir);
     if (!dir.exists()) {
         dir.mkpath(".");
     }
     m_configFilePath = configDir + "/config.json";
 
-    // The app was previously named STORM: carry existing settings over once
-    if (!QFile::exists(m_configFilePath)) {
-        const QString legacyConfig = configRoot + "/STORM/config.json";
-        if (QFile::exists(legacyConfig)) {
-            QFile::copy(legacyConfig, m_configFilePath);
-        }
-    }
-
-
     m_shippedOpenFoamPath = findShippedOpenFoam();
 
     // OpenFOAM installs in the usual places, newest first. OpenCFD/ESI releases
-    // come first, so they are the default: Ryujin's workflow needs them.
+    // come first, so they are the default: STORM's workflow needs them.
     const QString homeDir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
     const auto bashrcsIn = [](const QString &parent, const QString &pattern) {
         QStringList bashrcs;
@@ -98,7 +89,7 @@ void ConfigManager::init()
     }
 
     m_paraviewPath = QStandardPaths::findExecutable(QStringLiteral("paraview"));
-    m_projectsDirectory = homeDir + QStringLiteral("/Ryujin-Projects");
+    m_projectsDirectory = homeDir + QStringLiteral("/STORM-Projects");
 }
 
 QString ConfigManager::theme() const
@@ -227,7 +218,7 @@ void ConfigManager::setParaviewPath(const QString &path)
 
 void ConfigManager::setProjectsDirectory(const QString &directory)
 {
-    const QString chosen = directory.trimmed().isEmpty() ? QDir::homePath() + QStringLiteral("/Ryujin-Projects")
+    const QString chosen = directory.trimmed().isEmpty() ? QDir::homePath() + QStringLiteral("/STORM-Projects")
                                                          : QDir::cleanPath(directory.trimmed());
     if (m_projectsDirectory == chosen)
         return;
@@ -314,8 +305,8 @@ void ConfigManager::load()
         } else if (jsonObj.contains("isDarkMode")) {
             // migrate from old boolean dark-mode setting
             m_theme = jsonObj["isDarkMode"].toBool()
-                          ? QStringLiteral("ryujin-dark")
-                          : QStringLiteral("ryujin-light");
+                          ? QStringLiteral("storm-dark")
+                          : QStringLiteral("storm-light");
             emit themeChanged();
         }
         if (jsonObj.contains("openFoamPath")) {

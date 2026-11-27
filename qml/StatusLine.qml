@@ -21,7 +21,7 @@ RowLayout {
     readonly property color memoryColor: memoryUsed >= 0.95 ? Style.errorColor
                                        : memoryUsed >= 0.85 ? Style.warningColor : Style.mutedText
 
-    Text { text: "Ryujin"; color: Style.mutedText; font.pixelSize: 9 }
+    Text { text: "STORM"; color: Style.mutedText; font.pixelSize: 9 }
     Text {
         visible: ProjectManager.hasProject
         text: qsTr(" | Case: %1").arg(ProjectManager.projectName)
@@ -63,13 +63,13 @@ RowLayout {
     Text { visible: SystemMemory.totalBytes > 0; text: " | "; color: Style.mutedText; font.pixelSize: 9 }
     Text {
         visible: SystemMemory.totalBytes > 0
-        text: qsTr("Memory: %1 / %2 GB (Ryujin %3 GB)").arg(root.gigabytes(SystemMemory.usedBytes))
+        text: qsTr("Memory: %1 / %2 GB (STORM %3 GB)").arg(root.gigabytes(SystemMemory.usedBytes))
                   .arg(root.gigabytes(SystemMemory.totalBytes)).arg(root.gigabytes(SystemMemory.processBytes))
         color: root.memoryColor
         font.pixelSize: 9
         font.bold: root.memoryUsed >= 0.85
         HoverHandler { id: memoryHover }
-        ToolTip.text: qsTr("The system's memory in use, of all there is, and Ryujin's own share. "
+        ToolTip.text: qsTr("The system's memory in use, of all there is, and STORM's own share. "
                            + "Amber from 85% in use, red from 95%: a mesh or a run may then fail or slow the system.")
         ToolTip.visible: memoryHover.hovered
         ToolTip.delay: 500

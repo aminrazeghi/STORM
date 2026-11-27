@@ -18,7 +18,7 @@
 
 namespace {
 
-const QString kMeshes = QStringLiteral(RYUJIN_TEST_MESHES_DIR);
+const QString kMeshes = QStringLiteral(STORM_TEST_MESHES_DIR);
 
 std::unique_ptr<IForkAdapter> esi() { return IForkAdapter::create(FoamEnvironment::Variant::Esi, QVersionNumber(2606)); }
 std::unique_ptr<IForkAdapter> foundation() {
@@ -283,7 +283,7 @@ void importsTheSamples(Importer &importer, const QString &bashrc, bool openCfd) 
   const QByteArray boundary = readFile(importer.project.caseDirectory() + "/constant/polyMesh/boundary");
   EXPECT_TRUE(boundary.contains("patch")) << boundary.toStdString();
 
-  // Exported from a mesh Ryujin made: Fluent's 3-D format in both, and in OpenCFD's
+  // Exported from a mesh STORM made: Fluent's 3-D format in both, and in OpenCFD's
   // releases the formats it writes
   ASSERT_TRUE(importer.project.newProject(importer.dir.path(), "source", "simpleFoam"));
   importer.workflow.setStlBounds({{"part", QVariantList{0, 1, 0, 1, 0, 1}}});
@@ -316,11 +316,11 @@ void importsTheSamples(Importer &importer, const QString &bashrc, bool openCfd) 
 
 } // namespace
 
-// Set RYUJIN_TEST_BASHRC to an OpenCFD installation's etc/bashrc
+// Set STORM_TEST_BASHRC to an OpenCFD installation's etc/bashrc
 TEST(MeshImportInstallTest, OpenCfdConvertersMakeMeshes) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   Importer importer(bashrc);
   ASSERT_TRUE(importer.project.newProject(importer.dir.path(), "imported", "simpleFoam"));
   importsTheSamples(importer, bashrc, true);
@@ -332,11 +332,11 @@ TEST(MeshImportInstallTest, OpenCfdConvertersMakeMeshes) {
   }
 }
 
-// Set RYUJIN_TEST_FOUNDATION_BASHRC to a Foundation installation's (11 or later) etc/bashrc
+// Set STORM_TEST_FOUNDATION_BASHRC to a Foundation installation's (11 or later) etc/bashrc
 TEST(MeshImportInstallTest, FoundationConvertersMakeMeshes) {
-  const QString bashrc = qEnvironmentVariable("RYUJIN_TEST_FOUNDATION_BASHRC");
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
   if (bashrc.isEmpty())
-    GTEST_SKIP() << "RYUJIN_TEST_FOUNDATION_BASHRC is not set";
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   Importer importer(bashrc);
   ASSERT_TRUE(importer.project.newProject(importer.dir.path(), "imported", "simpleFoam"));
   // nacaAirfoil's pro-STAR files, gzipped as the tutorial keeps them

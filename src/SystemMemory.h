@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QTimer>
 
-// The memory Ryujin uses and the system's, read every few seconds, for the status line.
+// The memory STORM uses and the system's, read every few seconds, for the status line.
 // Linux reads /proc; Windows asks the system; elsewhere nothing is known (total 0).
 class SystemMemory : public QObject {
   Q_OBJECT
