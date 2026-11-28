@@ -159,6 +159,19 @@ QStringList ConvertCadOperation::copiedPaths(const ProjectManager &) const {
   return paths;
 }
 
+QString SplitGeometryOperation::label() const { return tr("Split %1 by a plane").arg(param(QStringLiteral("id"))); }
+
+QStringList SplitGeometryOperation::documentPaths(const ProjectManager &) const {
+  return {QStringLiteral("geometry"), QStringLiteral("stlPatches"), QStringLiteral("cad"), QStringLiteral("suppressed"),
+          QStringLiteral("snappyHexMesh/location")};
+}
+
+QStringList SplitGeometryOperation::copiedPaths(const ProjectManager &) const {
+  const QString name = param(QStringLiteral("name"));
+  return {QStringLiteral("geometry/") + name + QStringLiteral(".stl"), QStringLiteral("geometry/") + name + QStringLiteral(".step"),
+          QStringLiteral("geometry/") + name + QStringLiteral("_ports")};
+}
+
 QString StlPatchOperation::label() const {
   const QString action = param(QStringLiteral("action"));
   const QString name = param(QStringLiteral("name"));

@@ -2,6 +2,7 @@
 
 #include "cfdengine/history/Operations.h"
 #include "cfdengine/history/Snapshot.h"
+#include "cfdengine/StlFile.h"
 
 #include <QDir>
 #include <QJsonArray>
@@ -337,4 +338,62 @@ TEST_F(HistoryTest, MergingTheStepsIsAnOperation) {
 
   ASSERT_TRUE(m_history.undo());
   EXPECT_TRUE(QFile::exists(casePath("meshSteps/snapped")));
+}
+
+TEST_F(HistoryTest, SplittingAnStlByAPlaneAddsItsHalfAndUndoingTakesItAway) {
+  createProject();
+  // A closed unit cube, its x = 0 face the part "inlet"
+  const auto quad = [](const char *a, const char *b, const char *c, const char *d) {
+    const auto facet = [](const char *p, const char *q, const char *r) {
+      return QByteArray(" facet normal 0 0 0\n  outer loop\n   vertex ") + p + "\n   vertex " + q + "\n   vertex " + r +
+             "\n  endloop\n endfacet\n";
+    };
+    return facet(a, b, c) + facet(a, c, d);
+  };
+  const QByteArray cube = "solid inlet\n" + quad("0 0 0", "0 0 1", "0 1 1", "0 1 0") + "endsolid inlet\nsolid walls\n" +
+                          quad("1 0 0", "1 1 0", "1 1 1", "1 0 1") + quad("0 0 0", "1 0 0", "1 0 1", "0 0 1") +
+                          quad("0 1 0", "0 1 1", "1 1 1", "1 1 0") + quad("0 0 0", "0 1 0", "1 1 0", "1 0 0") +
+                          quad("0 0 1", "1 0 1", "1 1 1", "0 1 1") + "endsolid walls\n";
+  importStl(cube);
+  ASSERT_TRUE(stlClosure(projectPath("geometry/part.stl")).closed());
+  ASSERT_TRUE(m_workflow.createStlPatch("part", "inlet", {"inlet"}));
+  m_workflow.setLocationInMesh(0, 0.5);
+  m_workflow.setLocationInMesh(1, 0.25);
+  m_workflow.setLocationInMesh(2, 0.5);
+  QString added;
+  QObject::connect(&m_workflow, &MeshWorkflow::geometrySplit, [&](const QString &id, const QString &) { added = id; });
+
+  // Keeping y >= 0.5: the location, at y = 0.25, moves to its mirror image
+  m_workflow.splitGeometry("part", "stl", {0, 0.5, 0}, {0, 1, 0}, "symmetry");
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(added, QStringLiteral("part_half"));
+  EXPECT_TRUE(stlClosure(projectPath("geometry/part_half.stl")).closed());
+  EXPECT_TRUE(m_project.isSuppressed("part"));
+  EXPECT_EQ(m_project.meshedGeometryFiles(), QStringList{projectPath("geometry/part_half.stl")});
+  const auto patches = m_project.caseModel().stlPatches.value("part_half");
+  QStringList names;
+  for (const StlPatch &patch : patches)
+    names << patch.name + ":" + patch.type;
+  EXPECT_EQ(names, QStringList({"inlet:inlet", "symmetry:symmetry", "part_half_rest:wall"}));
+  EXPECT_NEAR(m_project.caseModel().snappy.location[1], 0.75, 1e-12);
+  ASSERT_TRUE(m_history.canUndo());
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Split part by a plane"));
+
+  ASSERT_TRUE(m_history.undo(false));
+  EXPECT_FALSE(QFile::exists(projectPath("geometry/part_half.stl")));
+  EXPECT_FALSE(m_project.isSuppressed("part"));
+  EXPECT_FALSE(m_project.caseModel().stlPatches.contains("part_half"));
+  EXPECT_NEAR(m_project.caseModel().snappy.location[1], 0.25, 1e-12);
+}
+
+TEST_F(HistoryTest, APlaneThatMissesTheStlIsRefusedAndLeavesNothingToUndo) {
+  createProject();
+  importStl();
+  const QString before = m_history.undoLabel();
+  m_workflow.splitGeometry("part", "stl", {0, 0, 5}, {0, 0, 1}, "symmetry");
+  ASSERT_TRUE(waitForJob());
+  EXPECT_EQ(m_errors.size(), 1);
+  EXPECT_EQ(m_history.undoLabel(), before);
+  EXPECT_FALSE(m_project.isSuppressed("part"));
 }

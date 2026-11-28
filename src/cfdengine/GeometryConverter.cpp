@@ -221,6 +221,13 @@ Result stepToStl(const QString &source, const QString &, const StepOptions &) {
 Result fluidToStl(const QString &source, const QStringList &, const QString &stl, const StepOptions &options, const QString &) {
   return stepToStl(source, stl, options);
 }
+StepSplit splitStep(const QString &source, const QString &, const PlaneSplit::Plane &, const QString &,
+                    const std::array<double, 3> *) {
+  StepSplit result;
+  result.error = QObject::tr("This build of STORM cannot read STEP files (%1): it was built without OpenCASCADE.")
+                     .arg(QFileInfo(source).fileName());
+  return result;
+}
 #endif
 
 } // namespace GeometryConverter

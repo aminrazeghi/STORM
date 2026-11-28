@@ -1022,8 +1022,8 @@ void FluidDomainController::picked(const QString &layer, const QString &key, con
   }
 }
 
-void FluidDomainController::handleDragged(int handle, double distance) {
-  if (!m_active || m_selectedPlug < 0 || m_selectedPlug >= int(d->job.extra_plugs.size()))
+void FluidDomainController::handleDragged(const QString &layer, int handle, double distance) {
+  if (layer != QLatin1String("fluid") || !m_active || m_selectedPlug < 0 || m_selectedPlug >= int(d->job.extra_plugs.size()))
     return;
   if (!d->dragStart)
     d->dragStart = d->job.extra_plugs[size_t(m_selectedPlug)];
@@ -1205,7 +1205,7 @@ void FluidDomainController::updateUserPlug(int, const QVariantMap &) {}
 void FluidDomainController::removeUserPlug(int) {}
 void FluidDomainController::removeUserPlugs() {}
 void FluidDomainController::picked(const QString &, const QString &, const QVector3D &) {}
-void FluidDomainController::handleDragged(int, double) {}
+void FluidDomainController::handleDragged(const QString &, int, double) {}
 void FluidDomainController::handleReleased() {}
 void FluidDomainController::plugAt(double, double, double, int) {}
 void FluidDomainController::rebuildScene(bool) {}

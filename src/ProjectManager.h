@@ -106,6 +106,13 @@ public:
     // The items to turn into STLs before meshing: meshed, and with no STL listed in the
     // project, or one made from other files
     Q_INVOKABLE QStringList cadPendingConversion() const;
+    // wanted, or wanted_2, ...: no STL, CAD item, or file in geometry/ has it
+    QString uniqueGeometryId(const QString &wanted) const;
+    // A part of sourceId cut by a plane (MeshWorkflow::splitGeometry), not as an operation of
+    // its own: the STL joins the project with its patches, or the CAD item's files are copied
+    // in as addFluidDomain's are (item.kind kept); the source is suppressed
+    bool addSplitStl(const QString &sourceId, const QString &stlPath, const QVector<StlPatch> &patches);
+    bool addSplitCad(const QString &sourceId, const CadItem &item, const QString &directory, QString *error);
     // A hash of the item's STEP file and ports, to tell whether its STL is up to date
     QString cadHash(const CadItem &item) const;
     // A fluid domain extracted from the part `fluid.source`, from files in directory
@@ -188,6 +195,7 @@ private:
     QStringList m_pendingCad;
     bool        storeCad(const QString &sourcePath);
     CadItem    *findCad(const QString &id);
+    bool storeCadFiles(const CadItem &item, const QString &directory, QString *error);
     QString m_examplesRoot = QString::fromLatin1(":/storm/examples");
     QJsonObject m_document;   // as last read: keeps entries this version doesn't know
     QDateTime m_createdAt;

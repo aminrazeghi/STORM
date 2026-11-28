@@ -210,9 +210,9 @@ signals:
   // A click in the CAD layer that picks: the key of what is under it, "" for nothing;
   // where in metres, and the surface's normal there
   void cadPicked(QString layer, QString key, QVector3D point, QVector3D normal);
-  // A CAD handle is being dragged: its index in the scene's handles, and how far the
+  // A CAD handle is being dragged: its layer, its index in that layer's handles, and how far the
   // pointer has moved along it since the press, in metres
-  void cadHandleDragged(int handle, double distance);
+  void cadHandleDragged(const QString &layer, int handle, double distance);
   void cadHandleReleased();
   // {time, fields: [{name, components, range}], field, range}: what the results show
   void resultsShown(QVariantMap info);
@@ -255,6 +255,8 @@ private:
     bool queued = false;
   };
   QMutex m_dragMutex;
+  // The layer of the CAD handle being dragged
+  QString m_cadDragLayer;
   PendingDrag m_faceDrag;
   PendingDrag m_locationDrag;
   PendingDrag m_regionDrag;

@@ -23,6 +23,14 @@ Menu {
         onTriggered: root.sectionRequested("fluid-domain", root.item.id)
     }
     MenuItem {
+        text: root.item.converted ? qsTr("Convert to STL Again…") : qsTr("Convert to STL…")
+        onTriggered: root.sectionRequested("convert-cad", root.item.id)
+    }
+    MenuItem {
+        text: qsTr("Split by Plane…")
+        onTriggered: root.sectionRequested("split-plane:cad", root.item.id)
+    }
+    MenuItem {
         text: root.item.meshed ? qsTr("Suppress") : qsTr("Unsuppress")
         onTriggered: ProjectManager.setSuppressed(root.item.id, root.item.meshed)
     }

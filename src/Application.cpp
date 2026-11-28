@@ -17,6 +17,7 @@
 #include "ProjectViewItemModel.h"
 #include "CadView.h"
 #include "FluidDomainController.h"
+#include "SplitPlaneController.h"
 #include "ReadSTL.h"
 #include "ShellRunner.h"
 #include "SystemMemory.h"
@@ -272,6 +273,10 @@ void Application::registerQmlTypes() {
         QObject::connect(&ProjectManager::instance(), &ProjectManager::projectOpened, fluid, &FluidDomainController::close);
         return fluid;
       });
+  // Geometry's Split by Plane section: the plane in the view
+  qmlRegisterSingletonType<SplitPlaneController>(
+      "SplitPlane", 1, 0, "SplitPlane",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * { return new SplitPlaneController(engine); });
 }
 
 void Application::setupQmlEngine() {

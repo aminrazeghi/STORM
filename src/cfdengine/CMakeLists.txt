@@ -30,6 +30,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshImport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.h
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PlaneSplit.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/PlaneSplit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MonitorFiles.h
     ${CMAKE_CURRENT_SOURCE_DIR}/MonitorFiles.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MonitorView.h

@@ -141,6 +141,7 @@ qt_add_qml_module(appSTORM
         icons/tool-sides.svg
         icons/tool-extract.svg
         icons/tool-split.svg
+        icons/tool-plane.svg
         icons/tool-subset.svg
         icons/tool-solver.svg
         icons/tool-fluid.svg

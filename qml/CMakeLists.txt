@@ -90,6 +90,7 @@ set(APP_QML_SOURCES
     qml/StlEditDialog.qml
     qml/StlUnitDialog.qml
     qml/SuppressCheckBox.qml
+    qml/SplitPlanePanel.qml
     qml/StepImportDialog.qml
     qml/UnitButtonRow.qml
     qml/SizeBox.qml

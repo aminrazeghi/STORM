@@ -338,6 +338,15 @@ public:
    *  and a fluid's point inside becomes the location in mesh, all one operation of the
    *  undo history. Needs no OpenFOAM. Reports through cadConverted. */
   Q_INVOKABLE void convertCad(const QStringList &ids, const QVariantMap &options);
+  /** Cuts an STL or CAD item of the project by a plane through origin (metres) along
+   *  normal, keeping the side normal points to, on a worker thread: an STL with
+   *  PlaneSplit::splitStl, its cut capped by a patch capName (symmetry type) and its patches
+   *  kept; a STEP file exactly, a fluid's cut becoming a port capName. The part joins the
+   *  project as <id>_half and the item is suppressed, one operation of the undo history.
+   *  The location in mesh, if on the side removed, moves to its mirror image when that is
+   *  inside. kind is "stl" or "cad". Reports through geometrySplit. */
+  Q_INVOKABLE void splitGeometry(const QString &id, const QString &kind, const QVariantList &origin,
+                                 const QVariantList &normal, const QString &capName);
   /** Renames the project's copy of an STL; its bounds and selection go with it.
    *  The caller renames the viewport's actor. */
   Q_INVOKABLE bool renameStl(const QString &id, const QString &newId);
@@ -420,6 +429,9 @@ signals:
   /** convertCad finished: the STLs it added, absolute, which the view loads; empty if
    *  it failed, which errorOccurred reports */
   void cadConverted(const QStringList &paths);
+  /** splitGeometry finished: the new item's id and, for an STL, its file, which the view
+   *  loads; empty if it failed, which errorOccurred reports */
+  void geometrySplit(const QString &id, const QString &stlPath);
   void snappyChanged();
   void snappySurfacesChanged();
   void snappyPatchesChanged();
@@ -440,7 +452,7 @@ signals:
   void cfMeshPatchPicked(const QString &target, const QString &patch);
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert };
+  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert, GeometrySplit };
   // What cfMesh reads from one STL: its file, the name of its surface, and its patches
   struct CfMeshInput {
     QString file;
@@ -502,6 +514,8 @@ private:
   void replaceStl(const QString &output, QString *error);
   void finishStlJob(Step step);
   void finishStlRepair(Step step, QString *error);
+  struct GeometrySplitJob;
+  void finishGeometrySplit(const std::shared_ptr<GeometrySplitJob> &job);
   struct CadConversion;
   void finishCadConversion(const std::shared_ptr<CadConversion> &conversion);
   /** Writes an STL into constant/triSurface under its surface name, with its patches. */

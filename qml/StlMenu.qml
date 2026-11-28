@@ -53,6 +53,7 @@ Item {
         MenuItem { text: qsTr("Translate…"); onTriggered: editDialog.start("translate", root.stlId) }
         MenuItem { text: qsTr("Rotate…"); onTriggered: editDialog.start("rotate", root.stlId) }
         MenuItem { text: qsTr("Split by Angle…"); onTriggered: root.sectionRequested("split", root.stlId) }
+        MenuItem { text: qsTr("Split by Plane…"); onTriggered: root.sectionRequested("split-plane", root.stlId) }
         MenuItem { text: qsTr("Rename…"); onTriggered: editDialog.start("rename", root.stlId) }
         MenuItem { text: qsTr("Check…"); onTriggered: root.sectionRequested("check", root.stlId) }
         MenuItem { text: qsTr("Clean…"); onTriggered: root.sectionRequested("clean", root.stlId) }

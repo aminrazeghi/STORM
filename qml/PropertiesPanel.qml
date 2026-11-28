@@ -43,6 +43,7 @@ FloatingPanel {
         "surfaces": qsTr("Geometry"),
         "fluid-domain": qsTr("Fluid Domain"),
         "split": qsTr("Split by Angle"),
+        "split-plane": qsTr("Split by Plane"),
         "check": qsTr("Check STL"),
         "clean": qsTr("Clean STL"),
         "subset": qsTr("Subset STL"),

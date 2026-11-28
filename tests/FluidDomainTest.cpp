@@ -269,6 +269,50 @@ TEST_F(FluidDomainProjectTest, APartsStlIsSuppressedWithItAndWhenItsFluidStandsI
   EXPECT_TRUE(m_project.meshedGeometryFiles().isEmpty());
 }
 
+TEST_F(FluidDomainProjectTest, AFluidCutByAPlaneKeepsItsPortsAndItsCutBecomesASymmetryPort) {
+  ASSERT_TRUE(m_project.importCad(kRectSlot));
+  QTemporaryDir staging;
+  QString error;
+  ASSERT_TRUE(m_project.addFluidDomain(saveFluid(staging), staging.path(), &error)) << error.toStdString();
+  QString added;
+  QObject::connect(&m_workflow, &MeshWorkflow::geometrySplit, [&](const QString &id, const QString &) { added = id; });
+  // The slot's middle plane, y = 0, keeping +y
+  m_workflow.splitGeometry("rect_slot_fluid", "cad", {0, 0, 0}, {0, 1, 0}, "symmetry");
+  ASSERT_TRUE(pumpUntil([&] { return !m_workflow.isBusy(); }, 60000));
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join("; ").toStdString();
+  ASSERT_EQ(added, QStringLiteral("rect_slot_fluid_half"));
+  const CadItem *half = m_project.cadItem(added);
+  ASSERT_NE(half, nullptr);
+  EXPECT_TRUE(half->isFluid());
+  EXPECT_EQ(half->ports.size(), 3);
+  EXPECT_TRUE(half->ports.last().endsWith("rect_slot_fluid_half_ports/symmetry.step"));
+  ASSERT_TRUE(half->hasLocation);
+  EXPECT_GT(half->location[1], 0);
+  EXPECT_TRUE(m_project.isSuppressed("rect_slot_fluid"));
+  EXPECT_EQ(m_project.cadPendingConversion(), QStringList({added}));
+
+  ASSERT_TRUE(convert({added}));
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join("; ").toStdString();
+  const QString stl = m_project.projectDirectory() + "/geometry/" + added + ".stl";
+  EXPECT_EQ(stlPartNames(stl), QStringList({"walls", "port_0", "port_1", "symmetry"}));
+  EXPECT_TRUE(stlClosure(stl).closed());
+  EXPECT_TRUE(stlContains(stl, half->location));
+  std::array<double, 3> low{}, high{};
+  ASSERT_TRUE(stlBounds(stl, low, high));
+  EXPECT_NEAR(low[1], 0, 1e-6);
+  QStringList types;
+  for (const StlPatch &patch : m_project.caseModel().stlPatches.value(added))
+    types << patch.type;
+  EXPECT_EQ(types.last(), QStringLiteral("symmetry"));
+
+  // Undoing the conversion, then the split
+  ASSERT_TRUE(m_history.undo(false));
+  ASSERT_TRUE(m_history.undo(false));
+  EXPECT_EQ(m_project.cadItem(added), nullptr);
+  EXPECT_FALSE(m_project.isSuppressed("rect_slot_fluid"));
+  EXPECT_FALSE(QFile::exists(m_project.projectDirectory() + "/geometry/" + added + ".step"));
+}
+
 TEST_F(FluidDomainProjectTest, RemovingAFluidMeshesItsPartAgain) {
   ASSERT_TRUE(m_project.importCad(kRectSlot));
   QTemporaryDir staging;

@@ -4,6 +4,9 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include "PlaneSplit.h"
+
+#include <array>
 #include <mutex>
 
 // Turns an OBJ or STEP file into an ASCII STL the rest of STORM reads, one solid per part:
@@ -53,6 +56,26 @@ Result stepToStl(const QString &source, const QString &stl, const StepOptions &o
 // wallsName. In metres, as stepToStl. Needs OpenCASCADE.
 Result fluidToStl(const QString &source, const QStringList &ports, const QString &stl, const StepOptions &options = {},
                   const QString &wallsName = QStringLiteral("walls"));
+
+// A STEP file cut by a plane (PlaneSplit), what the normal points to kept
+struct StepSplit {
+  QString error;      // empty on success
+  QStringList bodies; // those written, by name
+  int cut = 0;        // bodies the plane crossed
+  int removed = 0;    // bodies wholly on the other side, left out
+  bool hasCap = false;
+  // A point inside what is kept, in metres, when location was given and one is found
+  bool hasLocation = false;
+  std::array<double, 3> location{};
+  QStringList warnings;
+};
+// Writes source's bodies on the kept side to target (STEP, each body named as it was), each
+// one the plane crosses cut exactly. With capFile, the faces of the cut (those lying in the
+// plane) are written there as one STEP shape, to be a fluid's symmetry port. With location
+// (metres), a point inside what is kept is looked for: it, its mirror image in the plane, or
+// the middle of the largest body kept. Needs OpenCASCADE.
+StepSplit splitStep(const QString &source, const QString &target, const PlaneSplit::Plane &plane,
+                    const QString &capFile = {}, const std::array<double, 3> *location = nullptr);
 
 // A part's name as an STL solid and an OpenFOAM word: letters, digits, and _, not starting with
 // a digit; unique among `taken`, which it joins

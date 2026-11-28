@@ -1,5 +1,6 @@
 #include "WriteSettings.h"
 #include "MeshWorkflow.h"
+#include "PlaneSplit.h"
 
 #include "CaseWriter.h"
 #include "DictRenderer.h"
@@ -1185,6 +1186,8 @@ QString MeshWorkflow::stepLabel() const {
     return tr("Subsetting the STL…");
   case Step::CadConvert:
     return tr("Converting CAD to STL…");
+  case Step::GeometrySplit:
+    return tr("Splitting %1 by a plane…").arg(m_currentSurface);
   }
   return {};
 }
@@ -2673,6 +2676,220 @@ void MeshWorkflow::finishCadConversion(const std::shared_ptr<CadConversion> &con
   if (!errors.isEmpty())
     emit errorOccurred(errors.join(QStringLiteral("\n\n")));
   emit cadConverted(paths);
+}
+
+struct MeshWorkflow::GeometrySplitJob {
+  QString id;
+  QString name;
+  bool stl = true;
+  bool fluid = false;
+  QString source;
+  QString capName;
+  PlaneSplit::Plane plane;
+  std::unique_ptr<QTemporaryDir> directory;
+  // The location in mesh, or a CAD fluid's point inside, to keep inside what is kept
+  bool hasLocation = false;
+  std::array<double, 3> location{};
+  // Results
+  QString error;
+  QStringList warnings;
+  QString output;
+  QString cap;
+  QStringList parts;
+  bool movedLocation = false;
+  std::array<double, 3> newLocation{};
+};
+
+void MeshWorkflow::splitGeometry(const QString &id, const QString &kind, const QVariantList &origin, const QVariantList &normal,
+                                 const QString &capName) {
+  if (isBusy())
+    return;
+  if (!m_project->hasProject()) {
+    emit errorOccurred(tr("Create or open a project first."));
+    return;
+  }
+  if (origin.size() != 3 || normal.size() != 3) {
+    emit errorOccurred(tr("The plane needs a point and a normal."));
+    return;
+  }
+  auto job = std::make_shared<GeometrySplitJob>();
+  job->id = id;
+  job->stl = kind != QLatin1String("cad");
+  for (int k = 0; k < 3; ++k) {
+    job->plane.origin[size_t(k)] = origin[k].toDouble();
+    job->plane.normal[size_t(k)] = normal[k].toDouble();
+  }
+  if (std::hypot(job->plane.normal[0], job->plane.normal[1], job->plane.normal[2]) <= 0) {
+    emit errorOccurred(tr("The plane's normal has no length."));
+    return;
+  }
+  QString cap = capName.trimmed();
+  QStringList none;
+  job->capName = GeometryConverter::partName(cap.isEmpty() ? QStringLiteral("symmetry") : cap, none, QStringLiteral("symmetry"));
+  job->directory = std::make_unique<QTemporaryDir>();
+  if (!job->directory->isValid()) {
+    emit errorOccurred(tr("Cannot create a temporary directory: %1").arg(job->directory->errorString()));
+    return;
+  }
+  job->name = m_project->uniqueGeometryId(id + QStringLiteral("_half"));
+  const QDir staging(job->directory->path());
+  if (job->stl) {
+    job->source = stlFile(id);
+    if (job->source.isEmpty()) {
+      emit errorOccurred(tr("The project has no STL named %1.").arg(id));
+      return;
+    }
+    job->output = staging.filePath(job->name + QStringLiteral(".stl"));
+    const SnappySettings &snappy = m_project->caseModel().snappy;
+    job->hasLocation = snappy.hasLocation;
+    job->location = snappy.location;
+  } else {
+    const CadItem *item = m_project->cadItem(id);
+    if (!item) {
+      emit errorOccurred(tr("The project has no CAD item named %1.").arg(id));
+      return;
+    }
+    job->source = m_project->projectPath(item->file);
+    job->fluid = item->isFluid();
+    job->output = staging.filePath(job->name + QStringLiteral(".step"));
+    if (job->fluid) {
+      // Its ports go with it, and its cut becomes one more
+      staging.mkpath(QStringLiteral("ports"));
+      for (const QString &port : item->ports) {
+        const QString base = QFileInfo(port).completeBaseName();
+        QFile::copy(m_project->projectPath(port), staging.filePath(QStringLiteral("ports/") + base + QStringLiteral(".step")));
+        job->parts << base;
+      }
+      QStringList taken = job->parts;
+      job->capName = GeometryConverter::partName(job->capName, taken);
+      job->hasLocation = true;
+      job->location = item->hasLocation ? item->location : job->plane.origin;
+    }
+  }
+  m_cadProject = m_project->filePath();
+  m_currentSurface = id;
+  m_step = Step::GeometrySplit;
+  Logger::info(tr("Splitting %1 by the plane through (%2) along (%3)…")
+                   .arg(id, QStringLiteral("%1 %2 %3").arg(origin[0].toDouble()).arg(origin[1].toDouble()).arg(origin[2].toDouble()),
+                        QStringLiteral("%1 %2 %3").arg(normal[0].toDouble()).arg(normal[1].toDouble()).arg(normal[2].toDouble())));
+  emit availabilityChanged();
+  beginOperation(std::make_unique<SplitGeometryOperation>(
+      QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("name"), job->name}}));
+  m_cadThread = QThread::create([job] {
+    if (job->stl) {
+      const PlaneSplit::Result result = PlaneSplit::splitStl(job->source, job->output, job->plane, job->capName);
+      job->error = result.error;
+      job->warnings = result.warnings;
+      job->cap = result.cap;
+      job->parts = result.parts;
+      if (!job->error.isEmpty() || !job->hasLocation || PlaneSplit::keeps(job->plane, job->location))
+        return;
+      // A symmetric shape's mirror image of the point is inside it too
+      const auto mirror = PlaneSplit::mirrored(job->plane, job->location);
+      if (!stlClosure(job->output).closed() || stlContains(job->output, mirror)) {
+        job->movedLocation = true;
+        job->newLocation = mirror;
+      }
+      return;
+    }
+    const QString capFile = job->fluid ? QDir(job->directory->path()).filePath(QStringLiteral("ports/") + job->capName + QStringLiteral(".step"))
+                                       : QString();
+    const GeometryConverter::StepSplit result =
+        GeometryConverter::splitStep(job->source, job->output, job->plane, capFile, job->fluid ? &job->location : nullptr);
+    job->error = result.error;
+    job->warnings = result.warnings;
+    if (result.hasCap)
+      job->cap = job->capName;
+    if (job->fluid) {
+      if (result.hasCap)
+        job->parts << job->capName;
+      job->movedLocation = result.hasLocation;
+      job->newLocation = result.location;
+    }
+  });
+  connect(m_cadThread, &QThread::finished, this, [this, job] {
+    m_cadThread->deleteLater();
+    m_cadThread = nullptr;
+    finishGeometrySplit(job);
+  });
+  m_cadThread->start();
+}
+
+void MeshWorkflow::finishGeometrySplit(const std::shared_ptr<GeometrySplitJob> &job) {
+  m_step = Step::None;
+  m_currentSurface.clear();
+  if (m_project->filePath() != m_cadProject) {
+    endOperation(false);
+    emit availabilityChanged();
+    return;
+  }
+  for (const QString &warning : job->warnings)
+    Logger::warning(QStringLiteral("%1: %2").arg(job->id, warning));
+  if (!job->error.isEmpty()) {
+    endOperation(false);
+    emit availabilityChanged();
+    emit errorOccurred(tr("Cannot split %1: %2").arg(job->id, job->error));
+    emit geometrySplit({}, {});
+    return;
+  }
+  QString path;
+  bool added = false;
+  if (job->stl) {
+    // Its patches, of the parts it still has, and the cut as a symmetry patch
+    QVector<StlPatch> patches;
+    QStringList names;
+    for (StlPatch patch : m_project->caseModel().stlPatches.value(job->id)) {
+      if (patch.rest)
+        continue;
+      patch.parts.erase(std::remove_if(patch.parts.begin(), patch.parts.end(),
+                                       [&](const QString &part) { return !job->parts.contains(part); }),
+                        patch.parts.end());
+      if (patch.parts.isEmpty())
+        continue;
+      names << patch.name;
+      patches.append(patch);
+    }
+    if (!job->cap.isEmpty())
+      patches.append(StlPatch{GeometryConverter::partName(job->cap, names), QStringLiteral("symmetry"), {job->cap}, false});
+    added = m_project->addSplitStl(job->id, job->output, {});
+    path = stlFile(job->name);
+    // Once its file is in the project, which the rest is worked out from
+    if (added && !patches.isEmpty())
+      replaceStlPatches(job->name, patches);
+    if (added) {
+      Logger::info(tr("%1 split: %2 is the part kept, %3 its cut").arg(job->id, job->name, job->cap.isEmpty() ? tr("nothing") : job->cap));
+      // The domain fits the part, and the point in the fluid stays in it
+      m_pendingSelection = job->name;
+      if (job->movedLocation) {
+        SnappySettings settings = m_project->caseModel().snappy;
+        settings.location = job->newLocation;
+        settings.hasLocation = true;
+        setSnappySettings(settings);
+        m_pendingLocation = {job->newLocation[0], job->newLocation[1], job->newLocation[2]};
+        Logger::info(tr("The location in mesh moved to its mirror image, (%1 %2 %3), on the side kept.")
+                         .arg(job->newLocation[0]).arg(job->newLocation[1]).arg(job->newLocation[2]));
+      }
+    }
+  } else {
+    CadItem item;
+    item.id = job->name;
+    const CadItem *source = m_project->cadItem(job->id);
+    item.kind = source ? source->kind : QStringLiteral("part");
+    item.ports = job->fluid ? job->parts : QStringList();
+    item.hasLocation = job->movedLocation;
+    item.location = job->newLocation;
+    QString error;
+    added = m_project->addSplitCad(job->id, item, job->directory->path(), &error);
+    if (!added)
+      emit errorOccurred(error);
+    else
+      Logger::info(tr("%1 split: %2 is the part kept%3").arg(job->id, job->name,
+                                                         job->cap.isEmpty() ? QString() : tr(", its cut the port %1").arg(job->cap)));
+  }
+  endOperation(added);
+  emit stlPatchesChanged();
+  emit availabilityChanged();
+  emit geometrySplit(added ? job->name : QString(), added ? path : QString());
 }
 
 void MeshWorkflow::finishStlRepair(Step step, QString *error) {

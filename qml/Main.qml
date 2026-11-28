@@ -13,6 +13,7 @@ import PhysicsSetup
 import ReadSTL
 import CadGeometry
 import FluidDomain
+import SplitPlane
 
 ApplicationWindow {
     id: mainWindow
@@ -124,6 +125,7 @@ ApplicationWindow {
     Component.onCompleted: Qt.callLater(function() {
         CadGeometry.viewport = workspaceArea.vtkViewport
         FluidDomain.viewport = workspaceArea.vtkViewport
+        SplitPlane.viewport = workspaceArea.vtkViewport
         if (startupError !== "") {
             errorDialog.notify(qsTr("Cannot Start As Asked"), startupError)
         } else if (startupOpen !== "") {
@@ -154,12 +156,56 @@ ApplicationWindow {
             showTool("mesh", propertiesPanel.currentTab === "mesh" ? propertiesPanel.currentTool : lastTools["mesh"])
     }
     // The Geometry tab's sections that act on one STL, which follows what is chosen
-    readonly property var stlTools: ["fluid-domain", "split", "check", "clean", "subset"]
+    readonly property var stlTools: ["fluid-domain", "split", "check", "clean", "subset", "split-plane", "split-plane:cad", "convert-cad"]
     function showStlTool(tool, id) {
-        // The fluid domain is a CAD part's
+        if (tool === "convert-cad") {
+            convertCadNow([id], "", "")
+            return
+        }
+        // The fluid domain is a CAD part's; Split by Plane takes either, a CAD item's menu
+        // saying which
+        const cad = tool === "fluid-domain" || tool === "split-plane:cad"
+        if (tool === "split-plane:cad")
+            tool = "split-plane"
         if (id)
-            chosenItem = { kind: tool === "fluid-domain" ? "cad" : "stl", id: id }
+            chosenItem = { kind: cad ? "cad" : "stl", id: id }
         showTool("geometry", tool)
+    }
+
+    // ── CAD to STL when a tool needs it ──
+    // The tool to open once the conversion is done, and the item it was for
+    property string toolAfterConversion: ""
+    function convertCadNow(ids, why, tool) {
+        if (ids.length === 0 || MeshWorkflow.busy)
+            return
+        toolAfterConversion = tool
+        stepImportDialog.startConversion(ids, why)
+    }
+    readonly property var stlOnlyTools: ({
+        "split": qsTr("Split by Angle"), "check": qsTr("Check"), "clean": qsTr("Clean"),
+        "subset": qsTr("Subset"), "create-patch": qsTr("Create Patch")
+    })
+    // A tool that works on STL, asked for while the chosen item, or all the geometry, is CAD
+    // not converted yet: offers to convert it now, then opens the tool. True if it asked.
+    function offerConversionFor(tool) {
+        if (!stlOnlyTools.hasOwnProperty(tool))
+            return false
+        const pending = ProjectManager.cadPendingConversion()
+        let ids = []
+        if (chosenItem.kind === "cad" && pending.indexOf(chosenItem.id) >= 0)
+            ids = [chosenItem.id]
+        else if (propertiesPanel.actorModel.count === 0)
+            ids = pending
+        if (ids.length === 0)
+            return false
+        convertCadNow(ids, qsTr("%1 works on STL, and %2 is kept as CAD. Convert it to STL now, then %1 opens on it.")
+                               .arg(stlOnlyTools[tool]).arg(ids.join(", ")), tool)
+        return true
+    }
+    function chooseTool(tab, tool) {
+        if (tab === "geometry" && offerConversionFor(tool))
+            return
+        showTool(tab, tool)
     }
     function runAction(action) {
         switch (action) {
@@ -169,6 +215,8 @@ ApplicationWindow {
             offerCadConversion()
             break
         case "create-patch":
+            if (offerConversionFor("create-patch"))
+                break
             if (workspaceArea.vtkViewport.selectedParts.length > 0)
                 workspaceArea.createPatch()
             else
@@ -280,7 +328,7 @@ ApplicationWindow {
             graphsShown: mainWindow.graphsShown
             searchEnabled: !welcomeScreen.visible
             onTabSelected: function(tab) { mainWindow.showTab(tab) }
-            onToolSelected: function(tab, tool) { mainWindow.showTool(tab, tool) }
+            onToolSelected: function(tab, tool) { mainWindow.chooseTool(tab, tool) }
             onActionTriggered: function(action) { mainWindow.runAction(action) }
             onMethodChosen: function(method) { mainWindow.chooseMethod(method) }
         }
@@ -484,8 +532,20 @@ ApplicationWindow {
             mainWindow.declinedConversion = ""
             MeshWorkflow.convertCad(ids, options)
         }
-        onRejected: if (converting) mainWindow.declinedConversion = convertIds.join(",")
-        onClosed: if (converting && !MeshWorkflow.busy && ProjectManager.cadPendingConversion().length > 0) mainWindow.declinedConversion = convertIds.join(",")
+        onRejected: {
+            if (converting && mainWindow.toolAfterConversion === "")
+                mainWindow.declinedConversion = convertIds.join(",")
+            mainWindow.toolAfterConversion = ""
+        }
+        onClosed: {
+            if (!converting || MeshWorkflow.busy)
+                return
+            // Not converted: a tool's offer is forgotten; meshing's is not offered again for these
+            if (mainWindow.toolAfterConversion !== "")
+                mainWindow.toolAfterConversion = ""
+            else if (ProjectManager.cadPendingConversion().length > 0)
+                mainWindow.declinedConversion = convertIds.join(",")
+        }
     }
 
     StlUnitDialog {
@@ -775,6 +835,21 @@ ApplicationWindow {
         function onCadConverted(paths) {
             for (const path of paths)
                 workspaceArea.vtkViewport.showProjectStl(path)
+            // The tool that asked for it, on the STL it became
+            const tool = mainWindow.toolAfterConversion
+            mainWindow.toolAfterConversion = ""
+            if (tool === "" || paths.length === 0)
+                return
+            const id = paths[0].substring(paths[0].lastIndexOf("/") + 1).replace(/\.stl$/i, "")
+            mainWindow.chosenItem = { kind: "stl", id: id }
+            mainWindow.showTool("geometry", tool === "create-patch" ? "surfaces" : tool)
+        }
+        // A part cut by a plane: an STL's shows; a CAD item's view follows the project
+        function onGeometrySplit(id, stlPath) {
+            if (stlPath !== "")
+                workspaceArea.vtkViewport.showProjectStl(stlPath)
+            if (id !== "")
+                mainWindow.chosenItem = { kind: stlPath !== "" ? "stl" : "cad", id: id }
         }
         // Any new mesh stands in for the geometry, solid
         function onMeshGenerated() {

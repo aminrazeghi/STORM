@@ -160,7 +160,7 @@ signals:
 
 private:
   void picked(const QString &layer, const QString &key, const QVector3D &point);
-  void handleDragged(int handle, double distance);
+  void handleDragged(const QString &layer, int handle, double distance);
   void handleReleased();
   void plugAt(double x, double y, double z, int body);
   void rebuildScene(bool fit = false);

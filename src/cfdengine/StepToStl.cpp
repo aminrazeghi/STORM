@@ -3,7 +3,16 @@
 
 #include <QFileInfo>
 
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepGProp.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <GProp_GProps.hxx>
+#include <STEPCAFControl_Writer.hxx>
+#include <STEPControl_StepModelType.hxx>
+#include <gp_Ax2.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRep_Builder.hxx>
@@ -26,6 +35,7 @@
 #include <XCAFDoc_ShapeTool.hxx>
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <functional>
 #include <vector>
@@ -311,6 +321,183 @@ Result stepToStl(const QString &source, const QString &stl, const StepOptions &o
   } catch (const Standard_Failure &failure) {
     result.error = QObject::tr("OpenCASCADE failed on %1: %2").arg(fileName, QString::fromUtf8(failure.GetMessageString()));
     result.parts.clear();
+  }
+  return result;
+}
+
+
+namespace {
+
+// A STEP file of shapes, each under its name, in metres as the reader gives them
+bool writeStepShapes(const QString &path, const std::vector<Body> &shapes, QString &error) {
+  const std::lock_guard<std::mutex> lock(stepExchangeMutex());
+  Handle(TDocStd_Document) document;
+  const Handle(XCAFApp_Application) application = XCAFApp_Application::GetApplication();
+  application->NewDocument("MDTV-XCAF", document);
+  struct Closer {
+    const Handle(XCAFApp_Application) &application;
+    Handle(TDocStd_Document) &document;
+    ~Closer() {
+      if (!document.IsNull() && document->IsOpened())
+        application->Close(document);
+    }
+  } closer{application, document};
+  XCAFDoc_DocumentTool::SetLengthUnit(document, 1.0, UnitsMethods_LengthUnit_Meter);
+  const Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+  for (const Body &shape : shapes) {
+    const TDF_Label label = tool->AddShape(shape.shape, false);
+    const std::u16string name = shape.name.toStdU16String();
+    TDataStd_Name::Set(label, TCollection_ExtendedString(reinterpret_cast<const Standard_ExtString>(name.c_str())));
+  }
+  STEPCAFControl_Writer writer;
+  if (!writer.Transfer(document, STEPControl_AsIs)) {
+    error = QObject::tr("The shapes could not be translated for %1.").arg(QFileInfo(path).fileName());
+    return false;
+  }
+  if (writer.Write(QFileInfo(path).absoluteFilePath().toLocal8Bit().constData()) != IFSelect_RetDone) {
+    error = QObject::tr("Cannot write %1.").arg(path);
+    return false;
+  }
+  return true;
+}
+
+} // namespace
+
+StepSplit splitStep(const QString &source, const QString &target, const PlaneSplit::Plane &plane, const QString &capFile,
+                    const std::array<double, 3> *location) {
+  StepSplit result;
+  const QString fileName = QFileInfo(source).fileName();
+  try {
+    std::vector<Body> found;
+    if (!readStepBodies(source, found, result.error))
+      return result;
+    Bnd_Box all;
+    for (const Body &body : found)
+      BRepBndLib::Add(body.shape, all);
+    if (all.IsVoid()) {
+      result.error = QObject::tr("%1 has no shapes.").arg(fileName);
+      return result;
+    }
+    const double nl = std::sqrt(plane.normal[0] * plane.normal[0] + plane.normal[1] * plane.normal[1] +
+                                plane.normal[2] * plane.normal[2]);
+    if (!(nl > 0)) {
+      result.error = QObject::tr("The plane's normal has no length.");
+      return result;
+    }
+    const gp_Dir normal(plane.normal[0], plane.normal[1], plane.normal[2]);
+    const gp_Pnt origin(plane.origin[0], plane.origin[1], plane.origin[2]);
+    const double diagonal = std::sqrt(all.SquareExtent());
+    double xmin, ymin, zmin, xmax, ymax, zmax;
+    all.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+    const gp_Pnt centre((xmin + xmax) / 2, (ymin + ymax) / 2, (zmin + zmax) / 2);
+    const double reach = 4 * (diagonal + origin.Distance(centre)) + 1;
+    // The half of space removed: a box on the far side of the plane from the normal
+    const gp_Dir xDir = std::abs(normal.X()) < 0.9 ? normal.Crossed(gp_Dir(1, 0, 0)) : normal.Crossed(gp_Dir(0, 1, 0));
+    const gp_Dir yDir = normal.Crossed(xDir);
+    const gp_Pnt corner = origin.Translated(gp_Vec(normal) * -reach + gp_Vec(xDir) * -reach + gp_Vec(yDir) * -reach);
+    const TopoDS_Shape removedHalf = BRepPrimAPI_MakeBox(gp_Ax2(corner, normal, xDir), 2 * reach, 2 * reach, reach).Shape();
+    const double eps = 1e-9 * diagonal;
+    const auto side = [&](const gp_Pnt &p) { return gp_Vec(origin, p).Dot(gp_Vec(normal)); };
+
+    std::vector<Body> kept;
+    TopoDS_Compound caps;
+    BRep_Builder builder;
+    builder.MakeCompound(caps);
+    int capFaces = 0;
+    const double tolerance = std::max(1e-9, 1e-7 * diagonal);
+    for (const Body &body : found) {
+      Bnd_Box box;
+      BRepBndLib::Add(body.shape, box);
+      double a[3], b[3];
+      box.Get(a[0], a[1], a[2], b[0], b[1], b[2]);
+      double lowest = 1e300, highest = -1e300;
+      for (int corner = 0; corner < 8; ++corner) {
+        const double d = side(gp_Pnt(corner & 1 ? b[0] : a[0], corner & 2 ? b[1] : a[1], corner & 4 ? b[2] : a[2]));
+        lowest = std::min(lowest, d);
+        highest = std::max(highest, d);
+      }
+      if (lowest >= -eps) {
+        kept.push_back(body);
+        continue;
+      }
+      if (highest <= eps) {
+        ++result.removed;
+        continue;
+      }
+      BRepAlgoAPI_Cut cut(body.shape, removedHalf);
+      if (!cut.IsDone()) {
+        result.error = QObject::tr("OpenCASCADE could not cut %1 by the plane.").arg(body.name);
+        return result;
+      }
+      const TopoDS_Shape shape = cut.Shape();
+      int faces = 0;
+      for (TopExp_Explorer explorer(shape, TopAbs_FACE); explorer.More(); explorer.Next()) {
+        ++faces;
+        const TopoDS_Face &face = TopoDS::Face(explorer.Current());
+        BRepAdaptor_Surface surface(face);
+        if (surface.GetType() != GeomAbs_Plane)
+          continue;
+        const gp_Pln facePlane = surface.Plane();
+        if (std::abs(std::abs(facePlane.Axis().Direction().Dot(normal)) - 1) > 1e-9 ||
+            std::abs(side(facePlane.Location())) > tolerance)
+          continue;
+        builder.Add(caps, face);
+        ++capFaces;
+      }
+      if (faces == 0) {
+        ++result.removed;
+        continue;
+      }
+      ++result.cut;
+      kept.push_back(Body{body.name, shape});
+    }
+    if (kept.empty()) {
+      result.error = QObject::tr("Nothing of the geometry is on the side the arrow points to. Flip the plane, or move it.");
+      return result;
+    }
+    if (result.cut == 0 && result.removed == 0) {
+      result.error = QObject::tr("The plane does not cut the geometry: all of it is on the kept side. Move the plane onto it.");
+      return result;
+    }
+    if (!writeStepShapes(target, kept, result.error))
+      return result;
+    for (const Body &body : kept)
+      result.bodies << body.name;
+    if (!capFile.isEmpty() && capFaces > 0) {
+      if (!writeStepShapes(capFile, {Body{QStringLiteral("symmetry"), caps}}, result.error))
+        return result;
+      result.hasCap = true;
+    }
+    if (location) {
+      const gp_Pnt given((*location)[0], (*location)[1], (*location)[2]);
+      const PlaneSplit::Point mirror = PlaneSplit::mirrored(plane, *location);
+      std::vector<gp_Pnt> candidates{given, gp_Pnt(mirror[0], mirror[1], mirror[2])};
+      double largest = 0;
+      for (const Body &body : kept) {
+        GProp_GProps properties;
+        BRepGProp::VolumeProperties(body.shape, properties);
+        if (properties.Mass() > largest) {
+          largest = properties.Mass();
+          candidates.push_back(properties.CentreOfMass());
+        }
+      }
+      for (const gp_Pnt &candidate : candidates) {
+        if (side(candidate) < tolerance)
+          continue;
+        for (const Body &body : kept) {
+          BRepClass3d_SolidClassifier classifier(body.shape, candidate, tolerance);
+          if (classifier.State() == TopAbs_IN) {
+            result.hasLocation = true;
+            result.location = {candidate.X(), candidate.Y(), candidate.Z()};
+            break;
+          }
+        }
+        if (result.hasLocation)
+          break;
+      }
+    }
+  } catch (const Standard_Failure &failure) {
+    result.error = QObject::tr("OpenCASCADE failed on %1: %2").arg(fileName, QString::fromUtf8(failure.GetMessageString()));
   }
   return result;
 }

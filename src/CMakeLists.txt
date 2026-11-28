@@ -37,6 +37,8 @@ set(STORM_GUI_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/CadView.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/FluidDomainController.h
     ${CMAKE_CURRENT_SOURCE_DIR}/FluidDomainController.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/SplitPlaneController.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/SplitPlaneController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/CurrentProject.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CurrentProject.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectViewItemModel.h

@@ -688,6 +688,94 @@ QStringList ProjectManager::cadPendingConversion() const {
     return pending;
 }
 
+// Copies a CAD item's STEP file and ports (<id>.step and ports/<port>.step in directory)
+// into geometry/ and lists it as it is, meshed, replacing one of the same id; not saved
+bool ProjectManager::storeCadFiles(const CadItem &given, const QString &directory, QString *error) {
+    const QDir projectDir = QFileInfo(m_filePath).absoluteDir();
+    const QDir from(directory);
+    const QString portsRelative = kGeometryDirectoryName + QLatin1Char('/') + given.id + QStringLiteral("_ports");
+    const QString step = kGeometryDirectoryName + QLatin1Char('/') + given.id + QStringLiteral(".step");
+    if (!projectDir.mkpath(kGeometryDirectoryName)) {
+        *error = QStringLiteral("Cannot create %1").arg(projectDir.filePath(kGeometryDirectoryName));
+        return false;
+    }
+    QFile::remove(projectDir.filePath(step));
+    if (!QFile::copy(from.filePath(given.id + QStringLiteral(".step")), projectDir.filePath(step))) {
+        *error = QStringLiteral("Cannot copy %1 to %2").arg(given.id, projectDir.filePath(step));
+        return false;
+    }
+    QDir(projectDir.filePath(portsRelative)).removeRecursively();
+    CadItem item = given;
+    item.file = step;
+    item.meshed = true;
+    item.stl.clear();
+    item.convertedHash.clear();
+    item.ports.clear();
+    if (!given.ports.isEmpty() && !projectDir.mkpath(portsRelative)) {
+        *error = QStringLiteral("Cannot create %1").arg(projectDir.filePath(portsRelative));
+        return false;
+    }
+    for (const QString &port : given.ports) {
+        const QString relative = portsRelative + QLatin1Char('/') + port + QStringLiteral(".step");
+        if (!QFile::copy(from.filePath(QStringLiteral("ports/") + port + QStringLiteral(".step")), projectDir.filePath(relative))) {
+            *error = QStringLiteral("Cannot copy the port %1 to the project").arg(port);
+            return false;
+        }
+        item.ports << relative;
+    }
+    // Its STL, from an earlier extraction, stays listed until it is converted again
+    if (const CadItem *previous = cadItem(given.id)) {
+        item.stl = previous->stl;
+        item.convertedHash = previous->convertedHash;
+    }
+    m_case.cad.removeIf([&](const CadItem &other) { return other.id == given.id; });
+    m_case.cad.append(item);
+    return true;
+}
+
+QString ProjectManager::uniqueGeometryId(const QString &wanted) const {
+    const auto taken = [&](const QString &id) {
+        if (cadItem(id))
+            return true;
+        for (const QString &file : m_case.geometry) {
+            if (QFileInfo(file).completeBaseName() == id)
+                return true;
+        }
+        return QFile::exists(geometryPath(kGeometryDirectoryName + QLatin1Char('/') + id + QStringLiteral(".stl"))) ||
+               QFile::exists(geometryPath(kGeometryDirectoryName + QLatin1Char('/') + id + QStringLiteral(".step")));
+    };
+    QString id = wanted;
+    for (int n = 2; taken(id); ++n)
+        id = QStringLiteral("%1_%2").arg(wanted).arg(n);
+    return id;
+}
+
+bool ProjectManager::addSplitStl(const QString &sourceId, const QString &stlPath, const QVector<StlPatch> &patches) {
+    if (m_filePath.isEmpty() || !storeGeometry(stlPath))
+        return false;
+    setStlPatches(QFileInfo(stlPath).completeBaseName(), patches);
+    // The whole stands aside for its part
+    setSuppressed(sourceId, true);
+    const bool saved = saveProject();
+    emit geometryChanged();
+    return saved;
+}
+
+bool ProjectManager::addSplitCad(const QString &sourceId, const CadItem &item, const QString &directory, QString *error) {
+    if (m_filePath.isEmpty()) {
+        *error = QStringLiteral("Create or open a project first.");
+        return false;
+    }
+    if (!storeCadFiles(item, directory, error))
+        return false;
+    m_case.suppressed.removeAll(sourceId);
+    if (CadItem *source = findCad(sourceId))
+        source->meshed = false;
+    const bool saved = saveProject();
+    emit cadChanged();
+    return saved;
+}
+
 bool ProjectManager::addFluidDomain(const CadItem &fluid, const QString &directory, QString *error) {
     if (m_filePath.isEmpty()) {
         *error = QStringLiteral("Create or open a project first.");
@@ -702,46 +790,10 @@ bool ProjectManager::addFluidDomain(const CadItem &fluid, const QString &directo
         return false;
     }
     const auto store = [&]() {
-        const QDir projectDir = QFileInfo(m_filePath).absoluteDir();
-        const QDir from(directory);
-        const QString portsRelative = kGeometryDirectoryName + QLatin1Char('/') + fluid.id + QStringLiteral("_ports");
-        const QString step = kGeometryDirectoryName + QLatin1Char('/') + fluid.id + QStringLiteral(".step");
-        if (!projectDir.mkpath(kGeometryDirectoryName)) {
-            *error = QStringLiteral("Cannot create %1").arg(projectDir.filePath(kGeometryDirectoryName));
-            return false;
-        }
-        QFile::remove(projectDir.filePath(step));
-        if (!QFile::copy(from.filePath(fluid.id + QStringLiteral(".step")), projectDir.filePath(step))) {
-            *error = QStringLiteral("Cannot copy the fluid domain to %1").arg(projectDir.filePath(step));
-            return false;
-        }
-        QDir(projectDir.filePath(portsRelative)).removeRecursively();
         CadItem item = fluid;
-        item.file = step;
         item.kind = QStringLiteral("fluid");
-        item.meshed = true;
-        item.stl.clear();
-        item.convertedHash.clear();
-        item.ports.clear();
-        if (!fluid.ports.isEmpty() && !projectDir.mkpath(portsRelative)) {
-            *error = QStringLiteral("Cannot create %1").arg(projectDir.filePath(portsRelative));
+        if (!storeCadFiles(item, directory, error))
             return false;
-        }
-        for (const QString &port : fluid.ports) {
-            const QString relative = portsRelative + QLatin1Char('/') + port + QStringLiteral(".step");
-            if (!QFile::copy(from.filePath(QStringLiteral("ports/") + port + QStringLiteral(".step")), projectDir.filePath(relative))) {
-                *error = QStringLiteral("Cannot copy the port %1 to the project").arg(port);
-                return false;
-            }
-            item.ports << relative;
-        }
-        // Its STL, from an earlier extraction, stays listed until it is converted again
-        if (const CadItem *previous = cadItem(fluid.id)) {
-            item.stl = previous->stl;
-            item.convertedHash = previous->convertedHash;
-        }
-        m_case.cad.removeIf([&](const CadItem &other) { return other.id == fluid.id; });
-        m_case.cad.append(item);
         if (CadItem *part = findCad(fluid.source))
             part->meshed = false;
         const bool saved = saveProject();

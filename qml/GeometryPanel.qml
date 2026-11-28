@@ -27,11 +27,14 @@ ColumnLayout {
     readonly property bool showsSplit: tool === "split"
     readonly property bool showsRepair: ["check", "clean", "subset"].indexOf(tool) >= 0
     readonly property bool showsFluid: tool === "fluid-domain"
+    readonly property bool showsPlane: tool === "split-plane"
     // Sections that act on one STL, chosen at their top
     readonly property bool showsTarget: showsSplit || showsRepair
-    readonly property bool showsStl: !showsTarget && !showsFluid && chosen.kind === "stl"
-    readonly property bool showsPatch: !showsTarget && !showsFluid && chosen.kind === "patch"
-    readonly property var cadItem: !showsTarget && !showsFluid && chosen.kind === "cad"
+    // Sections of their own, in place of what is chosen in the tree
+    readonly property bool showsOwn: showsTarget || showsFluid || showsPlane
+    readonly property bool showsStl: !showsOwn && chosen.kind === "stl"
+    readonly property bool showsPatch: !showsOwn && chosen.kind === "patch"
+    readonly property var cadItem: !showsOwn && chosen.kind === "cad"
                                    ? ProjectManager.cadItems.find(function(item) { return item.id === root.chosen.id }) : undefined
     readonly property var stlBounds: showsStl ? bounds[chosen.id] : undefined
     readonly property var patch: showsPatch ? MeshWorkflow.stlPatches.find(function(entry) {
@@ -57,6 +60,8 @@ ColumnLayout {
         followStl(chosen.kind === "patch" || chosen.kind === "part" ? chosen.stl : chosen.id)
         if (chosen.kind === "cad")
             fluidPanel.choose(chosen.id)
+        if (showsPlane && (chosen.kind === "cad" || chosen.kind === "stl"))
+            planePanel.choose(chosen.id, chosen.kind)
     }
     onStlIdsChanged: {
         if (stlIds.indexOf(splitStl) < 0)
@@ -87,7 +92,7 @@ ColumnLayout {
                 // ── Selection ──
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: !root.showsTarget && !root.showsFluid
+                    visible: !root.showsOwn
                     spacing: 6
                     SectionTitle { title: qsTr("Selection in the view") }
                     Label {
@@ -160,7 +165,8 @@ ColumnLayout {
                         color: Style.textColor
                         text: !root.cadItem ? ""
                               : root.cadItem.kind === "fluid"
-                                ? qsTr("Extracted from %1, with %n port(s). ", "", root.cadItem.ports.length).arg(root.cadItem.source)
+                                ? (root.cadItem.source !== "" ? qsTr("Extracted from %1, with %n port(s). ", "", root.cadItem.ports.length).arg(root.cadItem.source)
+                                                              : qsTr("A fluid domain with %n port(s). ", "", root.cadItem.ports.length))
                                   + (root.cadItem.converted ? qsTr("Its STL is up to date.") : qsTr("The Meshing tab turns it into an STL."))
                                 : !root.cadItem.meshed && ProjectManager.cadItems.some(function(item) { return item.source === root.chosen.id })
                                   ? qsTr("Kept as STEP and suppressed: its fluid domain is meshed in its place.")
@@ -174,6 +180,22 @@ ColumnLayout {
                         text: qsTr("Extract Fluid Domain…")
                         enabled: !MeshWorkflow.busy
                         onClicked: root.stlEditRequested("fluid-domain", root.chosen.id)
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        AppButton {
+                            Layout.fillWidth: true
+                            text: root.cadItem && root.cadItem.converted ? qsTr("Convert Again…") : qsTr("Convert to STL…")
+                            enabled: !MeshWorkflow.busy
+                            onClicked: root.stlEditRequested("convert-cad", root.chosen.id)
+                        }
+                        AppButton {
+                            Layout.fillWidth: true
+                            text: qsTr("Split by Plane…")
+                            enabled: !MeshWorkflow.busy
+                            onClicked: root.stlEditRequested("split-plane:cad", root.chosen.id)
+                        }
                     }
                     SuppressCheckBox { geometryId: root.cadItem !== undefined ? root.chosen.id : "" }
                 }
@@ -282,6 +304,16 @@ ColumnLayout {
                     active: root.visible && root.showsFluid
                 }
 
+                SplitPlanePanel {
+                    id: planePanel
+                    Layout.fillWidth: true
+                    visible: root.showsPlane
+                    active: root.visible && root.showsPlane
+                    stlIds: root.stlIds
+                    stlBounds: root.bounds
+                    chosen: root.chosen
+                }
+
                 StlRepairPanel {
                     id: repairPanel
                     Layout.fillWidth: true
@@ -303,7 +335,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.margins: 10
         primary: true
-        visible: !root.showsTarget && !root.showsFluid
+        visible: !root.showsOwn
         text: qsTr("Create Patch… (Ctrl+P)")
         enabled: root.selectedCount > 0 && !MeshWorkflow.busy
         onClicked: root.createPatchRequested()
@@ -336,6 +368,15 @@ ColumnLayout {
             enabled: fluidPanel.ready && FluidDomain.hasResult && !FluidDomain.saved && FluidDomain.regions.length > 0
             onClicked: FluidDomain.addToProject()
         }
+    }
+    AppButton {
+        Layout.fillWidth: true
+        Layout.margins: 10
+        primary: true
+        visible: root.showsPlane
+        text: qsTr("Split")
+        enabled: planePanel.ready
+        onClicked: planePanel.split()
     }
     AppButton {
         Layout.fillWidth: true

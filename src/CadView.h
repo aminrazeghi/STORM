@@ -47,6 +47,8 @@ public:
   bool keepsCad() const;
 
   Q_INVOKABLE void setItemVisible(const QString &id, bool visible);
+  // An item's bounds in metres, [xmin, xmax, ymin, ymax, zmin, zmax], once read; else empty
+  Q_INVOKABLE QVariantList bounds(const QString &id) const;
   // The model of a file read already and unchanged since, or null
   std::shared_ptr<const CadModel> cached(const QString &path) const;
   // A model read elsewhere (the Fluid Domain section), kept for the view

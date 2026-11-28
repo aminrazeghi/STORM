@@ -64,6 +64,37 @@ void CadView::setItemVisible(const QString &id, bool visible) {
   pushScene();
 }
 
+QVariantList CadView::bounds(const QString &id) const {
+#ifdef STORM_HAS_FLUIDX
+  if (!m_project)
+    return {};
+  const CadItem *item = m_project->cadItem(id);
+  if (!item)
+    return {};
+  const auto model = cached(QFileInfo(m_project->projectPath(item->file)).absoluteFilePath());
+  if (!model)
+    return {};
+  double low[3] = {1e300, 1e300, 1e300}, high[3] = {-1e300, -1e300, -1e300};
+  for (const CadModel::Body &body : model->bodies) {
+    if (!body.surface || body.surface->GetNumberOfPoints() == 0)
+      continue;
+    double b[6];
+    body.surface->GetBounds(b);
+    for (int k = 0; k < 3; ++k) {
+      low[k] = std::min(low[k], b[2 * k]);
+      high[k] = std::max(high[k], b[2 * k + 1]);
+    }
+  }
+  if (low[0] > high[0])
+    return {};
+  // The CAD's millimetres
+  return {low[0] / 1000, high[0] / 1000, low[1] / 1000, high[1] / 1000, low[2] / 1000, high[2] / 1000};
+#else
+  Q_UNUSED(id)
+  return {};
+#endif
+}
+
 std::shared_ptr<const CadModel> CadView::cached(const QString &path) const {
 #ifdef STORM_HAS_FLUIDX
   const auto model = m_models.value(QFileInfo(path).absoluteFilePath());

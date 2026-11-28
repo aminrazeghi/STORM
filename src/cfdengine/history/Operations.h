@@ -95,6 +95,19 @@ public:
   QStringList copiedPaths(const ProjectManager &project) const override;
 };
 
+// {id, name}: the part of the STL or CAD item `id` on one side of a plane, added as `name`,
+// with `id` suppressed
+class SplitGeometryOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("splitGeometry"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("split-plane"); }
+  QStringList documentPaths(const ProjectManager &project) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
 // {id, action (create, rename, type, remove), name}
 class StlPatchOperation : public Operation {
 public:

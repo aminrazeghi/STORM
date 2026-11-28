@@ -43,11 +43,14 @@ Dialog {
         convertIds = []
         open()
     }
-    function startConversion(ids) {
+    function startConversion(ids, why) {
         file = ""
         convertIds = ids
+        reason = why || ""
         open()
     }
+    // Why it is asked now, such as a tool that works on STL; empty on entering Meshing
+    property string reason: ""
 
     background: Rectangle { color: Style.backgroundColor; border.color: Style.handleColor; radius: 6 }
 
@@ -57,7 +60,7 @@ Dialog {
             Layout.fillWidth: true
             Layout.margins: 14
             Layout.bottomMargin: 10
-            text: root.converting ? qsTr("Convert to STL for Meshing")
+            text: root.converting ? (root.reason !== "" ? qsTr("Convert to STL?") : qsTr("Convert to STL for Meshing"))
                                   : qsTr("Import STEP: %1").arg(decodeURIComponent(root.file.substring(root.file.lastIndexOf("/") + 1)))
             color: Style.white
             font.pixelSize: 14
@@ -79,7 +82,8 @@ Dialog {
             wrapMode: Text.Wrap
             color: Style.textColor
             font.pixelSize: 12
-            text: qsTr("Meshing reads STL, so %1 will be converted to STL: a part's bodies become its parts, and a fluid domain's walls and ports its patches. The CAD stays in the project, to extract its fluid again.")
+            text: (root.reason !== "" ? root.reason + "\n\n" : "")
+                  + qsTr("%1 will be converted to STL: a part's bodies become its parts, and a fluid domain's walls and ports its patches. The CAD stays in the project, to extract its fluid again.")
                   .arg(root.convertIds.join(", "))
         }
 
@@ -159,17 +163,18 @@ Dialog {
             spacing: 6
             AppButton { text: root.converting ? qsTr("Not Now") : qsTr("Cancel"); implicitWidth: 80; onClicked: root.close() }
             AppButton {
-                text: root.converting ? qsTr("Convert") : qsTr("Import")
+                text: root.converting ? qsTr("Convert Now") : qsTr("Import")
                 implicitWidth: 80
                 primary: true
                 enabled: root.acceptable
                 onClicked: {
-                    root.close()
+                    // Asked before closing, so onClosed sees the conversion under way
                     const options = { deviation: root.deviation, deviationUnit: root.deviationUnit, angle: root.angle }
                     if (root.converting)
                         root.convertRequested(root.convertIds, options)
                     else
                         root.importRequested(root.file, options)
+                    root.close()
                 }
             }
         }

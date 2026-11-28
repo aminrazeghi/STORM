@@ -78,6 +78,7 @@ FloatingPanel {
                 { id: "surfaces", label: qsTr("Surfaces"), icon: icon("tool-list"), enabled: true },
                 { id: "fluid-domain", label: qsTr("Fluid Domain"), icon: icon("tool-extract"), enabled: true },
                 { id: "split", label: qsTr("Split by Angle"), icon: icon("tool-split"), enabled: true },
+                { id: "split-plane", label: qsTr("Split by Plane"), icon: icon("tool-plane"), enabled: true },
                 // Without a selection it shows where to make one
                 { id: "create-patch", label: qsTr("Create Patch"), icon: icon("tool-patch"), action: true, enabled: !MeshWorkflow.busy },
                 { id: "check", label: qsTr("Check"), icon: icon("tool-inspect"), enabled: true },

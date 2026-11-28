@@ -27,7 +27,7 @@ struct CadScene {
     bool styled = false;
   };
   // An arrow drawn on top, dragged along its direction: from origin (in metres) along a
-  // unit direction; role says what it changes, for its colour ("move", "length", "size")
+  // unit direction; role says what it changes, for its colour ("move", "length", "size", "rotate")
   struct Handle {
     std::array<double, 3> origin{};
     std::array<double, 3> direction{1, 0, 0};

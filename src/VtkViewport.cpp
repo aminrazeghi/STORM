@@ -522,6 +522,8 @@ void setCadHandleActive(MyVtkData *vtk, int index, bool active) {
     property->SetColor(0.25, 0.45, 1.0);
   else if (handle.role == QLatin1String("size"))
     property->SetColor(0.98, 0.85, 0.2);
+  else if (handle.role == QLatin1String("rotate"))
+    property->SetColor(1.0, 0.5, 0.15);
   else
     property->SetColor(0.65, 0.85, 1.0);
 }
@@ -639,8 +641,14 @@ public:
     const double dy = position[1] - DragStart[1];
     if (DragPixelsSquared > 0) {
       const double value = DragValue + (dx * DragPixels[0] + dy * DragPixels[1]) / DragPixelsSquared;
-      if (Data->draggedCadHandle >= 0 && CadDragged)
-        CadDragged(Data->draggedCadHandle, value);
+      if (Data->draggedCadHandle >= 0 && CadDragged) {
+        // Numbered within its layer, which each controller knows
+        const QString &layer = Data->cadHandles[size_t(Data->draggedCadHandle)].layer;
+        int local = 0;
+        for (int i = 0; i < Data->draggedCadHandle; ++i)
+          local += Data->cadHandles[size_t(i)].layer == layer ? 1 : 0;
+        CadDragged(layer, local, value);
+      }
       else if (Data->draggedRegionHandle >= 0 && RegionDragged)
         RegionDragged(Data->draggedRegionHandle, value);
       else if (Data->draggedSide >= 0 && FaceDragged)
@@ -694,7 +702,7 @@ public:
   std::function<void()> RegionReleased;
   std::function<void(const QString &id, const QStringList &parts)> PartsSelected;
   std::function<void(const QString &id, const QVector3D &point, const QVector3D &normal, double diagonal)> PointPicked;
-  std::function<void(int handle, double distance)> CadDragged;
+  std::function<void(const QString &layer, int handle, double distance)> CadDragged;
   std::function<void()> CadReleased;
   // A click in the CAD layer: the key of what is under it ("" for nothing), where, in
   // metres, and the triangle's normal
@@ -1495,7 +1503,13 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
       emit pointPicked(id, point, normal, diagonal);
     }, Qt::QueuedConnection);
   };
-  style->CadDragged = [this](int handle, double distance) { queueDrag(DragKind::Cad, handle, distance); };
+  style->CadDragged = [this](const QString &layer, int handle, double distance) {
+    {
+      QMutexLocker lock(&m_dragMutex);
+      m_cadDragLayer = layer;
+    }
+    queueDrag(DragKind::Cad, handle, distance);
+  };
   style->CadReleased = [this] {
     QMetaObject::invokeMethod(m_cameraTimer, [this] { emit cadHandleReleased(); }, Qt::QueuedConnection);
   };
@@ -1590,18 +1604,20 @@ void VtkViewport::queueDrag(DragKind kind, int index, double position) {
   // Through the timer: queued calls to a QQuickVTKItem are not delivered
   QMetaObject::invokeMethod(m_cameraTimer, [this, kind, pendingOf] {
     PendingDrag latest;
+    QString cadLayer;
     {
       QMutexLocker lock(&m_dragMutex);
       PendingDrag &pending = pendingOf(kind);
       latest = pending;
       pending.queued = false;
+      cadLayer = m_cadDragLayer;
     }
     if (kind == DragKind::Location)
       emit locationDragged(latest.index, latest.position);
     else if (kind == DragKind::Region)
       emit regionHandleDragged(latest.index, latest.position);
     else if (kind == DragKind::Cad)
-      emit cadHandleDragged(latest.index, latest.position);
+      emit cadHandleDragged(cadLayer, latest.index, latest.position);
     else
       emit blockFaceDragged(latest.index, latest.position);
   }, Qt::QueuedConnection);
