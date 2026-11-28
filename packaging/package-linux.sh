@@ -423,6 +423,15 @@ if compgen -G "$LIBDIR/libTKernel.so*" >/dev/null; then
     occt_line="  OpenCASCADE Technology                 LGPL-2.1 with the OCCT exception (STEP import)
       Source: https://github.com/Open-Cascade-SAS/OCCT"
 fi
+# oneTBB, which Ubuntu's OpenCASCADE links (libtbb.so.12, bundled with it)
+if compgen -G "$LIBDIR/libtbb*.so*" >/dev/null; then
+    mkdir -p "$licenses/oneTBB"
+    tbb_copyright="$(find /usr/share/doc -maxdepth 2 -path '*libtbb*' -name copyright 2>/dev/null | head -1 || true)"
+    [ -n "$tbb_copyright" ] && cp "$tbb_copyright" "$licenses/oneTBB/"
+    occt_line="$occt_line
+  oneTBB                                 Apache-2.0 (used by OpenCASCADE)
+      Source: https://github.com/uxlfoundation/oneTBB"
+fi
 cat > "$licenses/README.txt" <<EOF
 $APP_NAME $VERSION bundles third-party software under its own licenses:
 
