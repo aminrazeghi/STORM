@@ -62,8 +62,32 @@
             { "value": "kEpsilon", "label": "k-epsilon", "tag": "rans", "fields": ["k", "epsilon", "nut"] },
             { "value": "kOmegaSST", "label": "k-omega SST", "tag": "rans", "fields": ["k", "omega", "nut"] },
             { "value": "SpalartAllmaras", "label": "Spalart-Allmaras", "tag": "rans", "fields": ["nuTilda", "nut"] },
-            { "value": "Smagorinsky", "tag": "les", "fields": ["nut"] }
+            { "value": "Smagorinsky", "tag": "les", "fields": ["nut"] },
+            { "value": "SpalartAllmarasDDES", "label": "Spalart-Allmaras DDES", "tag": "les", "fields": ["nuTilda", "nut"] }
           ]
+        },
+        {
+          "key": "delta",
+          "type": "enum",
+          "label": "LES filter width",
+          "description": "How the filter width is computed: from each cell's volume, or that damped near walls by van Driest's function",
+          "level": "advanced",
+          "default": "cubeRootVol",
+          "visibleIf": { "model": ["Smagorinsky", "SpalartAllmarasDDES"] },
+          "enum": [
+            { "value": "cubeRootVol", "label": "Cube root of the cell volume" },
+            { "value": "vanDriest", "label": "Van Driest (damped near walls)" }
+          ]
+        },
+        {
+          "key": "deltaCoeff",
+          "type": "number",
+          "label": "Filter width coefficient",
+          "description": "The filter width is this times the cube root of the cell volume",
+          "level": "advanced",
+          "default": 1,
+          "min": 1e-06,
+          "visibleIf": { "model": ["Smagorinsky", "SpalartAllmarasDDES"] }
         }
       ],
       "warnings": [

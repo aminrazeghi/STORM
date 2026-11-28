@@ -35,6 +35,10 @@ public:
 
   // The time directories of a case directory, sorted by time
   static QStringList timeDirectories(const QString &directory);
+  // Whether a case's results are read from processor*/: decomposed and either without a
+  // mesh of its own or not reconstructed since (processor0 has a later time; a parallel run
+  // stopped before reconstructPar keeps the mesh blockMesh made, with time 0 alone)
+  static bool readsDecomposed(const QString &caseDirectory);
 
 signals:
   void changed();

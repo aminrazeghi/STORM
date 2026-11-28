@@ -1424,6 +1424,23 @@ struct Repair {
   int after = -1;
 };
 
+TEST_F(MeshWorkflowTest, AnExampleIsMeshedFromItsOwnBlockMeshDict) {
+  m_project.setExamplesRoot(QStringLiteral(STORM_EXAMPLES_DIR));
+  ASSERT_TRUE(m_project.newProjectFromExample(m_dir.path(), "vortexShed"));
+  const QString dict = m_project.caseDirectory() + "/system/blockMeshDict";
+  const QByteArray before = readFile(dict);
+  ASSERT_TRUE(m_workflow.isBusy());
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  // The tutorial's dictionary, not one of STORM's, and no STL needed
+  EXPECT_EQ(readFile(dict), before);
+  EXPECT_TRUE(m_workflow.hasMesh());
+  EXPECT_EQ(m_workflow.meshMethod(), "blockMesh");
+  EXPECT_EQ(m_meshReady.size(), 1);
+  // blockMesh read STORM's placeholder controlDict, which the solver's case replaces
+  EXPECT_TRUE(m_project.caseModel().generatedFiles.contains("system/controlDict"));
+}
+
 TEST_F(MeshWorkflowTest, CleaningAnStlReplacesItAndReportsTheTriangles) {
   createProject();
   addStl("solid", "my part.stl");

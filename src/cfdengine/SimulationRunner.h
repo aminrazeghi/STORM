@@ -131,6 +131,8 @@ private:
   Operation *m_operation = nullptr;
   QTimer m_syncTimer;
   bool m_autoSync = false;
+  // A sync put off while another job (meshing) ran, done once it ends
+  bool m_syncWaiting = false;
   QString m_caseStatus;
   bool m_operationChanged = false;
 };

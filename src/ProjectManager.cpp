@@ -1,6 +1,7 @@
 #include "cfdengine/WriteSettings.h"
 #include "ProjectManager.h"
 #include "ConfigManager.h"
+#include "ExampleProjects.h"
 #include "Logger.h"
 #include "TerminalLauncher.h"
 #include "cfdengine/history/History.h"
@@ -78,6 +79,36 @@ bool ProjectManager::newProject(const QString &parentDir,
                                 int meshProcessors,
                                 int solverProcessors,
                                 const QVariantMap &writeSettings) {
+    return createProject(parentDir, name, solver, meshProcessors, solverProcessors, writeSettings, {});
+}
+
+QVariantList ProjectManager::examples() const {
+    return ExampleProjects::list(m_examplesRoot);
+}
+
+bool ProjectManager::newProjectFromExample(const QString &parentDir, const QString &id) {
+    const QString folder = ExampleProjects::folder(id, m_examplesRoot);
+    if (folder.isEmpty()) {
+        emit errorOccurred(tr("There is no example %1.").arg(id));
+        return false;
+    }
+    if (!QDir().mkpath(parentDir)) {
+        emit errorOccurred(tr("Cannot create the folder %1").arg(parentDir));
+        return false;
+    }
+    if (!createProject(parentDir, ExampleProjects::freeName(parentDir, id), {}, 1, 1, {}, folder))
+        return false;
+    emit exampleCreated(ExampleProjects::meshMethod(id, m_examplesRoot));
+    return true;
+}
+
+bool ProjectManager::createProject(const QString &parentDir,
+                                   const QString &name,
+                                   const QString &solver,
+                                   int meshProcessors,
+                                   int solverProcessors,
+                                   const QVariantMap &writeSettings,
+                                   const QString &exampleFolder) {
     const QString projectName = name.trimmed();
     if (const QString problem = newProjectProblem(parentDir, projectName); !problem.isEmpty()) {
         emit errorOccurred(problem);
@@ -94,6 +125,18 @@ bool ProjectManager::newProject(const QString &parentDir,
         emit errorOccurred(error);
         return false;
     }
+    if (!exampleFolder.isEmpty()) {
+        if (!ExampleProjects::copyCase(exampleFolder, caseDir, &error)) {
+            emit errorOccurred(error);
+            return false;
+        }
+        // The example's picture, until a save takes one of the view
+        QFile picture(QDir(exampleFolder).filePath(QString::fromLatin1(kProjectPreviewFile)));
+        QFile copy(QDir(projectDir).filePath(QString::fromLatin1(kProjectPreviewFile)));
+        if (picture.open(QIODevice::ReadOnly) && copy.open(QIODevice::WriteOnly))
+            copy.write(picture.readAll());
+        Logger::info(QStringLiteral("Copied the example %1 into %2").arg(QFileInfo(exampleFolder).fileName(), caseDir));
+    }
 
     // Keep the open project untouched if writing fails
     const QString   previousName = m_projectName;
@@ -109,6 +152,16 @@ bool ProjectManager::newProject(const QString &parentDir,
     WriteSettings::apply(m_case.setup.values, writeSettings);
     m_createdAt   = QDateTime::currentDateTimeUtc();
     m_document    = QJsonObject();
+    // An example's solver, physics, and run settings, over the new project's
+    if (const QJsonObject settings = exampleFolder.isEmpty() ? QJsonObject() : ExampleProjects::projectSettings(exampleFolder);
+        !settings.isEmpty()) {
+        QJsonObject document = toJson();
+        for (auto it = settings.begin(); it != settings.end(); ++it)
+            if (it.key() != QLatin1String("name") && it.key() != QLatin1String("caseDirectory"))
+                document.insert(it.key(), it.value());
+        m_case     = CaseModel::fromJson(document);
+        m_document = document;
+    }
 
     const QString path = QDir(projectDir).filePath(projectName + QStringLiteral(".foam"));
     if (!writeToFile(path)) {

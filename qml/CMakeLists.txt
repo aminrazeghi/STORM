@@ -24,6 +24,7 @@ set(APP_QML_SOURCES
     qml/WelcomeSideItem.qml
     qml/WelcomeCard.qml
     qml/ProjectCard.qml
+    qml/ExampleCard.qml
     qml/CfMeshPanel.qml
     qml/TextSettingRow.qml
     qml/ChoiceSettingRow.qml

@@ -1,5 +1,7 @@
 #include "VtkResults.h"
 
+#include "cfdengine/ResultsView.h"
+
 #include <QDir>
 #include <QFile>
 
@@ -106,7 +108,9 @@ ResultsScene buildResults(const ResultsRequest &request) {
     scene.error = QStringLiteral("No case to read: missing ") + marker;
     return scene;
   }
-  const bool decomposed = !directory.exists(QStringLiteral("constant/polyMesh/boundary")) &&
+  // As the times listed are: processor*/ until reconstructed, though the mesh blockMesh made
+  // stays in constant/ with time 0 alone
+  const bool decomposed = ResultsView::readsDecomposed(request.caseDirectory) &&
                           directory.exists(QStringLiteral("processor0/constant/polyMesh/boundary"));
   vtkSmartPointer<vtkOpenFOAMReader> reader;
   if (decomposed) {

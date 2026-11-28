@@ -204,6 +204,14 @@ qt_add_resources(appSTORM "solvers"
     BASE ${STORM_SOLVER_DATA_BASE}
     FILES ${STORM_SOLVER_DATA}
 )
+# The welcome screen's example projects (examples/<id>/), read by ExampleProjects
+file(GLOB_RECURSE STORM_EXAMPLE_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/examples/*)
+list(FILTER STORM_EXAMPLE_FILES EXCLUDE REGEX "/examples/README\\.md$")
+qt_add_resources(appSTORM "examples"
+    PREFIX "/storm/examples"
+    BASE ${CMAKE_SOURCE_DIR}/examples
+    FILES ${STORM_EXAMPLE_FILES}
+)
 
 target_link_libraries(appSTORM
     PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick

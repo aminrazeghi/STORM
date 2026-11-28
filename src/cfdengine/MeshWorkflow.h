@@ -206,6 +206,9 @@ public:
    *  STORM is kept, and overwriteConfirmationRequired emitted, unless overwrite
    *  is true. */
   Q_INVOKABLE void generateMesh(bool overwrite = false);
+  // blockMesh from the case's own system/blockMeshDict, which is not rewritten, then
+  // checkMesh: an example's mesh. An undo operation, as generateMesh is; false if refused
+  Q_INVOKABLE bool meshFromCaseBlockMeshDict();
   Q_INVOKABLE void checkMesh();
   /** Sets one cfMesh setting by its path in the settings' JSON, such as "maxCellSize",
    *  "localRefinement.0.cellSize", or "boundaryLayers.nLayers". A null value removes the

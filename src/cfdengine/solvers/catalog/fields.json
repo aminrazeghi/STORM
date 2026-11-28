@@ -131,7 +131,7 @@
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
         "outlet": { "allowed": ["zeroGradient", "inletOutlet"], "default": "zeroGradient" },
         "opening": { "allowed": ["inletOutlet"], "default": "inletOutlet" },
-        "wall": { "allowed": ["fixedValue"], "default": "fixedValue" }
+        "wall": { "allowed": ["fixedValue", "zeroGradient"], "default": "fixedValue" }
       }
     },
     "nut": {
@@ -144,7 +144,7 @@
         "wall": {
           "allowed": ["nutkWallFunction", "nutUSpaldingWallFunction", "nutLowReWallFunction"],
           "default": [
-            { "when": { "turbulence/model": ["SpalartAllmaras", "Smagorinsky"] }, "bc": "nutUSpaldingWallFunction" },
+            { "when": { "turbulence/model": ["SpalartAllmaras", "Smagorinsky", "SpalartAllmarasDDES"] }, "bc": "nutUSpaldingWallFunction" },
             { "bc": "nutkWallFunction" }
           ]
         }

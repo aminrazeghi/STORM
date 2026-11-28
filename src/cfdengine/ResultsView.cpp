@@ -32,14 +32,26 @@ QStringList ResultsView::timeDirectories(const QString &directory) {
   return list;
 }
 
+bool ResultsView::readsDecomposed(const QString &caseDirectory) {
+  const QDir directory(caseDirectory);
+  if (!directory.exists(QStringLiteral("processor0")))
+    return false;
+  if (!directory.exists(QStringLiteral("constant/polyMesh/boundary")))
+    return true;
+  const QStringList processor = timeDirectories(directory.filePath(QStringLiteral("processor0")));
+  if (processor.isEmpty())
+    return false;
+  const QStringList own = timeDirectories(directory.path());
+  return own.isEmpty() || processor.last().toDouble() > own.last().toDouble();
+}
+
 void ResultsView::refresh() {
   QStringList times;
   if (m_project->hasCase()) {
     const QDir caseDirectory(m_project->caseDirectory());
-    times = timeDirectories(caseDirectory.path());
     // Decomposed and not reconstructed: the times are in each processor's directory
-    if (times.size() <= 1 && caseDirectory.exists(QStringLiteral("processor0")))
-      times = timeDirectories(caseDirectory.filePath(QStringLiteral("processor0")));
+    times = timeDirectories(readsDecomposed(caseDirectory.path()) ? caseDirectory.filePath(QStringLiteral("processor0"))
+                                                                  : caseDirectory.path());
   }
   if (times == m_times)
     return;

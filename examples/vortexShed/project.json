@@ -1,0 +1,83 @@
+{
+  "solver": "pimpleFoam",
+  "physics": {
+    "format": 3,
+    "tree": {
+      "regions": [
+        {
+          "name": "fluid",
+          "type": "fluid",
+          "patches": ["inlet", "outlet", "cylinder", "top", "bottom", "frontAndBack"],
+          "collections": {
+            "addons.forceCoeffs": ["cylinderCoeffs"],
+            "addons.forces": ["cylinderForces"],
+            "addons.probes": ["wake"]
+          }
+        }
+      ],
+      "collections": {}
+    },
+    "materials": [
+      { "name": "Fluid", "kind": "incompressibleFluid", "properties": { "nu": 1e-05, "rho": 1 } }
+    ],
+    "values": {
+      "case/run/processors": 4,
+      "case/time/endTime": 200,
+      "case/time/deltaT": 0.01,
+      "case/time/writeInterval": 1,
+      "case/time/maxCo": 0.6,
+      "case/write/purgeWrite": 50,
+      "case/write/writePrecision": 8,
+      "regions/fluid/material": "Fluid",
+      "regions/fluid/modules/turbulence/model": "SpalartAllmarasDDES",
+      "regions/fluid/modules/turbulence/delta": "vanDriest",
+      "regions/fluid/modules/turbulence/deltaCoeff": 2,
+      "regions/fluid/numerics/fvSchemes/ddtSchemes/default": "backward",
+      "regions/fluid/numerics/fvSchemes/divSchemes/div(phi,U)": "Gauss LUST grad(U)",
+      "regions/fluid/numerics/fvSolution/PIMPLE/nOuterCorrectors": 5,
+      "regions/fluid/numerics/fvSolution/relaxationFactors/equations/U": 0.8,
+      "regions/fluid/numerics/fvSolution/relaxationFactors/equations/nuTilda": 0.8,
+      "regions/fluid/initialFields/U": [0.025, 0, 0],
+      "regions/fluid/initialFields/nuTilda": 1e-05,
+      "regions/fluid/initialFields/nut": 1e-05,
+
+      "regions/fluid/patches/inlet/role": "inlet",
+      "regions/fluid/patches/inlet/U/type": "fixedValue",
+      "regions/fluid/patches/inlet/U/value": [0.025, 0, 0],
+      "regions/fluid/patches/inlet/p/type": "zeroGradient",
+      "regions/fluid/patches/inlet/nuTilda/type": "fixedValue",
+      "regions/fluid/patches/inlet/nuTilda/value": 1e-05,
+
+      "regions/fluid/patches/outlet/role": "outlet",
+      "regions/fluid/patches/outlet/U/type": "inletOutlet",
+      "regions/fluid/patches/outlet/U/inletValue": [0, 0, 0],
+      "regions/fluid/patches/outlet/p/type": "fixedValue",
+      "regions/fluid/patches/outlet/p/value": 0,
+      "regions/fluid/patches/outlet/nuTilda/type": "inletOutlet",
+      "regions/fluid/patches/outlet/nuTilda/inletValue": 1e-05,
+
+      "regions/fluid/patches/cylinder/role": "wall",
+      "regions/fluid/patches/cylinder/U/type": "noSlip",
+      "regions/fluid/patches/cylinder/nuTilda/type": "zeroGradient",
+      "regions/fluid/patches/cylinder/nut/type": "nutUSpaldingWallFunction",
+
+      "regions/fluid/patches/top/role": "symmetry",
+      "regions/fluid/patches/bottom/role": "symmetry",
+      "regions/fluid/patches/frontAndBack/role": "empty",
+
+      "regions/fluid/addons.forces/cylinderForces/patches": ["cylinder"],
+      "regions/fluid/addons.forces/cylinderForces/rhoInf": 1,
+      "regions/fluid/addons.forces/cylinderForces/CofR": [0.2, 0.15, -0.01],
+      "regions/fluid/addons.forceCoeffs/cylinderCoeffs/patches": ["cylinder"],
+      "regions/fluid/addons.forceCoeffs/cylinderCoeffs/magUInf": 0.025,
+      "regions/fluid/addons.forceCoeffs/cylinderCoeffs/Aref": 0.0008,
+      "regions/fluid/addons.forceCoeffs/cylinderCoeffs/lRef": 0.04,
+      "regions/fluid/addons.forceCoeffs/cylinderCoeffs/dragDir": [1, 0, 0],
+      "regions/fluid/addons.forceCoeffs/cylinderCoeffs/liftDir": [0, 1, 0],
+      "regions/fluid/addons.forceCoeffs/cylinderCoeffs/CofR": [0.2, 0.15, -0.01],
+      "regions/fluid/addons.forceCoeffs/cylinderCoeffs/pitchAxis": [0, 0, 1],
+      "regions/fluid/addons.probes/wake/fields": ["U", "p"],
+      "regions/fluid/addons.probes/wake/points": [[0.3, 0.15, -0.01]]
+    }
+  }
+}

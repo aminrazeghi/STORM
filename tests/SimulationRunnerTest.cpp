@@ -320,6 +320,19 @@ TEST_F(SimulationRunnerTest, TheCaseFollowsTheSettings) {
   EXPECT_TRUE(m_conflicts.isEmpty());
 }
 
+// A save while meshing runs (a new example's mesh saves the project) writes the case
+// once that job ends, not never
+TEST_F(SimulationRunnerTest, TheCaseFollowsTheSettingsOnceAnotherJobEnds) {
+  m_install.addProgram("checkMesh", "sleep 1\n");
+  ASSERT_TRUE(m_runner.run("checkMesh", {}, m_project.caseDirectory()));
+  m_simulation.setAutoSync(true);
+  ASSERT_TRUE(m_project.saveProject());
+  ASSERT_TRUE(pumpUntil([&] { return !m_runner.isRunning(); }));
+  EXPECT_FALSE(QFile::exists(casePath("0/U")));
+  ASSERT_TRUE(pumpUntil([&] { return QFile::exists(casePath("0/U")); }));
+  EXPECT_TRUE(m_simulation.caseStatus().isEmpty()) << m_simulation.caseStatus().toStdString();
+}
+
 // potentialFoam, like setFields, rewrites the starting fields: they are kept in 0.orig and
 // each run copies them to 0 first, so it can run again, and Allrun can on another mesh
 TEST_F(SimulationRunnerTest, AStepThatRewrites0StartsFromACopyOf0Orig) {

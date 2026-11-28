@@ -54,6 +54,7 @@ qt_add_executable(stormTests
     MonitorsTest.cpp
     ProjectExportTest.cpp
     TerminalLauncherTest.cpp
+    ExampleProjectsTest.cpp
     SolverCases.h
     CfMeshTest.cpp
     FluidDomainTest.cpp
@@ -74,7 +75,8 @@ target_compile_definitions(stormTests PRIVATE
     STORM_SOLVERS_DIR="${CMAKE_SOURCE_DIR}/src/cfdengine/solvers"
     STORM_TEST_LOGS_DIR="${CMAKE_SOURCE_DIR}/tests/logs"
     STORM_TEST_MONITORS_DIR="${CMAKE_SOURCE_DIR}/tests/monitors"
-    STORM_TEST_MESHES_DIR="${CMAKE_SOURCE_DIR}/tests/meshes")
+    STORM_TEST_MESHES_DIR="${CMAKE_SOURCE_DIR}/tests/meshes"
+    STORM_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples")
 
 target_link_libraries(stormTests
     PRIVATE GTest::gtest_main

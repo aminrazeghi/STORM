@@ -262,6 +262,10 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   // Queued, so an import has finished (and the units question opened) first
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
   connect(m_project, &ProjectManager::projectOpened, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
+  connect(m_project, &ProjectManager::exampleCreated, this, [this](const QString &mesh) {
+    if (mesh == QLatin1String("blockMesh"))
+      meshFromCaseBlockMeshDict();
+  });
 }
 
 MeshWorkflow::~MeshWorkflow() {
@@ -2106,6 +2110,36 @@ void MeshWorkflow::generateMesh(bool overwrite) {
   m_jobs.append(check);
   startNextJob();
   emit availabilityChanged();
+}
+
+bool MeshWorkflow::meshFromCaseBlockMeshDict() {
+  if (isBusy() || m_runner->isRunning() || !m_project->hasCase()
+      || !QFile::exists(QDir(m_project->caseDirectory()).filePath(QStringLiteral("system/blockMeshDict"))))
+    return false;
+  m_pendingSnappy = false;
+  m_pendingCfMesh = false;
+  beginOperation(std::make_unique<BlockMeshOperation>());
+  // blockMesh reads controlDict: STORM's placeholder until the solver's case is written
+  if (!writeSupportingFiles()) {
+    endOperation(false);
+    return false;
+  }
+  clearSnappyResults();
+  setReport({});
+  m_jobCase = m_project->caseDirectory();
+  Job block;
+  block.step = Step::BlockMesh;
+  block.program = QStringLiteral("blockMesh");
+  block.showView = kViewCurrent;
+  m_jobs = {block};
+  appendRenumberJob(1);
+  Job check;
+  check.step = Step::CheckMesh;
+  check.program = QStringLiteral("checkMesh");
+  m_jobs.append(check);
+  startNextJob();
+  emit availabilityChanged();
+  return true;
 }
 
 void MeshWorkflow::checkMesh() {

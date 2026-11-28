@@ -80,6 +80,12 @@ SimulationRunner::SimulationRunner(ProjectManager *project, FoamJobRunner *runne
     if (m_autoSync)
       m_syncTimer.start();
   });
+  connect(m_runner, &FoamJobRunner::stateChanged, this, [this] {
+    if (m_syncWaiting && !m_runner->isRunning()) {
+      m_syncWaiting = false;
+      m_syncTimer.start();
+    }
+  });
 }
 
 SimulationRunner::~SimulationRunner() = default;
@@ -201,7 +207,15 @@ void SimulationRunner::setAutoSync(bool enabled) {
 }
 
 void SimulationRunner::syncCase() {
-  if (!m_autoSync || isRunning() || m_runner->isRunning() || !m_project->hasCase() || m_project->solver().isEmpty())
+  if (!m_autoSync || !m_project->hasCase() || m_project->solver().isEmpty())
+    return;
+  // Meshing's jobs save the project as they go (a new example's mesh, say): the case
+  // follows once the last of them ends
+  if (m_runner->isRunning() && !isRunning()) {
+    m_syncWaiting = true;
+    return;
+  }
+  if (isRunning())
     return;
   write(false, true);
 }

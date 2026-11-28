@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QUrl>
 #include <QString>
+#include <QVariantList>
 
 #include "cfdengine/CaseModel.h"
 
@@ -87,6 +88,13 @@ public:
                                 int meshProcessors = 1,
                                 int solverProcessors = 1,
                                 const QVariantMap &writeSettings = {});
+    // The bundled examples (ExampleProjects::list), for the welcome screen
+    Q_INVOKABLE QVariantList examples() const;
+    // A new project in parentDir named after the example (vortexShed, vortexShed_2, ...),
+    // its case a copy of the example's; exampleCreated follows projectOpened
+    Q_INVOKABLE bool newProjectFromExample(const QString &parentDir, const QString &id);
+    // Where the examples are read from: tests use a folder of their own
+    void setExamplesRoot(const QString &root) { m_examplesRoot = root; }
     Q_INVOKABLE bool openProject(const QString &filePath);
     // The folder holding a project file (the open project's with none given), as a URL
     // for Qt.openUrlExternally
@@ -107,6 +115,8 @@ public:
     Q_INVOKABLE bool isDebugBuild() const;
 
 signals:
+    // A project made from an example is open; mesh is how its mesh is made ("blockMesh")
+    void exampleCreated(const QString &mesh);
     void projectNameChanged();
     void filePathChanged();
     void isModifiedChanged();
@@ -118,6 +128,8 @@ signals:
     void trashFailed(const QString &filePath);
 
 private:
+    bool createProject(const QString &parentDir, const QString &name, const QString &solver, int meshProcessors,
+                       int solverProcessors, const QVariantMap &writeSettings, const QString &exampleFolder);
     QJsonObject toJson() const;
     bool        fromJson(const QJsonObject &obj);
     bool        writeToFile(const QString &path);
@@ -129,6 +141,7 @@ private:
     QString   m_filePath;
     CaseModel m_case;
     QStringList m_pendingGeometry;  // imported before any project was open
+    QString m_examplesRoot = QString::fromLatin1(":/storm/examples");
     QJsonObject m_document;   // as last read: keeps entries this version doesn't know
     QDateTime m_createdAt;
     bool      m_modified = false;

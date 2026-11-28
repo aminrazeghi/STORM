@@ -31,6 +31,25 @@ TEST(ResultsViewTest, TheSavedTimesAreReadInOrderAndParaViewIsFoundOrNot) {
   caseDirectory.mkpath("processor0/50");
   results.refresh();
   EXPECT_EQ(results.times(), (QStringList{"0", "50"}));
+  EXPECT_TRUE(ResultsView::readsDecomposed(caseDirectory.path()));
+
+  // A parallel run stopped before reconstructPar: the mesh blockMesh made stays in
+  // constant/ with time 0 alone, and the results are still processor0's
+  caseDirectory.mkpath("constant/polyMesh");
+  QFile boundary(caseDirectory.filePath("constant/polyMesh/boundary"));
+  ASSERT_TRUE(boundary.open(QIODevice::WriteOnly));
+  boundary.close();
+  results.refresh();
+  EXPECT_EQ(results.times(), (QStringList{"0", "50"}));
+  EXPECT_TRUE(ResultsView::readsDecomposed(caseDirectory.path()));
+  // Reconstructed: the case's own
+  caseDirectory.mkpath("50");
+  EXPECT_FALSE(ResultsView::readsDecomposed(caseDirectory.path()));
+  caseDirectory.mkpath("60");
+  results.refresh();
+  EXPECT_EQ(results.times(), (QStringList{"0", "50", "60"}));
+  QDir(caseDirectory.filePath("50")).removeRecursively();
+  QDir(caseDirectory.filePath("60")).removeRecursively();
 
   // Neither the path set nor PATH has one
   const QByteArray path = qgetenv("PATH");

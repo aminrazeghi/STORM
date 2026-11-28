@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -359,7 +360,8 @@ void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QStr
     ASSERT_FALSE(hasErrors(surfaceIssues)) << surfaceIssues.first().message.toStdString();
     ASSERT_TRUE(InitializationSurfaces::copy(effective, projectDirectory, dir.path(), &error)) << error.toStdString();
   }
-  const QString blockMeshDict = QDir(environment.root()).filePath("tutorials/" + tutorial + "/system/blockMeshDict");
+  const QString blockMeshDict = QDir::isAbsolutePath(tutorial) ? tutorial + "/system/blockMeshDict"
+                                                              : QDir(environment.root()).filePath("tutorials/" + tutorial + "/system/blockMeshDict");
   ASSERT_TRUE(QFile::copy(blockMeshDict, dir.filePath("system/blockMeshDict"))) << blockMeshDict.toStdString();
 
   FoamJobRunner runner;
@@ -417,6 +419,23 @@ CaseSetup shortTransientPitzDaily() {
   return setup;
 }
 
+// The welcome screen's vortex shedding example, as its project file sets it up
+CaseSetup vortexShed() {
+  QFile file(QStringLiteral(STORM_EXAMPLES_DIR "/vortexShed/project.json"));
+  if (!file.open(QIODevice::ReadOnly))
+    return {};
+  return CaseSetup::fromJson(QJsonDocument::fromJson(file.readAll()).object().value("physics").toObject());
+}
+
+// Five of its steps, serially
+CaseSetup shortVortexShed() {
+  CaseSetup setup = vortexShed();
+  setup.values.set("case/run/processors", 1);
+  setup.values.set("case/time/endTime", 0.05);
+  setup.values.set("case/time/writeInterval", 0.05);
+  return setup;
+}
+
 CaseSetup shortDamBreak() {
   CaseSetup setup = damBreak();
   setup.values.set("case/time/endTime", 0.005);
@@ -425,6 +444,38 @@ CaseSetup shortDamBreak() {
 }
 
 } // namespace
+
+// The example's setup is complete: pimpleFoam with Spalart-Allmaras DDES and van Driest's
+// filter width, the tutorial's conditions, and its monitors, on both forks
+TEST(CaseSliceTest, TheVortexSheddingExampleGeneratesTheTutorialsCase) {
+  const CaseSetup setup = vortexShed();
+  ASSERT_FALSE(setup.values.isEmpty());
+  for (const auto &adapter : {cases::esi(), cases::foundation()}) {
+    SolverRegistry registry;
+    const auto solver = registry.createSolver("pimpleFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(setup);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(effective, builder);
+    for (const Issue &issue : issues)
+      EXPECT_NE(issue.severity, Issue::Severity::Error) << issue.message.toStdString();
+    // The tutorial's LES settings and PIMPLE loop, which keep its Courant number near 0.5:
+    // one outer corrector grew it to 4 in five steps of 0.01 s on v2606
+    const QString turbulence = adapter->forkKey() == QLatin1String("esi") ? "constant/turbulenceProperties" : "constant/momentumTransport";
+    EXPECT_EQ(entry(builder, turbulence, {"LES"}, "delta"), "vanDriest");
+    EXPECT_EQ(entry(builder, turbulence, {"LES", "vanDriestCoeffs", "cubeRootVolCoeffs"}, "deltaCoeff"), "2");
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"ddtSchemes"}, "default"), "backward");
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,U)"), "Gauss LUST grad(U)");
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"wallDist"}, "method"), "meshWave");
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"PIMPLE"}, "nOuterCorrectors"), "5");
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "U"), "0.8");
+    if (qEnvironmentVariableIsSet("STORM_DUMP_EXAMPLE")) {
+      QString error;
+      writeDictionaries(qEnvironmentVariable("STORM_DUMP_EXAMPLE") + "/" + adapter->forkKey(), builder, &error);
+      for (const Issue &issue : issues)
+        qWarning() << issue.message;
+    }
+  }
+}
 
 // Set STORM_TEST_BASHRC to an installed ESI OpenFOAM's etc/bashrc to run this
 TEST(CaseSliceInstallTest, TheSlicesRunOnEsi) {
@@ -447,6 +498,7 @@ TEST(CaseSliceInstallTest, TransientIncompressibleSolversRunOnEsi) {
           "5e-05/U");
   runCase(bashrc, FoamEnvironment::Variant::Esi, "pimpleFoam", shortTransientPitzDaily(), "incompressible/pimpleFoam/RAS/pitzDaily",
           "5e-05/U");
+  runCase(bashrc, FoamEnvironment::Variant::Esi, "pimpleFoam", shortVortexShed(), STORM_EXAMPLES_DIR "/vortexShed/case", "0.05/nuTilda");
 }
 
 // Set STORM_TEST_FOUNDATION_BASHRC to run this: each is foamRun's incompressibleFluid
@@ -459,6 +511,8 @@ TEST(CaseSliceInstallTest, TransientIncompressibleSolversRunOnFoundation) {
           "5e-05/U");
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "pimpleFoam", shortTransientPitzDaily(),
           "incompressibleFluid/pitzDailySteady", "5e-05/U");
+  runCase(bashrc, FoamEnvironment::Variant::Foundation, "pimpleFoam", shortVortexShed(), STORM_EXAMPLES_DIR "/vortexShed/case",
+          "0.05/nuTilda");
 }
 
 // Set STORM_TEST_FOUNDATION_BASHRC to an installed Foundation OpenFOAM (11 or later)'s

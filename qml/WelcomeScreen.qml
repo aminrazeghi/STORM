@@ -10,6 +10,8 @@ Rectangle {
     color: Style.backgroundColor
 
     property var projects: []
+    // The bundled examples, each opened as a copy
+    readonly property var examples: ProjectManager.examples()
     // A geometry file from the command line, for the next project
     property string pendingFile: ""
     signal pendingFileDropped()
@@ -54,6 +56,14 @@ Rectangle {
         errorLabel.text = ""
         newDialog.close()
         ProjectManager.newProject(ConfigManager.projectsDirectory, name, "", options.meshProcessors, options.solverProcessors, options.writeSettings)
+    }
+
+    function openExample(id) {
+        if (!ConfigManager.ensureProjectsDirectory()) {
+            ProjectManager.errorOccurred(qsTr("Cannot create the folder %1").arg(ConfigManager.projectsDirectory))
+            return
+        }
+        ProjectManager.newProjectFromExample(ConfigManager.projectsDirectory, id)
     }
 
     Component.onCompleted: show()
@@ -184,6 +194,32 @@ Rectangle {
                             onClicked: root.openRequested()
                         }
                         Item { Layout.fillWidth: true }
+                    }
+
+                    Text {
+                        visible: root.examples.length > 0
+                        text: qsTr("Examples")
+                        color: Style.white
+                        font.pixelSize: 14
+                        font.bold: true
+                        Layout.topMargin: 32
+                    }
+                    Text {
+                        visible: root.examples.length > 0
+                        text: qsTr("Each opens as a copy: a new project in your projects folder.")
+                        color: Style.textColor
+                        font.pixelSize: 11
+                        Layout.topMargin: 6
+                    }
+                    Flow {
+                        visible: root.examples.length > 0
+                        Layout.fillWidth: true
+                        Layout.topMargin: 12
+                        spacing: 12
+                        Repeater {
+                            model: root.examples
+                            ExampleCard { onChosen: function(id) { root.openExample(id) } }
+                        }
                     }
 
                     Text { text: qsTr("Recent"); color: Style.white; font.pixelSize: 14; font.bold: true; Layout.topMargin: 32 }

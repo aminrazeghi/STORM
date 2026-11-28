@@ -48,6 +48,8 @@ ApplicationWindow {
     // Applied when the mesh arrives: an earlier mesh's removal is reported first,
     // and that brings the geometry back
     property bool hideGeometryWithMesh: false
+    // An example being meshed as it opens: its Run section follows, set up to run
+    property bool exampleMeshing: false
     property var stlBounds: ({})
     property var meshInfo: null
     // What the project tree last chose
@@ -508,14 +510,20 @@ ApplicationWindow {
         function onProjectSaved() {
             previewTimer.restart()
         }
+        function onExampleCreated(mesh) {
+            mainWindow.exampleMeshing = mesh !== ""
+        }
         function onProjectOpened() {
+            mainWindow.exampleMeshing = false
             previewTimer.stop()
             welcomeScreen.visible = false
             mainWindow.chosenItem = ({})
             // After MeshWorkflow has read the project: the Geometry tab would bring
             // back what a snappy mesh hides
             Qt.callLater(function() {
-                if (mainWindow.meshImported)
+                if (mainWindow.exampleMeshing)
+                    mainWindow.showTool("mesh", "overview")
+                else if (mainWindow.meshImported)
                     mainWindow.showTool("mesh", "import")
                 else if (MeshWorkflow.hasMesh)
                     mainWindow.showTool("mesh", "quality")
@@ -685,8 +693,19 @@ ApplicationWindow {
         }
         // A finished check shows its report, from any Meshing section
         function onCheckReportChanged() {
-            if (MeshWorkflow.checkReport.complete === true && propertiesPanel.currentTab === "mesh")
+            if (MeshWorkflow.checkReport.complete === true && mainWindow.exampleMeshing) {
+                mainWindow.exampleMeshing = false
+                mainWindow.showTool("run", "run")
+            } else if (MeshWorkflow.checkReport.complete === true && propertiesPanel.currentTab === "mesh")
                 mainWindow.showTool("mesh", "quality")
+        }
+        // An example whose mesh failed stays where the failure shows
+        function onAvailabilityChanged() {
+            if (mainWindow.exampleMeshing && !MeshWorkflow.busy)
+                Qt.callLater(function() {
+                    if (!MeshWorkflow.busy && MeshWorkflow.checkReport.complete !== true)
+                        mainWindow.exampleMeshing = false
+                })
         }
         // Another method's sections go; an imported mesh's arrival or removal changes
         // which can open
