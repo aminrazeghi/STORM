@@ -32,7 +32,6 @@ FloatingPanel {
     readonly property alias snappyShowing: meshPanel.snappyShowing
     readonly property alias showLocationArrows: meshPanel.showLocationArrows
     function requestDeleteMesh() { meshPanel.requestDelete() }
-    function restoreFluidDomain(settings) { geometryPanel.restoreFluidDomain(settings) }
 
     readonly property bool showsMesh: currentTab === "mesh"
     // Only snappyHexMesh has the block: cfMesh's cells fill the surfaces' bounds
@@ -142,6 +141,23 @@ FloatingPanel {
         hideOnArrival = []
     }
 
+    // Each STL's suppression when last seen: suppressing one hides it, unsuppressing shows it
+    property var knownSuppression: ({})
+    Connections {
+        target: ProjectManager
+        function onSuppressionChanged() {
+            const known = Object.assign({}, root.knownSuppression)
+            for (var i = 0; i < actorModel.count; i++) {
+                const id = actorModel.get(i).actorId
+                const suppressed = ProjectManager.suppressed.indexOf(id) >= 0
+                if (known.hasOwnProperty(id) && known[id] !== suppressed)
+                    root.setStlShown(i, !suppressed)
+                known[id] = suppressed
+            }
+            root.knownSuppression = known
+        }
+    }
+
     function updateActorList(ids) {
         var vis = {}
         var opacities = {}
@@ -150,11 +166,17 @@ FloatingPanel {
             opacities[actorModel.get(i).actorId] = actorModel.get(i).actorOpacity
         }
         actorModel.clear()
+        const known = {}
         for (var j = 0; j < ids.length; j++) {
-            const later = !vis.hasOwnProperty(ids[j]) && hideOnArrival.indexOf(ids[j]) >= 0
+            const suppressed = ProjectManager.suppressed.indexOf(ids[j]) >= 0
+            known[ids[j]] = suppressed
+            // A suppressed STL arrives hidden
+            if (!vis.hasOwnProperty(ids[j]) && suppressed && root.vtkViewport)
+                root.vtkViewport.setActorVisible(ids[j], false)
+            const later = !vis.hasOwnProperty(ids[j]) && !suppressed && hideOnArrival.indexOf(ids[j]) >= 0
             actorModel.append({
                 actorId: ids[j],
-                visible: later ? false : vis.hasOwnProperty(ids[j]) ? vis[ids[j]] : true,
+                visible: later || (!vis.hasOwnProperty(ids[j]) && suppressed) ? false : vis.hasOwnProperty(ids[j]) ? vis[ids[j]] : true,
                 actorOpacity: opacities.hasOwnProperty(ids[j]) ? opacities[ids[j]] : 1
             })
             if (later) {
@@ -164,6 +186,7 @@ FloatingPanel {
                 hiddenByMesh = hiddenByMesh.concat([ids[j]])
             }
         }
+        knownSuppression = known
     }
 
     // Not in onCurrentTabChanged, which runs before this has followed the tab

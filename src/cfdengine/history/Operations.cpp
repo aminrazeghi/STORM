@@ -124,17 +124,38 @@ QStringList RenameStlPartOperation::copiedPaths(const ProjectManager &project) c
   return {geometryFile(project, param(QStringLiteral("id")))};
 }
 
+QString ImportCadOperation::label() const { return tr("Import CAD %1").arg(param(QStringLiteral("id"))); }
+
+QStringList ImportCadOperation::documentPaths(const ProjectManager &) const { return {QStringLiteral("cad")}; }
+
+QStringList ImportCadOperation::copiedPaths(const ProjectManager &) const { return {param(QStringLiteral("file"))}; }
+
 QString FluidDomainOperation::label() const { return tr("Extract the fluid domain of %1").arg(param(QStringLiteral("id"))); }
 
-QStringList FluidDomainOperation::documentPaths(const ProjectManager &) const {
-  return {QStringLiteral("geometry"), QStringLiteral("stlPatches"), QStringLiteral("snappyHexMesh/location")};
+QStringList FluidDomainOperation::documentPaths(const ProjectManager &) const { return {QStringLiteral("cad")}; }
+
+QStringList FluidDomainOperation::copiedPaths(const ProjectManager &) const {
+  // ProjectManager::addFluidDomain's files
+  const QString name = param(QStringLiteral("name"));
+  return {QStringLiteral("geometry/") + name + QStringLiteral(".step"), QStringLiteral("geometry/") + name + QStringLiteral("_ports")};
 }
 
-QStringList FluidDomainOperation::copiedPaths(const ProjectManager &project) const {
-  // ProjectManager stores an STL under geometry/ by its file name
-  QStringList paths{QStringLiteral("geometry/") + param(QStringLiteral("name")) + QStringLiteral(".stl")};
-  if (const QString listed = geometryFile(project, param(QStringLiteral("name"))); !listed.isEmpty())
-    paths.append(listed);
+QString ConvertCadOperation::label() const {
+  QStringList ids;
+  for (const QJsonValue &id : params().value(QStringLiteral("ids")).toArray())
+    ids << id.toString();
+  return tr("Convert %1 to STL").arg(ids.join(QStringLiteral(", ")));
+}
+
+QStringList ConvertCadOperation::documentPaths(const ProjectManager &) const {
+  return {QStringLiteral("geometry"), QStringLiteral("stlPatches"), QStringLiteral("cad"),
+          QStringLiteral("snappyHexMesh/location")};
+}
+
+QStringList ConvertCadOperation::copiedPaths(const ProjectManager &) const {
+  QStringList paths;
+  for (const QJsonValue &id : params().value(QStringLiteral("ids")).toArray())
+    paths << QStringLiteral("geometry/") + id.toString() + QStringLiteral(".stl");
   return paths;
 }
 

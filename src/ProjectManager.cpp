@@ -9,6 +9,7 @@
 #include "cfdengine/history/Snapshot.h"
 #include "cfdengine/solvers/ForkAdapter.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -25,6 +26,10 @@ ProjectManager::ProjectManager(QObject *parent) : QObject(parent) {
     // Every reported error also shows up in the Console widget
     connect(this, &ProjectManager::errorOccurred, this,
             [](const QString &message) { Logger::error(message); });
+    // A CAD item's meshing, the STLs listed, or another project change what is suppressed
+    connect(this, &ProjectManager::cadChanged, this, &ProjectManager::suppressionChanged);
+    connect(this, &ProjectManager::geometryChanged, this, &ProjectManager::suppressionChanged);
+    connect(this, &ProjectManager::filePathChanged, this, &ProjectManager::suppressionChanged);
 }
 
 ProjectManager &ProjectManager::instance() {
@@ -180,6 +185,9 @@ bool ProjectManager::createProject(const QString &parentDir,
     m_pendingGeometry.clear();
     for (const QString &source : pending)
         storeGeometry(source);
+    const QStringList pendingCad = std::exchange(m_pendingCad, QStringList());
+    for (const QString &source : pendingCad)
+        storeCad(source);
 
     emit projectNameChanged();
     emit filePathChanged();
@@ -277,11 +285,13 @@ bool ProjectManager::openProject(const QString &filePath) {
     m_filePath = projectFilePath;
     m_modified = false;
     m_pendingGeometry.clear();
+    m_pendingCad.clear();
 
     emit projectNameChanged();
     emit filePathChanged();
     emit solverChanged();
     emit isModifiedChanged();
+    emit cadChanged();
     emit projectOpened();
     Logger::info(QStringLiteral("Project '%1' opened (solver: %2)")
                      .arg(m_projectName, m_case.solver.isEmpty() ? QStringLiteral("not chosen yet") : m_case.solver));
@@ -437,6 +447,7 @@ bool ProjectManager::restoreDocument(const QStringList &paths, const QJsonObject
     markModified();
     const bool saved = saveProject();
     emit geometryChanged();
+    emit cadChanged();
     return saved;
 }
 
@@ -444,6 +455,7 @@ void ProjectManager::removeGeometry(const QString &id) {
     const auto matches = [&](const QString &file) { return QFileInfo(file).completeBaseName() == id; };
     m_pendingGeometry.removeIf(matches);
     m_case.stlPatches.remove(id);
+    m_case.suppressed.removeAll(id);
     if (m_case.geometry.removeIf(matches) > 0 && !m_filePath.isEmpty())
         saveProject();
     emit geometryChanged();
@@ -473,6 +485,8 @@ bool ProjectManager::renameGeometry(const QString &id, const QString &newId) {
         file = QFileInfo(file).dir().filePath(target);
         if (m_case.stlPatches.contains(id))
             m_case.stlPatches[name] = m_case.stlPatches.take(id);
+        if (m_case.suppressed.removeAll(id) > 0)
+            m_case.suppressed.append(name);
         const bool saved = saveProject();
         emit geometryChanged();
         return saved;
@@ -490,6 +504,268 @@ QStringList ProjectManager::geometryFiles() const {
             files.append(path);
     }
     return files;
+}
+
+QStringList ProjectManager::meshedGeometryFiles() const {
+    QStringList files = geometryFiles();
+    files.removeIf([this](const QString &file) { return isSuppressed(QFileInfo(file).completeBaseName()); });
+    return files;
+}
+
+QStringList ProjectManager::suppressed() const {
+    QStringList ids;
+    if (m_filePath.isEmpty())
+        return ids;
+    for (const CadItem &item : m_case.cad) {
+        if (!item.meshed)
+            ids.append(item.id);
+    }
+    for (const QString &id : m_case.suppressed) {
+        if (!ids.contains(id))
+            ids.append(id);
+    }
+    return ids;
+}
+
+bool ProjectManager::isSuppressed(const QString &id) const {
+    if (const CadItem *item = cadItem(id); item && !item->meshed)
+        return true;
+    return m_case.suppressed.contains(id);
+}
+
+void ProjectManager::setSuppressed(const QString &id, bool suppressed) {
+    // A CAD item and the STL it became are one
+    if (cadItem(id)) {
+        m_case.suppressed.removeAll(id);
+        setCadMeshed(id, !suppressed);
+        return;
+    }
+    if (suppressed == m_case.suppressed.contains(id))
+        return;
+    if (suppressed)
+        m_case.suppressed.append(id);
+    else
+        m_case.suppressed.removeAll(id);
+    if (!m_filePath.isEmpty())
+        saveProject();
+    emit suppressionChanged();
+}
+
+// ── CAD ──
+
+QVariantList ProjectManager::cadItems() const {
+    QVariantList items;
+    if (m_filePath.isEmpty())
+        return items;
+    const QStringList pending = cadPendingConversion();
+    for (const CadItem &item : m_case.cad) {
+        QStringList ports;
+        for (const QString &port : item.ports)
+            ports << QFileInfo(port).completeBaseName();
+        items.append(QVariantMap{{QStringLiteral("id"), item.id},
+                                 {QStringLiteral("kind"), item.kind},
+                                 {QStringLiteral("source"), item.source},
+                                 {QStringLiteral("meshed"), item.meshed},
+                                 {QStringLiteral("converted"), item.meshed && !pending.contains(item.id)},
+                                 {QStringLiteral("file"), geometryPath(item.file)},
+                                 {QStringLiteral("exists"), QFile::exists(geometryPath(item.file))},
+                                 {QStringLiteral("ports"), ports}});
+    }
+    return items;
+}
+
+const CadItem *ProjectManager::cadItem(const QString &id) const {
+    for (const CadItem &item : m_case.cad) {
+        if (item.id == id)
+            return &item;
+    }
+    return nullptr;
+}
+
+CadItem *ProjectManager::findCad(const QString &id) {
+    for (CadItem &item : m_case.cad) {
+        if (item.id == id)
+            return &item;
+    }
+    return nullptr;
+}
+
+bool ProjectManager::importCad(const QString &file) {
+    // A URL from a file dialog: spaces and the like are percent-encoded
+    const QString sourcePath = file.startsWith(QLatin1String("file:")) ? QUrl(file).toLocalFile() : file;
+    const QFileInfo source(sourcePath);
+    if (m_filePath.isEmpty()) {
+        m_pendingCad.removeIf([&](const QString &file) { return QFileInfo(file).completeBaseName() == source.completeBaseName(); });
+        m_pendingCad.append(sourcePath);
+        return true;
+    }
+    if (!m_history)
+        return storeCad(sourcePath);
+    auto operation = std::make_unique<ImportCadOperation>(
+        QJsonObject{{QStringLiteral("id"), source.completeBaseName()},
+                    {QStringLiteral("file"), kGeometryDirectoryName + QLatin1Char('/') + source.fileName()}});
+    return m_history->run(std::move(operation), [&] { return storeCad(sourcePath); });
+}
+
+bool ProjectManager::storeCad(const QString &sourcePath) {
+    const QFileInfo source(sourcePath);
+    const QDir projectDir = QFileInfo(m_filePath).absoluteDir();
+    const QString relative = kGeometryDirectoryName + QLatin1Char('/') + source.fileName();
+    const QString destination = projectDir.filePath(relative);
+    if (source.canonicalFilePath() != QFileInfo(destination).canonicalFilePath()) {
+        const QString partial = destination + QStringLiteral(".part");
+        QFile::remove(partial);
+        if (!projectDir.mkpath(kGeometryDirectoryName) || !QFile::copy(sourcePath, partial) ||
+            (QFile::exists(destination) && !QFile::remove(destination)) || !QFile::rename(partial, destination)) {
+            QFile::remove(partial);
+            emit errorOccurred(QStringLiteral("Cannot copy %1 to the project: %2").arg(sourcePath, destination));
+            return false;
+        }
+        QFile(destination).setPermissions(QFile(destination).permissions() | QFileDevice::WriteOwner);
+        Logger::info(QStringLiteral("Stored CAD in project: ") + destination);
+    }
+    const QString id = source.completeBaseName();
+    CadItem item;
+    item.id = id;
+    item.file = relative;
+    // A part imported again keeps whether its fluid stands in for it
+    if (const CadItem *previous = cadItem(id); previous && !previous->isFluid())
+        item.meshed = previous->meshed;
+    m_case.cad.removeIf([&](const CadItem &other) { return other.id == id; });
+    m_case.cad.append(item);
+    const bool saved = saveProject();
+    emit cadChanged();
+    return saved;
+}
+
+void ProjectManager::removeCad(const QString &id) {
+    m_pendingCad.removeIf([&](const QString &file) { return QFileInfo(file).completeBaseName() == id; });
+    const CadItem *item = cadItem(id);
+    if (!item)
+        return;
+    const QString source = item->isFluid() ? item->source : QString();
+    m_case.cad.removeIf([&](const CadItem &other) { return other.id == id; });
+    if (CadItem *part = findCad(source))
+        part->meshed = true;
+    if (!m_filePath.isEmpty())
+        saveProject();
+    emit cadChanged();
+}
+
+void ProjectManager::setCadMeshed(const QString &id, bool meshed) {
+    CadItem *item = findCad(id);
+    if (!item || item->meshed == meshed)
+        return;
+    item->meshed = meshed;
+    saveProject();
+    emit cadChanged();
+}
+
+QString ProjectManager::cadHash(const CadItem &item) const {
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    QStringList files{item.file};
+    files += item.ports;
+    for (const QString &relative : files) {
+        QFile file(geometryPath(relative));
+        hash.addData(relative.toUtf8());
+        if (file.open(QIODevice::ReadOnly))
+            hash.addData(&file);
+    }
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+QStringList ProjectManager::cadPendingConversion() const {
+    QStringList pending;
+    if (m_filePath.isEmpty())
+        return pending;
+    for (const CadItem &item : m_case.cad) {
+        if (!item.meshed || !QFile::exists(geometryPath(item.file)))
+            continue;
+        if (item.stl.isEmpty() || !m_case.geometry.contains(item.stl) || !QFile::exists(geometryPath(item.stl)) ||
+            item.convertedHash != cadHash(item))
+            pending << item.id;
+    }
+    return pending;
+}
+
+bool ProjectManager::addFluidDomain(const CadItem &fluid, const QString &directory, QString *error) {
+    if (m_filePath.isEmpty()) {
+        *error = QStringLiteral("Create or open a project first.");
+        return false;
+    }
+    if (!cadItem(fluid.source)) {
+        *error = QStringLiteral("The project has no part named %1.").arg(fluid.source);
+        return false;
+    }
+    if (const CadItem *other = cadItem(fluid.id); other && !other->isFluid()) {
+        *error = QStringLiteral("%1 names a part of the project: give the fluid another name.").arg(fluid.id);
+        return false;
+    }
+    const auto store = [&]() {
+        const QDir projectDir = QFileInfo(m_filePath).absoluteDir();
+        const QDir from(directory);
+        const QString portsRelative = kGeometryDirectoryName + QLatin1Char('/') + fluid.id + QStringLiteral("_ports");
+        const QString step = kGeometryDirectoryName + QLatin1Char('/') + fluid.id + QStringLiteral(".step");
+        if (!projectDir.mkpath(kGeometryDirectoryName)) {
+            *error = QStringLiteral("Cannot create %1").arg(projectDir.filePath(kGeometryDirectoryName));
+            return false;
+        }
+        QFile::remove(projectDir.filePath(step));
+        if (!QFile::copy(from.filePath(fluid.id + QStringLiteral(".step")), projectDir.filePath(step))) {
+            *error = QStringLiteral("Cannot copy the fluid domain to %1").arg(projectDir.filePath(step));
+            return false;
+        }
+        QDir(projectDir.filePath(portsRelative)).removeRecursively();
+        CadItem item = fluid;
+        item.file = step;
+        item.kind = QStringLiteral("fluid");
+        item.meshed = true;
+        item.stl.clear();
+        item.convertedHash.clear();
+        item.ports.clear();
+        if (!fluid.ports.isEmpty() && !projectDir.mkpath(portsRelative)) {
+            *error = QStringLiteral("Cannot create %1").arg(projectDir.filePath(portsRelative));
+            return false;
+        }
+        for (const QString &port : fluid.ports) {
+            const QString relative = portsRelative + QLatin1Char('/') + port + QStringLiteral(".step");
+            if (!QFile::copy(from.filePath(QStringLiteral("ports/") + port + QStringLiteral(".step")), projectDir.filePath(relative))) {
+                *error = QStringLiteral("Cannot copy the port %1 to the project").arg(port);
+                return false;
+            }
+            item.ports << relative;
+        }
+        // Its STL, from an earlier extraction, stays listed until it is converted again
+        if (const CadItem *previous = cadItem(fluid.id)) {
+            item.stl = previous->stl;
+            item.convertedHash = previous->convertedHash;
+        }
+        m_case.cad.removeIf([&](const CadItem &other) { return other.id == fluid.id; });
+        m_case.cad.append(item);
+        if (CadItem *part = findCad(fluid.source))
+            part->meshed = false;
+        const bool saved = saveProject();
+        emit cadChanged();
+        return saved;
+    };
+    if (!m_history)
+        return store();
+    auto operation = std::make_unique<FluidDomainOperation>(
+        QJsonObject{{QStringLiteral("id"), fluid.source}, {QStringLiteral("name"), fluid.id}});
+    return m_history->run(std::move(operation), store);
+}
+
+bool ProjectManager::adoptCadStl(const QString &id, const QString &stlPath, const QVector<StlPatch> &patches) {
+    if (!cadItem(id) || !storeGeometry(stlPath))
+        return false;
+    CadItem *item = findCad(id);
+    item->stl = kGeometryDirectoryName + QLatin1Char('/') + QFileInfo(stlPath).fileName();
+    item->convertedHash = cadHash(*item);
+    // Patches of the parts storeGeometry has just written
+    setStlPatches(QFileInfo(stlPath).completeBaseName(), patches);
+    const bool saved = saveProject();
+    emit cadChanged();
+    return saved;
 }
 
 bool ProjectManager::isDebugBuild() const {

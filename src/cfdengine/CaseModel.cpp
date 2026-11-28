@@ -771,6 +771,10 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 		obj.remove(QStringLiteral("geometry"));
 	else
 		obj[QStringLiteral("geometry")] = QJsonArray::fromStringList(geometry);
+	if (suppressed.isEmpty())
+		obj.remove(QStringLiteral("suppressed"));
+	else
+		obj[QStringLiteral("suppressed")] = QJsonArray::fromStringList(suppressed);
 	QJsonObject patchesByStl;
 	for (auto it = stlPatches.cbegin(); it != stlPatches.cend(); ++it) {
 		QJsonArray patches;
@@ -788,7 +792,52 @@ void CaseModel::writeTo(QJsonObject &obj) const {
 		obj.remove(QStringLiteral("stlPatches"));
 	else
 		obj[QStringLiteral("stlPatches")] = patchesByStl;
+	QJsonArray cadItems;
+	for (const CadItem &item : cad)
+		cadItems.append(item.toJson());
+	if (cadItems.isEmpty())
+		obj.remove(QStringLiteral("cad"));
+	else
+		obj[QStringLiteral("cad")] = cadItems;
 	obj[QStringLiteral("physics")] = setup.toJson();
+}
+
+QJsonObject CadItem::toJson() const {
+	QJsonObject obj{{QStringLiteral("id"), id}, {QStringLiteral("file"), file}, {QStringLiteral("kind"), kind}};
+	if (!source.isEmpty())
+		obj[QStringLiteral("source")] = source;
+	if (!ports.isEmpty())
+		obj[QStringLiteral("ports")] = QJsonArray::fromStringList(ports);
+	if (!meshed)
+		obj[QStringLiteral("meshed")] = false;
+	if (hasLocation)
+		obj[QStringLiteral("location")] = QJsonArray{location[0], location[1], location[2]};
+	if (!stl.isEmpty()) {
+		obj[QStringLiteral("stl")] = stl;
+		obj[QStringLiteral("convertedHash")] = convertedHash;
+	}
+	if (!job.isEmpty())
+		obj[QStringLiteral("job")] = job;
+	return obj;
+}
+
+CadItem CadItem::fromJson(const QJsonObject &obj) {
+	CadItem item;
+	item.id = obj[QStringLiteral("id")].toString();
+	item.file = obj[QStringLiteral("file")].toString();
+	item.kind = obj[QStringLiteral("kind")].toString(QStringLiteral("part"));
+	item.source = obj[QStringLiteral("source")].toString();
+	for (const QJsonValue &port : obj[QStringLiteral("ports")].toArray())
+		item.ports.append(port.toString());
+	item.meshed = obj[QStringLiteral("meshed")].toBool(true);
+	const QJsonArray location = obj[QStringLiteral("location")].toArray();
+	item.hasLocation = location.size() == 3;
+	for (int axis = 0; item.hasLocation && axis < 3; ++axis)
+		item.location[size_t(axis)] = location[axis].toDouble();
+	item.stl = obj[QStringLiteral("stl")].toString();
+	item.convertedHash = obj[QStringLiteral("convertedHash")].toString();
+	item.job = obj[QStringLiteral("job")].toObject();
+	return item;
 }
 
 CaseModel CaseModel::fromJson(const QJsonObject &obj) {
@@ -814,6 +863,8 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 		model.generatedFiles[it.key()] = it.value().toString();
 	for (const QJsonValue &file : obj[QStringLiteral("geometry")].toArray())
 		model.geometry.append(file.toString());
+	for (const QJsonValue &id : obj[QStringLiteral("suppressed")].toArray())
+		model.suppressed.append(id.toString());
 	const QJsonObject patchesByStl = obj[QStringLiteral("stlPatches")].toObject();
 	for (auto it = patchesByStl.constBegin(); it != patchesByStl.constEnd(); ++it) {
 		for (const QJsonValue &value : it.value().toArray()) {
@@ -826,6 +877,11 @@ CaseModel CaseModel::fromJson(const QJsonObject &obj) {
 				patch.parts.append(part.toString());
 			model.stlPatches[it.key()].append(patch);
 		}
+	}
+	for (const QJsonValue &value : obj[QStringLiteral("cad")].toArray()) {
+		const CadItem item = CadItem::fromJson(value.toObject());
+		if (!item.id.isEmpty() && !item.file.isEmpty())
+			model.cad.append(item);
 	}
 	// Projects from before physics settings have the one fluid region; format 1 migrates
 	model.setup = CaseSetup::fromJson(obj[QStringLiteral("physics")].toObject());

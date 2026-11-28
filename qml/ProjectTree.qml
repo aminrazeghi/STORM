@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import AppConfig
+import CadGeometry
 import MeshWorkflow
 import "."
 
@@ -37,6 +38,10 @@ FloatingPanel {
         id: stlMenu
         actorModel: root.actorModel
         viewport: root.viewport
+        onSectionRequested: function(tool, id) { root.stlSectionRequested(tool, id) }
+    }
+    CadMenu {
+        id: cadMenu
         onSectionRequested: function(tool, id) { root.stlSectionRequested(tool, id) }
     }
     StlPatchMenu {
@@ -101,12 +106,51 @@ FloatingPanel {
                 TreeHeader {
                     Layout.fillWidth: true
                     label: qsTr("Geometry")
-                    summary: root.actorModel.count === 0 ? qsTr("Nothing imported") : qsTr("%n STL(s)", "", root.actorModel.count)
+                    summary: root.actorModel.count === 0 && ProjectManager.cadItems.length === 0 ? qsTr("Nothing imported")
+                             : ProjectManager.cadItems.length === 0 ? qsTr("%n STL(s)", "", root.actorModel.count)
+                             : qsTr("%n CAD, ", "", ProjectManager.cadItems.length) + qsTr("%n STL(s)", "", root.actorModel.count)
                     iconSource: "../icons/view-solid.svg"
                     expanded: root.geometryOpen
                     selected: root.chosen.kind === "geometry"
                     onToggled: root.geometryOpen = !root.geometryOpen
                     onTapped: root.itemChosen({ kind: "geometry" })
+                }
+                // STEP parts and fluid domains, kept as CAD
+                Column {
+                    Layout.fillWidth: true
+                    visible: root.geometryOpen
+                    Repeater {
+                        model: ProjectManager.cadItems
+                        PatchTableRow {
+                            id: cadRow
+                            required property var modelData
+                            width: parent.width
+                            indent: 30
+                            name: modelData.id
+                            badge: modelData.kind === "fluid" ? "FLUID" : "STEP"
+                            italic: !modelData.meshed
+                            editable: false
+                            active: root.chosen.kind === "cad" && root.chosen.id === modelData.id
+                            onTapped: root.itemChosen({ kind: "cad", id: cadRow.modelData.id })
+
+                            EyeToggle {
+                                shown: !CadGeometry.hidden[cadRow.modelData.id]
+                                what: qsTr("this CAD")
+                                onSwitched: function(shown) { CadGeometry.setItemVisible(cadRow.modelData.id, shown) }
+                            }
+                            ToolButton {
+                                id: cadMore
+                                implicitWidth: 22
+                                implicitHeight: 22
+                                ToolTip.text: qsTr("More")
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 400
+                                onClicked: cadMenu.openFor(cadRow.modelData, cadMore)
+                                contentItem: Text { text: "⋮"; font.pixelSize: 14; color: Style.textColor; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                background: Rectangle { radius: 4; color: parent.hovered ? Style.hoverColor : "transparent" }
+                            }
+                        }
+                    }
                 }
                 Column {
                     Layout.fillWidth: true
@@ -123,6 +167,8 @@ FloatingPanel {
                                 width: parent.width
                                 indent: 30
                                 name: stlEntry.model.actorId
+                                // Suppressed: left out of meshing
+                                italic: ProjectManager.suppressed.indexOf(stlEntry.model.actorId) >= 0
                                 active: root.chosen.kind === "stl" && root.chosen.id === stlEntry.model.actorId
                                 onTapped: root.itemChosen({ kind: "stl", id: stlEntry.model.actorId })
                                 onRenamed: function(newName) { root.renameStlRequested(stlEntry.model.actorId, newName) }

@@ -22,6 +22,11 @@ class ProjectManager : public QObject {
     Q_PROPERTY(QString solver      READ solver      NOTIFY solverChanged)
     Q_PROPERTY(QString caseDirectory READ caseDirectory NOTIFY filePathChanged)
     Q_PROPERTY(bool    hasCase     READ hasCase     NOTIFY filePathChanged)
+    // The STEP parts and fluid domains, each {id, kind, source, meshed, converted
+    // (its STL is up to date), file (absolute), ports: [name, ...]}
+    Q_PROPERTY(QVariantList cadItems READ cadItems NOTIFY cadChanged)
+    // The STLs and CAD items left out of meshing and the physics, by id
+    Q_PROPERTY(QStringList suppressed READ suppressed NOTIFY suppressionChanged)
 
 public:
     explicit ProjectManager(QObject *parent = nullptr);
@@ -75,6 +80,43 @@ public:
     bool renameGeometry(const QString &id, const QString &newId);
     // Absolute paths of the project's STL files that exist
     Q_INVOKABLE QStringList geometryFiles() const;
+    // Those not suppressed: what meshing reads
+    QStringList meshedGeometryFiles() const;
+    // Suppressed geometry is left out of meshing, and so of the physics: an STL by its
+    // base name, or a CAD item (not meshed) with the STL it became, which has its id
+    QStringList suppressed() const;
+    Q_INVOKABLE bool isSuppressed(const QString &id) const;
+    // An STL's is saved in the project; a CAD item's is setCadMeshed
+    Q_INVOKABLE void setSuppressed(const QString &id, bool suppressed);
+
+    // ── CAD: STEP parts kept as they are, and the fluid domains extracted from them ──
+    QVariantList cadItems() const;
+    // The item of that id, or none
+    const CadItem *cadItem(const QString &id) const;
+    // Absolute path of a project file given relative to the .foam file
+    QString projectPath(const QString &relativePath) const { return geometryPath(relativePath); }
+    // Copies a STEP file into <project>/geometry and lists it as a part, replacing one of
+    // the same name, as an operation of the undo history. With no project open, it waits
+    // for the next newProject.
+    Q_INVOKABLE bool importCad(const QString &sourcePath);
+    // Unlists it; its files stay. A fluid's part is meshed again.
+    Q_INVOKABLE void removeCad(const QString &id);
+    // Whether it is turned into an STL and meshed
+    Q_INVOKABLE void setCadMeshed(const QString &id, bool meshed);
+    // The items to turn into STLs before meshing: meshed, and with no STL listed in the
+    // project, or one made from other files
+    Q_INVOKABLE QStringList cadPendingConversion() const;
+    // A hash of the item's STEP file and ports, to tell whether its STL is up to date
+    QString cadHash(const CadItem &item) const;
+    // A fluid domain extracted from the part `fluid.source`, from files in directory
+    // (<fluid.id>.step, and each port as ports/<name>.step): copied into geometry/,
+    // replacing a fluid of that name, listed, and the part no longer meshed. An operation
+    // of the undo history.
+    bool addFluidDomain(const CadItem &fluid, const QString &directory, QString *error);
+    // The item's STL, made from it with these patches: listed in geometry (the file is
+    // copied as addGeometry does) and recorded as up to date. Not an operation by itself:
+    // MeshWorkflow's conversion is.
+    bool adoptCadStl(const QString &id, const QString &stlPath, const QVector<StlPatch> &patches);
 
     // Called from QML
     // Creates <parentDir>/<name>/<name>.foam and the case in <parentDir>/<name>/case.
@@ -124,6 +166,8 @@ signals:
     void projectOpened();
     void projectSaved();
     void geometryChanged();
+    void cadChanged();
+    void suppressionChanged();
     void errorOccurred(const QString &message);
     void trashFailed(const QString &filePath);
 
@@ -141,6 +185,9 @@ private:
     QString   m_filePath;
     CaseModel m_case;
     QStringList m_pendingGeometry;  // imported before any project was open
+    QStringList m_pendingCad;
+    bool        storeCad(const QString &sourcePath);
+    CadItem    *findCad(const QString &id);
     QString m_examplesRoot = QString::fromLatin1(":/storm/examples");
     QJsonObject m_document;   // as last read: keeps entries this version doesn't know
     QDateTime m_createdAt;

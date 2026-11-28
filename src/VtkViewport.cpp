@@ -1,5 +1,6 @@
 
 #include "VtkViewport.h"
+#include "CadScene.h"
 #include "Logger.h"
 #include "ReadCounter.h"
 #include "cfdengine/PolyMeshFiles.h"
@@ -337,6 +338,7 @@ struct MyVtkData : vtkObject {
   bool geometryFaded = false;
   bool meshVisible = true;
   QString meshStyle = QStringLiteral("transparent");
+  double seeThroughOpacity = 0.25;
   QSet<QString> hiddenPatches;
 
   bool partSelection = false;
@@ -391,6 +393,35 @@ struct MyVtkData : vtkObject {
   QHash<QString, vtkSmartPointer<vtkPolyData>> regionStls;
   // The mesh faint while regions show (setMeshFaded)
   bool meshFaded = false;
+
+  // CAD layers (setCadScene), each a controller's: their actors, by the key clicks report
+  struct CadLayer {
+    std::vector<vtkSmartPointer<vtkActor>> actors;
+    QMap<vtkActor *, QString> keys;
+    // Each item's surface and edges, as the style draws them
+    struct Surface {
+      vtkSmartPointer<vtkActor> actor;
+      vtkSmartPointer<vtkActor> edges;
+      double opacity = 1;
+      bool styled = false;
+    };
+    std::vector<Surface> surfaces;
+    bool visible = true;
+  };
+  QMap<QString, CadLayer> cadLayers;
+  // While set, a click picks in this layer instead of selecting STL parts
+  QString cadPickLayer;
+  // The arrows of the layers' handles, dragged along their direction
+  struct CadHandle {
+    vtkSmartPointer<vtkActor> actor;
+    QString layer;
+    double origin[3];
+    double direction[3];
+    double length;
+    QString role;
+  };
+  std::vector<CadHandle> cadHandles;
+  int draggedCadHandle = -1;
 
   // The light theme's view: light background, dark grid, text, and preview lines
   bool lightTheme = false;
@@ -478,6 +509,23 @@ void setRegionHandleActive(MyVtkData *vtk, int index, bool active) {
   property->SetColor(1.0, 0.6, 0.2);
 }
 
+// A CAD handle: white while dragged, else by what it does: moving light blue, the length
+// blue, the size yellow
+void setCadHandleActive(MyVtkData *vtk, int index, bool active) {
+  if (index < 0 || index >= int(vtk->cadHandles.size()))
+    return;
+  const auto &handle = vtk->cadHandles[size_t(index)];
+  vtkProperty *property = handle.actor->GetProperty();
+  if (active)
+    property->SetColor(1, 1, 1);
+  else if (handle.role == QLatin1String("length"))
+    property->SetColor(0.25, 0.45, 1.0);
+  else if (handle.role == QLatin1String("size"))
+    property->SetColor(0.98, 0.85, 0.2);
+  else
+    property->SetColor(0.65, 0.85, 1.0);
+}
+
 // The same in every tab: red in, green out, grey walls. Style.qml has these too.
 const unsigned char *patchTypeColor(const QString &type) {
   static const QHash<QString, std::array<unsigned char, 3>> kTypeColors = {
@@ -553,10 +601,10 @@ public:
     this->LastPickedActor = nullptr;
 
     if (startFaceDrag(picker->GetActor(), clickPos) || startLocationDrag(picker->GetActor(), clickPos) ||
-        startRegionDrag(picker->GetActor(), clickPos))
+        startRegionDrag(picker->GetActor(), clickPos) || startCadDrag(picker->GetActor(), clickPos))
       return;
 
-    if (Data && (Data->partSelection || !Data->pointPickStl.isEmpty())) {
+    if (Data && (Data->partSelection || !Data->pointPickStl.isEmpty() || !Data->cadPickLayer.isEmpty())) {
       SelectionPress[0] = clickPos[0];
       SelectionPress[1] = clickPos[1];
       SelectionPressed = true;
@@ -576,7 +624,10 @@ public:
     startLeftDrag();
   }
 
-  bool dragging() const { return Data && (Data->draggedSide >= 0 || Data->draggedLocationAxis >= 0 || Data->draggedRegionHandle >= 0); }
+  bool dragging() const {
+    return Data && (Data->draggedSide >= 0 || Data->draggedLocationAxis >= 0 || Data->draggedRegionHandle >= 0 ||
+                    Data->draggedCadHandle >= 0);
+  }
 
   virtual void OnMouseMove() override {
     if (!dragging()) {
@@ -588,7 +639,9 @@ public:
     const double dy = position[1] - DragStart[1];
     if (DragPixelsSquared > 0) {
       const double value = DragValue + (dx * DragPixels[0] + dy * DragPixels[1]) / DragPixelsSquared;
-      if (Data->draggedRegionHandle >= 0 && RegionDragged)
+      if (Data->draggedCadHandle >= 0 && CadDragged)
+        CadDragged(Data->draggedCadHandle, value);
+      else if (Data->draggedRegionHandle >= 0 && RegionDragged)
         RegionDragged(Data->draggedRegionHandle, value);
       else if (Data->draggedSide >= 0 && FaceDragged)
         FaceDragged(Data->draggedSide, value);
@@ -604,7 +657,9 @@ public:
       const int *position = this->GetInteractor()->GetEventPosition();
       if (Data && SelectionPressed && std::abs(position[0] - SelectionPress[0]) <= 3 &&
           std::abs(position[1] - SelectionPress[1]) <= 3) {
-        if (!Data->pointPickStl.isEmpty())
+        if (!Data->cadPickLayer.isEmpty())
+          pickCadAt(position);
+        else if (!Data->pointPickStl.isEmpty())
           pickPointAt(position);
         else if (Data->partSelection)
           selectAt(position);
@@ -612,7 +667,11 @@ public:
       SelectionPressed = false;
       return;
     }
-    if (Data->draggedRegionHandle >= 0) {
+    if (Data->draggedCadHandle >= 0) {
+      setCadHandleActive(Data, Data->draggedCadHandle, false);
+      if (CadReleased)
+        CadReleased();
+    } else if (Data->draggedRegionHandle >= 0) {
       setRegionHandleActive(Data, Data->draggedRegionHandle, false);
       if (RegionReleased)
         RegionReleased();
@@ -624,6 +683,7 @@ public:
     Data->draggedSide = -1;
     Data->draggedLocationAxis = -1;
     Data->draggedRegionHandle = -1;
+    Data->draggedCadHandle = -1;
     this->GetInteractor()->Render();
   }
 
@@ -634,8 +694,56 @@ public:
   std::function<void()> RegionReleased;
   std::function<void(const QString &id, const QStringList &parts)> PartsSelected;
   std::function<void(const QString &id, const QVector3D &point, const QVector3D &normal, double diagonal)> PointPicked;
+  std::function<void(int handle, double distance)> CadDragged;
+  std::function<void()> CadReleased;
+  // A click in the CAD layer: the key of what is under it ("" for nothing), where, in
+  // metres, and the triangle's normal
+  std::function<void(const QString &layer, const QString &key, const QVector3D &point, const QVector3D &normal)> CadPicked;
 
 private:
+  void pickCadAt(const int *position) {
+    const QString layer = Data->cadPickLayer;
+    if (!CadPicked || !Data->cadLayers.contains(layer))
+      return;
+    const MyVtkData::CadLayer &cad = Data->cadLayers[layer];
+    vtkNew<vtkCellPicker> picker;
+    picker->SetTolerance(0.0005);
+    picker->PickFromListOn();
+    for (const auto &actor : cad.actors) {
+      if (actor->GetVisibility() && actor->GetPickable())
+        picker->AddPickList(actor);
+    }
+    QString key;
+    QVector3D point, normal;
+    if (picker->Pick(position[0], position[1], 0, this->GetDefaultRenderer())) {
+      key = cad.keys.value(picker->GetActor());
+      const double *p = picker->GetPickPosition();
+      const double *n = picker->GetPickNormal();
+      point = QVector3D(p[0], p[1], p[2]);
+      normal = QVector3D(n[0], n[1], n[2]);
+    }
+    CadPicked(layer, key, point, normal);
+  }
+
+  bool startCadDrag(vtkActor *picked, const int *clickPos) {
+    if (!Data || !picked)
+      return false;
+    for (int index = 0; index < int(Data->cadHandles.size()); ++index) {
+      const auto &handle = Data->cadHandles[size_t(index)];
+      if (handle.actor != picked)
+        continue;
+      Data->draggedCadHandle = index;
+      setCadHandleActive(Data, index, true);
+      double to[3];
+      for (int axis = 0; axis < 3; ++axis)
+        to[axis] = handle.origin[axis] + handle.length * handle.direction[axis];
+      measureAlong(handle.origin, to, handle.length, clickPos);
+      DragValue = 0;
+      return true;
+    }
+    return false;
+  }
+
   // Every crossing of the click's ray with the STL, nearest first, so a wall behind
   // another can be reached. The normal is the triangle's own, out of the part.
   void pickPointAt(const int *position) {
@@ -1079,7 +1187,10 @@ void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
   const bool wireframe = vtk->geometryStyle == QLatin1String("wireframe");
   entry.actor->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
   entry.actor->GetProperty()->SetLighting(vtk->geometryStyle != QLatin1String("solid"));
-  entry.actor->GetProperty()->SetOpacity(vtk->geometryFaded ? std::min(entry.opacity, 0.25) : entry.opacity);
+  double opacity = entry.opacity;
+  if (vtk->geometryStyle == QLatin1String("transparent"))
+    opacity = std::min(opacity, vtk->seeThroughOpacity);
+  entry.actor->GetProperty()->SetOpacity(vtk->geometryFaded ? std::min(opacity, 0.25) : opacity);
   entry.actor->SetPickable(!vtk->geometryFaded);
   if (entry.edges)
     entry.edges->SetVisibility(entry.visible && vtk->geometryVisible && !wireframe && !vtk->geometryFaded);
@@ -1091,9 +1202,33 @@ void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
   patch->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
   patch->GetProperty()->SetLighting(vtk->meshStyle != QLatin1String("solid"));
   // See-through keeps whatever is inside the outer patches in sight
-  const double opacity = vtk->meshStyle == QLatin1String("transparent") ? 0.25 : 1.0;
+  const double opacity = vtk->meshStyle == QLatin1String("transparent") ? vtk->seeThroughOpacity : 1.0;
   // Faded, regions inside it show through even a solid style
   patch->GetProperty()->SetOpacity(vtk->meshFaded ? std::min(opacity, 0.12) : opacity);
+}
+
+// A CAD item's surface in the geometry style, if it is the model's own: a marker (a plug,
+// a region) keeps its colour and opacity whatever the style
+void applyCadDisplay(MyVtkData *vtk, const MyVtkData::CadLayer::Surface &surface) {
+  double opacity = surface.opacity;
+  if (surface.styled) {
+    const QString &style = vtk->geometryStyle;
+    surface.actor->GetProperty()->SetRepresentation(style == QLatin1String("wireframe") ? VTK_WIREFRAME : VTK_SURFACE);
+    surface.actor->GetProperty()->SetLighting(style != QLatin1String("solid"));
+    // See-through sets how opaque it is; one faint already (left out, suppressed) stays so
+    if (style == QLatin1String("transparent"))
+      opacity = opacity < 0.3 ? std::min(opacity, vtk->seeThroughOpacity) : vtk->seeThroughOpacity;
+  }
+  surface.actor->GetProperty()->SetOpacity(opacity);
+  if (surface.edges)
+    surface.edges->GetProperty()->SetOpacity(std::min(1.0, opacity + 0.2));
+}
+
+void applyCadDisplay(MyVtkData *vtk) {
+  for (const auto &layer : vtk->cadLayers) {
+    for (const auto &surface : layer.surfaces)
+      applyCadDisplay(vtk, surface);
+  }
 }
 
 void removeMeshPatches(MyVtkData *vtk) {
@@ -1360,6 +1495,15 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
       emit pointPicked(id, point, normal, diagonal);
     }, Qt::QueuedConnection);
   };
+  style->CadDragged = [this](int handle, double distance) { queueDrag(DragKind::Cad, handle, distance); };
+  style->CadReleased = [this] {
+    QMetaObject::invokeMethod(m_cameraTimer, [this] { emit cadHandleReleased(); }, Qt::QueuedConnection);
+  };
+  style->CadPicked = [this](const QString &layer, const QString &key, const QVector3D &point, const QVector3D &normal) {
+    QMetaObject::invokeMethod(m_cameraTimer, [this, layer, key, point, normal] {
+      emit cadPicked(layer, key, point, normal);
+    }, Qt::QueuedConnection);
+  };
   renderWindow->GetInteractor()->SetInteractorStyle(style);
 
   return vtk;
@@ -1432,7 +1576,10 @@ VtkViewport::~VtkViewport() {
 // render again, so the GUI hears of the newest position once per batch of moves.
 void VtkViewport::queueDrag(DragKind kind, int index, double position) {
   const auto pendingOf = [this](DragKind of) -> PendingDrag & {
-    return of == DragKind::Location ? m_locationDrag : of == DragKind::Region ? m_regionDrag : m_faceDrag;
+    return of == DragKind::Location ? m_locationDrag
+           : of == DragKind::Region ? m_regionDrag
+           : of == DragKind::Cad    ? m_cadDrag
+                                    : m_faceDrag;
   };
   QMutexLocker lock(&m_dragMutex);
   PendingDrag &drag = pendingOf(kind);
@@ -1453,6 +1600,8 @@ void VtkViewport::queueDrag(DragKind kind, int index, double position) {
       emit locationDragged(latest.index, latest.position);
     else if (kind == DragKind::Region)
       emit regionHandleDragged(latest.index, latest.position);
+    else if (kind == DragKind::Cad)
+      emit cadHandleDragged(latest.index, latest.position);
     else
       emit blockFaceDragged(latest.index, latest.position);
   }, Qt::QueuedConnection);
@@ -2455,6 +2604,144 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
   });
 }
 
+void VtkViewport::setCadScene(const QString &layer, const std::shared_ptr<const CadScene> &scene) {
+  dispatch_async([this, layer, scene](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    MyVtkData::CadLayer &cad = vtk->cadLayers[layer];
+    for (const auto &actor : cad.actors)
+      vtk->renderer->RemoveActor(actor);
+    cad.actors.clear();
+    cad.keys.clear();
+    cad.surfaces.clear();
+    // This layer's handles go; another's stay
+    std::vector<MyVtkData::CadHandle> kept;
+    for (auto &handle : vtk->cadHandles) {
+      if (handle.layer == layer)
+        vtk->renderer->RemoveActor(handle.actor);
+      else
+        kept.push_back(handle);
+    }
+    if (vtk->draggedCadHandle >= 0 && vtk->draggedCadHandle < int(vtk->cadHandles.size()) &&
+        vtk->cadHandles[size_t(vtk->draggedCadHandle)].layer == layer) {
+      // The drag goes on with the new arrow of the same index
+    } else {
+      vtk->draggedCadHandle = -1;
+    }
+    vtk->cadHandles = kept;
+    if (!scene)
+      return;
+
+    vtkNew<vtkTransform> scaling;
+    scaling->Scale(scene->scale, scene->scale, scene->scale);
+    vtkBoundingBox reach;
+    for (const CadScene::Item &item : scene->items) {
+      if (!item.surface)
+        continue;
+      vtkNew<vtkPolyDataMapper> mapper;
+      mapper->SetInputData(item.surface);
+      mapper->ScalarVisibilityOff();
+      vtkNew<vtkActor> actor;
+      actor->SetMapper(mapper);
+      actor->SetUserTransform(scaling);
+      actor->GetProperty()->SetColor(item.color[0], item.color[1], item.color[2]);
+      actor->SetPickable(item.pickable);
+      actor->SetVisibility(cad.visible);
+      vtk->renderer->AddActor(actor);
+      cad.actors.emplace_back(actor.GetPointer());
+      cad.keys.insert(actor.GetPointer(), item.key);
+      double bounds[6];
+      actor->GetBounds(bounds);
+      reach.AddBounds(bounds);
+      MyVtkData::CadLayer::Surface surface;
+      surface.actor = actor.GetPointer();
+      surface.opacity = item.opacity;
+      surface.styled = item.styled;
+      if (item.edges && item.edges->GetNumberOfCells() > 0) {
+        vtkNew<vtkPolyDataMapper> lines;
+        lines->SetInputData(item.edges);
+        lines->ScalarVisibilityOff();
+        vtkNew<vtkActor> edges;
+        edges->SetMapper(lines);
+        edges->SetUserTransform(scaling);
+        edges->SetPickable(false);
+        edges->SetVisibility(cad.visible);
+        edges->GetProperty()->SetColor(0.12, 0.13, 0.15);
+        edges->GetProperty()->SetLighting(false);
+        vtk->renderer->AddActor(edges);
+        cad.actors.emplace_back(edges.GetPointer());
+        surface.edges = edges.GetPointer();
+      }
+      applyCadDisplay(vtk, surface);
+      cad.surfaces.push_back(surface);
+    }
+    if (!scene->handles.empty()) {
+      const double diagonal = reach.IsValid() ? reach.GetDiagonalLength() : 1.0;
+      const double length = 0.08 * (diagonal > 0 ? diagonal : 1.0);
+      vtkNew<vtkArrowSource> source;
+      source->SetShaftRadius(0.05);
+      source->SetTipRadius(0.14);
+      source->SetTipLength(0.3);
+      source->Update();
+      auto arrow = vtkSmartPointer<vtkPolyData>::New();
+      arrow->ShallowCopy(source->GetOutput());
+      for (const CadScene::Handle &spec : scene->handles) {
+        MyVtkData::CadHandle handle;
+        handle.layer = layer;
+        for (int axis = 0; axis < 3; ++axis) {
+          handle.origin[axis] = spec.origin[size_t(axis)];
+          handle.direction[axis] = spec.direction[size_t(axis)];
+        }
+        handle.length = length;
+        handle.role = spec.role;
+        vtkNew<vtkPolyDataMapper> mapper;
+        mapper->SetInputData(arrow);
+        vtkNew<vtkActor> actor;
+        actor->SetMapper(mapper);
+        actor->SetUserTransform(arrowTransform(handle.origin, handle.direction, length));
+        actor->SetPickable(true);
+        actor->SetVisibility(cad.visible);
+        handle.actor = actor.GetPointer();
+        vtk->renderer->AddActor(actor);
+        vtk->cadHandles.push_back(handle);
+        const int index = int(vtk->cadHandles.size()) - 1;
+        setCadHandleActive(vtk, index, index == vtk->draggedCadHandle);
+      }
+    }
+    if (vtk->draggedCadHandle >= int(vtk->cadHandles.size()))
+      vtk->draggedCadHandle = -1;
+    vtk->renderer->ResetCameraClippingRange();
+    if (scene->fit && cad.visible)
+      QMetaObject::invokeMethod(m_cameraTimer, [this] { fitView(); }, Qt::QueuedConnection);
+  });
+}
+
+void VtkViewport::setCadLayerVisible(const QString &layer, bool visible) {
+  dispatch_async([layer, visible](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk)
+      return;
+    MyVtkData::CadLayer &cad = vtk->cadLayers[layer];
+    cad.visible = visible;
+    for (const auto &actor : cad.actors)
+      actor->SetVisibility(visible);
+    for (const auto &handle : vtk->cadHandles) {
+      if (handle.layer == layer)
+        handle.actor->SetVisibility(visible);
+    }
+    if (!visible && vtk->cadPickLayer == layer)
+      vtk->cadPickLayer.clear();
+  });
+}
+
+void VtkViewport::setCadPicking(const QString &layer) {
+  dispatch_async([layer](vtkRenderWindow *, vtkUserData userData) {
+    if (auto *vtk = MyVtkData::SafeDownCast(userData))
+      vtk->cadPickLayer = layer;
+  });
+}
+
 void VtkViewport::setMeshFaded(bool faded) {
   dispatch_async([faded](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
@@ -2665,7 +2952,27 @@ void VtkViewport::setGeometryStyle(const QString &style) {
     vtk->geometryStyle = style;
     for (const auto &entry : vtk->actors)
       applyGeometryDisplay(vtk, entry);
+    applyCadDisplay(vtk);
     renderWindow->Render();
+  });
+}
+
+void VtkViewport::setSeeThroughOpacity(double opacity) {
+  opacity = std::clamp(opacity, 0.02, 1.0);
+  if (opacity == m_seeThroughOpacity)
+    return;
+  m_seeThroughOpacity = opacity;
+  emit displayChanged();
+  dispatch_async([opacity](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtk->seeThroughOpacity = opacity;
+    for (const auto &entry : vtk->actors)
+      applyGeometryDisplay(vtk, entry);
+    for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+      applyMeshDisplay(vtk, it.key(), it.value());
+    applyCadDisplay(vtk);
   });
 }
 

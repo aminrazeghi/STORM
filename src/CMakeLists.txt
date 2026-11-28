@@ -30,6 +30,13 @@ list(APPEND STORM_CORE_SOURCES
 )
 
 set(STORM_GUI_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/CadModel.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CadModel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/CadScene.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CadView.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CadView.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/FluidDomainController.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/FluidDomainController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/CurrentProject.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CurrentProject.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectViewItemModel.h

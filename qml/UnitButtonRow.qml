@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import "."
 
-// Joined buttons, one per unit, the chosen one shaded
+// Joined buttons, one per unit ({id, label}, shown by its label or else its id), the chosen
+// one shaded
 Rectangle {
     id: root
 
@@ -32,7 +33,7 @@ Rectangle {
                 Rectangle { visible: cell.index > 0; width: 1; height: parent.height; color: Style.handleColor }
                 Text {
                     anchors.centerIn: parent
-                    text: cell.modelData.id
+                    text: cell.modelData.label || cell.modelData.id
                     color: cell.modelData.id === root.current ? Style.white : Style.textColor
                     font.pixelSize: 12
                     font.bold: cell.modelData.id === root.current

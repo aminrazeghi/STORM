@@ -21,6 +21,7 @@ struct LoadedMesh;
 struct LoadTask;
 
 struct ResultsScene;
+struct CadScene;
 
 class VtkViewport : public QQuickVTKItem {
   Q_OBJECT
@@ -33,6 +34,8 @@ class VtkViewport : public QQuickVTKItem {
   Q_PROPERTY(bool meshVisible READ meshVisible NOTIFY displayChanged)
   Q_PROPERTY(QString geometryStyle READ geometryStyle NOTIFY displayChanged)
   Q_PROPERTY(QString meshStyle READ meshStyle NOTIFY displayChanged)
+  // How opaque the see-through style ("transparent") draws geometry, CAD, and the mesh
+  Q_PROPERTY(double seeThroughOpacity READ seeThroughOpacity NOTIFY displayChanged)
   Q_PROPERTY(QString mouseMode READ mouseMode NOTIFY displayChanged)
   Q_PROPERTY(bool gridVisible READ gridVisible NOTIFY displayChanged)
   Q_PROPERTY(bool orthographic READ orthographic NOTIFY displayChanged)
@@ -79,10 +82,14 @@ public:
   bool meshVisible() const { return m_meshVisible; }
   QString geometryStyle() const { return m_geometryStyle; }
   QString meshStyle() const { return m_meshStyle; }
+  double seeThroughOpacity() const { return m_seeThroughOpacity; }
+  // From 0.02 to 1; for the session
+  Q_INVOKABLE void setSeeThroughOpacity(double opacity);
   // All the geometry at once; each actor's own setActorVisible still applies
   Q_INVOKABLE void setGeometryVisible(bool visible);
   Q_INVOKABLE void setMeshVisible(bool visible);
-  // "solid" (one flat colour per surface), "shaded", or "wireframe"
+  // "solid" (one flat colour per surface), "shaded", "wireframe", or "transparent"
+  // (see-through); the CAD layers' own surfaces follow it too
   Q_INVOKABLE void setGeometryStyle(const QString &style);
   // "solid", "shaded", "wireframe", or "transparent"
   Q_INVOKABLE void setMeshStyle(const QString &style);
@@ -152,6 +159,14 @@ public:
   // arrows draggable, reported by regionHandleDragged. An STL is read on a worker, once
   // while it is unchanged. An empty list removes them.
   Q_INVOKABLE void setRegionMarkers(const QVariantList &regions);
+  // A CAD layer, by name ("project", "fluid"): its shapes in place of what the layer had,
+  // and its handles, dragged and reported by cadHandleDragged. Null empties it.
+  void setCadScene(const QString &layer, const std::shared_ptr<const CadScene> &scene);
+  // Hidden, a layer neither shows nor is clicked
+  Q_INVOKABLE void setCadLayerVisible(const QString &layer, bool visible);
+  // While layer is set, a click reports what of it is under the pointer through
+  // cadPicked, instead of selecting STL parts; empty turns it off
+  Q_INVOKABLE void setCadPicking(const QString &layer);
   // The mesh faint and not pickable, so regions inside it show and their arrows can be
   // reached; display only, on top of its style
   Q_INVOKABLE void setMeshFaded(bool faded);
@@ -192,6 +207,13 @@ signals:
   // A point picked on an STL, with the picked triangle's normal (out of the part) and
   // the STL's diagonal
   void pointPicked(QString id, QVector3D point, QVector3D normal, double diagonal);
+  // A click in the CAD layer that picks: the key of what is under it, "" for nothing;
+  // where in metres, and the surface's normal there
+  void cadPicked(QString layer, QString key, QVector3D point, QVector3D normal);
+  // A CAD handle is being dragged: its index in the scene's handles, and how far the
+  // pointer has moved along it since the press, in metres
+  void cadHandleDragged(int handle, double distance);
+  void cadHandleReleased();
   // {time, fields: [{name, components, range}], field, range}: what the results show
   void resultsShown(QVariantMap info);
   void resultsFailed(QString message);
@@ -212,7 +234,7 @@ private:
   void finishStlLoad(quint64 ticket, const QString &filePath, bool newImport,
                      const std::shared_ptr<LoadedStl> &loaded);
   // From the render thread: tells the GUI of a drag's newest position, once
-  enum class DragKind { Face, Location, Region };
+  enum class DragKind { Face, Location, Region, Cad };
   void queueDrag(DragKind kind, int index, double position);
 
   QThreadPool m_loadPool;
@@ -236,6 +258,7 @@ private:
   PendingDrag m_faceDrag;
   PendingDrag m_locationDrag;
   PendingDrag m_regionDrag;
+  PendingDrag m_cadDrag;
 
   // The regions asked for last, drawn again once an STL they need is read; the STLs read
   // or being read, by path, size, and time
@@ -261,6 +284,7 @@ private:
   bool m_lightTheme = false;
   bool m_orthographic = true;
   QString m_meshStyle = QStringLiteral("transparent");
+  double m_seeThroughOpacity = 0.25;
 
   QVector3D m_viewDirection{0, 0, -1};
   QVector3D m_viewUp{0, 1, 0};

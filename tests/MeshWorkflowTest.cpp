@@ -902,6 +902,53 @@ TEST_F(MeshWorkflowTest, SnappyRunsEveryStepInOrderAndReportsTheMesh) {
   EXPECT_TRUE(surface["report"].toMap()["closed"].toBool());
 }
 
+TEST_F(MeshWorkflowTest, ASuppressedStlIsLeftOutOfMeshingAndStaysSuppressed) {
+  createProject();
+  addStl("solid", "part.stl");
+  addStl("solid", "spare.stl");
+  m_workflow.setStlBounds({{"part", boundsList(0, 1, 0, 1, 0, 1)}, {"spare", boundsList(5, 6, 0, 1, 0, 1)}});
+  ASSERT_EQ(m_workflow.snappySurfaces().size(), 2);
+
+  int changed = 0;
+  QObject::connect(&m_project, &ProjectManager::suppressionChanged, [&] { ++changed; });
+  m_project.setSuppressed("spare", true);
+  EXPECT_EQ(changed, 1);
+  EXPECT_TRUE(m_project.isSuppressed("spare"));
+  EXPECT_EQ(m_project.suppressed(), QStringList{"spare"});
+  ASSERT_EQ(m_workflow.snappySurfaces().size(), 1);
+  EXPECT_EQ(m_workflow.snappySurfaces()[0].toMap()["patch"].toString(), QStringLiteral("part"));
+  // Still listed, and still in geometry/
+  EXPECT_EQ(m_project.geometryFiles().size(), 2);
+
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  const QByteArray dict = readFile(m_project.caseDirectory() + "/system/snappyHexMeshDict");
+  EXPECT_TRUE(dict.contains("part.stl"));
+  EXPECT_FALSE(dict.contains("spare"));
+  EXPECT_FALSE(QFile::exists(m_project.caseDirectory() + "/constant/triSurface/spare.stl"));
+
+  // Saved, followed by a rename, and kept on reopening
+  ASSERT_TRUE(m_workflow.renameStl("spare", "extra"));
+  EXPECT_EQ(m_project.suppressed(), QStringList{"extra"});
+  const QJsonObject json = QJsonDocument::fromJson(readFile(m_project.filePath())).object();
+  EXPECT_EQ(json["suppressed"].toArray(), QJsonArray{"extra"});
+  ASSERT_TRUE(m_project.openProject(m_project.filePath()));
+  EXPECT_TRUE(m_project.isSuppressed("extra"));
+
+  // Every STL suppressed: nothing to mesh
+  m_project.setSuppressed("part", true);
+  EXPECT_FALSE(m_workflow.snappyBlockedReason().isEmpty());
+  m_project.setSuppressed("part", false);
+  m_project.setSuppressed("extra", false);
+  EXPECT_TRUE(m_project.suppressed().isEmpty());
+  EXPECT_EQ(m_workflow.snappySurfaces().size(), 2);
+  // Removing it forgets it
+  m_project.setSuppressed("extra", true);
+  m_project.removeGeometry("extra");
+  EXPECT_TRUE(m_project.suppressed().isEmpty());
+}
+
 TEST_F(MeshWorkflowTest, SnappyTellsTheViewToHideGeometryAndKeepsTheBlockToShow) {
   createProject();
   addStl();

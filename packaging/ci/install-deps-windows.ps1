@@ -3,12 +3,14 @@
 #
 #   - Qt from the official binaries (aqtinstall, MSVC 2022 64-bit), into $DEPS_DIR\Qt
 #   - VTK built from source with only the modules the app uses, into $DEPS_DIR\vtk
+#   - OpenCASCADE built from source without visualization's external libraries, into
+#     $DEPS_DIR\occt: STEP import and fluidx (the fluid domain) need 7.8 or newer
 #   - OpenFOAM for Windows (OpenCFD's MinGW build) and the MS-MPI it uses, unpacked from
 #     OpenCFD's installer without running it, into $DEPS_DIR\openfoam
 #   - Inno Setup, if the runner does not have it
 #
 # Each part is skipped when already present in $DEPS_DIR, so that directory can be cached.
-# Environment: QT_VERSION, VTK_VERSION, OPENFOAM_VERSION, DEPS_DIR (defaults below); QT_BASE: a
+# Environment: QT_VERSION, VTK_VERSION, OCCT_VERSION, OPENFOAM_VERSION, DEPS_DIR (defaults below); QT_BASE: a
 # Qt mirror for aqt instead of the redirector; OPENFOAM_INSTALLER: an already downloaded
 # OpenFOAM-v<version>-windows-mingw.exe. Prints the variables package-windows.ps1 needs
 # and, on GitHub Actions, adds them to $GITHUB_ENV.
@@ -17,6 +19,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 
 $QtVersion = $env:QT_VERSION ?? '6.10.2'
 $VtkVersion = $env:VTK_VERSION ?? '9.6.2'
+$OcctVersion = $env:OCCT_VERSION ?? '7.9.3'
 $OpenFoamVersion = $env:OPENFOAM_VERSION ?? '2606'
 $DepsDir = $env:DEPS_DIR ?? 'C:\deps'
 
@@ -76,6 +79,35 @@ if (-not (Test-Path "$VtkPrefix\lib\cmake\vtk-$VtkSeries")) {
 }
 
 # ---------------------------------------------------------------------------------------------
+# The same OpenCASCADE as packaging/ci/install-deps.sh (Linux), in its Unix layout (bin, lib,
+# include\opencascade, lib\cmake\opencascade), stamped with its version so a cache restored
+# from an older one builds it again
+$OcctPrefix = Join-Path $DepsDir 'occt'
+$OcctStamp = Join-Path $OcctPrefix '.occt-version'
+Log "OpenCASCADE $OcctVersion"
+if (-not (Test-Path $OcctStamp) -or (Get-Content -Raw $OcctStamp).Trim() -ne $OcctVersion) {
+    Remove-Item -Recurse -Force $OcctPrefix -ErrorAction SilentlyContinue
+    $tag = 'V' + ($OcctVersion -replace '\.', '_')
+    $src = Join-Path $work 'occt-src'
+    New-Item -ItemType Directory -Force -Path $src | Out-Null
+    curl.exe -fsSL --retry 5 -o "$work\occt.tar.gz" "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/$tag.tar.gz"
+    tar -xzf "$work\occt.tar.gz" -C $src
+    $occtSrc = (Get-ChildItem $src -Directory -Filter 'OCCT-*' | Select-Object -First 1).FullName
+    cmake -S $occtSrc -B "$work\occt-build" -G 'Visual Studio 17 2022' -A x64 `
+        "-DINSTALL_DIR=$OcctPrefix" -DINSTALL_DIR_LAYOUT=Unix -DBUILD_LIBRARY_TYPE=Shared `
+        -DBUILD_MODULE_Draw=OFF -DBUILD_MODULE_DETools=OFF -DBUILD_DOC_Overview=OFF -DBUILD_SAMPLES_QT=OFF `
+        -DUSE_OPENGL=OFF -DUSE_GLES2=OFF -DUSE_D3D=OFF -DUSE_FREETYPE=OFF -DUSE_FREEIMAGE=OFF -DUSE_TBB=OFF `
+        -DUSE_VTK=OFF -DUSE_FFMPEG=OFF -DUSE_RAPIDJSON=OFF -DUSE_DRACO=OFF -DUSE_TK=OFF -DUSE_OPENVR=OFF
+    cmake --build "$work\occt-build" --config Release --parallel
+    cmake --install "$work\occt-build" --config Release | Out-Null
+    New-Item -ItemType Directory -Force -Path "$OcctPrefix\share\licenses\opencascade" | Out-Null
+    Copy-Item "$occtSrc\LICENSE_LGPL_21.txt", "$occtSrc\OCCT_LGPL_EXCEPTION.txt" "$OcctPrefix\share\licenses\opencascade\"
+    Set-Content -Path $OcctStamp -Value $OcctVersion
+    Remove-Item -Recurse -Force $src, "$work\occt-build", "$work\occt.tar.gz"
+}
+if (-not (Test-Path "$OcctPrefix\lib\cmake\opencascade\OpenCASCADEConfig.cmake")) { throw "OpenCASCADE install failed: no $OcctPrefix\lib\cmake\opencascade" }
+
+# ---------------------------------------------------------------------------------------------
 $OpenFoamName = "OpenFOAM-v$OpenFoamVersion"
 $OpenFoamDest = Join-Path $DepsDir 'openfoam'
 Log "OpenFOAM v$OpenFoamVersion for Windows and MS-MPI"
@@ -126,6 +158,7 @@ Log 'Environment for package-windows.ps1'
 $environment = @(
     "QTDIR=$QtPrefix"
     "VTK_DIR=$VtkPrefix\lib\cmake\vtk-$VtkSeries"
+    "OCCT_DIR=$OcctPrefix"
     "OPENFOAM_DIR=$OpenFoamDest\$OpenFoamName"
     "MSMPI_DIR=$OpenFoamDest\msmpi"
 )

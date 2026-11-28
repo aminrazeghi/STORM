@@ -15,7 +15,7 @@ Item {
     readonly property string stlId: row >= 0 && row < actorModel.count ? actorModel.get(row).actorId : ""
     property bool stlVisible: true
     // Splitting and the repairs have their own sections in the Geometry tab:
-    // "fluid-domain", "split", "check", "clean", or "subset"
+    // "split", "check", "clean", or "subset"
     signal sectionRequested(string tool, string id)
 
     function openFor(index, button) {
@@ -52,13 +52,17 @@ Item {
         MenuItem { text: qsTr("Scale…"); onTriggered: editDialog.start("scale", root.stlId) }
         MenuItem { text: qsTr("Translate…"); onTriggered: editDialog.start("translate", root.stlId) }
         MenuItem { text: qsTr("Rotate…"); onTriggered: editDialog.start("rotate", root.stlId) }
-        MenuItem { text: qsTr("Extract Fluid Domain…"); onTriggered: root.sectionRequested("fluid-domain", root.stlId) }
         MenuItem { text: qsTr("Split by Angle…"); onTriggered: root.sectionRequested("split", root.stlId) }
         MenuItem { text: qsTr("Rename…"); onTriggered: editDialog.start("rename", root.stlId) }
         MenuItem { text: qsTr("Check…"); onTriggered: root.sectionRequested("check", root.stlId) }
         MenuItem { text: qsTr("Clean…"); onTriggered: root.sectionRequested("clean", root.stlId) }
         MenuItem { text: qsTr("Subset…"); onTriggered: root.sectionRequested("subset", root.stlId) }
         MenuSeparator {}
+        MenuItem {
+            readonly property bool suppressed: ProjectManager.suppressed.indexOf(root.stlId) >= 0
+            text: suppressed ? qsTr("Unsuppress") : qsTr("Suppress")
+            onTriggered: ProjectManager.setSuppressed(root.stlId, !suppressed)
+        }
         MenuItem { text: root.stlVisible ? qsTr("Hide") : qsTr("Show"); onTriggered: root.setVisible(!root.stlVisible) }
         MenuItem { text: qsTr("Transparency…"); onTriggered: opacityPopup.open() }
     }

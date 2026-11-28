@@ -332,6 +332,40 @@ struct StlPatch {
 	QString foamType() const;
 };
 
+/**
+ * CadItem — a CAD file in the project, kept as it is: a STEP part as imported, or a fluid
+ * domain extracted from one with fluidx. Meshing needs an STL, so each one meshed is turned
+ * into geometry/<id>.stl when the Meshing tab opens; the STEP stays, for extracting again.
+ */
+struct CadItem {
+	// The file's base name, and the id of the STL it becomes
+	QString id;
+	// Relative to the .foam file: geometry/<id>.step
+	QString file;
+	// "part" (imported) or "fluid" (extracted from the part `source`)
+	QString kind = QStringLiteral("part");
+	QString source;
+	// A fluid's ports, the faces where it meets its openings, a STEP file each
+	// (geometry/<id>_ports/<port>.step); each becomes a patch of its file's base name
+	QStringList ports;
+	// Whether it is turned into an STL and meshed: a part whose fluid is extracted is not
+	bool meshed = true;
+	// A point inside a fluid, in metres, for snappyHexMesh's location in mesh
+	bool hasLocation = false;
+	std::array<double, 3> location{};
+	// The STL it became, relative to the .foam file, and the hash of its files then
+	QString stl;
+	QString convertedHash;
+	// fluidx's job for a fluid (its settings, openings left open, plugs, bodies left
+	// out, regions kept), to open the Fluid Domain section as it was
+	QJsonObject job;
+
+	bool isFluid() const { return kind == QLatin1String("fluid"); }
+	QJsonObject toJson() const;
+	static CadItem fromJson(const QJsonObject &obj);
+	bool operator==(const CadItem &other) const { return toJson() == other.toJson(); }
+};
+
 /** The way the Meshing tab makes a mesh, which decides the tools it shows. None is
  *  for no project; a project always has one of the others. */
 enum class MeshingMethod { None, SnappyHexMesh, CfMesh };
@@ -366,8 +400,12 @@ struct CaseModel {
 	QMap<QString, QString> generatedFiles;
 	// Imported STL files, relative to the .foam file
 	QStringList geometry;
+	// STLs left out of meshing and the physics, by base name; saved only when any is
+	QStringList suppressed;
 	// By STL, under the file's base name
 	QMap<QString, QVector<StlPatch>> stlPatches;
+	// STEP parts and fluid domains, kept as CAD until meshed
+	QVector<CadItem> cad;
 	// The physics: the scope tree (always at least one region; a normal case is one
 	// fluid region), every setting by its scope path, dormant ones included, the user's
 	// materials, and the run steps' state. Saved as "physics", format 2.

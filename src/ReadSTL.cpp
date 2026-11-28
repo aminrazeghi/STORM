@@ -31,20 +31,7 @@ namespace {
 // A URL from a file dialog: spaces and the like are percent-encoded
 QString localPath(const QString &filename) { return filename.startsWith("file:") ? QUrl(filename).toLocalFile() : filename; }
 
-GeometryConverter::StepOptions stepOptions(const QVariantMap &options) {
-  GeometryConverter::StepOptions step;
-  const double deviation = options.value(QStringLiteral("deviation")).toDouble();
-  if (deviation > 0) {
-    if (options.value(QStringLiteral("deviationUnit")).toString() == QLatin1String("mm"))
-      step.linearDeflection = deviation * 0.001;
-    else
-      step.relativeDeflection = deviation / 100;
-  }
-  const double angle = options.value(QStringLiteral("angle")).toDouble();
-  if (angle > 0)
-    step.angularDeflection = qDegreesToRadians(angle);
-  return step;
-}
+GeometryConverter::StepOptions stepOptions(const QVariantMap &options) { return GeometryConverter::stepOptions(options); }
 } // namespace
 
 bool ReadSTL::isStep(const QString &filename) const {

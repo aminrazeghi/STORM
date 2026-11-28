@@ -15,6 +15,8 @@
 #include "CurrentProject.h"
 #include "ProjectManager.h"
 #include "ProjectViewItemModel.h"
+#include "CadView.h"
+#include "FluidDomainController.h"
 #include "ReadSTL.h"
 #include "ShellRunner.h"
 #include "SystemMemory.h"
@@ -250,6 +252,25 @@ void Application::registerQmlTypes() {
       "ReadSTL", 1, 0, "ReadSTL",
       [](QQmlEngine *engine, QJSEngine *) -> QObject * {
         return new ReadSTL(engine);
+      });
+  // The project's CAD in the view, and Geometry's Fluid Domain section, which reads its
+  // part through the same cache
+  qmlRegisterSingletonType<CadView>(
+      "CadGeometry", 1, 0, "CadGeometry",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        auto *view = new CadView(engine);
+        view->setProject(&ProjectManager::instance());
+        return view;
+      });
+  qmlRegisterSingletonType<FluidDomainController>(
+      "FluidDomain", 1, 0, "FluidDomain",
+      [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        auto *fluid = new FluidDomainController(engine);
+        fluid->setProject(&ProjectManager::instance());
+        fluid->setCadView(engine->singletonInstance<CadView *>("CadGeometry", "CadGeometry"));
+        // A new or other project has none of the part
+        QObject::connect(&ProjectManager::instance(), &ProjectManager::projectOpened, fluid, &FluidDomainController::close);
+        return fluid;
       });
 }
 

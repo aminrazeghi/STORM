@@ -11,6 +11,8 @@ import Simulation
 import Results
 import PhysicsSetup
 import ReadSTL
+import CadGeometry
+import FluidDomain
 
 ApplicationWindow {
     id: mainWindow
@@ -78,6 +80,17 @@ ApplicationWindow {
         lastTools[tab] = tab === "mesh" ? meshTool(tool) : tool
         propertiesPanel.currentTab = tab
         propertiesPanel.currentTool = lastTools[tab]
+        if (tab === "mesh")
+            Qt.callLater(offerCadConversion)
+    }
+    // Meshing reads STL: the project's CAD not converted yet, or changed since, is offered
+    // for conversion on entering the tab, once for each set of items declined
+    property string declinedConversion: ""
+    function offerCadConversion() {
+        const pending = ProjectManager.cadPendingConversion()
+        if (pending.length === 0 || MeshWorkflow.busy || stepImportDialog.visible || pending.join(",") === declinedConversion)
+            return
+        stepImportDialog.startConversion(pending)
     }
     function showTab(tab) {
         showTool(tab, tab === "mesh" && meshImported ? "import" : lastTools[tab])
@@ -99,13 +112,18 @@ ApplicationWindow {
     // it asked for, or else the first project created or opened
     property string pendingGeometry: startupGeometry
     function importGeometryFile(path) {
-        // A STEP file's tessellation is asked first
-        if (ReadSTL.isStep(path))
+        // A STEP file stays CAD, for extracting its fluid domain, and becomes an STL for
+        // meshing; without fluidx, its tessellation is asked and it becomes an STL now
+        if (ReadSTL.isStep(path) && CadGeometry.keepsCad)
+            ProjectManager.importCad(path)
+        else if (ReadSTL.isStep(path))
             stepImportDialog.start(path)
         else
             ReadSTL.read(workspaceArea.vtkViewport, path)
     }
     Component.onCompleted: Qt.callLater(function() {
+        CadGeometry.viewport = workspaceArea.vtkViewport
+        FluidDomain.viewport = workspaceArea.vtkViewport
         if (startupError !== "") {
             errorDialog.notify(qsTr("Cannot Start As Asked"), startupError)
         } else if (startupOpen !== "") {
@@ -138,13 +156,18 @@ ApplicationWindow {
     // The Geometry tab's sections that act on one STL, which follows what is chosen
     readonly property var stlTools: ["fluid-domain", "split", "check", "clean", "subset"]
     function showStlTool(tool, id) {
+        // The fluid domain is a CAD part's
         if (id)
-            chosenItem = { kind: "stl", id: id }
+            chosenItem = { kind: tool === "fluid-domain" ? "cad" : "stl", id: id }
         showTool("geometry", tool)
     }
     function runAction(action) {
         switch (action) {
         case "import-stl": titleBar.chooseStl(); break
+        case "convert-cad":
+            declinedConversion = ""
+            offerCadConversion()
+            break
         case "create-patch":
             if (workspaceArea.vtkViewport.selectedParts.length > 0)
                 workspaceArea.createPatch()
@@ -168,7 +191,7 @@ ApplicationWindow {
     function chooseItem(item) {
         chosenItem = item
         switch (item.kind) {
-        case "geometry": case "stl": case "patch": case "part":
+        case "geometry": case "stl": case "patch": case "part": case "cad":
             // A section acting on one STL stays open, to act on what was chosen
             if (propertiesPanel.currentTab !== "geometry" || stlTools.indexOf(propertiesPanel.currentTool) < 0)
                 showTool("geometry", "surfaces")
@@ -457,6 +480,12 @@ ApplicationWindow {
     StepImportDialog {
         id: stepImportDialog
         onImportRequested: function(file, options) { ReadSTL.read(workspaceArea.vtkViewport, file, options) }
+        onConvertRequested: function(ids, options) {
+            mainWindow.declinedConversion = ""
+            MeshWorkflow.convertCad(ids, options)
+        }
+        onRejected: if (converting) mainWindow.declinedConversion = convertIds.join(",")
+        onClosed: if (converting && !MeshWorkflow.busy && ProjectManager.cadPendingConversion().length > 0) mainWindow.declinedConversion = convertIds.join(",")
     }
 
     StlUnitDialog {
@@ -559,6 +588,16 @@ ApplicationWindow {
         function onConversionFailed(message) {
             errorDialog.text = message
             errorDialog.open()
+        }
+    }
+    // The section's layer stands in for the project's CAD while it shows
+    Connections {
+        target: FluidDomain
+        function onActiveChanged() {
+            workspaceArea.vtkViewport.setCadLayerVisible("project", !FluidDomain.active)
+        }
+        function onErrorOccurred(message) {
+            errorDialog.notify(qsTr("Fluid Domain"), message)
         }
     }
 
@@ -732,14 +771,10 @@ ApplicationWindow {
         function onStlEdited(path) {
             workspaceArea.vtkViewport.showProjectStl(path)
         }
-        // The new STL in the view, chosen, without the part it came from if that went
-        function onFluidDomainExtracted(id, newId, path, removed, result) {
-            if (newId === "")
-                return
-            if (removed)
-                workspaceArea.vtkViewport.removeActor(id)
-            workspaceArea.vtkViewport.showProjectStl(path)
-            mainWindow.chosenItem = { kind: "stl", id: newId }
+        // The STLs made of the project's CAD, in the view in its place
+        function onCadConverted(paths) {
+            for (const path of paths)
+                workspaceArea.vtkViewport.showProjectStl(path)
         }
         // Any new mesh stands in for the geometry, solid
         function onMeshGenerated() {
@@ -779,8 +814,6 @@ ApplicationWindow {
                 mainWindow.reloadGeometry()
             if (operation.kind === "fluidDomain") {
                 mainWindow.showStlTool("fluid-domain", operation.params.id)
-                const settings = operation.params.settings
-                Qt.callLater(function() { propertiesPanel.restoreFluidDomain(settings) })
             } else if (operation.tool !== "" && stlTools.indexOf(operation.tool) >= 0 && operation.params.id) {
                 mainWindow.showStlTool(operation.tool, operation.params.id)
             } else if (operation.tab === "geometry" || operation.tab === "mesh") {

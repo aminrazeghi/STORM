@@ -5,7 +5,7 @@ project(STORM VERSION 0.1 LANGUAGES CXX C)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Concurrent)
 
 find_package(VTK 9.3 REQUIRED COMPONENTS
     CommonCore
@@ -40,6 +40,7 @@ set_source_files_properties(qml/PhysicsText.qml PROPERTIES QT_QML_SINGLETON_TYPE
 set_source_files_properties(qml/ResultsSettings.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 include(cmake/Occt.cmake)
+include(cmake/Fluidx.cmake)
 
 # The release version, kept in one place: the About dialog, which a release tag must match
 file(STRINGS qml/AboutDialog.qml STORM_VERSION_LINE REGEX "readonly property string version:")
@@ -59,7 +60,6 @@ option(STORM_BUILD_TESTS "Build the tests" ON)
 
 
 add_subdirectory(third-party)
-include(cmake/Fluidx.cmake)
 
 if(STORM_BUILD_TESTS)
     enable_testing()
@@ -123,6 +123,7 @@ qt_add_qml_module(appSTORM
         icons/view-solid.svg
         icons/view-shaded.svg
         icons/view-wireframe.svg
+        icons/view-transparent.svg
         icons/view-display.svg
         icons/view-grid.svg
         icons/select-clear.svg
@@ -214,12 +215,12 @@ qt_add_resources(appSTORM "examples"
 )
 
 target_link_libraries(appSTORM
-    PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick
+    PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Concurrent
     PRIVATE ${VTK_LIBRARIES}
     PRIVATE pantor::inja
 )
 if(STORM_HAS_FLUIDX)
-    target_link_libraries(appSTORM PRIVATE storm_fluidx)
+    target_link_libraries(appSTORM PRIVATE storm_fluidx storm_fluidx_vtk)
 endif()
 storm_link_occt(appSTORM)
 

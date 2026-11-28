@@ -5,7 +5,8 @@ import "."
 
 // How finely a STEP file's surfaces become triangles, asked before it is converted: how far
 // a triangle may stray from the surface, and the angle between neighbouring ones on a curve.
-// The values last for the session.
+// Asked for a STEP file imported as STL (a build that keeps no CAD), and for the project's
+// CAD items that meshing needs as STLs (startConversion). The values last for the session.
 Dialog {
     id: root
     modal: true
@@ -14,11 +15,15 @@ Dialog {
     padding: 0
 
     property string file: ""
+    // The CAD items to convert, for meshing; empty for an import
+    property var convertIds: []
+    readonly property bool converting: convertIds.length > 0
     property double deviation: 0.05
     // "%" of the model's diagonal, or "mm"
     property string deviationUnit: "%"
     property double angle: 15
     signal importRequested(string file, var options)
+    signal convertRequested(var ids, var options)
 
     readonly property var presets: [
         { id: "Coarse", deviation: 0.2, angle: 30 },
@@ -35,6 +40,12 @@ Dialog {
 
     function start(path) {
         file = path
+        convertIds = []
+        open()
+    }
+    function startConversion(ids) {
+        file = ""
+        convertIds = ids
         open()
     }
 
@@ -46,7 +57,8 @@ Dialog {
             Layout.fillWidth: true
             Layout.margins: 14
             Layout.bottomMargin: 10
-            text: qsTr("Import STEP: %1").arg(decodeURIComponent(root.file.substring(root.file.lastIndexOf("/") + 1)))
+            text: root.converting ? qsTr("Convert to STL for Meshing")
+                                  : qsTr("Import STEP: %1").arg(decodeURIComponent(root.file.substring(root.file.lastIndexOf("/") + 1)))
             color: Style.white
             font.pixelSize: 14
             font.bold: true
@@ -57,6 +69,19 @@ Dialog {
 
     contentItem: ColumnLayout {
         spacing: 0
+
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 18
+            Layout.rightMargin: 18
+            Layout.topMargin: 14
+            visible: root.converting
+            wrapMode: Text.Wrap
+            color: Style.textColor
+            font.pixelSize: 12
+            text: qsTr("Meshing reads STL, so %1 will be converted to STL: a part's bodies become its parts, and a fluid domain's walls and ports its patches. The CAD stays in the project, to extract its fluid again.")
+                  .arg(root.convertIds.join(", "))
+        }
 
         GridLayout {
             Layout.fillWidth: true
@@ -132,15 +157,19 @@ Dialog {
             Layout.rightMargin: 14
             Layout.bottomMargin: 14
             spacing: 6
-            AppButton { text: qsTr("Cancel"); implicitWidth: 80; onClicked: root.close() }
+            AppButton { text: root.converting ? qsTr("Not Now") : qsTr("Cancel"); implicitWidth: 80; onClicked: root.close() }
             AppButton {
-                text: qsTr("Import")
+                text: root.converting ? qsTr("Convert") : qsTr("Import")
                 implicitWidth: 80
                 primary: true
                 enabled: root.acceptable
                 onClicked: {
                     root.close()
-                    root.importRequested(root.file, { deviation: root.deviation, deviationUnit: root.deviationUnit, angle: root.angle })
+                    const options = { deviation: root.deviation, deviationUnit: root.deviationUnit, angle: root.angle }
+                    if (root.converting)
+                        root.convertRequested(root.convertIds, options)
+                    else
+                        root.importRequested(root.file, options)
                 }
             }
         }

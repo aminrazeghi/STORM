@@ -6,16 +6,22 @@
 #   - OpenFOAM from OpenCFD's apt repository (into /usr/lib/openfoam)
 #   - Qt from the official binaries (aqtinstall), into $DEPS_DIR/Qt
 #   - VTK built from source with only the modules the app uses, into $DEPS_DIR/vtk
+#   - OpenCASCADE built from source without visualization's external libraries, into
+#     $DEPS_DIR/occt: STEP import and fluidx (the fluid domain) need 7.8 or newer, and
+#     Ubuntu 24.04 has 7.6
 #   - a relocatable Open MPI (packaging/build-openmpi.sh), into $DEPS_DIR/openmpi
 #
-# Qt, VTK and Open MPI are skipped when already present in $DEPS_DIR, so that directory can be cached.
-# Environment: QT_VERSION, VTK_VERSION, OPENFOAM_VERSION, OPENMPI_VERSION, DEPS_DIR (defaults below);
+# Qt, VTK, OpenCASCADE and Open MPI are skipped when already present in $DEPS_DIR, so that directory
+# can be cached.
+# Environment: QT_VERSION, VTK_VERSION, OCCT_VERSION, OPENFOAM_VERSION, OPENMPI_VERSION, DEPS_DIR
+# (defaults below);
 # QT_BASE: a Qt mirror for aqt (e.g. https://mirrors.ocf.berkeley.edu/qt/) instead of the redirector.
 # Prints the variables package-linux.sh needs and, on GitHub Actions, adds them to $GITHUB_ENV.
 set -euo pipefail
 
 QT_VERSION="${QT_VERSION:-6.10.2}"
 VTK_VERSION="${VTK_VERSION:-9.6.2}"
+OCCT_VERSION="${OCCT_VERSION:-7.9.3}"
 OPENFOAM_VERSION="${OPENFOAM_VERSION:-2606}"
 OPENMPI_VERSION="${OPENMPI_VERSION:-5.0.10}"
 DEPS_DIR="${DEPS_DIR:-$HOME/deps}"
@@ -37,13 +43,7 @@ $SUDO apt-get install -y -q --no-install-recommends \
     libxcb1 libxcb-cursor0 libxcb-glx0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
     libxcb-render0 libxcb-render-util0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 \
     libxcb-xinerama0 libxcb-xkb1 libxcb-util1 \
-    libwayland-client0 libwayland-cursor0 libwayland-egl1 \
-    libocct-data-exchange-dev libocct-ocaf-dev libtbb-dev libfontconfig-dev
-# OpenCASCADE (above) reads STEP files for Geometry's import; package-linux.sh bundles its
-# libraries like any other non-host library. Ubuntu's OCCT 7.6 CMake targets link more than
-# its -dev packages depend on: TKernel links TBB by its development symlinks (libtbb.so,
-# libtbbmalloc.so: libtbb-dev), and TKService, which TKXCAF needs, links -lfontconfig
-# (libfontconfig-dev); its freetype, FreeImage, X11, and GL come with libocct-visualization-dev
+    libwayland-client0 libwayland-cursor0 libwayland-egl1
 
 # ---------------------------------------------------------------------------------------------
 log "OpenFOAM v$OPENFOAM_VERSION (OpenCFD repository)"
@@ -113,6 +113,42 @@ if [ ! -d "$VTK_PREFIX/lib/cmake/vtk-$VTK_SERIES" ]; then
 fi
 
 # ---------------------------------------------------------------------------------------------
+OCCT_PREFIX="$DEPS_DIR/occt"
+log "OpenCASCADE $OCCT_VERSION"
+# Only what STEP import and fluidx use: no Draw, no OpenGL or X11, and none of visualization's
+# optional libraries (freetype, FreeImage, TBB, ...), which TKService then does without; so the
+# package bundles OpenCASCADE's own libraries alone. TKXCAF needs TKService and TKV3d, which
+# is why visualization stays.
+# Stamped with its version, so a cache restored from an older one builds it again
+if [ "$(cat "$OCCT_PREFIX/.occt-version" 2>/dev/null)" != "$OCCT_VERSION" ]; then
+    rm -rf "$OCCT_PREFIX"
+    src="$DEPS_DIR/src"
+    mkdir -p "$src"
+    curl -fsSL "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V${OCCT_VERSION//./_}.tar.gz" | tar -xz -C "$src"
+    occt_src="$(find "$src" -mindepth 1 -maxdepth 1 -type d -name 'OCCT-*' | head -1)"
+    cmake -S "$occt_src" -B "$src/occt-build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DINSTALL_DIR="$OCCT_PREFIX" \
+        -DBUILD_LIBRARY_TYPE=Shared \
+        -DBUILD_MODULE_Draw=OFF \
+        -DBUILD_MODULE_DETools=OFF \
+        -DBUILD_DOC_Overview=OFF \
+        -DBUILD_SAMPLES_QT=OFF \
+        -DUSE_OPENGL=OFF -DUSE_GLES2=OFF -DUSE_XLIB=OFF \
+        -DUSE_FREETYPE=OFF -DUSE_FREEIMAGE=OFF -DUSE_TBB=OFF -DUSE_VTK=OFF \
+        -DUSE_FFMPEG=OFF -DUSE_RAPIDJSON=OFF -DUSE_DRACO=OFF -DUSE_TK=OFF -DUSE_OPENVR=OFF
+    cmake --build "$src/occt-build" --parallel "$(nproc)"
+    cmake --install "$src/occt-build" >/dev/null
+    # Its license and the exception, which the package ships
+    mkdir -p "$OCCT_PREFIX/share/licenses/opencascade"
+    cp "$occt_src/LICENSE_LGPL_21.txt" "$occt_src/OCCT_LGPL_EXCEPTION.txt" "$OCCT_PREFIX/share/licenses/opencascade/"
+    echo "$OCCT_VERSION" > "$OCCT_PREFIX/.occt-version"
+    rm -rf "$src"
+fi
+[ -f "$OCCT_PREFIX/lib/cmake/opencascade/OpenCASCADEConfig.cmake" ] ||
+    { echo "OpenCASCADE install failed: no $OCCT_PREFIX/lib/cmake/opencascade" >&2; exit 1; }
+
+# ---------------------------------------------------------------------------------------------
 log "Open MPI $OPENMPI_VERSION"
 OPENMPI_VERSION="$OPENMPI_VERSION" "$(dirname "${BASH_SOURCE[0]}")/../build-openmpi.sh" "$DEPS_DIR/openmpi"
 
@@ -122,7 +158,8 @@ log "Environment for package-linux.sh"
 {
     echo "QTPATHS=$QT_PREFIX/bin/qtpaths"
     echo "VTK_DIR=$VTK_DIR"
-    echo "CMAKE_PREFIX_PATH=$QT_PREFIX"
+    echo "CMAKE_PREFIX_PATH=$QT_PREFIX:$OCCT_PREFIX"
+    echo "OCCT_LICENSE_DIR=$OCCT_PREFIX/share/licenses/opencascade"
     echo "OPENFOAM_DIR=/usr/lib/openfoam/openfoam$OPENFOAM_VERSION"
     echo "OPENMPI_DIR=$DEPS_DIR/openmpi"
 } | tee -a "${GITHUB_ENV:-/dev/null}"

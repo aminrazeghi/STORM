@@ -89,6 +89,12 @@ ViewMenu {
             checked: root.viewport.geometryStyle === "wireframe"
             onTriggered: root.viewport.setGeometryStyle("wireframe")
         }
+        ViewMenuItem {
+            text: qsTr("See-through")
+            iconSource: "../icons/view-transparent.svg"
+            checked: root.viewport.geometryStyle === "transparent"
+            onTriggered: root.viewport.setGeometryStyle("transparent")
+        }
     }
 
     ViewMenu {
@@ -136,6 +142,7 @@ ViewMenu {
         }
         ViewMenuItem {
             text: qsTr("See-through")
+            iconSource: "../icons/view-transparent.svg"
             checked: root.viewport.meshStyle === "transparent"
             onTriggered: root.viewport.setMeshStyle("transparent")
         }

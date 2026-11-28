@@ -3,7 +3,7 @@
 
 #include "CaseWriter.h"
 #include "DictRenderer.h"
-#include "FluidDomain.h"
+#include "GeometryConverter.h"
 #include "FoamEnvironment.h"
 #include "FoamJobRunner.h"
 #include "MeshImport.h"
@@ -259,6 +259,11 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
                        &MeshWorkflow::domainChanged, &MeshWorkflow::checkReportChanged, &MeshWorkflow::stlChanged})
     connect(this, changed, this, &MeshWorkflow::readinessChanged);
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::readinessChanged);
+  connect(m_project, &ProjectManager::cadChanged, this, &MeshWorkflow::readinessChanged);
+  // What meshing reads: its surfaces, patches, and checks
+  for (auto changed : {&MeshWorkflow::snappySurfacesChanged, &MeshWorkflow::snappyPatchesChanged,
+                       &MeshWorkflow::snappyChanged, &MeshWorkflow::cfMeshChanged, &MeshWorkflow::readinessChanged})
+    connect(m_project, &ProjectManager::suppressionChanged, this, changed);
   // Queued, so an import has finished (and the units question opened) first
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
   connect(m_project, &ProjectManager::projectOpened, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
@@ -280,8 +285,8 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
 
 MeshWorkflow::~MeshWorkflow() {
   // The extraction's thread writes into its result and directory until it ends
-  if (m_fluidThread)
-    m_fluidThread->wait();
+  if (m_cadThread)
+    m_cadThread->wait();
   // Each check posts its result to this object
   m_closurePool.waitForDone();
 }
@@ -878,7 +883,7 @@ bool MeshWorkflow::applyRemoveStlPatch(const QString &id, const QString &name) {
 }
 
 QVariantList MeshWorkflow::snappySurfaces() const {
-  const QStringList files = m_project->geometryFiles();
+  const QStringList files = m_project->meshedGeometryFiles();
   const QStringList names = surfaceNames(files, m_project->caseModel().blockMesh);
   QVariantList surfaces;
   for (int i = 0; i < files.size(); ++i) {
@@ -911,7 +916,7 @@ QVariantList MeshWorkflow::snappyPatches() const {
                             {QStringLiteral("layersOwn"), own.layers >= 0},
                             {QStringLiteral("layers"), layers}});
   };
-  const QStringList files = m_project->geometryFiles();
+  const QStringList files = m_project->meshedGeometryFiles();
   const QStringList names = surfaceNames(files, model.blockMesh);
   for (int i = 0; i < files.size(); ++i) {
     const QString stl = QFileInfo(files[i]).completeBaseName();
@@ -1178,8 +1183,8 @@ QString MeshWorkflow::stepLabel() const {
     return tr("Cleaning the STL…");
   case Step::StlSubset:
     return tr("Subsetting the STL…");
-  case Step::FluidDomain:
-    return tr("Extracting the fluid domain…");
+  case Step::CadConvert:
+    return tr("Converting CAD to STL…");
   }
   return {};
 }
@@ -1219,7 +1224,7 @@ QVariantList MeshWorkflow::meshingReadiness() const {
     return items;
   }
   const CaseModel &model = m_project->caseModel();
-  const QStringList files = m_project->geometryFiles();
+  const QStringList files = m_project->meshedGeometryFiles();
   if (model.importedMesh.exists()) {
     items << item("imported", tr("Imported mesh"), "warning",
                   tr("The case's mesh was imported, so no method generates one until it is deleted."), "mesh", "import");
@@ -1227,9 +1232,18 @@ QVariantList MeshWorkflow::meshingReadiness() const {
     QStringList names;
     for (const QString &file : files)
       names << QFileInfo(file).completeBaseName();
-    items << item("geometry", tr("Geometry"), files.isEmpty() ? "blocked" : "ok",
-                  files.isEmpty() ? tr("Import an STL, OBJ, or STEP file.") : names.join(QStringLiteral(", ")),
-                  "geometry", "import-stl", true);
+    // CAD meshing needs as an STL, not converted yet or changed since
+    const QStringList pending = m_project->cadPendingConversion();
+    if (!pending.isEmpty())
+      items << item("geometry", tr("Geometry"), files.isEmpty() ? "blocked" : "warning",
+                    tr("%1 must be converted to STL first.").arg(pending.join(QStringLiteral(", "))), "mesh",
+                    "convert-cad", true);
+    else
+      items << item("geometry", tr("Geometry"), files.isEmpty() ? "blocked" : "ok",
+                    !files.isEmpty()                         ? names.join(QStringLiteral(", "))
+                    : !m_project->geometryFiles().isEmpty() ? tr("Every STL is suppressed. Unsuppress one in the project tree.")
+                                                             : tr("Import an STL, OBJ, or STEP file."),
+                    "geometry", "import-stl", true);
     const char *waiting = files.isEmpty() ? "pending" : nullptr;
     switch (meshingMethod()) {
     case MeshingMethod::SnappyHexMesh: {
@@ -1381,7 +1395,7 @@ QString MeshWorkflow::snappyBlockedReason() const {
   if (const QString reason = blockedReason(); !reason.isEmpty())
     return reason;
   const CaseModel &model = m_project->caseModel();
-  if (m_project->geometryFiles().isEmpty())
+  if (m_project->meshedGeometryFiles().isEmpty())
     return tr("snappyHexMesh needs an STL stored in the project.");
   for (auto it = model.stlPatches.cbegin(); it != model.stlPatches.cend(); ++it) {
     for (const StlPatch &patch : it.value()) {
@@ -1398,6 +1412,8 @@ QString MeshWorkflow::locationWarning() const {
     return {};
   const std::array<double, 3> point = model.snappy.effectiveLocation(model.blockMesh);
   for (auto it = m_stlBounds.cbegin(); it != m_stlBounds.cend(); ++it) {
+    if (m_project->isSuppressed(it.key()))
+      continue;
     const QVariantList bounds = it.value().toList();
     if (bounds.size() != 6)
       continue;
@@ -1742,7 +1758,7 @@ bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
   dropSettingsOfGonePatches();
   QDir caseDirectory(m_project->caseDirectory());
   const CaseModel &model = m_project->caseModel();
-  const QStringList files = m_project->geometryFiles();
+  const QStringList files = m_project->meshedGeometryFiles();
   const QStringList names = surfaceNames(files, model.blockMesh);
   const auto variant = IForkAdapter::create(FoamEnvironment::Variant::Esi);
   QMap<QString, QVector<StlPatch>> patches;
@@ -1811,7 +1827,7 @@ bool MeshWorkflow::canStartSnappy() {
 
 // The checks and the background mesh every run needs first
 void MeshWorkflow::appendSurfaceJobs() {
-  for (const QString &name : surfaceNames(m_project->geometryFiles(), m_project->caseModel().blockMesh)) {
+  for (const QString &name : surfaceNames(m_project->meshedGeometryFiles(), m_project->caseModel().blockMesh)) {
     Job check;
     check.step = Step::SurfaceCheck;
     check.program = QStringLiteral("surfaceCheck");
@@ -2013,7 +2029,7 @@ void MeshWorkflow::finishSnappy() {
 
   // These all exit 0 with a mesh that passes checkMesh
   QStringList untouched, emptyPatches;
-  const QStringList files = m_project->geometryFiles();
+  const QStringList files = m_project->meshedGeometryFiles();
   const QStringList names = surfaceNames(files, domain);
   for (int i = 0; i < files.size(); ++i) {
     const QString &name = names[i];
@@ -2544,144 +2560,119 @@ void MeshWorkflow::subsetStl(const QString &id, const QVariantList &min, const Q
     QDir(m_project->caseDirectory()).remove(kStlSubsetDict);
 }
 
-bool MeshWorkflow::fluidDomainAvailable() const { return ::fluidDomainAvailable(); }
-
-namespace {
-
-bool toPoint(const QVariant &value, std::array<double, 3> *point) {
-  const QVariantList list = value.toList();
-  if (list.size() != 3)
-    return false;
-  for (int axis = 0; axis < 3; ++axis) {
-    bool ok = false;
-    (*point)[axis] = list[axis].toDouble(&ok);
-    if (!ok || !std::isfinite((*point)[axis]))
-      return false;
-  }
-  return true;
-}
-
-} // namespace
-
-void MeshWorkflow::extractFluidDomain(const QString &id, const QVariantMap &settings) {
-  if (isBusy())
-    return;
-  const auto refuse = [this](const QString &message) { emit errorOccurred(message); };
-  if (!m_project->hasProject())
-    return refuse(tr("Create or open a project first."));
-  const QString file = stlFile(id);
-  if (file.isEmpty())
-    return refuse(tr("The project has no STL named %1.").arg(id));
-  // As project names: the file is named after it
-  static const QRegularExpression fileName(QStringLiteral("^[A-Za-z0-9_][A-Za-z0-9_.-]*$"));
-  const QString name = settings.value(QStringLiteral("name")).toString().trimmed();
-  if (!fileName.match(name).hasMatch())
-    return refuse(tr("\"%1\" cannot name an STL: use letters, digits, _, -, and .").arg(name));
-  if (name == id)
-    return refuse(tr("Give the fluid domain a name other than the part's, %1.").arg(id));
-
-  FluidDomainRequest request;
-  request.input = file;
-  if (!toPoint(settings.value(QStringLiteral("seed")), &request.seed))
-    return refuse(tr("Choose a point on a wall the fluid wets first."));
-  for (const QVariant &entry : settings.value(QStringLiteral("openings")).toList()) {
-    const QVariantMap opening = entry.toMap();
-    FluidOpening rim;
-    rim.name = opening.value(QStringLiteral("name")).toString().trimmed();
-    if (!toPoint(opening.value(QStringLiteral("point")), &rim.point))
-      return refuse(tr("The rim point of %1 is not set.").arg(rim.name));
-    request.openings.append(rim);
-  }
-  request.cap = settings.value(QStringLiteral("cap"), QStringLiteral("auto")).toString();
-  request.mode = settings.value(QStringLiteral("mode"), QStringLiteral("exact")).toString();
-  request.featureAngle = settings.value(QStringLiteral("featureAngle"), 30.0).toDouble();
-  request.planarTolerance = settings.value(QStringLiteral("planarTolerance"), 0.0).toDouble();
-  request.autoOpenings = settings.value(QStringLiteral("autoOpenings"), false).toBool();
-  if (const QString problem = fluidDomainRequestProblem(request); !problem.isEmpty())
-    return refuse(problem);
-
-  auto directory = std::make_unique<QTemporaryDir>();
-  if (!directory->isValid())
-    return refuse(tr("Cannot create a temporary directory for the fluid domain: %1").arg(directory->errorString()));
-  request.outputDir = directory->path();
-  m_fluidDirectory = std::move(directory);
-  m_fluidSettings = settings;
-  m_fluidSettings.insert(QStringLiteral("id"), id);
-  m_fluidSettings.insert(QStringLiteral("name"), name);
-  m_fluidProject = m_project->filePath();
-
-  auto result = std::make_shared<FluidDomainResult>();
-  m_fluidThread = QThread::create([request, result] { *result = ::extractFluidDomain(request); });
-  connect(m_fluidThread, &QThread::finished, this, [this, result] {
-    m_fluidThread->deleteLater();
-    m_fluidThread = nullptr;
-    finishFluidDomain(*result);
-  });
-  m_step = Step::FluidDomain;
-  if (request.openings.isEmpty())
-    Logger::info(tr("Extracting the fluid domain of %1, finding its openings").arg(id));
-  else
-    Logger::info(tr("Extracting the fluid domain of %1 with %n opening(s)", nullptr, int(request.openings.size())).arg(id));
-  emit availabilityChanged();
-  beginOperation(std::make_unique<FluidDomainOperation>(QJsonObject{{QStringLiteral("id"), id},
-                                                                    {QStringLiteral("name"), name},
-                                                                    {QStringLiteral("settings"), QJsonObject::fromVariantMap(m_fluidSettings)}}));
-  m_fluidThread->start();
-}
-
-void MeshWorkflow::finishFluidDomain(const FluidDomainResult &result) {
-  m_step = Step::None;
-  const std::unique_ptr<QTemporaryDir> directory = std::move(m_fluidDirectory);
-  const QString id = m_fluidSettings.value(QStringLiteral("id")).toString();
-  const QString name = m_fluidSettings.value(QStringLiteral("name")).toString();
-  QVariantMap report = result.toVariant();
-  const auto fail = [&](const QString &message) {
-    if (!message.isEmpty()) {
-      report.insert(QStringLiteral("ok"), false);
-      report.insert(QStringLiteral("errors"), report.value(QStringLiteral("errors")).toStringList() << message);
-    }
-    Logger::warning(tr("The fluid domain of %1 was not extracted: %2")
-                        .arg(id, report.value(QStringLiteral("errors")).toStringList().join(QStringLiteral("; "))));
-    endOperation(false);
-    emit availabilityChanged();
-    emit fluidDomainExtracted(id, {}, {}, false, report);
+struct MeshWorkflow::CadConversion {
+  struct Item {
+    QString id;
+    bool fluid = false;
+    QString step;
+    QStringList ports;
+    bool hasLocation = false;
+    std::array<double, 3> location{};
+    QString stl;
+    GeometryConverter::Result result;
   };
+  std::vector<Item> items;
+  GeometryConverter::StepOptions options;
+  std::unique_ptr<QTemporaryDir> directory;
+};
+
+void MeshWorkflow::convertCad(const QStringList &ids, const QVariantMap &options) {
+  if (isBusy() || ids.isEmpty())
+    return;
+  if (!m_project->hasProject()) {
+    emit errorOccurred(tr("Create or open a project first."));
+    return;
+  }
+  auto conversion = std::make_shared<CadConversion>();
+  conversion->options = GeometryConverter::stepOptions(options);
+  conversion->directory = std::make_unique<QTemporaryDir>();
+  if (!conversion->directory->isValid()) {
+    emit errorOccurred(tr("Cannot create a temporary directory for the STLs: %1").arg(conversion->directory->errorString()));
+    return;
+  }
+  QJsonArray convertedIds;
+  for (const QString &id : ids) {
+    const CadItem *item = m_project->cadItem(id);
+    if (!item)
+      continue;
+    CadConversion::Item entry;
+    entry.id = id;
+    entry.fluid = item->isFluid();
+    entry.step = m_project->projectPath(item->file);
+    for (const QString &port : item->ports)
+      entry.ports << m_project->projectPath(port);
+    entry.hasLocation = item->hasLocation;
+    entry.location = item->location;
+    // Named as the STL it becomes: ProjectManager names its copy after the file
+    entry.stl = QDir(conversion->directory->path()).filePath(id + QStringLiteral(".stl"));
+    conversion->items.push_back(entry);
+    convertedIds.append(id);
+  }
+  if (conversion->items.empty())
+    return;
+  m_cadProject = m_project->filePath();
+  m_step = Step::CadConvert;
+  Logger::info(tr("Converting %1 to STL for meshing…").arg(ids.join(QStringLiteral(", "))));
+  emit availabilityChanged();
+  beginOperation(std::make_unique<ConvertCadOperation>(QJsonObject{{QStringLiteral("ids"), convertedIds}}));
+  m_cadThread = QThread::create([conversion] {
+    for (CadConversion::Item &item : conversion->items)
+      item.result = item.fluid ? GeometryConverter::fluidToStl(item.step, item.ports, item.stl, conversion->options)
+                               : GeometryConverter::stepToStl(item.step, item.stl, conversion->options);
+  });
+  connect(m_cadThread, &QThread::finished, this, [this, conversion] {
+    m_cadThread->deleteLater();
+    m_cadThread = nullptr;
+    finishCadConversion(conversion);
+  });
+  m_cadThread->start();
+}
+
+void MeshWorkflow::finishCadConversion(const std::shared_ptr<CadConversion> &conversion) {
+  m_step = Step::None;
   // The project closed or changed while it ran
-  if (m_project->filePath() != m_fluidProject) {
+  if (m_project->filePath() != m_cadProject) {
     endOperation(false);
     emit availabilityChanged();
     return;
   }
-  if (!result.ok)
-    return fail({});
-
-  // ProjectManager names the copy after the file it is given
-  const QString named = QDir(directory->path()).filePath(name + QStringLiteral(".stl"));
-  if (!QFile::rename(result.stlFile, named))
-    return fail(tr("Cannot rename %1 to %2.").arg(result.stlFile, named));
-  if (!m_project->addGeometry(named))
-    return fail(tr("Cannot add %1 to the project.").arg(name));
-  const QString path = stlFile(name);
-
-  const bool removePart = m_fluidSettings.value(QStringLiteral("removePart"), true).toBool();
-  if (removePart)
-    m_project->removeGeometry(id);
-  if (m_fluidSettings.value(QStringLiteral("useLocation"), true).toBool() && result.hasLocation &&
-      !m_project->caseModel().importedMesh.exists()) {
-    SnappySettings settings = m_project->caseModel().snappy;
-    settings.location = result.location;
-    settings.hasLocation = true;
-    setSnappySettings(settings);
-    m_pendingLocation = {result.location[0], result.location[1], result.location[2]};
+  QStringList errors;
+  QStringList paths;
+  for (const CadConversion::Item &item : conversion->items) {
+    for (const QString &warning : item.result.warnings)
+      Logger::warning(QStringLiteral("%1: %2").arg(item.id, warning));
+    if (!item.result.error.isEmpty()) {
+      errors << item.result.error;
+      continue;
+    }
+    // A fluid's walls and ports are its patches; a part's bodies stay parts, as walls
+    QVector<StlPatch> patches;
+    if (item.fluid) {
+      for (const QString &solid : item.result.parts)
+        patches.append(StlPatch{solid, StlPatch::typeFromName(solid), {solid}, false});
+    }
+    if (!m_project->adoptCadStl(item.id, item.stl, patches)) {
+      errors << tr("Cannot add the STL of %1 to the project.").arg(item.id);
+      continue;
+    }
+    Logger::info(tr("%1 converted: %n triangle(s), solids %2", "", int(item.result.triangles))
+                     .arg(item.id, item.result.parts.join(QStringLiteral(", "))));
+    paths << stlFile(item.id);
+    if (item.fluid && item.hasLocation && !m_project->caseModel().importedMesh.exists()) {
+      SnappySettings settings = m_project->caseModel().snappy;
+      settings.location = item.location;
+      settings.hasLocation = true;
+      setSnappySettings(settings);
+      m_pendingLocation = {item.location[0], item.location[1], item.location[2]};
+      m_pendingSelection = item.id;
+    }
   }
-  m_pendingSelection = name;
-  Logger::info(tr("Fluid domain of %1 extracted as %2: %3 m³, %n opening(s)", nullptr, int(result.openings.size()))
-                   .arg(id, name, QString::number(result.volume, 'g', 4)));
-  for (const QString &warning : result.warnings)
-    Logger::warning(warning);
-  endOperation(true);
+  endOperation(!paths.isEmpty());
+  emit stlPatchesChanged();
   emit availabilityChanged();
-  emit fluidDomainExtracted(id, name, path, removePart, report);
+  if (!errors.isEmpty())
+    emit errorOccurred(errors.join(QStringLiteral("\n\n")));
+  emit cadConverted(paths);
 }
 
 void MeshWorkflow::finishStlRepair(Step step, QString *error) {
@@ -3020,6 +3011,8 @@ QVariantMap MeshWorkflow::cfMesh() const {
 double MeshWorkflow::largestStlExtent() const {
   double extent = 0;
   for (auto it = m_stlBounds.cbegin(); it != m_stlBounds.cend(); ++it) {
+    if (m_project->isSuppressed(it.key()))
+      continue;
     const QVariantList bounds = it.value().toList();
     if (bounds.size() != 6)
       continue;
@@ -3032,7 +3025,7 @@ double MeshWorkflow::largestStlExtent() const {
 // Each project STL's patches for cfMesh: the ones made with Create Patch, or else each
 // solid as a patch of its own name. A solid with no name takes the surface's name.
 QVector<MeshWorkflow::CfMeshInput> MeshWorkflow::cfMeshInputs() const {
-  const QStringList files = m_project->geometryFiles();
+  const QStringList files = m_project->meshedGeometryFiles();
   const QStringList names = surfaceNames(files, m_project->caseModel().blockMesh);
   QVector<CfMeshInput> inputs;
   for (int i = 0; i < files.size(); ++i) {
@@ -3156,7 +3149,7 @@ QString MeshWorkflow::cfMeshBlockedReason() const { return cfMeshProblem(); }
 QString MeshWorkflow::cfMeshProblem(bool wait) const {
   if (!m_project->hasCase())
     return tr("Open a project with a case first.");
-  const QStringList files = m_project->geometryFiles();
+  const QStringList files = m_project->meshedGeometryFiles();
   if (files.isEmpty())
     return tr("cfMesh needs an STL in the project. Import one first.");
   if (m_project->caseModel().importedMesh.exists())

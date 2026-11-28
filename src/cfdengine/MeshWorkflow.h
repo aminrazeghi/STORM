@@ -23,7 +23,6 @@
 class FoamJobRunner;
 class QTemporaryDir;
 class QThread;
-struct FluidDomainResult;
 class ProjectManager;
 class History;
 class Operation;
@@ -75,7 +74,6 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QVariantMap cfMesh READ cfMesh NOTIFY cfMeshChanged)
   Q_PROPERTY(QVariantList cfMeshSurfaces READ cfMeshSurfaces NOTIFY cfMeshChanged)
   Q_PROPERTY(QString cfMeshBlockedReason READ cfMeshBlockedReason NOTIFY cfMeshChanged)
-  Q_PROPERTY(bool fluidDomainAvailable READ fluidDomainAvailable CONSTANT)
   // The Meshing tab's method: "snappyHexMesh", "cfMesh", or "" without a project
   Q_PROPERTY(QString meshingMethod READ meshingMethodName NOTIFY meshingMethodChanged)
   // Whether renumberMesh orders every mesh made before it is checked, for any method
@@ -333,17 +331,13 @@ public:
    *  from min to max, or with keepInside false those outside it. Reports through
    *  stlRepaired; refuses to remove every triangle. */
   Q_INVOKABLE void subsetStl(const QString &id, const QVariantList &min, const QVariantList &max, bool keepInside);
-  /** Whether this build has fluidx, which extractFluidDomain needs. */
-  bool fluidDomainAvailable() const;
-  /** Extracts the fluid domain inside a solid part on a worker thread, and adds it to
-   *  the project as its own STL: a solid of walls and one per opening, closed by caps.
-   *  settings: {seed: [x, y, z] on a wetted wall, openings: [{name, point: [x, y, z]}]
-   *  on their rims, autoOpenings (find the openings when none are given), name (of
-   *  the new STL), mode ("exact" or "snappy"), cap ("auto", "planar", "fill", or
-   *  "disc", which needs snappy), featureAngle, planarTolerance (0 is automatic), removePart (unlist the part afterwards), useLocation (make the point
-   *  inside the fluid snappyHexMesh's location in mesh)}. Reports through
-   *  fluidDomainExtracted. Needs no OpenFOAM. */
-  Q_INVOKABLE void extractFluidDomain(const QString &id, const QVariantMap &settings);
+  /** Turns the project's CAD items into the STLs meshing reads, on a worker thread: a
+   *  part's bodies a solid each, a fluid's walls and ports, in metres; options as the STEP
+   *  tessellation (deviation, deviationUnit "%" or "mm", angle in degrees). Each STL joins
+   *  the project with its patches (a fluid's walls a wall, each port a patch of its name)
+   *  and a fluid's point inside becomes the location in mesh, all one operation of the
+   *  undo history. Needs no OpenFOAM. Reports through cadConverted. */
+  Q_INVOKABLE void convertCad(const QStringList &ids, const QVariantMap &options);
   /** Renames the project's copy of an STL; its bounds and selection go with it.
    *  The caller renames the viewport's actor. */
   Q_INVOKABLE bool renameStl(const QString &id, const QString &newId);
@@ -423,11 +417,9 @@ signals:
   /** surfaceClean ("clean") or surfaceSubset ("subset") finished; the STL was
    *  replaced unless the triangle count is the same. */
   void stlRepaired(const QString &id, const QString &tool, int trianglesBefore, int trianglesAfter);
-  /** extractFluidDomain finished. On success newId is the new STL, at path in the
-   *  project, and removedPart is the part if it was unlisted; result is
-   *  FluidDomainResult::toVariant. */
-  void fluidDomainExtracted(const QString &id, const QString &newId, const QString &path,
-                            bool removedPart, const QVariantMap &result);
+  /** convertCad finished: the STLs it added, absolute, which the view loads; empty if
+   *  it failed, which errorOccurred reports */
+  void cadConverted(const QStringList &paths);
   void snappyChanged();
   void snappySurfacesChanged();
   void snappyPatchesChanged();
@@ -448,7 +440,7 @@ signals:
   void cfMeshPatchPicked(const QString &target, const QString &patch);
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, FluidDomain };
+  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert };
   // What cfMesh reads from one STL: its file, the name of its surface, and its patches
   struct CfMeshInput {
     QString file;
@@ -510,7 +502,8 @@ private:
   void replaceStl(const QString &output, QString *error);
   void finishStlJob(Step step);
   void finishStlRepair(Step step, QString *error);
-  void finishFluidDomain(const FluidDomainResult &result);
+  struct CadConversion;
+  void finishCadConversion(const std::shared_ptr<CadConversion> &conversion);
   /** Writes an STL into constant/triSurface under its surface name, with its patches. */
   bool writeTriSurface(const QString &file, const QString &surface, const QVector<StlPatch> &patches, QString *error);
   bool replaceStlPatches(const QString &id, const QVector<StlPatch> &patches);
@@ -593,14 +586,12 @@ private:
   // Binary STLs surfaceConvert failed on, by path and modification time
   QSet<QString> m_unconvertibleStls;
   QString m_shownMeshView = QStringLiteral("current");
-  // The extraction running, if any: its output directory, and what to do with its STL
-  QThread *m_fluidThread = nullptr;
-  std::unique_ptr<QTemporaryDir> m_fluidDirectory;
-  QVariantMap m_fluidSettings;
-  QString m_fluidProject;
+  // The CAD conversion running, if any, for the project it was started in
+  QThread *m_cadThread = nullptr;
+  QString m_cadProject;
   // An STL to select once the view reports its bounds, which autosizes the domain
   QString m_pendingSelection;
-  // The extracted fluid's location in mesh, to keep off the cell faces of the domain
+  // A converted fluid's location in mesh, to keep off the cell faces of the domain
   // fitted to it
   QVariantList m_pendingLocation;
 };

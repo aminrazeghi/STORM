@@ -1,12 +1,14 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import AppConfig
+import FluidDomain
 import MeshWorkflow
 import "."
 
-// The Geometry tab: what is selected in the view and the STL or patch chosen in the
-// tree, or a section acting on one STL: extracting its fluid domain, splitting it by
-// angle, or a repair
+// The Geometry tab: what is selected in the view and the STL, patch, or CAD item chosen in
+// the tree, or a section acting on one STL (splitting it by angle, or a repair), or on a CAD
+// part (extracting its fluid domain)
 ColumnLayout {
     id: root
 
@@ -14,8 +16,8 @@ ColumnLayout {
     required property var actorModel
     property var viewport: null
     property var bounds: ({})
-    // The settings of an extraction undone, to change and run again
-    function restoreFluidDomain(settings) { fluidPanel.restore(settings) }
+    // The CAD part the Fluid Domain section acts on
+    function chooseCadPart(id) { fluidPanel.choose(id) }
     // "surfaces", "fluid-domain", "split", "check", "clean", or "subset"
     property string tool: "surfaces"
     signal createPatchRequested()
@@ -26,9 +28,11 @@ ColumnLayout {
     readonly property bool showsRepair: ["check", "clean", "subset"].indexOf(tool) >= 0
     readonly property bool showsFluid: tool === "fluid-domain"
     // Sections that act on one STL, chosen at their top
-    readonly property bool showsTarget: showsSplit || showsRepair || showsFluid
-    readonly property bool showsStl: !showsTarget && chosen.kind === "stl"
-    readonly property bool showsPatch: !showsTarget && chosen.kind === "patch"
+    readonly property bool showsTarget: showsSplit || showsRepair
+    readonly property bool showsStl: !showsTarget && !showsFluid && chosen.kind === "stl"
+    readonly property bool showsPatch: !showsTarget && !showsFluid && chosen.kind === "patch"
+    readonly property var cadItem: !showsTarget && !showsFluid && chosen.kind === "cad"
+                                   ? ProjectManager.cadItems.find(function(item) { return item.id === root.chosen.id }) : undefined
     readonly property var stlBounds: showsStl ? bounds[chosen.id] : undefined
     readonly property var patch: showsPatch ? MeshWorkflow.stlPatches.find(function(entry) {
         return entry.stl === root.chosen.stl && entry.name === root.chosen.name
@@ -49,7 +53,11 @@ ColumnLayout {
         if (id && stlIds.indexOf(id) >= 0)
             splitStl = id
     }
-    onChosenChanged: followStl(chosen.kind === "patch" || chosen.kind === "part" ? chosen.stl : chosen.id)
+    onChosenChanged: {
+        followStl(chosen.kind === "patch" || chosen.kind === "part" ? chosen.stl : chosen.id)
+        if (chosen.kind === "cad")
+            fluidPanel.choose(chosen.id)
+    }
     onStlIdsChanged: {
         if (stlIds.indexOf(splitStl) < 0)
             splitStl = stlIds.length > 0 ? stlIds[0] : ""
@@ -79,7 +87,7 @@ ColumnLayout {
                 // ── Selection ──
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: !root.showsTarget
+                    visible: !root.showsTarget && !root.showsFluid
                     spacing: 6
                     SectionTitle { title: qsTr("Selection in the view") }
                     Label {
@@ -87,8 +95,10 @@ ColumnLayout {
                         wrapMode: Text.Wrap
                         font.pixelSize: 11
                         color: Style.textColor
-                        text: root.actorModel.count === 0
-                              ? qsTr("No geometry yet. Import an STL to begin.")
+                        text: root.actorModel.count === 0 && ProjectManager.cadItems.length > 0
+                              ? qsTr("The project's CAD becomes STL in the Meshing tab. Choose a part in the tree, or open Fluid Domain to mesh the cavity inside one.")
+                              : root.actorModel.count === 0
+                              ? qsTr("No geometry yet. Import an STL or STEP file to begin.")
                               : root.selectedCount > 0
                                 ? qsTr("%n surface(s) of %1 selected. Click the background to clear.", "", root.selectedCount).arg(root.viewport.selectedStl)
                                 : qsTr("Click a surface in the view. Ctrl+click adds more.")
@@ -113,13 +123,13 @@ ColumnLayout {
                                         .arg(Number((root.stlBounds[3] - root.stlBounds[2]).toPrecision(4)))
                                         .arg(Number((root.stlBounds[5] - root.stlBounds[4]).toPrecision(4))) : ""
                     }
+                    SuppressCheckBox { geometryId: root.showsStl ? root.chosen.id : "" }
                     AdvancedSection {
                         Repeater {
                             model: [
                                 { kind: "scale", label: qsTr("Scale…") },
                                 { kind: "translate", label: qsTr("Translate…") },
                                 { kind: "rotate", label: qsTr("Rotate…") },
-                                { kind: "fluid-domain", label: qsTr("Extract Fluid Domain…") },
                                 { kind: "split", label: qsTr("Split by Angle…") },
                                 { kind: "check", label: qsTr("Check…") },
                                 { kind: "clean", label: qsTr("Clean…") },
@@ -134,6 +144,38 @@ ColumnLayout {
                             }
                         }
                     }
+                }
+
+                // ── A CAD item ──
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.cadItem !== undefined
+                    spacing: 6
+                    SectionTitle { title: root.cadItem && root.cadItem.kind === "fluid" ? qsTr("Fluid domain") : qsTr("CAD part"); Layout.topMargin: 10 }
+                    Label { Layout.fillWidth: true; text: root.chosen.id || ""; color: Style.white; font.pixelSize: 12; font.bold: true; elide: Text.ElideRight }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: !root.cadItem ? ""
+                              : root.cadItem.kind === "fluid"
+                                ? qsTr("Extracted from %1, with %n port(s). ", "", root.cadItem.ports.length).arg(root.cadItem.source)
+                                  + (root.cadItem.converted ? qsTr("Its STL is up to date.") : qsTr("The Meshing tab turns it into an STL."))
+                                : !root.cadItem.meshed && ProjectManager.cadItems.some(function(item) { return item.source === root.chosen.id })
+                                  ? qsTr("Kept as STEP and suppressed: its fluid domain is meshed in its place.")
+                                : !root.cadItem.meshed ? qsTr("Kept as STEP and suppressed.")
+                                : root.cadItem.converted ? qsTr("Kept as STEP; its STL is up to date.")
+                                : qsTr("Kept as STEP. The Meshing tab turns it into an STL; Extract Fluid Domain meshes the cavity inside it instead.")
+                    }
+                    AppButton {
+                        Layout.fillWidth: true
+                        visible: root.cadItem !== undefined && root.cadItem.kind === "part" && FluidDomain.available
+                        text: qsTr("Extract Fluid Domain…")
+                        enabled: !MeshWorkflow.busy
+                        onClicked: root.stlEditRequested("fluid-domain", root.chosen.id)
+                    }
+                    SuppressCheckBox { geometryId: root.cadItem !== undefined ? root.chosen.id : "" }
                 }
 
                 // ── A patch ──
@@ -238,9 +280,6 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.showsFluid
                     active: root.visible && root.showsFluid
-                    stl: root.splitStl
-                    stlBounds: root.bounds[root.splitStl]
-                    viewport: root.viewport
                 }
 
                 StlRepairPanel {
@@ -264,7 +303,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.margins: 10
         primary: true
-        visible: !root.showsTarget
+        visible: !root.showsTarget && !root.showsFluid
         text: qsTr("Create Patch… (Ctrl+P)")
         enabled: root.selectedCount > 0 && !MeshWorkflow.busy
         onClicked: root.createPatchRequested()
@@ -278,14 +317,25 @@ ColumnLayout {
         enabled: root.splitStl !== "" && root.splitAngle > 0 && !MeshWorkflow.busy
         onClicked: MeshWorkflow.splitStl(root.splitStl, root.splitAngle)
     }
-    AppButton {
+    RowLayout {
         Layout.fillWidth: true
         Layout.margins: 10
-        primary: true
         visible: root.showsFluid
-        text: MeshWorkflow.busy && fluidPanel.active ? qsTr("Extracting…") : qsTr("Extract Fluid Domain")
-        enabled: fluidPanel.ready
-        onClicked: fluidPanel.run()
+        spacing: 6
+        AppButton {
+            Layout.fillWidth: true
+            primary: !FluidDomain.hasResult
+            text: FluidDomain.hasResult ? qsTr("Extract Again") : qsTr("Extract Fluid")
+            enabled: fluidPanel.ready
+            onClicked: FluidDomain.run()
+        }
+        AppButton {
+            Layout.fillWidth: true
+            primary: FluidDomain.hasResult
+            text: FluidDomain.saved ? qsTr("Added") : qsTr("Add to Project")
+            enabled: fluidPanel.ready && FluidDomain.hasResult && !FluidDomain.saved && FluidDomain.regions.length > 0
+            onClicked: FluidDomain.addToProject()
+        }
     }
     AppButton {
         Layout.fillWidth: true

@@ -200,7 +200,10 @@ info "output:   $OUT_DIR"
 # 1. Release build
 if [ "$SKIP_BUILD" -eq 0 ]; then
     log "Building (Release) in $BUILD_DIR"
-    cmake -S "$ROOT" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DSTORM_BUILD_TESTS=OFF ${VTK_DIR:+-DVTK_DIR="$VTK_DIR"} >/dev/null
+    # The fluid domain (fluidx, with OpenCASCADE 7.8 or newer) is required, so a package never
+    # leaves it out silently
+    cmake -S "$ROOT" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DSTORM_BUILD_TESTS=OFF -DSTORM_REQUIRE_FLUIDX=ON \
+        ${VTK_DIR:+-DVTK_DIR="$VTK_DIR"} >/dev/null
     cmake --build "$BUILD_DIR" --target "$APP_BIN" --parallel "$(nproc)"
 fi
 [ -x "$BUILD_DIR/$APP_BIN" ] || die "$BUILD_DIR/$APP_BIN not found (build first or drop --skip-build)"
@@ -398,7 +401,7 @@ cp "$ROOT/linux_build/STORM.png" "$USR/share/icons/hicolor/256x256/apps/$PKG_NAM
 ln -sf "$PKG_NAME.png" "$APPDIR/.DirIcon"
 
 licenses="$USR/share/licenses"
-mkdir -p "$licenses"/{OpenFOAM,OpenMPI,Qt,VTK,inja,nlohmann-json,PMP,Eigen}
+mkdir -p "$licenses"/{OpenFOAM,OpenMPI,Qt,VTK,inja,nlohmann-json}
 cp "$OPENMPI_DIR/share/licenses/openmpi/LICENSE" "$licenses/OpenMPI/"
 of_package="$(dpkg -S "$OPENFOAM_DIR/etc/bashrc" 2>/dev/null | cut -d: -f1 || true)"
 [ -n "$of_package" ] && cp "/usr/share/doc/$of_package/copyright" "$licenses/OpenFOAM/" 2>/dev/null || true
@@ -411,33 +414,24 @@ vtk_license="$(find "$vtk_prefix/share/licenses/VTK" /usr/share/doc -maxdepth 2 
 [ -n "$vtk_license" ] && cp "$vtk_license" "$licenses/VTK/"
 cp "$ROOT/third-party/inja/LICENSE" "$licenses/inja/"
 cp "$ROOT/third-party/inja/third_party/include/nlohmann/LICENSE.MIT" "$licenses/nlohmann-json/"
-# fluidx's dependencies, compiled into the app (Geometry's Fluid Domain)
-cp "$ROOT/third-party/fluidx/third_party/pmp-library/LICENSE.txt" "$licenses/PMP/"
-cp "$ROOT/third-party/fluidx/third_party/eigen/COPYING.MPL2" "$licenses/Eigen/"
-# OpenCASCADE, when the build found it (STEP import)
+# OpenCASCADE (STEP import and the fluid domain), built by packaging/ci/install-deps.sh with
+# its license and exception in share/licenses/opencascade, or else a distribution's
 occt_line=""
 if compgen -G "$LIBDIR/libTKernel.so*" >/dev/null; then
     mkdir -p "$licenses/OpenCASCADE"
-    occt_copyright="$(find /usr/share/doc -maxdepth 2 -path '*libocct-foundation*' -name copyright 2>/dev/null | head -1 || true)"
-    [ -n "$occt_copyright" ] && cp "$occt_copyright" "$licenses/OpenCASCADE/"
-    occt_line="  OpenCASCADE Technology                 LGPL-2.1 with the OCCT exception (STEP import)
+    # OCCT_LICENSE_DIR (install-deps.sh), else share/licenses/opencascade of a CMAKE_PREFIX_PATH entry
+    IFS=: read -r -a occt_prefixes <<<"${CMAKE_PREFIX_PATH:-}"
+    for occt_licenses in "${OCCT_LICENSE_DIR:-}" "${occt_prefixes[@]/%//share/licenses/opencascade}"; do
+        [ -n "$occt_licenses" ] && [ -f "$occt_licenses/LICENSE_LGPL_21.txt" ] && { cp "$occt_licenses"/* "$licenses/OpenCASCADE/"; break; }
+    done
+    if [ -z "$(ls -A "$licenses/OpenCASCADE")" ]; then
+        occt_copyright="$(find /usr/share/doc -maxdepth 2 -path '*libocct-foundation*' -name copyright 2>/dev/null | head -1 || true)"
+        [ -n "$occt_copyright" ] && cp "$occt_copyright" "$licenses/OpenCASCADE/"
+    fi
+    [ -n "$(ls -A "$licenses/OpenCASCADE")" ] || die "no license of OpenCASCADE found to ship (set OCCT_LICENSE_DIR)"
+    occt_line="  OpenCASCADE Technology                 LGPL-2.1 with the OCCT exception (STEP import, fluid domain)
       Source: https://github.com/Open-Cascade-SAS/OCCT"
 fi
-# The libraries Ubuntu's OpenCASCADE links that are bundled with it (TKernel's oneTBB,
-# TKService's FreeImage), each with its copyright where the distribution has one
-bundled_license() {  # <library glob> <licenses dir> <doc package glob> <line>
-    compgen -G "$LIBDIR/$1" >/dev/null || return 0
-    mkdir -p "$licenses/$2"
-    local copyright
-    copyright="$(find /usr/share/doc -maxdepth 2 -path "*/$3/*" -name copyright 2>/dev/null | head -1 || true)"
-    [ -n "$copyright" ] && cp "$copyright" "$licenses/$2/"
-    occt_line="$occt_line
-$4"
-}
-bundled_license 'libtbb*.so*' oneTBB 'libtbb*' "  oneTBB                                 Apache-2.0 (used by OpenCASCADE)
-      Source: https://github.com/uxlfoundation/oneTBB"
-bundled_license 'libfreeimage*.so*' FreeImage 'libfreeimage*' "  FreeImage                              FreeImage Public License or GPL (used by OpenCASCADE)
-      Source: https://freeimage.sourceforge.io"
 cat > "$licenses/README.txt" <<EOF
 $APP_NAME $VERSION bundles third-party software under its own licenses:
 
@@ -449,9 +443,6 @@ $APP_NAME $VERSION bundles third-party software under its own licenses:
       Source: https://www.open-mpi.org/software/ompi/
   VTK                                    BSD-3-Clause
   inja, nlohmann/json                    MIT
-  PMP-Library 3.0.0                      MIT
-  Eigen 3.4.0 (headers, unmodified)      MPL-2.0
-      Source: https://gitlab.com/libeigen/eigen
 ${occt_line}
 
 Each directory here holds the license or copyright file of the corresponding component.

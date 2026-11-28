@@ -6,6 +6,7 @@
 # Environment (packaging/ci/install-deps-windows.ps1 prints these):
 #   QTDIR          Qt prefix (MSVC 2022 64-bit), e.g. C:\deps\Qt\6.10.2\msvc2022_64
 #   VTK_DIR        VTK's CMake directory, <prefix>\lib\cmake\vtk-X.Y
+#   OCCT_DIR       OpenCASCADE's prefix (Unix layout: bin, lib\cmake\opencascade, share\licenses)
 #   OPENFOAM_DIR   an OpenFOAM-v<version> directory of the Windows (MinGW) build
 #   MSMPI_DIR      msmpi64.dll, msmpires64.dll, mpiexec.exe, smpd.exe and MS-MPI's license files
 #   ISCC           Inno Setup compiler (default: ISCC.exe on PATH or in Program Files)
@@ -47,6 +48,7 @@ function Require-Env($name) {
 
 $QtDir = Require-Env 'QTDIR'
 $VtkDir = Require-Env 'VTK_DIR'
+$OcctDir = Require-Env 'OCCT_DIR'
 $OpenFoamDir = Require-Env 'OPENFOAM_DIR'
 $MsMpiDir = Require-Env 'MSMPI_DIR'
 $VtkPrefix = (Resolve-Path "$VtkDir\..\..\..").Path
@@ -61,6 +63,7 @@ if (-not $Version) { throw 'cannot read the version from qml/AboutDialog.qml' }
 Log "STORM $Version for Windows x64"
 Info "Qt:       $QtDir"
 Info "VTK:      $VtkPrefix"
+Info "OCCT:     $OcctDir"
 Info "OpenFOAM: $OpenFoamDir ($Arch)"
 Info "MS-MPI:   $MsMpiDir"
 
@@ -68,7 +71,10 @@ Info "MS-MPI:   $MsMpiDir"
 # 1. Release build
 if (-not $SkipBuild) {
     Log "Building (Release) in $BuildDir"
-    cmake -S $Root -B $BuildDir -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$QtDir" "-DVTK_DIR=$VtkDir" -DSTORM_BUILD_TESTS=OFF | Out-Null
+    # The fluid domain (fluidx, with OpenCASCADE 7.8 or newer) is required, so the package never
+    # leaves it out silently
+    cmake -S $Root -B $BuildDir -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$QtDir;$OcctDir" "-DVTK_DIR=$VtkDir" `
+        -DSTORM_BUILD_TESTS=OFF -DSTORM_REQUIRE_FLUIDX=ON | Out-Null
     cmake --build $BuildDir --config Release --target appSTORM --parallel
 }
 $Exe = Join-Path $BuildDir 'Release\appSTORM.exe'
@@ -81,8 +87,9 @@ Remove-Item -Recurse -Force $Work -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
 Copy-Item $Exe $Stage
 
-Log 'Copying VTK libraries'
+Log 'Copying VTK and OpenCASCADE libraries'
 Copy-Item "$VtkPrefix\bin\*.dll" $Stage
+Copy-Item "$OcctDir\bin\*.dll" $Stage
 
 # windeployqt only follows the imports of the binaries it is given: appSTORM.exe does not use Qt
 # Widgets, but VTK's Qt module does (Qt6Widgets, Qt6OpenGLWidgets), so it gets the VTK DLLs too.
@@ -153,7 +160,7 @@ Copy-Item "$MsMpiDir\mpiexec.exe", "$MsMpiDir\smpd.exe" $OfBin
 # 4. Licenses
 Log 'Writing licenses'
 $Licenses = Join-Path $Stage 'licenses'
-foreach ($dir in 'OpenFOAM', 'MS-MPI', 'Qt', 'VTK', 'inja', 'nlohmann-json', 'PMP', 'Eigen') { New-Item -ItemType Directory -Force -Path "$Licenses\$dir" | Out-Null }
+foreach ($dir in 'OpenFOAM', 'MS-MPI', 'Qt', 'VTK', 'OpenCASCADE', 'inja', 'nlohmann-json') { New-Item -ItemType Directory -Force -Path "$Licenses\$dir" | Out-Null }
 $ofLicense = Join-Path (Split-Path -Parent $OpenFoamDir) 'License.txt'
 if (Test-Path $ofLicense) { Copy-Item $ofLicense "$Licenses\OpenFOAM\" }
 Copy-Item "$MsMpiDir\MicrosoftMPI_Redistributable_EULA.rtf", "$MsMpiDir\MPI_Redistributables_TPN.txt" "$Licenses\MS-MPI\"
@@ -163,9 +170,7 @@ $vtkLicense = Get-ChildItem -Recurse "$VtkPrefix\share" -Filter 'Copyright.txt' 
 if ($vtkLicense) { Copy-Item $vtkLicense.FullName "$Licenses\VTK\" }
 Copy-Item "$Root\third-party\inja\LICENSE" "$Licenses\inja\"
 Copy-Item "$Root\third-party\inja\third_party\include\nlohmann\LICENSE.MIT" "$Licenses\nlohmann-json\"
-# fluidx's dependencies, compiled into the app (Geometry's Fluid Domain)
-Copy-Item "$Root\third-party\fluidx\third_party\pmp-library\LICENSE.txt" "$Licenses\PMP\"
-Copy-Item "$Root\third-party\fluidx\third_party\eigen\COPYING.MPL2" "$Licenses\Eigen\"
+Copy-Item "$OcctDir\share\licenses\opencascade\*" "$Licenses\OpenCASCADE\"
 $QtVersion = Split-Path -Leaf (Split-Path -Parent $QtDir)
 @"
 STORM $Version bundles third-party software under its own licenses:
@@ -177,10 +182,9 @@ STORM $Version bundles third-party software under its own licenses:
   Qt $QtVersion              LGPL-3.0 (Qt open source)
       Source: https://download.qt.io/official_releases/qt/
   VTK                       BSD-3-Clause
+  OpenCASCADE Technology    LGPL-2.1 with the OCCT exception (STEP import, fluid domain)
+      Source: https://github.com/Open-Cascade-SAS/OCCT
   inja, nlohmann/json       MIT
-  PMP-Library 3.0.0         MIT
-  Eigen 3.4.0 (headers, unmodified)   MPL-2.0
-      Source: https://gitlab.com/libeigen/eigen
   Microsoft Visual C++ runtime   Visual Studio redistributable files
 
 Each directory here holds the license of the corresponding component.

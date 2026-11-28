@@ -79,11 +79,17 @@ set(APP_QML_SOURCES
     qml/StlMenu.qml
     qml/StlRepairPanel.qml
     qml/FluidDomainPanel.qml
-    qml/FluidDomainResult.qml
+    qml/FluidBodyRow.qml
+    qml/FluidListButtons.qml
+    qml/FluidPlugEditor.qml
+    qml/FluidRegionRow.qml
+    qml/FluidTag.qml
+    qml/CadMenu.qml
     qml/FluidOpeningRow.qml
     qml/PointFields.qml
     qml/StlEditDialog.qml
     qml/StlUnitDialog.qml
+    qml/SuppressCheckBox.qml
     qml/StepImportDialog.qml
     qml/UnitButtonRow.qml
     qml/SizeBox.qml

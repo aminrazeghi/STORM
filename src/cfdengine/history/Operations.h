@@ -58,7 +58,19 @@ public:
   QStringList copiedPaths(const ProjectManager &project) const override;
 };
 
-// {id, name, settings}: the part, the new STL, and what the panel had, to give back
+// {id, file}: a STEP part kept as CAD, or one replacing a part of the same name
+class ImportCadOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("importCad"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("surfaces"); }
+  QStringList documentPaths(const ProjectManager &project) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// {id, name}: the fluid domain `name` extracted from the part `id`
 class FluidDomainOperation : public Operation {
 public:
   using Operation::Operation;
@@ -66,6 +78,19 @@ public:
   QString label() const override;
   QString tab() const override { return QStringLiteral("geometry"); }
   QString tool() const override { return QStringLiteral("fluid-domain"); }
+  QStringList documentPaths(const ProjectManager &project) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
+// {ids}: CAD turned into the STLs meshing reads, with their patches and, for a fluid,
+// the location in mesh
+class ConvertCadOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("convertCad"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("surfaces"); }
   QStringList documentPaths(const ProjectManager &project) const override;
   QStringList copiedPaths(const ProjectManager &project) const override;
 };

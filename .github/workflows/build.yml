@@ -19,15 +19,16 @@ concurrency:
 env:
   QT_VERSION: "6.10.2"
   VTK_VERSION: "9.6.2"
+  OCCT_VERSION: "7.9.3"
   OPENFOAM_VERSION: "2606"
   OPENMPI_VERSION: "5.0.10"
-  DEPS_DIR: /home/runner/deps   # Linux: Qt, VTK and Open MPI; cached between runs
+  DEPS_DIR: /home/runner/deps   # Linux: Qt, VTK, OpenCASCADE and Open MPI; cached between runs
 
 jobs:
   linux-x86_64:
     # The packages run on distributions with a glibc at least as new as this runner's.
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
         with:
@@ -42,11 +43,15 @@ jobs:
             exit 1
           fi
 
-      - name: Cache Qt, VTK and Open MPI
+      # A changed install-deps.sh restores the newest cache of the same Qt, VTK and Open MPI, and
+      # builds only what is missing or of another version (OpenCASCADE is stamped with its own)
+      - name: Cache Qt, VTK, OpenCASCADE and Open MPI
         uses: actions/cache@v5
         with:
           path: ${{ env.DEPS_DIR }}
-          key: deps-ubuntu-24.04-qt${{ env.QT_VERSION }}-vtk${{ env.VTK_VERSION }}-ompi${{ env.OPENMPI_VERSION }}-${{ hashFiles('packaging/ci/install-deps.sh', 'packaging/build-openmpi.sh') }}
+          key: deps-ubuntu-24.04-qt${{ env.QT_VERSION }}-vtk${{ env.VTK_VERSION }}-ompi${{ env.OPENMPI_VERSION }}-occt${{ env.OCCT_VERSION }}-${{ hashFiles('packaging/ci/install-deps.sh', 'packaging/build-openmpi.sh') }}
+          restore-keys: |
+            deps-ubuntu-24.04-qt${{ env.QT_VERSION }}-vtk${{ env.VTK_VERSION }}-ompi${{ env.OPENMPI_VERSION }}-
 
       - name: Install dependencies
         run: packaging/ci/install-deps.sh
@@ -71,9 +76,9 @@ jobs:
 
   windows-x86_64:
     runs-on: windows-2022
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
-      DEPS_DIR: C:\deps   # Qt, VTK, OpenFOAM for Windows and MS-MPI; cached between runs
+      DEPS_DIR: C:\deps   # Qt, VTK, OpenCASCADE, OpenFOAM for Windows and MS-MPI; cached between runs
     defaults:
       run:
         shell: pwsh
@@ -82,11 +87,13 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Cache Qt, VTK, OpenFOAM and MS-MPI
+      - name: Cache Qt, VTK, OpenCASCADE, OpenFOAM and MS-MPI
         uses: actions/cache@v5
         with:
           path: ${{ env.DEPS_DIR }}
-          key: deps-windows-2022-qt${{ env.QT_VERSION }}-vtk${{ env.VTK_VERSION }}-of${{ env.OPENFOAM_VERSION }}-${{ hashFiles('packaging/ci/install-deps-windows.ps1') }}
+          key: deps-windows-2022-qt${{ env.QT_VERSION }}-vtk${{ env.VTK_VERSION }}-of${{ env.OPENFOAM_VERSION }}-occt${{ env.OCCT_VERSION }}-${{ hashFiles('packaging/ci/install-deps-windows.ps1') }}
+          restore-keys: |
+            deps-windows-2022-qt${{ env.QT_VERSION }}-vtk${{ env.VTK_VERSION }}-of${{ env.OPENFOAM_VERSION }}-
 
       - name: Install dependencies
         run: packaging/ci/install-deps-windows.ps1

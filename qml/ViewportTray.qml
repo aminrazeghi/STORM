@@ -114,6 +114,61 @@ Rectangle {
                         checked: root.viewport.geometryStyle === "wireframe"
                         onClicked: root.setVisualStyle("wireframe")
                     }
+                    TrayMenuRow {
+                        iconSource: "../icons/view-transparent.svg"
+                        text: qsTr("See-through")
+                        checked: root.viewport.geometryStyle === "transparent"
+                        onClicked: root.setVisualStyle("transparent")
+                    }
+                }
+            }
+        }
+        TrayButton {
+            id: seeThroughButton
+            icon.source: "../icons/project-settings.svg"
+            // Its popup says what it is
+            tip: seeThroughPopup.visible ? "" : qsTr("See-through settings")
+            active: seeThroughPopup.visible
+            onClicked: seeThroughPopup.visible ? seeThroughPopup.close() : seeThroughPopup.open()
+            TrayPopup {
+                id: seeThroughPopup
+                x: (parent.width - width) / 2
+                contentItem: ColumnLayout {
+                    spacing: 4
+                    Heading { text: qsTr("SEE-THROUGH") }
+                    RowLayout {
+                        Layout.leftMargin: 8
+                        Layout.rightMargin: 8
+                        spacing: 8
+                        Text { text: qsTr("Transparency"); color: Style.viewIcon; font.pixelSize: 12 }
+                        Slider {
+                            id: transparencySlider
+                            Layout.preferredWidth: 140
+                            from: 0
+                            to: 0.98
+                            value: 1 - root.viewport.seeThroughOpacity
+                            onMoved: {
+                                root.viewport.setSeeThroughOpacity(1 - value)
+                                // Moving it shows what it does
+                                if (root.viewport.geometryStyle !== "transparent")
+                                    root.setVisualStyle("transparent")
+                            }
+                        }
+                        Text {
+                            text: Math.round(transparencySlider.value * 100) + " %"
+                            color: Style.viewIcon
+                            font.pixelSize: 12
+                            Layout.preferredWidth: 34
+                        }
+                    }
+                    Text {
+                        Layout.leftMargin: 8
+                        Layout.maximumWidth: 260
+                        wrapMode: Text.Wrap
+                        text: qsTr("How much the See-through style lets show through the geometry, CAD, and mesh. Kept while STORM runs.")
+                        color: "#8b93a3"
+                        font.pixelSize: 10
+                    }
                 }
             }
         }

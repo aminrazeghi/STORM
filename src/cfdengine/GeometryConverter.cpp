@@ -191,12 +191,35 @@ Result objToStl(const QString &source, const QString &stl) {
   return result;
 }
 
+std::mutex &stepExchangeMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+StepOptions stepOptions(const QVariantMap &options) {
+  StepOptions step;
+  const double deviation = options.value(QStringLiteral("deviation")).toDouble();
+  if (deviation > 0) {
+    if (options.value(QStringLiteral("deviationUnit")).toString() == QLatin1String("mm"))
+      step.linearDeflection = deviation * 0.001;
+    else
+      step.relativeDeflection = deviation / 100;
+  }
+  const double angle = options.value(QStringLiteral("angle")).toDouble();
+  if (angle > 0)
+    step.angularDeflection = angle * 3.14159265358979323846 / 180;
+  return step;
+}
+
 #ifndef STORM_HAS_OCCT
 Result stepToStl(const QString &source, const QString &, const StepOptions &) {
   Result result;
   result.error = QObject::tr("This build of STORM cannot read STEP files (%1): it was built without OpenCASCADE.")
                      .arg(QFileInfo(source).fileName());
   return result;
+}
+Result fluidToStl(const QString &source, const QStringList &, const QString &stl, const StepOptions &options, const QString &) {
+  return stepToStl(source, stl, options);
 }
 #endif
 

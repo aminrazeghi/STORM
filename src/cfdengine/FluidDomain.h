@@ -3,78 +3,48 @@
 
 #include <QString>
 #include <QStringList>
-#include <QVariantMap>
-#include <QVector>
 
 #include <array>
 
 /**
- * Extracting the fluid domain of a solid part, such as a valve or a pipe fitting, with
- * the fluidx library's mesh backend: from a point on a wetted wall, the walls are
- * flooded up to the rims of the openings, and each opening is capped. The result is a
- * closed STL with one solid of walls and one per opening, named for its patch.
+ * The fluid domain of a CAD assembly, extracted by fluidx (third-party/fluidx) from a STEP
+ * part kept in the project: the void between the bodies, closed by plugs at the openings,
+ * cut into regions, of which those kept are the fluid. fluidx works in the STEP reader's
+ * millimetres; what this gives STORM is in metres.
  *
- * Builds without fluidx (STORM_HAS_FLUIDX unset) have none of this, and say so.
+ * Builds without fluidx (STORM_HAS_FLUIDX unset, as it needs OpenCASCADE 7.8) have none of
+ * this but fluidDomainAvailable, and say so.
  */
-
-struct FluidOpening {
-  QString name;
-  // A point on or near the opening's rim, where the bore meets the outside
-  std::array<double, 3> point{};
-};
-
-struct FluidDomainRequest {
-  QString input;     // the part's STL
-  QString outputDir; // where fluid.stl is written
-  // A point on or near one wetted wall, inside the cavity
-  std::array<double, 3> seed{};
-  QVector<FluidOpening> openings;
-  // With no openings, every sharp convex edge can be a rim, and each opening the walls
-  // reach is capped as opening_<n> and reported as a suggestion
-  bool autoOpenings = false;
-  // "exact": the result must be closed and manifold, for any mesher. "snappy": problems
-  // with the surface only warn, and a cap that cannot be filled may be a disc.
-  QString mode = QStringLiteral("exact");
-  // "auto", "planar", "fill", or "disc"; a disc overlaps the part, so its surface is
-  // not closed, which snappyHexMesh accepts and cfMesh does not. Only snappy mode
-  // allows it.
-  QString cap = QStringLiteral("auto");
-  // Edges sharper than this are where the walls end
-  double featureAngle = 30;
-  // How far a rim may stray from a plane and still be capped flat, in the STL's units;
-  // 0 is a ten-thousandth of the part's diagonal
-  double planarTolerance = 0;
-  QString wallsName = QStringLiteral("walls");
-};
-
-struct FluidDomainResult {
-  bool ok = false;
-  QString stlFile; // the closed fluid surface, when ok
-  QStringList errors;
-  QStringList warnings;
-  double volume = 0;
-  double area = 0;
-  bool watertight = false;
-  int wallTriangles = 0;
-  bool hasLocation = false;
-  // A point inside the fluid, for snappyHexMesh's locationInMesh
-  std::array<double, 3> location{};
-  // Each as {name, cap, diameter, centroid: [x, y, z], suggested, confidence}: an
-  // opening no picked rim names was found, and is suggested; confidence is 0 to 1, or
-  // -1 when fluidx did not rate it
-  QVariantList openings;
-
-  QVariantMap toVariant() const;
-};
 
 /** Whether this build can extract fluid domains. */
 bool fluidDomainAvailable();
 
-/** Why the request cannot run; empty if it can. Opening names must be OpenFOAM words,
- *  unique, and not the walls' name. */
-QString fluidDomainRequestProblem(const FluidDomainRequest &request);
+#ifdef STORM_HAS_FLUIDX
 
-/** Runs the extraction, which can take a while: call it off the GUI thread. */
-FluidDomainResult extractFluidDomain(const FluidDomainRequest &request);
+#include <fluidx/extract.hpp>
+
+struct SavedFluidDomain {
+  // The port names, port_<opening>, written as ports/<name>.step
+  QStringList ports;
+  // A point inside the fluid, in metres, for snappyHexMesh's location in mesh
+  bool hasLocation = false;
+  std::array<double, 3> location{};
+};
+
+/**
+ * Writes the fluid of result into directory as <name>.step, and each port of a kept region
+ * (the faces where it meets an opening's plug) as ports/port_<opening>.step, a port of
+ * several faces as one file. Returns false with error when the result has no fluid or a
+ * file cannot be written.
+ */
+bool saveFluidDomain(const fluidx::Result &result, const QString &directory, const QString &name,
+                     SavedFluidDomain *saved, QString *error);
+
+/** A point inside the kept fluid, in fluidx's millimetres: just inside a port, along its
+ *  normal, where that is in the fluid; else a region's centre or its bounding box's, if
+ *  inside. False if none is. */
+bool pointInsideFluid(const fluidx::Result &result, std::array<double, 3> *point);
+
+#endif // STORM_HAS_FLUIDX
 
 #endif // FLUIDDOMAIN_H

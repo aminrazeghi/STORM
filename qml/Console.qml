@@ -3,13 +3,27 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ShellRunner
 import FoamJobRunner
+import MeshWorkflow
+import FluidDomain
+import CadGeometry
 import "."
 
 FloatingPanel {
     id: root
 
     property bool isVisible: true
-    readonly property bool busy: ShellRunner.running || FoamJobRunner.running
+    // A stage of the Fluid Domain section (fluidx), which reports how far it is
+    readonly property bool fluidBusy: FluidDomain.busy
+    // Work of STORM's own on a worker: CAD turned into STL, STEP files read for the view
+    readonly property bool converting: MeshWorkflow.busy && !FoamJobRunner.running && MeshWorkflow.stepLabel !== ""
+    readonly property bool processBusy: ShellRunner.running || FoamJobRunner.running
+    readonly property bool busy: processBusy || fluidBusy || converting || CadGeometry.loading
+    readonly property string busyText: fluidBusy ? (FluidDomain.stage !== "" ? FluidDomain.stage : qsTr("Fluid domain"))
+                                                   + "  " + Math.round(FluidDomain.progress * 100) + " %"
+                                     : processBusy && MeshWorkflow.busy && MeshWorkflow.stepLabel !== "" ? MeshWorkflow.stepLabel
+                                     : processBusy ? qsTr("Running")
+                                     : converting ? MeshWorkflow.stepLabel
+                                     : CadGeometry.loading ? qsTr("Reading CAD…") : ""
 
     Connections {
         target: ShellRunner
@@ -30,25 +44,36 @@ FloatingPanel {
 
             Text { text: qsTr("CONSOLE"); color: Style.white; font.bold: true; font.pixelSize: 10 }
             Item { Layout.fillWidth: true }
-            ProgressBar {
-                Layout.preferredWidth: 100
-                Layout.preferredHeight: 8
-                visible: root.busy
-                indeterminate: true
-            }
             Text {
-                text: root.busy ? qsTr("Running") : qsTr("No process running")
+                text: root.busy ? root.busyText : qsTr("No process running")
                 color: root.busy ? Style.warningColor : Style.successColor
                 font.pixelSize: 10
+                elide: Text.ElideRight
+                Layout.maximumWidth: 360
+            }
+            ProgressBar {
+                Layout.preferredWidth: 140
+                Layout.preferredHeight: 8
+                visible: root.busy
+                // fluidx says how far its stage is; the rest do not
+                indeterminate: !root.fluidBusy || FluidDomain.progress <= 0
+                from: 0
+                to: 1
+                value: root.fluidBusy ? FluidDomain.progress : 0
             }
             AppButton {
                 implicitHeight: 20
                 font.pixelSize: 10
-                visible: root.busy
+                // Converting and reading CAD cannot be stopped
+                visible: root.processBusy || root.fluidBusy
                 text: qsTr("Abort")
                 onClicked: {
-                    ShellRunner.stop();
-                    FoamJobRunner.cancel();
+                    if (root.fluidBusy)
+                        FluidDomain.cancel();
+                    if (root.processBusy) {
+                        ShellRunner.stop();
+                        FoamJobRunner.cancel();
+                    }
                 }
             }
             ToolButton {
