@@ -67,6 +67,7 @@ jobs:
             dist/SHA256SUMS-linux.txt
           if-no-files-found: error
           compression-level: 0   # already compressed
+          retention-days: 1      # only the release job reads it; the release keeps the files
 
   windows-x86_64:
     runs-on: windows-2022
@@ -107,6 +108,7 @@ jobs:
             dist/SHA256SUMS-windows.txt
           if-no-files-found: error
           compression-level: 0   # already compressed
+          retention-days: 1      # only the release job reads it; the release keeps the files
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

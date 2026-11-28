@@ -423,15 +423,21 @@ if compgen -G "$LIBDIR/libTKernel.so*" >/dev/null; then
     occt_line="  OpenCASCADE Technology                 LGPL-2.1 with the OCCT exception (STEP import)
       Source: https://github.com/Open-Cascade-SAS/OCCT"
 fi
-# oneTBB, which Ubuntu's OpenCASCADE links (libtbb.so.12, bundled with it)
-if compgen -G "$LIBDIR/libtbb*.so*" >/dev/null; then
-    mkdir -p "$licenses/oneTBB"
-    tbb_copyright="$(find /usr/share/doc -maxdepth 2 -path '*libtbb*' -name copyright 2>/dev/null | head -1 || true)"
-    [ -n "$tbb_copyright" ] && cp "$tbb_copyright" "$licenses/oneTBB/"
+# The libraries Ubuntu's OpenCASCADE links that are bundled with it (TKernel's oneTBB,
+# TKService's FreeImage), each with its copyright where the distribution has one
+bundled_license() {  # <library glob> <licenses dir> <doc package glob> <line>
+    compgen -G "$LIBDIR/$1" >/dev/null || return 0
+    mkdir -p "$licenses/$2"
+    local copyright
+    copyright="$(find /usr/share/doc -maxdepth 2 -path "*/$3/*" -name copyright 2>/dev/null | head -1 || true)"
+    [ -n "$copyright" ] && cp "$copyright" "$licenses/$2/"
     occt_line="$occt_line
-  oneTBB                                 Apache-2.0 (used by OpenCASCADE)
+$4"
+}
+bundled_license 'libtbb*.so*' oneTBB 'libtbb*' "  oneTBB                                 Apache-2.0 (used by OpenCASCADE)
       Source: https://github.com/uxlfoundation/oneTBB"
-fi
+bundled_license 'libfreeimage*.so*' FreeImage 'libfreeimage*' "  FreeImage                              FreeImage Public License or GPL (used by OpenCASCADE)
+      Source: https://freeimage.sourceforge.io"
 cat > "$licenses/README.txt" <<EOF
 $APP_NAME $VERSION bundles third-party software under its own licenses:
 

@@ -38,11 +38,12 @@ $SUDO apt-get install -y -q --no-install-recommends \
     libxcb-render0 libxcb-render-util0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 \
     libxcb-xinerama0 libxcb-xkb1 libxcb-util1 \
     libwayland-client0 libwayland-cursor0 libwayland-egl1 \
-    libocct-data-exchange-dev libocct-ocaf-dev libtbb-dev
+    libocct-data-exchange-dev libocct-ocaf-dev libtbb-dev libfontconfig-dev
 # OpenCASCADE (above) reads STEP files for Geometry's import; package-linux.sh bundles its
-# libraries like any other non-host library. Ubuntu's OCCT 7.6 CMake targets link TBB by the
-# path of its development symlink (/usr/lib/x86_64-linux-gnu/libtbb.so), which only
-# libtbb-dev provides and libocct-*-dev do not pull in without recommends
+# libraries like any other non-host library. Ubuntu's OCCT 7.6 CMake targets link more than
+# its -dev packages depend on: TKernel links TBB by its development symlinks (libtbb.so,
+# libtbbmalloc.so: libtbb-dev), and TKService, which TKXCAF needs, links -lfontconfig
+# (libfontconfig-dev); its freetype, FreeImage, X11, and GL come with libocct-visualization-dev
 
 # ---------------------------------------------------------------------------------------------
 log "OpenFOAM v$OPENFOAM_VERSION (OpenCFD repository)"
