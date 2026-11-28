@@ -1502,10 +1502,17 @@
       },
       "executable": {
         "esi": {
-          "cmd": "potentialFoam"
+          "cmd": "potentialFoam",
+          "args": [
+            "-writephi",
+            "-initialiseUBCs"
+          ]
         },
         "foundation": {
-          "cmd": "potentialFoam"
+          "cmd": "potentialFoam",
+          "args": [
+            "-initialiseUBCs"
+          ]
         }
       },
       "role": "init",

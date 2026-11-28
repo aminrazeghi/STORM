@@ -251,13 +251,22 @@ std::unique_ptr<ISolver> SolverRegistry::createSolver(const QString &id, const I
     return nullptr;
   auto modules = createModules(found->modules());
 
-  // An incompressible main solver can start from potential flow
+  // A main solver can start from an init solver whose tags cover its own in each of the
+  // init solver's facets: potentialFoam's incompressible, single-phase, isothermal flow
+  // without gravity is simpleFoam's, icoFoam's, pisoFoam's, and pimpleFoam's, not interFoam's
   const SolverDefinition *init = nullptr;
   if (found->role == QLatin1String("main")) {
     for (const SolverDefinition &candidate : m_definitions) {
-      const QStringList compressibility = candidate.tags.value(QStringLiteral("compressibility"));
-      if (candidate.role == QLatin1String("init") && !compressibility.isEmpty() &&
-          found->tags.value(QStringLiteral("compressibility")) == compressibility)
+      if (candidate.role != QLatin1String("init") || candidate.tags.isEmpty())
+        continue;
+      bool covers = true;
+      for (auto it = candidate.tags.cbegin(); it != candidate.tags.cend() && covers; ++it) {
+        const QStringList own = found->tags.value(it.key());
+        covers = !own.isEmpty();
+        for (const QString &tag : own)
+          covers = covers && it.value().contains(tag);
+      }
+      if (covers)
         init = &candidate;
     }
   }

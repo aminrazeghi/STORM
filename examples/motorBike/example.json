@@ -1,0 +1,6 @@
+{
+  "title": "Motorbike",
+  "description": "Air past a motorbike and rider at 20 m/s, steady RANS (k-ω SST) from potential flow, snappyHexMesh and simpleFoam",
+  "source": "OpenFOAM-v2606 tutorials/incompressible/simpleFoam/motorBike",
+  "mesh": "snappyHexMesh"
+}

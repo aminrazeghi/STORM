@@ -1,7 +1,9 @@
 #include "CommandLine.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
 
 #include "ProjectManager.h"
 
@@ -24,6 +26,7 @@ QString helpText() {
   return QStringLiteral(
       "Usage: STORM_CLI=1 storm [options]\n"
       "       storm [--new <folder>] [file]\n"
+      "       storm <project>.foam\n"
       "\n"
       "STORM sets up, runs and shows OpenFOAM simulations. With STORM_CLI set to 1 or\n"
       "true it reads the options below; without it, it opens its window, taking --new\n"
@@ -35,8 +38,9 @@ QString helpText() {
       "  -n, --new <folder>    Open the window and create a project in this folder, which\n"
       "                        must not exist yet; its parent must. The folder's name is\n"
       "                        the project's: letters, digits, '_', '-' and '.'\n"
-      "  -o, --open <file>     Open the window and import %1 file into the\n"
-      "                        new project, or the project created or opened next\n"
+      "  -o, --open <file>     Open the window and open a project (its .foam file),\n"
+      "                        or import %1 file into the new project,\n"
+      "                        or the project created or opened next\n"
       "  <file>                The same as --open <file>\n"
       "\n"
       "For --new only, as a project's process counts are set when it is created\n"
@@ -136,10 +140,14 @@ Command parse(const QStringList &arguments) {
         command.solverProcessors = count;
     } else if (option->name == "--new") {
       command.project = value;
+    } else if (value.endsWith(QLatin1String(".foam"), Qt::CaseInsensitive)) {
+      command.open = value;
     } else {
       command.file = value;
     }
   }
+  if (!command.open.isEmpty() && !command.project.isEmpty())
+    return error(QStringLiteral("a project to open goes without --new"));
   // The one for both, unless the other says otherwise
   if (both > 0) {
     if (command.meshProcessors == 0)
@@ -148,7 +156,9 @@ Command parse(const QStringList &arguments) {
       command.solverProcessors = both;
   }
   if ((command.meshProcessors > 0 || command.solverProcessors > 0) && command.project.isEmpty())
-    return error(QStringLiteral("the processor counts are a new project's, so they need --new"));
+    return error(!command.open.isEmpty()
+                     ? QStringLiteral("the processor counts are set when a project is created, not when it is opened")
+                     : QStringLiteral("the processor counts are a new project's, so they need --new"));
   return command;
 }
 
@@ -162,6 +172,8 @@ QString windowProblem(const Command &command) {
   QStringList problems;
   if (!command.file.isEmpty())
     problems << geometryFileProblem(command.file);
+  if (!command.open.isEmpty())
+    problems << projectFileProblem(command.open);
   if (!command.project.isEmpty()) {
     const ProjectPath path = projectPath(command.project);
     problems << ProjectManager::newProjectProblem(path.parent, path.name);
@@ -184,6 +196,20 @@ QString geometryFileProblem(const QString &path) {
                ? QString()
                : QStringLiteral("%1 is a STEP file, which this build of STORM cannot read").arg(path);
   return QStringLiteral("%1 is not an STL, OBJ, or STEP file").arg(path);
+}
+
+QString projectFileProblem(const QString &path) {
+  const QFileInfo info(path);
+  if (!info.exists())
+    return QStringLiteral("%1 does not exist").arg(path);
+  QFile file(path);
+  if (!info.isFile() || !file.open(QIODevice::ReadOnly))
+    return QStringLiteral("%1 is not a readable file").arg(path);
+  if (!QJsonDocument::fromJson(file.readAll()).isObject())
+    return QStringLiteral("%1 is not a STORM project file (a case's case.foam is only a marker for ParaView; "
+                          "open the project's own .foam beside the case folder)")
+        .arg(path);
+  return {};
 }
 
 int run(const Command &command, QTextStream &out, QTextStream &err) {

@@ -185,7 +185,7 @@ TEST(SolverRegistryTest, EachForkRunsTheTierOneSolversItsWay) {
       {"chtMultiRegionSimpleFoam", {"chtMultiRegionSimpleFoam", "foamMultiRun"}},
       {"chtMultiRegionFoam", {"chtMultiRegionFoam", "foamMultiRun"}},
       {"interFoam", {"interFoam", "foamRun -solver incompressibleVoF"}},
-      {"potentialFoam", {"potentialFoam", "potentialFoam"}}};
+      {"potentialFoam", {"potentialFoam -writephi -initialiseUBCs", "potentialFoam -initialiseUBCs"}}};
   int tierOne = 0;
   for (const SolverDefinition &definition : registry.definitions()) {
     if (definition.tier != 1)
@@ -193,8 +193,8 @@ TEST(SolverRegistryTest, EachForkRunsTheTierOneSolversItsWay) {
     ++tierOne;
     ASSERT_TRUE(expected.contains(definition.id)) << definition.id.toStdString();
     const Command onEsi = esiAdapter->solverCommand(definition);
-    EXPECT_EQ(onEsi.program, expected[definition.id].first);
-    EXPECT_TRUE(onEsi.arguments.isEmpty());
+    // ESI's potentialFoam writes phi only when asked, Foundation's always
+    EXPECT_EQ((QStringList{onEsi.program} + onEsi.arguments).join(' '), expected[definition.id].first);
     const Command onFoundation = foundationAdapter->solverCommand(definition);
     EXPECT_EQ((QStringList{onFoundation.program} + onFoundation.arguments).join(' '), expected[definition.id].second);
   }
@@ -359,7 +359,7 @@ TEST(SolverRegistryTest, TransientAndParallelCasesGetTheirBlocksAndSteps) {
   pimpleSteps.removeIf([](const Command &command) { return command.program == QLatin1String("foamDictionary"); });
   // potentialFoam rewrites U and p, so 0 is copied from 0.orig first
   EXPECT_EQ(pimpleSteps, (QList<Command>{{"restore0Dir", {}, {}, false},
-                                                         {"potentialFoam", {}, {}, false},
+                                                         {"potentialFoam", {"-writephi", "-initialiseUBCs"}, {}, false},
                                                          {"decomposePar", {"-force"}, {}, false},
                                                          {"pimpleFoam", {"-parallel"}, {}, true},
                                                          {"reconstructPar", {}, {}, false}}));

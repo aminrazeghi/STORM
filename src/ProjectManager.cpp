@@ -126,7 +126,8 @@ bool ProjectManager::createProject(const QString &parentDir,
         return false;
     }
     if (!exampleFolder.isEmpty()) {
-        if (!ExampleProjects::copyCase(exampleFolder, caseDir, &error)) {
+        if (!ExampleProjects::copyCase(exampleFolder, caseDir, &error)
+            || !ExampleProjects::copyGeometry(exampleFolder, projectDir, &error)) {
             emit errorOccurred(error);
             return false;
         }

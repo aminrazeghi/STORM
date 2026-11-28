@@ -110,6 +110,37 @@ TEST(CommandLineTest, AFileIsOpenedInEveryForm) {
   EXPECT_EQ(runWith({"part.stl"}).code, 2);
 }
 
+TEST(CommandLineTest, AProjectFileIsOpenedNotImported) {
+  for (const QStringList &arguments :
+       {QStringList{"--open", "wing/wing.foam"}, QStringList{"-o", "wing/wing.foam"},
+        QStringList{"--open=wing/wing.foam"}, QStringList{"wing/wing.foam"}, QStringList{"wing/wing.FOAM"}}) {
+    const Command command = CommandLine::parse(arguments);
+    EXPECT_EQ(command.kind, Command::Window) << arguments.join(' ').toStdString();
+    EXPECT_EQ(command.open.toLower(), "wing/wing.foam");
+    EXPECT_TRUE(command.file.isEmpty());
+    EXPECT_TRUE(command.project.isEmpty());
+  }
+  // Alone: not with a new project, its process counts, or a second file
+  for (const QStringList &arguments :
+       {QStringList{"wing/wing.foam", "--new", "dir/wing"}, QStringList{"wing/wing.foam", "-p", "4"},
+        QStringList{"wing/wing.foam", "part.stl"}})
+    EXPECT_EQ(CommandLine::parse(arguments).kind, Command::Error) << arguments.join(' ').toStdString();
+
+  QTemporaryDir dir;
+  const QString project = dir.filePath("wing.foam");
+  QFile file(project);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.write(R"({"name": "wing", "solver": "", "caseDirectory": "case"})");
+  file.close();
+  EXPECT_TRUE(CommandLine::windowProblem(CommandLine::parse({project})).isEmpty());
+  // The case's empty marker is no project, and a missing one is said so
+  QFile marker(dir.filePath("case.foam"));
+  ASSERT_TRUE(marker.open(QIODevice::WriteOnly));
+  marker.close();
+  EXPECT_TRUE(CommandLine::projectFileProblem(dir.filePath("case.foam")).contains("not a STORM project file"));
+  EXPECT_TRUE(CommandLine::projectFileProblem(dir.filePath("none.foam")).contains("does not exist"));
+}
+
 TEST(CommandLineTest, OnlyGeometryTheWindowCanImportIsAccepted) {
   QTemporaryDir dir;
   EXPECT_TRUE(CommandLine::geometryFileProblem(touch(dir, "part.stl")).isEmpty());

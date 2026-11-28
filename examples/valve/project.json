@@ -1,0 +1,134 @@
+{
+  "solver": "simpleFoam",
+  "geometry": ["geometry/valve.stl"],
+  "stlPatches": {
+    "valve": [
+      { "name": "inlet", "type": "inlet", "parts": ["inlet"] },
+      { "name": "outlet", "type": "outlet", "parts": ["outlet"] },
+      { "name": "symmetry", "type": "symmetry", "parts": ["symmetry"] },
+      { "name": "walls", "type": "wall", "parts": ["walls"] }
+    ]
+  },
+  "meshingMethod": "snappyHexMesh",
+  "blockMesh": {
+    "min": [-0.43, -0.0055, -0.206],
+    "max": [0.278, 0.0905, 0.006],
+    "cells": [177, 24, 53],
+    "grading": [1, 1, 1],
+    "autosizePercent": 10,
+    "patches": ["background", "background", "background", "background", "background", "background"]
+  },
+  "snappyHexMesh": {
+    "surfaceLevelMin": 1,
+    "surfaceLevelMax": 1,
+    "extractFeatures": true,
+    "featureAngle": 150,
+    "featureLevel": 2,
+    "featureOpenEdges": true,
+    "featureNonManifoldEdges": false,
+    "cellsBetweenLevels": 3,
+    "addLayers": true,
+    "layers": 3,
+    "expansionRatio": 1.2,
+    "finalLayerThickness": 0.4,
+    "minThickness": 0.1,
+    "processors": 4,
+    "reconstruct": true,
+    "location": [-0.1003, 0.0101, -0.1171],
+    "patchMesh": {
+      "walls": { "refine": true, "levelMin": 2, "levelMax": 2, "layers": -1 }
+    }
+  },
+  "physics": {
+    "format": 3,
+    "tree": {
+      "regions": [
+        {
+          "name": "fluid",
+          "type": "fluid",
+          "patches": ["inlet", "outlet", "symmetry", "walls"],
+          "collections": {
+            "addons.patchValue": ["pressureInlet", "pressureOutlet"],
+            "addons.volumeFlowRate": ["flowRateOutlet"],
+            "addons.yPlus": ["wallYPlus"]
+          }
+        }
+      ],
+      "collections": {}
+    },
+    "materials": [
+      { "name": "Water", "kind": "incompressibleFluid", "properties": { "nu": 1e-06, "rho": 1000 } }
+    ],
+    "values": {
+      "case/run/processors": 4,
+      "case/run/initializeFlow": true,
+      "case/run/potentialFlowCorrectors": 5,
+      "case/time/endTime": 2000,
+      "case/time/writeInterval": 250,
+      "case/write/purgeWrite": 3,
+      "case/write/writePrecision": 8,
+      "regions/fluid/material": "Water",
+      "regions/fluid/modules/turbulence/model": "kOmegaSST",
+
+      "regions/fluid/numerics/fvSchemes/divSchemes/div(phi,U)": "bounded Gauss linearUpwind grad(U)",
+      "regions/fluid/numerics/fvSchemes/divSchemes/div(phi,k)": "bounded Gauss upwind",
+      "regions/fluid/numerics/fvSchemes/divSchemes/div(phi,omega)": "bounded Gauss upwind",
+      "regions/fluid/numerics/fvSchemes/laplacianSchemes/default": "Gauss linear limited corrected 0.333",
+      "regions/fluid/numerics/fvSchemes/snGradSchemes/default": "limited corrected 0.333",
+      "regions/fluid/numerics/fvSolution/solvers/p/tolerance": 1e-07,
+      "regions/fluid/numerics/fvSolution/solvers/p/relTol": 0.05,
+      "regions/fluid/numerics/fvSolution/SIMPLE/nNonOrthogonalCorrectors": 1,
+      "regions/fluid/numerics/fvSolution/SIMPLE/consistent": false,
+      "regions/fluid/numerics/fvSolution/SIMPLE/residualControl/p": 0.0001,
+      "regions/fluid/numerics/fvSolution/SIMPLE/residualControl/U": 1e-05,
+      "regions/fluid/numerics/fvSolution/SIMPLE/residualControl/k": 1e-05,
+      "regions/fluid/numerics/fvSolution/SIMPLE/residualControl/omega": 1e-05,
+      "regions/fluid/numerics/fvSolution/relaxationFactors/equations/U": 0.7,
+      "regions/fluid/numerics/fvSolution/relaxationFactors/equations/k": 0.7,
+      "regions/fluid/numerics/fvSolution/relaxationFactors/equations/omega": 0.7,
+      "regions/fluid/numerics/fvSolution/relaxationFactors/fields/p": 0.3,
+
+      "regions/fluid/initialFields/U": [0, 0, 0],
+      "regions/fluid/initialFields/p": 0,
+      "regions/fluid/initialFields/k": 0.015,
+      "regions/fluid/initialFields/omega": 42,
+
+      "regions/fluid/patches/inlet/role": "inlet",
+      "regions/fluid/patches/inlet/U/type": "flowRateInletVelocity",
+      "regions/fluid/patches/inlet/U/volumetricFlowRate": 0.004535,
+      "regions/fluid/patches/inlet/p/type": "zeroGradient",
+      "regions/fluid/patches/inlet/k/type": "turbulentIntensityKineticEnergyInlet",
+      "regions/fluid/patches/inlet/k/intensity": 0.05,
+      "regions/fluid/patches/inlet/k/value": 0.015,
+      "regions/fluid/patches/inlet/omega/type": "turbulentMixingLengthFrequencyInlet",
+      "regions/fluid/patches/inlet/omega/mixingLength": 0.0053,
+      "regions/fluid/patches/inlet/omega/value": 42,
+
+      "regions/fluid/patches/outlet/role": "outlet",
+      "regions/fluid/patches/outlet/U/type": "pressureInletOutletVelocity",
+      "regions/fluid/patches/outlet/p/type": "fixedValue",
+      "regions/fluid/patches/outlet/p/value": 0,
+      "regions/fluid/patches/outlet/k/type": "inletOutlet",
+      "regions/fluid/patches/outlet/k/inletValue": 0.015,
+      "regions/fluid/patches/outlet/omega/type": "inletOutlet",
+      "regions/fluid/patches/outlet/omega/inletValue": 42,
+
+      "regions/fluid/patches/walls/role": "wall",
+      "regions/fluid/patches/walls/U/type": "noSlip",
+      "regions/fluid/patches/walls/p/type": "zeroGradient",
+      "regions/fluid/patches/walls/k/type": "kqRWallFunction",
+      "regions/fluid/patches/walls/omega/type": "omegaWallFunction",
+      "regions/fluid/patches/walls/nut/type": "nutkWallFunction",
+
+      "regions/fluid/patches/symmetry/role": "symmetry",
+
+      "regions/fluid/addons.patchValue/pressureInlet/patch": "inlet",
+      "regions/fluid/addons.patchValue/pressureInlet/field": "p",
+      "regions/fluid/addons.patchValue/pressureInlet/operation": "areaAverage",
+      "regions/fluid/addons.patchValue/pressureOutlet/patch": "outlet",
+      "regions/fluid/addons.patchValue/pressureOutlet/field": "p",
+      "regions/fluid/addons.patchValue/pressureOutlet/operation": "areaAverage",
+      "regions/fluid/addons.volumeFlowRate/flowRateOutlet/patch": "outlet"
+    }
+  }
+}

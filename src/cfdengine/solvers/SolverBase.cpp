@@ -14,6 +14,21 @@
 
 #include <QJsonArray>
 
+#include <algorithm>
+
+namespace {
+
+void copyEntries(const DictNode &from, DictNode &to) {
+  for (const DictNode::Entry &entry : from.entries()) {
+    if (entry.dict)
+      copyEntries(*entry.dict, to.sub(entry.key));
+    else
+      to.set(entry.key, entry.value);
+  }
+}
+
+} // namespace
+
 SolverBase::SolverBase(SolverDefinition definition, std::map<QString, std::unique_ptr<IPhysicsModule>> modules,
                        const IForkAdapter &adapter, const Catalog &catalog, const SolverDefinition *initDefinition)
     : m_definition(std::move(definition)), m_modules(std::move(modules)), m_adapter(adapter), m_catalog(catalog),
@@ -247,6 +262,16 @@ QList<Issue> SolverBase::write(const EffectiveCase &effective, DictBuilder &buil
     NumericsOverrides::apply(region, *layout, builder);
   for (const EffectiveRegion &region : effective.regions)
     issues += generateAlgorithm(effective, ModuleContext{effective, region, *layout, m_adapter, builder, steady()});
+  // potentialFoam reads the same fvSolution: its velocity potential Phi is solved as p is
+  // (motorBike's "Phi { $p; }"), with non-orthogonal correctors of its own
+  if (initializesFlow(effective) && !effective.regions.isEmpty()) {
+    DictNode &solution = builder.file(layout->pathFor(CaseFile::fvSolution(), effective.regions.first().name)).root;
+    DictNode &solvers = solution.sub(QStringLiteral("solvers"));
+    if (const DictNode *p = solvers.child(QStringLiteral("p")); p && !solvers.child(QStringLiteral("Phi")))
+      copyEntries(*p, solvers.sub(QStringLiteral("Phi")));
+    const int correctors = std::max(0, effective.caseValue(QStringLiteral("run/potentialFlowCorrectors"), 10).toInt(10));
+    solution.sub(QStringLiteral("potentialFlow")).setDefault(QStringLiteral("nNonOrthogonalCorrectors"), correctors);
+  }
   for (const EffectiveRegion &region : effective.regions)
     NumericsOverrides::apply(region, *layout, builder);
   // The starting fields as STORM writes them go to 0.orig when a run rewrites 0
@@ -259,8 +284,12 @@ QList<Issue> SolverBase::write(const EffectiveCase &effective, DictBuilder &buil
   return issues;
 }
 
+bool SolverBase::initializesFlow(const EffectiveCase &effective) const {
+  return m_initDefinition && effective.caseValue(QStringLiteral("run/initializeFlow")).toBool();
+}
+
 bool SolverBase::restoresInitialFields(const EffectiveCase &effective) const {
-  if (m_initDefinition && effective.caseValue(QStringLiteral("run/initializeFlow")).toBool())
+  if (initializesFlow(effective))
     return true;
   if (effective.initializationTool == QLatin1String("setFields")) {
     for (const EffectiveRegion &region : effective.regions) {
@@ -379,13 +408,15 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
     steps.add({spec.id, spec.stage, Command{spec.command, spec.arguments, {}, false}, inputs, {}});
   }
 
-  if (m_initDefinition && effective.caseValue(QStringLiteral("run/initializeFlow")).toBool()) {
+  if (initializesFlow(effective)) {
     Command command = m_adapter.solverCommand(*m_initDefinition);
     command.parallelizable = false;
     QStringList inputs;
     if (!effective.regions.isEmpty()) {
       const QString region = effective.regions.first().name;
-      inputs << layout->pathFor(CaseFile::fvSolution(), region) << fieldFile(QStringLiteral("U"), region);
+      // p's patches give the velocity potential's conditions
+      inputs << layout->pathFor(CaseFile::fvSolution(), region) << fieldFile(QStringLiteral("U"), region)
+             << fieldFile(QStringLiteral("p"), region);
     }
     steps.add({command.program, QStringLiteral("init"), command, inputs, {}});
   }

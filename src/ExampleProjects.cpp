@@ -1,5 +1,7 @@
 #include "ExampleProjects.h"
 
+#include "cfdengine/GeometryConverter.h"
+
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -112,6 +114,37 @@ QString freeName(const QString &parentDir, const QString &id) {
   for (int n = 2; parent.exists(name); ++n)
     name = id + QLatin1Char('_') + QString::number(n);
   return name;
+}
+
+bool copyGeometry(const QString &exampleFolder, const QString &projectDirectory, QString *error) {
+  const QString geometry = QDir(exampleFolder).filePath(QStringLiteral("geometry"));
+  if (!QFileInfo(geometry).isDir())
+    return true;
+  const QDir target(QDir(projectDirectory).filePath(QStringLiteral("geometry")));
+  const QDir root(geometry);
+  QDirIterator files(geometry, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+  while (files.hasNext()) {
+    const QString file = files.next();
+    const QString relative = root.relativeFilePath(file);
+    // An OBJ is bundled for its size (motorBike's is 10 MB, its STL 80), and becomes the
+    // STL the project lists, a solid of each group, as Import Geometry would make it
+    if (QFileInfo(file).suffix().compare(QLatin1String("obj"), Qt::CaseInsensitive) == 0) {
+      const QString stl = target.filePath(relative.chopped(4) + QStringLiteral(".stl"));
+      if (!QDir().mkpath(QFileInfo(stl).absolutePath())) {
+        *error = QStringLiteral("Cannot create directory: ") + QFileInfo(stl).absolutePath();
+        return false;
+      }
+      const GeometryConverter::Result converted = GeometryConverter::objToStl(file, stl);
+      if (!converted.error.isEmpty()) {
+        *error = converted.error;
+        return false;
+      }
+      continue;
+    }
+    if (!copyFile(file, target.filePath(relative), error))
+      return false;
+  }
+  return true;
 }
 
 bool copyCase(const QString &exampleFolder, const QString &caseDirectory, QString *error) {

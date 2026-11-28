@@ -1,0 +1,325 @@
+{
+  "solver": "simpleFoam",
+  "geometry": [
+    "geometry/motorBike.stl"
+  ],
+  "stlPatches": {
+    "motorBike": [
+      {
+        "name": "motorBike",
+        "type": "wall",
+        "parts": [
+          "frt_fairing_001_1",
+          "windshield_002_2",
+          "rr_wh_rim_005_5",
+          "rr_wh_rim_010_10",
+          "fr_wh_rim_011_11",
+          "fr_wh_brake_disk_012_12",
+          "frame_016_shadow_13",
+          "rear_susp_014_14",
+          "rear_susp_014_shadow_15",
+          "frame_016_16",
+          "rr_wh_rim_005_shadow_17",
+          "rr_wh_chain_hub_022_22",
+          "rearseat_24",
+          "frt_fairing_25",
+          "windshield_26",
+          "headlights_27",
+          "driversseat_28",
+          "rear_body_29",
+          "fuel_tank_30",
+          "exhaust_31",
+          "rr_wh_rim_32",
+          "fr_mud_guard_33",
+          "fr_wh_rim_34",
+          "fr_wh_brake_disk_35",
+          "fr_brake_caliper_36",
+          "fr_wh_tyre_37",
+          "hbars_38",
+          "fr_forks_39",
+          "chain_40",
+          "rr_wh_tyre_41",
+          "square_dial_42",
+          "round_dial_43",
+          "dial_holder_44",
+          "rear_susp_45",
+          "rear_brake_lights_46",
+          "rear_light_bracket_47",
+          "frame_48",
+          "rear_mud_guard_49",
+          "rear_susp_spring_damp_50",
+          "fairing_inner_plate_51",
+          "clutch_housing_52",
+          "radiator_53",
+          "water_pipe_54",
+          "water_pump_55",
+          "engine_56",
+          "rear_shock_link_57",
+          "rear_brake_fluid_pot_bracket_58",
+          "rear_brake_fluid_pot_59",
+          "footpeg_60",
+          "rr_wh_chain_hub_61",
+          "rear_brake_caliper_62",
+          "rider_helmet_65",
+          "rider_visor_66",
+          "rider_boots_67",
+          "rider_gloves_68",
+          "rider_body_69",
+          "frame_0_70",
+          "frt_fairing_001_shadow_74",
+          "windshield_shadow_75",
+          "fr_mud_guard_shadow_81",
+          "fr_wh_brake_disk_shadow_83",
+          "rear_mud_guard_shadow_84",
+          "rear_susp_spring_damp_shadow_85",
+          "radiator_shadow_86",
+          "rear_shock_link_shadow_87",
+          "rear_brake_fluid_pot_bracket_shadow_88",
+          "rr_wh_chain_hub_shadow_89"
+        ]
+      }
+    ]
+  },
+  "meshingMethod": "snappyHexMesh",
+  "blockMesh": {
+    "min": [
+      -5,
+      -4,
+      0
+    ],
+    "max": [
+      15,
+      4,
+      8
+    ],
+    "cells": [
+      20,
+      8,
+      8
+    ],
+    "grading": [
+      1,
+      1,
+      1
+    ],
+    "autosizePercent": 10,
+    "patches": [
+      "inlet",
+      "outlet",
+      "frontAndBack",
+      "frontAndBack",
+      "lowerWall",
+      "upperWall"
+    ]
+  },
+  "snappyHexMesh": {
+    "surfaceLevelMin": 5,
+    "surfaceLevelMax": 6,
+    "extractFeatures": true,
+    "featureAngle": 150,
+    "featureLevel": 6,
+    "featureOpenEdges": true,
+    "featureNonManifoldEdges": false,
+    "cellsBetweenLevels": 3,
+    "regionEnabled": true,
+    "regionMin": [
+      -1.0,
+      -0.7,
+      0.0
+    ],
+    "regionMax": [
+      8.0,
+      0.7,
+      2.5
+    ],
+    "regionLevel": 4,
+    "addLayers": true,
+    "layers": 1,
+    "expansionRatio": 1.0,
+    "finalLayerThickness": 0.3,
+    "minThickness": 0.1,
+    "processors": 4,
+    "reconstruct": true,
+    "location": [
+      3.0001,
+      3.0001,
+      0.43
+    ],
+    "patchMesh": {
+      "lowerWall": {
+        "refine": false,
+        "levelMin": 0,
+        "levelMax": 0,
+        "layers": 1
+      }
+    }
+  },
+  "physics": {
+    "format": 3,
+    "tree": {
+      "regions": [
+        {
+          "name": "fluid",
+          "type": "fluid",
+          "patches": [
+            "inlet",
+            "outlet",
+            "frontAndBack",
+            "lowerWall",
+            "upperWall",
+            "motorBike"
+          ],
+          "collections": {
+            "addons.forceCoeffs": [
+              "forceCoeffs1"
+            ],
+            "addons.slice": [
+              "yNormal"
+            ],
+            "addons.yPlus": [
+              "wallYPlus"
+            ]
+          }
+        }
+      ],
+      "collections": {}
+    },
+    "materials": [
+      {
+        "name": "Air",
+        "kind": "incompressibleFluid",
+        "properties": {
+          "nu": 1.5e-05,
+          "rho": 1
+        }
+      }
+    ],
+    "values": {
+      "case/run/processors": 4,
+      "case/run/initializeFlow": true,
+      "case/run/potentialFlowCorrectors": 10,
+      "case/time/endTime": 500,
+      "case/time/writeInterval": 100,
+      "regions/fluid/material": "Air",
+      "regions/fluid/modules/turbulence/model": "kOmegaSST",
+      "regions/fluid/numerics/fvSchemes/divSchemes/div(phi,U)": "bounded Gauss linearUpwindV grad(U)",
+      "regions/fluid/numerics/fvSchemes/divSchemes/div(phi,k)": "bounded Gauss upwind",
+      "regions/fluid/numerics/fvSchemes/divSchemes/div(phi,omega)": "bounded Gauss upwind",
+      "regions/fluid/numerics/fvSolution/solvers/p/tolerance": 1e-07,
+      "regions/fluid/numerics/fvSolution/solvers/p/relTol": 0.01,
+      "regions/fluid/numerics/fvSolution/solvers/U/solver": "smoothSolver",
+      "regions/fluid/numerics/fvSolution/solvers/U/smoother": "GaussSeidel",
+      "regions/fluid/numerics/fvSolution/solvers/U/preconditioner": null,
+      "regions/fluid/numerics/fvSolution/solvers/U/tolerance": 1e-08,
+      "regions/fluid/numerics/fvSolution/solvers/U/nSweeps": 1,
+      "regions/fluid/numerics/fvSolution/solvers/k/solver": "smoothSolver",
+      "regions/fluid/numerics/fvSolution/solvers/k/smoother": "GaussSeidel",
+      "regions/fluid/numerics/fvSolution/solvers/k/preconditioner": null,
+      "regions/fluid/numerics/fvSolution/solvers/k/tolerance": 1e-08,
+      "regions/fluid/numerics/fvSolution/solvers/k/nSweeps": 1,
+      "regions/fluid/numerics/fvSolution/solvers/omega/solver": "smoothSolver",
+      "regions/fluid/numerics/fvSolution/solvers/omega/smoother": "GaussSeidel",
+      "regions/fluid/numerics/fvSolution/solvers/omega/preconditioner": null,
+      "regions/fluid/numerics/fvSolution/solvers/omega/tolerance": 1e-08,
+      "regions/fluid/numerics/fvSolution/solvers/omega/nSweeps": 1,
+      "regions/fluid/numerics/fvSolution/SIMPLE/nNonOrthogonalCorrectors": 0,
+      "regions/fluid/numerics/fvSolution/SIMPLE/consistent": true,
+      "regions/fluid/numerics/fvSolution/relaxationFactors/equations/U": 0.9,
+      "regions/fluid/numerics/fvSolution/relaxationFactors/equations/k": 0.7,
+      "regions/fluid/numerics/fvSolution/relaxationFactors/equations/omega": 0.7,
+      "regions/fluid/numerics/fvSolution/relaxationFactors/fields/p": null,
+      "regions/fluid/initialFields/U": [
+        20,
+        0,
+        0
+      ],
+      "regions/fluid/initialFields/p": 0,
+      "regions/fluid/initialFields/k": 0.24,
+      "regions/fluid/initialFields/omega": 1.78,
+      "regions/fluid/patches/inlet/role": "inlet",
+      "regions/fluid/patches/inlet/U/type": "fixedValue",
+      "regions/fluid/patches/inlet/U/value": [
+        20,
+        0,
+        0
+      ],
+      "regions/fluid/patches/inlet/p/type": "zeroGradient",
+      "regions/fluid/patches/inlet/k/type": "fixedValue",
+      "regions/fluid/patches/inlet/k/value": 0.24,
+      "regions/fluid/patches/inlet/omega/type": "fixedValue",
+      "regions/fluid/patches/inlet/omega/value": 1.78,
+      "regions/fluid/patches/outlet/role": "outlet",
+      "regions/fluid/patches/outlet/U/type": "inletOutlet",
+      "regions/fluid/patches/outlet/U/inletValue": [
+        0,
+        0,
+        0
+      ],
+      "regions/fluid/patches/outlet/p/type": "fixedValue",
+      "regions/fluid/patches/outlet/p/value": 0,
+      "regions/fluid/patches/outlet/k/type": "inletOutlet",
+      "regions/fluid/patches/outlet/k/inletValue": 0.24,
+      "regions/fluid/patches/outlet/omega/type": "inletOutlet",
+      "regions/fluid/patches/outlet/omega/inletValue": 1.78,
+      "regions/fluid/patches/lowerWall/role": "wall",
+      "regions/fluid/patches/lowerWall/U/type": "fixedValue",
+      "regions/fluid/patches/lowerWall/U/value": [
+        20,
+        0,
+        0
+      ],
+      "regions/fluid/patches/lowerWall/p/type": "zeroGradient",
+      "regions/fluid/patches/lowerWall/k/type": "kqRWallFunction",
+      "regions/fluid/patches/lowerWall/omega/type": "omegaWallFunction",
+      "regions/fluid/patches/lowerWall/nut/type": "nutkWallFunction",
+      "regions/fluid/patches/motorBike/role": "wall",
+      "regions/fluid/patches/motorBike/U/type": "noSlip",
+      "regions/fluid/patches/motorBike/p/type": "zeroGradient",
+      "regions/fluid/patches/motorBike/k/type": "kqRWallFunction",
+      "regions/fluid/patches/motorBike/omega/type": "omegaWallFunction",
+      "regions/fluid/patches/motorBike/nut/type": "nutkWallFunction",
+      "regions/fluid/patches/upperWall/role": "symmetry",
+      "regions/fluid/patches/frontAndBack/role": "symmetry",
+      "regions/fluid/addons.forceCoeffs/forceCoeffs1/patches": [
+        "motorBike"
+      ],
+      "regions/fluid/addons.forceCoeffs/forceCoeffs1/magUInf": 20,
+      "regions/fluid/addons.forceCoeffs/forceCoeffs1/Aref": 0.75,
+      "regions/fluid/addons.forceCoeffs/forceCoeffs1/lRef": 1.42,
+      "regions/fluid/addons.forceCoeffs/forceCoeffs1/dragDir": [
+        1,
+        0,
+        0
+      ],
+      "regions/fluid/addons.forceCoeffs/forceCoeffs1/liftDir": [
+        0,
+        0,
+        1
+      ],
+      "regions/fluid/addons.forceCoeffs/forceCoeffs1/pitchAxis": [
+        0,
+        1,
+        0
+      ],
+      "regions/fluid/addons.forceCoeffs/forceCoeffs1/CofR": [
+        0.72,
+        0,
+        0
+      ],
+      "regions/fluid/addons.slice/yNormal/point": [
+        0,
+        0,
+        0
+      ],
+      "regions/fluid/addons.slice/yNormal/normal": [
+        0,
+        1,
+        0
+      ],
+      "regions/fluid/addons.slice/yNormal/fields": [
+        "p",
+        "U"
+      ]
+    }
+  }
+}

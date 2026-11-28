@@ -108,6 +108,9 @@ ApplicationWindow {
     Component.onCompleted: Qt.callLater(function() {
         if (startupError !== "") {
             errorDialog.notify(qsTr("Cannot Start As Asked"), startupError)
+        } else if (startupOpen !== "") {
+            // A refusal is shown as any is
+            ProjectManager.openProject(startupOpen)
         } else if (startupProject.name) {
             // Default write settings; a refusal is shown as any is
             ProjectManager.newProject(startupProject.parent, startupProject.name, "",
@@ -699,11 +702,12 @@ ApplicationWindow {
             } else if (MeshWorkflow.checkReport.complete === true && propertiesPanel.currentTab === "mesh")
                 mainWindow.showTool("mesh", "quality")
         }
-        // An example whose mesh failed stays where the failure shows
+        // An example whose mesh failed stays where the failure shows; one waiting for its
+        // STLs to be read has not started yet
         function onAvailabilityChanged() {
-            if (mainWindow.exampleMeshing && !MeshWorkflow.busy)
+            if (mainWindow.exampleMeshing && !MeshWorkflow.busy && !MeshWorkflow.exampleMeshWaiting)
                 Qt.callLater(function() {
-                    if (!MeshWorkflow.busy && MeshWorkflow.checkReport.complete !== true)
+                    if (!MeshWorkflow.busy && !MeshWorkflow.exampleMeshWaiting && MeshWorkflow.checkReport.complete !== true)
                         mainWindow.exampleMeshing = false
                 })
         }

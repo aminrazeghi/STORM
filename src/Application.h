@@ -20,6 +20,7 @@ private:
   QGuiApplication *m_app;
   QQmlApplicationEngine *m_engine;
   QString m_startupGeometry;
+  QString m_startupOpen; // A project file to open
   QVariantMap m_startupProject;
   QString m_startupError;
 };

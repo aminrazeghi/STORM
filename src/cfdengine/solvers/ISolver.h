@@ -48,6 +48,8 @@ public:
   QList<Command> runSteps(const EffectiveCase &effective) const { return pipeline(effective).commands(); }
 
   virtual QList<LogPattern> logPatterns() const = 0;
+  // The solver that can initialise this one's flow before it runs (potentialFoam), or none
+  virtual const SolverDefinition *initSolver() const { return nullptr; }
 };
 
 #endif // !ISOLVER_H

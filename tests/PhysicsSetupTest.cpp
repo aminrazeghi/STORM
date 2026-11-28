@@ -198,6 +198,24 @@ QVariantMap find(const QVariantList &list, const QString &key, const QString &va
 
 } // namespace
 
+// Initial Conditions offers potential flow where potentialFoam fits the solver, off at first
+TEST_F(PhysicsSetupTest, PotentialFlowIsOfferedToTheSolversItFits) {
+  ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
+  QVariantMap init = m_setup.regionView().value("flowInitialization").toMap();
+  EXPECT_EQ(init.value("solver").toString(), QStringLiteral("potentialFoam"));
+  EXPECT_FALSE(init.value("value").toBool());
+  EXPECT_EQ(init.value("correctors").toMap().value("value").toInt(), 10);
+  ASSERT_TRUE(m_setup.setValueJson(init.value("path").toString(), "true"));
+  ASSERT_TRUE(m_setup.setValueJson("case/run/potentialFlowCorrectors", "4"));
+  init = m_setup.regionView().value("flowInitialization").toMap();
+  EXPECT_TRUE(init.value("value").toBool());
+  EXPECT_EQ(init.value("correctors").toMap().value("value").toInt(), 4);
+  ASSERT_TRUE(m_setup.setValueJson("case/run/initializeFlow", "null"));
+  EXPECT_FALSE(m_setup.regionView().value("flowInitialization").toMap().value("value").toBool());
+  ASSERT_TRUE(m_setup.setSolver("interFoam"));
+  EXPECT_TRUE(m_setup.regionView().value("flowInitialization").toMap().isEmpty());
+}
+
 // The panels' view of a region: options, material, patches with their conditions, and
 // the paths to write each to
 TEST_F(PhysicsSetupTest, TheRegionViewHasEverySettingWithItsPath) {

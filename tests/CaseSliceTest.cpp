@@ -419,13 +419,15 @@ CaseSetup shortTransientPitzDaily() {
   return setup;
 }
 
-// The welcome screen's vortex shedding example, as its project file sets it up
-CaseSetup vortexShed() {
-  QFile file(QStringLiteral(STORM_EXAMPLES_DIR "/vortexShed/project.json"));
+// A welcome screen example's setup, as its project file has it
+CaseSetup example(const QString &id) {
+  QFile file(QStringLiteral(STORM_EXAMPLES_DIR "/") + id + QStringLiteral("/project.json"));
   if (!file.open(QIODevice::ReadOnly))
     return {};
   return CaseSetup::fromJson(QJsonDocument::fromJson(file.readAll()).object().value("physics").toObject());
 }
+
+CaseSetup vortexShed() { return example(QStringLiteral("vortexShed")); }
 
 // Five of its steps, serially
 CaseSetup shortVortexShed() {
@@ -477,12 +479,127 @@ TEST(CaseSliceTest, TheVortexSheddingExampleGeneratesTheTutorialsCase) {
   }
 }
 
+// The valve example: simpleFoam with k-omega SST, its inlet's flow rate, and the case's
+// numerics, on both forks
+TEST(CaseSliceTest, TheValveExampleGeneratesItsCase) {
+  const CaseSetup setup = example(QStringLiteral("valve"));
+  ASSERT_FALSE(setup.values.isEmpty());
+  for (const auto &adapter : {cases::esi(), cases::foundation()}) {
+    SolverRegistry registry;
+    const auto solver = registry.createSolver("simpleFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(setup);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(effective, builder);
+    for (const Issue &issue : issues)
+      EXPECT_NE(issue.severity, Issue::Severity::Error) << issue.message.toStdString();
+    if (qEnvironmentVariableIsSet("STORM_DUMP_EXAMPLE")) {
+      QString error;
+      writeDictionaries(qEnvironmentVariable("STORM_DUMP_EXAMPLE") + "/valve-" + adapter->forkKey(), builder, &error);
+      for (const Issue &issue : issues)
+        qWarning() << issue.message;
+    }
+  }
+}
+
+// The motorbike: simpleFoam with k-omega SST from potential flow, the tutorial's
+// numerics (SIMPLEC without p relaxation) and monitors, on both forks
+TEST(CaseSliceTest, TheMotorbikeExampleGeneratesTheTutorialsCase) {
+  CaseSetup setup = example(QStringLiteral("motorBike"));
+  ASSERT_FALSE(setup.values.isEmpty());
+  for (const auto &adapter : {cases::esi(), cases::foundation()}) {
+    SolverRegistry registry;
+    const auto solver = registry.createSolver("simpleFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(setup);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(effective, builder);
+    for (const Issue &issue : issues)
+      EXPECT_NE(issue.severity, Issue::Severity::Error) << issue.message.toStdString();
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"divSchemes"}, "div(phi,U)"), "bounded Gauss linearUpwindV grad(U)");
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE"}, "nNonOrthogonalCorrectors"), "0");
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"relaxationFactors", "equations"}, "U"), "0.9");
+    const DictNode *fields = node(builder, "system/fvSolution", {"relaxationFactors", "fields"});
+    EXPECT_TRUE(fields == nullptr || !fields->contains("p"));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"potentialFlow"}, "nNonOrthogonalCorrectors"), "10");
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "Phi"}, "relTol"), "0.01");
+    EXPECT_TRUE(builder.contains("0.orig/U"));
+    EXPECT_TRUE(text(builder, "system/controlDict").contains("forceCoeffs1")) << text(builder, "system/controlDict").toStdString();
+    if (qEnvironmentVariableIsSet("STORM_DUMP_EXAMPLE")) {
+      QString error;
+      writeDictionaries(qEnvironmentVariable("STORM_DUMP_EXAMPLE") + "/motorBike-" + adapter->forkKey(), builder, &error);
+      for (const Issue &issue : issues)
+        qWarning() << issue.message;
+    }
+  }
+}
+
+// Starting from potential flow: potentialFoam before the solver, which reads fvSolution's
+// Phi (solved as p is, with the user's numerics) and potentialFlow, and writes phi as well
+// as U (ESI's -writephi; Foundation's always writes it), from the inlets' conditions
+// evaluated first (-initialiseUBCs: a flow rate inlet's value is 0 until then); not for a
+// solver it does not fit
+TEST(CaseSliceTest, PotentialFlowStartsTheIncompressibleSolvers) {
+  for (const auto &adapter : {cases::esi(), cases::foundation()}) {
+    SolverRegistry registry;
+    CaseSetup setup = pitzDaily("kOmegaSST");
+    setup.values.set("case/run/initializeFlow", true);
+    setup.values.set("regions/fluid/numerics/fvSolution/solvers/p/tolerance", 1e-7);
+    const auto solver = registry.createSolver("simpleFoam", *adapter);
+    ASSERT_NE(solver->initSolver(), nullptr);
+    const EffectiveCase effective = solver->interpret(setup);
+    DictBuilder builder;
+    ASSERT_FALSE(hasErrors(solver->generate(effective, builder)));
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "Phi"}, "solver"), "GAMG");
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "Phi"}, "tolerance"), "1e-07");
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"potentialFlow"}, "nNonOrthogonalCorrectors"), "10");
+    // The starting fields as written stay in 0.orig, as potentialFoam rewrites 0/U
+    EXPECT_TRUE(builder.contains("0.orig/U"));
+    QStringList programs;
+    QStringList potentialArguments;
+    for (const Command &command : solver->runSteps(effective)) {
+      programs << command.program;
+      if (command.program == QLatin1String("potentialFoam"))
+        potentialArguments = command.arguments;
+    }
+    EXPECT_LT(programs.indexOf("potentialFoam"), programs.indexOf(adapter->forkKey() == "esi" ? "simpleFoam" : "foamRun"))
+        << programs.join(' ').toStdString();
+    const QStringList expectedArguments =
+        adapter->forkKey() == "esi" ? QStringList{"-writephi", "-initialiseUBCs"} : QStringList{"-initialiseUBCs"};
+    EXPECT_EQ(potentialArguments, expectedArguments);
+
+    setup.values.set("case/run/potentialFlowCorrectors", 3);
+    DictBuilder fewer;
+    ASSERT_FALSE(hasErrors(solver->generate(solver->interpret(setup), fewer)));
+    EXPECT_EQ(entry(fewer, "system/fvSolution", {"potentialFlow"}, "nNonOrthogonalCorrectors"), "3");
+
+    // Off, nothing of it
+    setup.values.remove("case/run/initializeFlow");
+    DictBuilder off;
+    ASSERT_FALSE(hasErrors(solver->generate(solver->interpret(setup), off)));
+    EXPECT_EQ(node(off, "system/fvSolution", {"potentialFlow"}), nullptr);
+    EXPECT_FALSE(off.contains("0.orig/U"));
+
+    // The transient incompressible solvers fit it; VoF and buoyant ones do not
+    for (const char *fits : {"icoFoam", "pisoFoam", "pimpleFoam"})
+      EXPECT_NE(registry.createSolver(fits, *adapter)->initSolver(), nullptr) << fits;
+    for (const char *other : {"interFoam", "multiphaseInterFoam", "buoyantSimpleFoam", "buoyantPimpleFoam"})
+      EXPECT_EQ(registry.createSolver(other, *adapter)->initSolver(), nullptr) << other;
+  }
+}
+
+// The scalar run started from potential flow, whose phi potentialFoam writes in 0
+CaseSetup potentialScalarRun() {
+  CaseSetup setup = shortScalarRun();
+  setup.values.set("case/run/initializeFlow", true);
+  return setup;
+}
+
 // Set STORM_TEST_BASHRC to an installed ESI OpenFOAM's etc/bashrc to run this
 TEST(CaseSliceInstallTest, TheSlicesRunOnEsi) {
   const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
   if (bashrc.isEmpty())
     GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
   runCase(bashrc, FoamEnvironment::Variant::Esi, "simpleFoam", shortScalarRun(), "incompressible/simpleFoam/pitzDaily", "5/s");
+  runCase(bashrc, FoamEnvironment::Variant::Esi, "simpleFoam", potentialScalarRun(), "incompressible/simpleFoam/pitzDaily", "0/phi");
   runCase(bashrc, FoamEnvironment::Variant::Esi, "interFoam", shortDamBreak(), "multiphase/interFoam/laminar/damBreak/damBreak",
           "0.005/alpha.water");
 }
@@ -522,6 +639,8 @@ TEST(CaseSliceInstallTest, TheSlicesRunOnFoundation) {
   if (bashrc.isEmpty())
     GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "simpleFoam", shortScalarRun(), "incompressibleFluid/pitzDailySteady", "5/s");
+  runCase(bashrc, FoamEnvironment::Variant::Foundation, "simpleFoam", potentialScalarRun(), "incompressibleFluid/pitzDailySteady",
+          "0/phi");
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "interFoam", shortDamBreak(), "incompressibleVoF/damBreakLaminar",
           "0.005/alpha.water");
 }

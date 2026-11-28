@@ -57,6 +57,8 @@ Application::Application(int argc, char *argv[])
     if (m_startupError.isEmpty()) {
       if (!command.file.isEmpty())
         m_startupGeometry = QFileInfo(command.file).absoluteFilePath();
+      if (!command.open.isEmpty())
+        m_startupOpen = QFileInfo(command.open).absoluteFilePath();
       if (!command.project.isEmpty()) {
         const CommandLine::ProjectPath path = CommandLine::projectPath(command.project);
         m_startupProject = QVariantMap{{"parent", path.parent},
@@ -261,6 +263,7 @@ void Application::setupQmlEngine() {
   m_engine->rootContext()->setContextProperty("startupGeometry", m_startupGeometry);
   m_engine->rootContext()->setContextProperty("startupProject", m_startupProject);
   m_engine->rootContext()->setContextProperty("startupError", m_startupError);
+  m_engine->rootContext()->setContextProperty("startupOpen", m_startupOpen);
 
   QObject::connect(
       m_engine, &QQmlApplicationEngine::objectCreationFailed, m_app,

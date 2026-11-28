@@ -263,8 +263,18 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
   connect(m_project, &ProjectManager::projectOpened, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
   connect(m_project, &ProjectManager::exampleCreated, this, [this](const QString &mesh) {
-    if (mesh == QLatin1String("blockMesh"))
+    if (mesh == QLatin1String("blockMesh")) {
       meshFromCaseBlockMeshDict();
+    } else if (mesh == kMethodSnappy) {
+      m_exampleMeshWaiting = true;
+      emit availabilityChanged();
+      startExampleMesh();
+    }
+  });
+  // Another project ends the wait; created ones send exampleCreated after this
+  connect(m_project, &ProjectManager::projectOpened, this, [this] {
+    if (std::exchange(m_exampleMeshWaiting, false))
+      emit availabilityChanged();
   });
 }
 
@@ -1586,6 +1596,22 @@ void MeshWorkflow::setStlBounds(const QVariantMap &bounds) {
   const bool firstSelection = !previous.isValid() && m_project->caseModel().blockMesh.hasDomain;
   if (!m_selectedStl.isEmpty() && !firstSelection && m_stlBounds.value(m_selectedStl) != previous)
     applySelectedBounds();
+  emit availabilityChanged();
+  startExampleMesh();
+}
+
+void MeshWorkflow::startExampleMesh() {
+  if (!m_exampleMeshWaiting || isBusy() || m_runner->isRunning())
+    return;
+  // Every STL of the project read, so the surfaces are known
+  for (const QString &file : m_project->geometryFiles()) {
+    if (!m_stlBounds.contains(QFileInfo(file).completeBaseName()))
+      return;
+  }
+  if (!snappyBlockedReason().isEmpty())
+    return;
+  m_exampleMeshWaiting = false;
+  generateSnappyMesh();
   emit availabilityChanged();
 }
 

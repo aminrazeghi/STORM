@@ -1,0 +1,6 @@
+{
+  "title": "Globe Valve",
+  "description": "Water through half a globe valve, steady RANS (k-ω SST), snappyHexMesh and simpleFoam",
+  "source": "STORM's valve example: a half-valve CAD with extended pipes",
+  "mesh": "snappyHexMesh"
+}

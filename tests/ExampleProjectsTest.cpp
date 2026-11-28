@@ -1,5 +1,6 @@
 #include "ExampleProjects.h"
 #include "ProjectManager.h"
+#include "cfdengine/StlFile.h"
 #include "cfdengine/solvers/scope/CaseSetup.h"
 
 #include <QDir>
@@ -82,4 +83,60 @@ TEST(ExampleProjectsTest, OpeningAnExampleMakesAProjectOfACopy) {
   EXPECT_TRUE(QFileInfo::exists(dir.path() + "/vortexShed/vortexShed.foam"));
 
   EXPECT_FALSE(project.newProjectFromExample(dir.path(), "noSuchExample"));
+}
+
+TEST(ExampleProjectsTest, TheValveExampleBringsItsStlWithItsPatches) {
+  QTemporaryDir dir;
+  ProjectManager project;
+  project.setExamplesRoot(kExamples);
+  QStringList created;
+  QObject::connect(&project, &ProjectManager::exampleCreated, [&](const QString &mesh) { created << mesh; });
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "valve"));
+  EXPECT_EQ(created, QStringList{"snappyHexMesh"});
+  EXPECT_EQ(project.solver(), "simpleFoam");
+  // The STL, listed and writable, with its four solids as the patches
+  const QString stl = dir.path() + "/valve/geometry/valve.stl";
+  EXPECT_EQ(project.geometryFiles(), QStringList{stl});
+  EXPECT_EQ(contents(stl), contents(kExamples + "/valve/geometry/valve.stl"));
+  EXPECT_TRUE(QFileInfo(stl).isWritable());
+  const CaseModel &model = project.caseModel();
+  ASSERT_EQ(model.stlPatches.value("valve").size(), 4);
+  EXPECT_EQ(model.stlPatches.value("valve")[3].name, "walls");
+  EXPECT_EQ(model.stlPatches.value("valve")[3].type, "wall");
+  EXPECT_EQ(model.stlPatches.value("valve")[2].foamType(), "symmetry");
+  // Meshed with snappyHexMesh on 4 processes, its point in the fluid set
+  EXPECT_EQ(model.meshingMethod, MeshingMethod::SnappyHexMesh);
+  EXPECT_EQ(model.snappy.processors, 4);
+  EXPECT_TRUE(model.snappy.hasLocation);
+  EXPECT_TRUE(model.snappy.addLayers);
+  EXPECT_EQ(model.blockMesh.cells, (std::array<int, 3>{177, 24, 53}));
+  EXPECT_EQ(model.setup.values.value("regions/fluid/patches/inlet/U/type").toString(), "flowRateInletVelocity");
+}
+
+// motorBike's OBJ, bundled for its size, becomes the project's STL: a solid of each of its
+// 67 groups, all one patch, the wall the forces are measured on
+TEST(ExampleProjectsTest, TheMotorbikeExampleMakesItsStlFromTheObj) {
+  QTemporaryDir dir;
+  ProjectManager project;
+  project.setExamplesRoot(kExamples);
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "motorBike"));
+  const QString stl = dir.path() + "/motorBike/geometry/motorBike.stl";
+  EXPECT_EQ(project.geometryFiles(), QStringList{stl});
+  EXPECT_FALSE(QFile::exists(dir.path() + "/motorBike/geometry/motorBike.obj"));
+  const QStringList parts = stlPartNames(stl);
+  EXPECT_EQ(parts.size(), 67);
+  const CaseModel &model = project.caseModel();
+  ASSERT_EQ(model.stlPatches.value("motorBike").size(), 1);
+  const StlPatch &patch = model.stlPatches.value("motorBike").first();
+  EXPECT_EQ(patch.name, "motorBike");
+  EXPECT_EQ(patch.type, "wall");
+  // The patch has every part the converter wrote, so no rest is left
+  QStringList listed = patch.parts;
+  QStringList written = parts;
+  listed.sort();
+  written.sort();
+  EXPECT_EQ(listed, written);
+  EXPECT_TRUE(model.snappy.hasRegion);
+  EXPECT_EQ(model.snappy.surfaceLevelMax, 6);
+  EXPECT_TRUE(model.setup.values.value("case/run/initializeFlow").toBool());
 }

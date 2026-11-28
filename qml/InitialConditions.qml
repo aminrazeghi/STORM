@@ -54,6 +54,32 @@ ColumnLayout {
               : qsTr("Each phase's fraction, from 0 to 1; they must sum to 1, here and in each region below.")
     }
 
+    // potentialFoam before the solver, for a solver it fits (simpleFoam and the transient
+    // incompressible ones)
+    readonly property var flowInit: view.flowInitialization || ({})
+    readonly property bool offersFlowInit: flowInit.solver !== undefined
+    SectionTitle { title: qsTr("Potential flow"); visible: root.offersFlowInit; Layout.topMargin: 6 }
+    AppCheckBox {
+        Layout.fillWidth: true
+        visible: root.offersFlowInit
+        text: qsTr("Start from potential flow (%1)").arg(root.flowInit.solver || "")
+        checked: root.flowInit.value === true
+        onToggled: PhysicsSetup.setValueJson(root.flowInit.path, checked ? "true" : "null")
+    }
+    Label {
+        Layout.fillWidth: true
+        visible: root.offersFlowInit
+        wrapMode: Text.Wrap
+        font.pixelSize: 10
+        color: Style.mutedText
+        text: qsTr("Before the solver, potentialFoam replaces the starting U with an inviscid flow that already meets the inlets and outlets, so the run starts near a solution instead of from the uniform value above. Each run from the start does it again; the fields above stay as written, in 0.orig.")
+    }
+    ParameterField {
+        Layout.fillWidth: true
+        visible: root.offersFlowInit && root.flowInit.value === true
+        spec: root.flowInit.correctors || ({})
+    }
+
     SectionTitle { title: qsTr("Regions set differently"); visible: root.usesSetFields; Layout.topMargin: 6 }
     Label {
         Layout.fillWidth: true

@@ -35,6 +35,9 @@ public:
   QList<Issue> preview(const EffectiveCase &effective, DictBuilder &builder) const override;
   StepPipeline pipeline(const EffectiveCase &effective, const QList<Command> &meshCommands = {}) const override;
   QList<LogPattern> logPatterns() const override;
+  const SolverDefinition *initSolver() const override { return m_initDefinition; }
+  // Whether the run initialises the flow with the init solver: case/run/initializeFlow
+  bool initializesFlow(const EffectiveCase &effective) const;
 
 protected:
   virtual QList<Issue> validateFamily(const EffectiveCase &) const { return {}; }

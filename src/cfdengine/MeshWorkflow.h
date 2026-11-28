@@ -49,6 +49,9 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QVariantMap preview READ preview NOTIFY domainChanged)
   Q_PROPERTY(QString blockedReason READ blockedReason NOTIFY availabilityChanged)
   Q_PROPERTY(bool busy READ isBusy NOTIFY availabilityChanged)
+  // An example's snappyHexMesh, waiting for its STLs to be read (their bounds come from
+  // the view) before it starts
+  Q_PROPERTY(bool exampleMeshWaiting READ exampleMeshWaiting NOTIFY availabilityChanged)
   Q_PROPERTY(bool hasMesh READ hasMesh NOTIFY availabilityChanged)
   Q_PROPERTY(QVariantMap importedMesh READ importedMesh NOTIFY availabilityChanged)
   // Every mesh format OpenFOAM can convert, as MeshImport::describe gives them for the
@@ -209,6 +212,7 @@ public:
   // blockMesh from the case's own system/blockMeshDict, which is not rewritten, then
   // checkMesh: an example's mesh. An undo operation, as generateMesh is; false if refused
   Q_INVOKABLE bool meshFromCaseBlockMeshDict();
+  bool exampleMeshWaiting() const { return m_exampleMeshWaiting; }
   Q_INVOKABLE void checkMesh();
   /** Sets one cfMesh setting by its path in the settings' JSON, such as "maxCellSize",
    *  "localRefinement.0.cellSize", or "boundaryLayers.nLayers". A null value removes the
@@ -571,6 +575,9 @@ private:
   QMap<QString, QVariantMap> m_surfaceReports;
   QStringList m_meshWarnings;
   bool m_pendingSnappy = false;
+  bool m_exampleMeshWaiting = false;
+  // Starts an example's snappyHexMesh once it can: its STLs read, nothing running
+  void startExampleMesh();
   bool m_pendingCfMesh = false;
   QString m_cfMeshPickTarget;
   // The .vtm files of the feature edges being extracted, once each has been converted

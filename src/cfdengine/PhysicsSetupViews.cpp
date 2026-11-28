@@ -406,6 +406,28 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
       issues.append(issue);
   }
 
+  // Starting from potential flow (potentialFoam) before the solver, where one fits it
+  QVariantMap flowInitialization;
+  if (const auto instance = createSolver(); instance && instance->initSolver()) {
+    const QJsonValue on = setup.values.value(QStringLiteral("case/run/initializeFlow"));
+    const QJsonValue correctors = setup.values.value(QStringLiteral("case/run/potentialFlowCorrectors"));
+    flowInitialization = {
+        {QStringLiteral("solver"), instance->initSolver()->id},
+        {QStringLiteral("path"), QStringLiteral("case/run/initializeFlow")},
+        {QStringLiteral("value"), on.toBool(false)},
+        {QStringLiteral("correctors"),
+         QVariantMap{{QStringLiteral("key"), QStringLiteral("potentialFlowCorrectors")},
+                     {QStringLiteral("label"), tr("Non-orthogonal correctors")},
+                     {QStringLiteral("type"), QStringLiteral("integer")},
+                     {QStringLiteral("min"), 0},
+                     {QStringLiteral("max"), 100},
+                     {QStringLiteral("path"), QStringLiteral("case/run/potentialFlowCorrectors")},
+                     {QStringLiteral("description"),
+                      tr("How many times potentialFoam solves the potential again for the mesh's non-orthogonality "
+                         "(fvSolution's potentialFlow); a snappyHexMesh mesh wants several.")},
+                     {QStringLiteral("value"), correctors.isUndefined() ? 10 : correctors.toInt()}}}};
+  }
+
   return {{QStringLiteral("name"), region->name},
           {QStringLiteral("type"), region->type},
           {QStringLiteral("path"), regionPath},
@@ -427,6 +449,7 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
           {QStringLiteral("initializationItems"), initializationItems},
           {QStringLiteral("initialization"), initialization},
           {QStringLiteral("operating"), operating},
+          {QStringLiteral("flowInitialization"), flowInitialization},
           {QStringLiteral("issues"), issues}};
 }
 

@@ -121,11 +121,13 @@ Result objToStl(const QString &source, const QString &stl) {
   QTextStream in(&file);
   int lineNumber = 0;
   while (!in.atEnd()) {
-    const QString line = in.readLine().trimmed();
+    // Whitespace of any kind as one space: far quicker than splitting by a pattern, which
+    // took most of motorBike's 4.5 s
+    const QString line = in.readLine().simplified();
     ++lineNumber;
     if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
       continue;
-    const QStringList words = line.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    const QStringList words = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     const QString &key = words.first();
     if (key == QLatin1String("v")) {
       if (words.size() < 4) {

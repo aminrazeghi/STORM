@@ -1441,6 +1441,38 @@ TEST_F(MeshWorkflowTest, AnExampleIsMeshedFromItsOwnBlockMeshDict) {
   EXPECT_TRUE(m_project.caseModel().generatedFiles.contains("system/controlDict"));
 }
 
+// The valve: STORM's snappyHexMesh from its settings, once the view has read its STL
+TEST_F(MeshWorkflowTest, AnExampleWithAnStlIsMeshedOnceTheStlIsRead) {
+  m_project.setExamplesRoot(QStringLiteral(STORM_EXAMPLES_DIR));
+  ASSERT_TRUE(m_project.newProjectFromExample(m_dir.path(), "valve"));
+  EXPECT_FALSE(m_workflow.isBusy());
+  EXPECT_TRUE(m_workflow.exampleMeshWaiting());
+  // The view reports the STL's bounds: the example's own domain stays
+  const BlockMeshSettings domain = m_project.caseModel().blockMesh;
+  m_workflow.setStlBounds({{"valve", boundsList(-0.424, 0.2716, 0, 0.081, -0.19975, 0)}});
+  EXPECT_FALSE(m_workflow.exampleMeshWaiting());
+  ASSERT_TRUE(m_workflow.isBusy()) << m_errors.join('\n').toStdString();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(m_project.caseModel().blockMesh.max, domain.max);
+  EXPECT_EQ(m_project.caseModel().blockMesh.cells, domain.cells);
+  EXPECT_EQ(ran(), (QStringList{"surfaceCheck", "surfaceFeatureExtract", "decomposePar", "mpirun 4",
+                                "snappyHexMesh -parallel castellatedMesh snap addLayers", "reconstructParMesh"}));
+  EXPECT_TRUE(m_workflow.hasSnappyMesh());
+  // Its patches, the walls finer and with layers
+  const QByteArray dict = readFile(m_project.caseDirectory() + "/system/snappyHexMeshDict");
+  for (const char *patch : {"inlet", "outlet", "symmetry", "walls"})
+    EXPECT_TRUE(dict.contains(QByteArray(patch) + " { name " + patch + "; }")) << patch;
+  EXPECT_TRUE(dict.contains("walls { nSurfaceLayers 3; }")) << dict.toStdString();
+  EXPECT_TRUE(m_workflow.checkReport()["ok"].toBool());
+
+  // Opening another project ends a wait
+  ASSERT_TRUE(m_project.newProjectFromExample(m_dir.path(), "valve"));
+  EXPECT_TRUE(m_workflow.exampleMeshWaiting());
+  createProject();
+  EXPECT_FALSE(m_workflow.exampleMeshWaiting());
+}
+
 TEST_F(MeshWorkflowTest, CleaningAnStlReplacesItAndReportsTheTriangles) {
   createProject();
   addStl("solid", "my part.stl");
