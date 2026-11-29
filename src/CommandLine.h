@@ -15,7 +15,7 @@ struct Command {
   Kind kind = None;
   QString file;    // Window: a geometry file to import, as given, or empty
   QString project; // Window: a new project's folder, as given, or empty
-  QString open;    // Window: a project file (.foam) to open, as given, or empty
+  QString open;    // Window: a project file (.storm, or an older .foam) to open, as given, or empty
   // Window: the new project's process counts, 0 where not given (1, serial)
   int meshProcessors = 0;
   int solverProcessors = 0;
@@ -26,7 +26,7 @@ struct Command {
 bool requested(const QByteArray &value);
 
 // The arguments after the program's name: --help (-h) or --version (-v) alone, or any of
-// --new <folder> (-n), --open <file> (-o, or the file alone: a .foam file is a project to
+// --new <folder> (-n), --open <file> (-o, or the file alone: a .storm (or older .foam) file is a project to
 // open, alone, any other a geometry file to import), and, with --new, --processors
 // <n> (-p; both counts), --mesh-processors <n>, and --solver-processors <n>, each once and
 // in any order; --name=value works for each long name

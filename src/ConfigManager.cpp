@@ -1,4 +1,5 @@
 #include "ConfigManager.h"
+#include "ProjectManager.h"
 #include "cfdengine/FoamEnvironment.h"
 #include "cfdengine/solvers/ForkAdapter.h"
 
@@ -247,9 +248,15 @@ QVariantList ConfigManager::previousProjects() const
     QStringList files = m_recentProjects;
     const QDir root(m_projectsDirectory);
     for (const QString &name : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-        const QString file = root.filePath(name + QLatin1Char('/') + name + QStringLiteral(".foam"));
-        if (!files.contains(file))
-            files << file;
+        // A project's file, or one from before .storm
+        for (const char *suffix : {ProjectManager::kProjectSuffix, ProjectManager::kLegacyProjectSuffix}) {
+            const QString file = root.filePath(name + QLatin1Char('/') + name + QLatin1Char('.') + QLatin1String(suffix));
+            if (QFileInfo::exists(file)) {
+                if (!files.contains(file))
+                    files << file;
+                break;
+            }
+        }
     }
     QList<QFileInfo> found;
     for (const QString &file : files) {

@@ -80,7 +80,7 @@ TEST(ExampleProjectsTest, OpeningAnExampleMakesAProjectOfACopy) {
   // Again: another copy, the first left as it is
   ASSERT_TRUE(project.newProjectFromExample(dir.path(), "vortexShed"));
   EXPECT_EQ(project.projectName(), "vortexShed_2");
-  EXPECT_TRUE(QFileInfo::exists(dir.path() + "/vortexShed/vortexShed.foam"));
+  EXPECT_TRUE(QFileInfo::exists(dir.path() + "/vortexShed/vortexShed.storm"));
 
   EXPECT_FALSE(project.newProjectFromExample(dir.path(), "noSuchExample"));
 }

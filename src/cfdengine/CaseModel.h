@@ -340,7 +340,7 @@ struct StlPatch {
 struct CadItem {
 	// The file's base name, and the id of the STL it becomes
 	QString id;
-	// Relative to the .foam file: geometry/<id>.step
+	// Relative to the project file: geometry/<id>.step
 	QString file;
 	// "part" (imported) or "fluid" (extracted from the part `source`)
 	QString kind = QStringLiteral("part");
@@ -353,7 +353,7 @@ struct CadItem {
 	// A point inside a fluid, in metres, for snappyHexMesh's location in mesh
 	bool hasLocation = false;
 	std::array<double, 3> location{};
-	// The STL it became, relative to the .foam file, and the hash of its files then
+	// The STL it became, relative to the project file, and the hash of its files then
 	QString stl;
 	QString convertedHash;
 	// fluidx's job for a fluid (its settings, openings left open, plugs, bodies left
@@ -370,18 +370,18 @@ struct CadItem {
  *  for no project; a project always has one of the others. */
 enum class MeshingMethod { None, SnappyHexMesh, CfMesh };
 
-/** "snappyHexMesh", "cfMesh", or "" for None, as saved in the .foam file. */
+/** "snappyHexMesh", "cfMesh", or "" for None, as saved in the project file. */
 QString meshingMethodId(MeshingMethod method);
 /** None for anything it does not know. */
 MeshingMethod meshingMethodFromId(const QString &id);
 
 /**
- * CaseModel — typed simulation settings saved in the .foam project file.
+ * CaseModel — typed simulation settings saved in the .storm project file.
  * Later phases add the mesh, physics, and boundary settings here.
  */
 struct CaseModel {
 	QString solver;
-	// The OpenFOAM case, relative to the .foam file. Empty for projects saved
+	// The OpenFOAM case, relative to the project file. Empty for projects saved
 	// before cases were tracked.
 	QString caseDirectory;
 	BlockMeshSettings blockMesh;
@@ -398,7 +398,7 @@ struct CaseModel {
 	bool renumberMesh = false;
 	// Hash of each file STORM generated, by path relative to the case
 	QMap<QString, QString> generatedFiles;
-	// Imported STL files, relative to the .foam file
+	// Imported STL files, relative to the project file
 	QStringList geometry;
 	// STLs left out of meshing and the physics, by base name; saved only when any is
 	QStringList suppressed;

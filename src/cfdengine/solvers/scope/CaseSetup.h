@@ -27,7 +27,7 @@ struct Material {
 /**
  * CaseSetup — the physics of a project: the scope tree, every value set in it (dormant
  * ones included), the user's materials, and the hash each run step had when it last
- * completed. Saved as the "physics" object of the .foam file, format 3. Solvers,
+ * completed. Saved as the "physics" object of the project file, format 3. Solvers,
  * modules, and catalogs hold no case state: they read this.
  */
 struct CaseSetup {

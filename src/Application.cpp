@@ -18,6 +18,7 @@
 #include "CadView.h"
 #include "FluidDomainController.h"
 #include "SplitPlaneController.h"
+#include "FileAssociation.h"
 #include "ReadSTL.h"
 #include "ShellRunner.h"
 #include "SystemMemory.h"
@@ -272,6 +273,16 @@ void Application::registerQmlTypes() {
         // A new or other project has none of the part
         QObject::connect(&ProjectManager::instance(), &ProjectManager::projectOpened, fluid, &FluidDomainController::close);
         return fluid;
+      });
+  // Opening .storm files with STORM (Preferences); a registration for an AppImage that has
+  // moved since follows it
+  qmlRegisterSingletonType<FileAssociation>(
+      "FileAssociation", 1, 0, "FileAssociation", [](QQmlEngine *engine, QJSEngine *) -> QObject * {
+        auto *association = new FileAssociation(
+            {}, QStringLiteral(":/qt/qml/STORM/icons/icons/storm_png_icons/storm_icon_256.png"), engine);
+        QObject::connect(association, &FileAssociation::errorOccurred, [](const QString &message) { Logger::error(message); });
+        association->followLauncher();
+        return association;
       });
   // Geometry's Split by Plane section: the plane in the view
   qmlRegisterSingletonType<SplitPlaneController>(

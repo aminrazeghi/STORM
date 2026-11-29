@@ -26,7 +26,7 @@ QString helpText() {
   return QStringLiteral(
       "Usage: STORM_CLI=1 storm [options]\n"
       "       storm [--new <folder>] [file]\n"
-      "       storm <project>.foam\n"
+      "       storm <project>.storm\n"
       "\n"
       "STORM sets up, runs and shows OpenFOAM simulations. With STORM_CLI set to 1 or\n"
       "true it reads the options below; without it, it opens its window, taking --new\n"
@@ -38,7 +38,7 @@ QString helpText() {
       "  -n, --new <folder>    Open the window and create a project in this folder, which\n"
       "                        must not exist yet; its parent must. The folder's name is\n"
       "                        the project's: letters, digits, '_', '-' and '.'\n"
-      "  -o, --open <file>     Open the window and open a project (its .foam file),\n"
+      "  -o, --open <file>     Open the window and open a project (its .storm file),\n"
       "                        or import %1 file into the new project,\n"
       "                        or the project created or opened next\n"
       "  <file>                The same as --open <file>\n"
@@ -140,7 +140,7 @@ Command parse(const QStringList &arguments) {
         command.solverProcessors = count;
     } else if (option->name == "--new") {
       command.project = value;
-    } else if (value.endsWith(QLatin1String(".foam"), Qt::CaseInsensitive)) {
+    } else if (ProjectManager::isProjectFileName(value)) {
       command.open = value;
     } else {
       command.file = value;
@@ -207,7 +207,7 @@ QString projectFileProblem(const QString &path) {
     return QStringLiteral("%1 is not a readable file").arg(path);
   if (!QJsonDocument::fromJson(file.readAll()).isObject())
     return QStringLiteral("%1 is not a STORM project file (a case's case.foam is only a marker for ParaView; "
-                          "open the project's own .foam beside the case folder)")
+                          "open the project's own .storm beside the case folder)")
         .arg(path);
   return {};
 }

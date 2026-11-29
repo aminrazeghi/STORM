@@ -26,6 +26,7 @@ qt_add_executable(stormTests
     ShellRunnerTest.cpp
     GeometryConverterTest.cpp
     PlaneSplitTest.cpp
+    FileAssociationTest.cpp
     SystemMemoryTest.cpp
     ReadCounterTest.cpp
     WriteSettingsTest.cpp
@@ -78,6 +79,7 @@ target_compile_definitions(stormTests PRIVATE
     STORM_TEST_MONITORS_DIR="${CMAKE_SOURCE_DIR}/tests/monitors"
     STORM_TEST_MESHES_DIR="${CMAKE_SOURCE_DIR}/tests/meshes"
     STORM_TEST_CAD_DIR="${CMAKE_SOURCE_DIR}/data/cad"
+    STORM_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     STORM_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples")
 
 target_link_libraries(stormTests

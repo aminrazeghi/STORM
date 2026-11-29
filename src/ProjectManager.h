@@ -29,6 +29,14 @@ class ProjectManager : public QObject {
     Q_PROPERTY(QStringList suppressed READ suppressed NOTIFY suppressionChanged)
 
 public:
+    // A project's file: <name>.storm, JSON. Projects from before it have <name>.foam, which
+    // opens and is renamed to .storm (unless one is there already).
+    static constexpr const char *kProjectSuffix = "storm";
+    static constexpr const char *kLegacyProjectSuffix = "foam";
+    // Whether a path names a project file by its extension, .storm or the older .foam (a
+    // case's case.foam marker too: read it to tell)
+    static bool isProjectFileName(const QString &path);
+
     explicit ProjectManager(QObject *parent = nullptr);
     static ProjectManager &instance();
 
@@ -93,7 +101,7 @@ public:
     QVariantList cadItems() const;
     // The item of that id, or none
     const CadItem *cadItem(const QString &id) const;
-    // Absolute path of a project file given relative to the .foam file
+    // Absolute path of a project file given relative to the project file
     QString projectPath(const QString &relativePath) const { return geometryPath(relativePath); }
     // Copies a STEP file into <project>/geometry and lists it as a part, replacing one of
     // the same name, as an operation of the undo history. With no project open, it waits
@@ -126,7 +134,7 @@ public:
     bool adoptCadStl(const QString &id, const QString &stlPath, const QVector<StlPatch> &patches);
 
     // Called from QML
-    // Creates <parentDir>/<name>/<name>.foam and the case in <parentDir>/<name>/case.
+    // Creates <parentDir>/<name>/<name>.storm and the case in <parentDir>/<name>/case.
     // The process counts are snappyHexMesh's and the solver's; 1 runs serially.
     // writeSettings holds WriteSettings' choices, {key: value}; others are defaults.
     // Why newProject would refuse <parentDir>/<name>, or an empty string
@@ -154,7 +162,7 @@ public:
     Q_INVOKABLE bool openTerminal(const QString &filePath = QString(), const QString &openFoamPath = QString());
     // Moves a project's folder to the Trash, or deletes it with permanently. Refused for
     // the open project, and for a project file not in a folder of its own name
-    // (<name>/<name>.foam), whose folder may hold other things. A folder that cannot go
+    // (<name>/<name>.storm), whose folder may hold other things. A folder that cannot go
     // to the Trash (a disk without one) is reported by trashFailed, not as an error.
     Q_INVOKABLE bool deleteProject(const QString &filePath, bool permanently = false);
     Q_INVOKABLE bool saveProject();

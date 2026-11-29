@@ -81,19 +81,23 @@ TEST_F(ConfigManagerTest, PreviousProjectsAreFoundOrRememberedNewestFirstWithThe
   EXPECT_TRUE(config.previousProjects().isEmpty());
 
   // Found in the folder, by the layout newProject makes; nothing else counts
-  const QString found = config.projectsDirectory() + "/found/found.foam";
+  const QString found = config.projectsDirectory() + "/found/found.storm";
   touch(found, 100);
-  touch(config.projectsDirectory() + "/other/different.foam", 50);
+  touch(config.projectsDirectory() + "/other/different.storm", 50);
+  // A project from before .storm, found by its .foam
+  const QString older = config.projectsDirectory() + "/older/older.foam";
+  touch(older, 200);
   // Remembered, from elsewhere, and newer
-  const QString remembered = m_home.filePath("away/thing/thing.foam");
+  const QString remembered = m_home.filePath("away/thing/thing.storm");
   touch(remembered, 10);
   touch(m_home.filePath("away/thing/preview.png"), 10);
   config.addRecentProject(remembered);
-  const QString gone = m_home.filePath("away/gone.foam");
+  const QString gone = m_home.filePath("away/gone.storm");
   config.addRecentProject(gone);
 
   const QVariantList projects = ConfigManager().previousProjects();
-  ASSERT_EQ(projects.size(), 2);
+  ASSERT_EQ(projects.size(), 3);
+  EXPECT_EQ(projects[2].toMap()["file"].toString(), older);
   EXPECT_EQ(projects[0].toMap()["file"].toString(), remembered);
   EXPECT_EQ(projects[0].toMap()["name"].toString(), QStringLiteral("thing"));
   EXPECT_TRUE(projects[0].toMap()["preview"].toString().endsWith("away/thing/preview.png"));

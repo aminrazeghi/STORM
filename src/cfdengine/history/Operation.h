@@ -48,7 +48,7 @@ public:
   virtual QString tab() const = 0;
   virtual QString tool() const { return {}; }
 
-  // What the snapshot keeps: paths in the .foam document, and files or directories
+  // What the snapshot keeps: paths in the project document, and files or directories
   // relative to the project directory, copied, or moved for those it deletes
   virtual QStringList documentPaths(const ProjectManager &project) const;
   virtual QStringList copiedPaths(const ProjectManager &project) const;

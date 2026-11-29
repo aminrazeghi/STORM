@@ -32,12 +32,21 @@ InfoBeforeFile={#SourceDir}\licenses\README.txt
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; .storm project files open with STORM (per user, or for all users with administrator rights)
+ChangesAssociations=yes
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+
+[Registry]
+Root: HKA; Subkey: "Software\Classes\.storm"; ValueType: string; ValueName: ""; ValueData: "STORM.Project"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.storm"; ValueType: string; ValueName: "Content Type"; ValueData: "application/x-storm-project"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\STORM.Project"; ValueType: string; ValueName: ""; ValueData: "STORM project"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\STORM.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\appSTORM.exe"",0"
+Root: HKA; Subkey: "Software\Classes\STORM.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\appSTORM.exe"" ""%1"""
 
 [Icons]
 Name: "{autoprograms}\STORM"; Filename: "{app}\appSTORM.exe"

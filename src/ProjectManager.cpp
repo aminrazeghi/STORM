@@ -32,6 +32,12 @@ ProjectManager::ProjectManager(QObject *parent) : QObject(parent) {
     connect(this, &ProjectManager::filePathChanged, this, &ProjectManager::suppressionChanged);
 }
 
+bool ProjectManager::isProjectFileName(const QString &path) {
+    const QString suffix = QFileInfo(path).suffix();
+    return suffix.compare(QLatin1String(kProjectSuffix), Qt::CaseInsensitive) == 0 ||
+           suffix.compare(QLatin1String(kLegacyProjectSuffix), Qt::CaseInsensitive) == 0;
+}
+
 ProjectManager &ProjectManager::instance() {
     static ProjectManager inst;
     return inst;
@@ -169,7 +175,7 @@ bool ProjectManager::createProject(const QString &parentDir,
         m_document = document;
     }
 
-    const QString path = QDir(projectDir).filePath(projectName + QStringLiteral(".foam"));
+    const QString path = QDir(projectDir).filePath(projectName + QLatin1Char('.') + kProjectSuffix);
     if (!writeToFile(path)) {
         m_projectName = previousName;
         m_case        = previousCase;
@@ -257,7 +263,7 @@ bool ProjectManager::openProject(const QString &filePath) {
 	// for debugging: using a predefined dummy project:
 	QString projectFilePath;
 	if (filePath == "dummy") {
-		projectFilePath = "/tmp/testProject/testProject.foam";
+		projectFilePath = "/tmp/testProject/testProject.storm";
 		QDir dir;
 		if (dir.mkpath("/tmp/testProject/")) {
 			writeToFile(projectFilePath);
@@ -281,6 +287,15 @@ bool ProjectManager::openProject(const QString &filePath) {
     }
     if (!fromJson(doc.object()))
         return false;
+
+    // A project from before .storm: its file takes the new name, unless one is there already
+    if (const QFileInfo info(projectFilePath); info.suffix().compare(QLatin1String(kLegacyProjectSuffix), Qt::CaseInsensitive) == 0) {
+        const QString renamed = info.dir().filePath(info.completeBaseName() + QLatin1Char('.') + kProjectSuffix);
+        if (!QFile::exists(renamed) && QFile::rename(projectFilePath, renamed)) {
+            Logger::info(QStringLiteral("Project file renamed to %1, the extension STORM projects now have").arg(renamed));
+            projectFilePath = renamed;
+        }
+    }
 
     m_filePath = projectFilePath;
     m_modified = false;
@@ -321,7 +336,11 @@ bool ProjectManager::saveProject() {
     return true;
 }
 
-bool ProjectManager::saveProjectAs(const QString &filePath) {
+bool ProjectManager::saveProjectAs(const QString &givenPath) {
+    // Always a .storm file
+    QString filePath = givenPath;
+    if (QFileInfo(filePath).suffix().compare(QLatin1String(kProjectSuffix), Qt::CaseInsensitive) != 0)
+        filePath += QLatin1Char('.') + QLatin1String(kProjectSuffix);
     // The case stays where it is, so its relative path may change
     const QString previousCaseDirectory = m_case.caseDirectory;
     const QStringList previousGeometry = m_case.geometry;

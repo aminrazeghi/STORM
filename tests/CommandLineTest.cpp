@@ -112,22 +112,22 @@ TEST(CommandLineTest, AFileIsOpenedInEveryForm) {
 
 TEST(CommandLineTest, AProjectFileIsOpenedNotImported) {
   for (const QStringList &arguments :
-       {QStringList{"--open", "wing/wing.foam"}, QStringList{"-o", "wing/wing.foam"},
-        QStringList{"--open=wing/wing.foam"}, QStringList{"wing/wing.foam"}, QStringList{"wing/wing.FOAM"}}) {
+       {QStringList{"--open", "wing/wing.storm"}, QStringList{"-o", "wing/wing.storm"},
+        QStringList{"--open=wing/wing.storm"}, QStringList{"wing/wing.storm"}, QStringList{"wing/wing.STORM"}}) {
     const Command command = CommandLine::parse(arguments);
     EXPECT_EQ(command.kind, Command::Window) << arguments.join(' ').toStdString();
-    EXPECT_EQ(command.open.toLower(), "wing/wing.foam");
+    EXPECT_EQ(command.open.toLower(), "wing/wing.storm");
     EXPECT_TRUE(command.file.isEmpty());
     EXPECT_TRUE(command.project.isEmpty());
   }
   // Alone: not with a new project, its process counts, or a second file
   for (const QStringList &arguments :
-       {QStringList{"wing/wing.foam", "--new", "dir/wing"}, QStringList{"wing/wing.foam", "-p", "4"},
-        QStringList{"wing/wing.foam", "part.stl"}})
+       {QStringList{"wing/wing.storm", "--new", "dir/wing"}, QStringList{"wing/wing.storm", "-p", "4"},
+        QStringList{"wing/wing.storm", "part.stl"}})
     EXPECT_EQ(CommandLine::parse(arguments).kind, Command::Error) << arguments.join(' ').toStdString();
 
   QTemporaryDir dir;
-  const QString project = dir.filePath("wing.foam");
+  const QString project = dir.filePath("wing.storm");
   QFile file(project);
   ASSERT_TRUE(file.open(QIODevice::WriteOnly));
   file.write(R"({"name": "wing", "solver": "", "caseDirectory": "case"})");
@@ -138,7 +138,9 @@ TEST(CommandLineTest, AProjectFileIsOpenedNotImported) {
   ASSERT_TRUE(marker.open(QIODevice::WriteOnly));
   marker.close();
   EXPECT_TRUE(CommandLine::projectFileProblem(dir.filePath("case.foam")).contains("not a STORM project file"));
-  EXPECT_TRUE(CommandLine::projectFileProblem(dir.filePath("none.foam")).contains("does not exist"));
+  EXPECT_TRUE(CommandLine::projectFileProblem(dir.filePath("none.storm")).contains("does not exist"));
+  // A project from before .storm opens too
+  EXPECT_EQ(CommandLine::parse({"wing/wing.foam"}).open, QStringLiteral("wing/wing.foam"));
 }
 
 TEST(CommandLineTest, OnlyGeometryTheWindowCanImportIsAccepted) {

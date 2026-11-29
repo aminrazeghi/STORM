@@ -19,7 +19,7 @@ QString folder(const QString &id, const QString &root = QString::fromLatin1(kRoo
 // How the example's mesh is made: "blockMesh" (its own blockMeshDict), "snappyHexMesh"
 // (STORM's, from the settings and STLs of its project), or empty
 QString meshMethod(const QString &id, const QString &root = QString::fromLatin1(kRoot));
-// The project settings the example starts with (project.json: entries of a .foam file,
+// The project settings the example starts with (project.json: entries of a .storm file,
 // such as solver and physics), or an empty object
 QJsonObject projectSettings(const QString &exampleFolder);
 // <id>, or <id>_2, _3, ... where <parentDir>/<id> is taken

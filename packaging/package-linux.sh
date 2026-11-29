@@ -380,6 +380,9 @@ HERE="\$(dirname "\$(readlink -f "\$0")")"
 # Native file dialogs through the desktop portal (the only platform theme bundled). Without a
 # portal, Qt falls back to its own dialogs.
 export QT_QPA_PLATFORMTHEME="\${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}"
+# What the system should start to open a .storm file (Preferences, Projects), when this is
+# the unpacked tar bundle; the AppImage's runtime sets APPIMAGE, which STORM prefers
+export STORM_LAUNCHER="\$(readlink -f "\$0")"
 exec "\$HERE/usr/bin/$APP_BIN" "\$@"
 EOF
 chmod +x "$APPDIR/AppRun"
@@ -389,13 +392,19 @@ cat > "$APPDIR/$PKG_NAME.desktop" <<EOF
 Type=Application
 Name=$APP_NAME
 Comment=Desktop GUI for OpenFOAM simulations
-Exec=$APP_BIN
+Exec=$APP_BIN %f
 Icon=$PKG_NAME
 Categories=Science;Engineering;
+MimeType=application/x-storm-project;
 Terminal=false
 EOF
-mkdir -p "$USR/share/applications" "$USR/share/icons/hicolor/256x256/apps"
+mkdir -p "$USR/share/applications" "$USR/share/icons/hicolor/256x256/apps" "$USR/share/icons/hicolor/256x256/mimetypes" \
+    "$USR/share/mime/packages"
 cp "$APPDIR/$PKG_NAME.desktop" "$USR/share/applications/"
+# .storm project files, for desktop integration of the AppImage (appimaged, AppImageLauncher);
+# Preferences, Projects registers them for the user otherwise
+cp "$ROOT/linux_build/storm-project.xml" "$USR/share/mime/packages/"
+cp "$ROOT/linux_build/STORM.png" "$USR/share/icons/hicolor/256x256/mimetypes/application-x-storm-project.png"
 cp "$ROOT/linux_build/STORM.png" "$APPDIR/$PKG_NAME.png"
 cp "$ROOT/linux_build/STORM.png" "$USR/share/icons/hicolor/256x256/apps/$PKG_NAME.png"
 ln -sf "$PKG_NAME.png" "$APPDIR/.DirIcon"

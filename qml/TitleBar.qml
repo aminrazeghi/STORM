@@ -184,15 +184,16 @@ Rectangle {
     FileDialog {
         id: openProjectDialog
         title: qsTr("Open Project")
-        nameFilters: ["STORM project files (*.foam)", "All files (*)"]
+        // .foam: projects from before .storm, renamed as they open
+        nameFilters: ["STORM projects (*.storm *.foam)", "All files (*)"]
         onAccepted: ProjectManager.openProject(ConfigManager.localPath(selectedFile))
     }
     FileDialog {
         id: saveProjectAsDialog
         title: qsTr("Save Project As")
         fileMode: FileDialog.SaveFile
-        nameFilters: ["STORM project files (*.foam)", "All files (*)"]
-        defaultSuffix: "foam"
+        nameFilters: ["STORM projects (*.storm)", "All files (*)"]
+        defaultSuffix: "storm"
         onAccepted: ProjectManager.saveProjectAs(ConfigManager.localPath(selectedFile))
     }
 

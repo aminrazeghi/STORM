@@ -8,7 +8,7 @@
 
 /**
  * Snapshot — what an operation may change, saved before it runs: entries of the
- * project's .foam document, by path ("geometry", "snappyHexMesh/location"), and
+ * project file's document, by path ("geometry", "snappyHexMesh/location"), and
  * files or directories of the project, by path relative to the project directory.
  *
  * A file is copied into the snapshot, moved there (for one the operation deletes,

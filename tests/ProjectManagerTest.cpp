@@ -39,7 +39,7 @@ TEST_F(ProjectManagerTest, NewProjectCreatesMetadataAndCaseSeparately) {
   ASSERT_TRUE(m_manager.newProject(m_dir.path(), "cavity", "simpleFoam"));
 
   const QString project = m_dir.filePath("cavity");
-  EXPECT_EQ(m_manager.filePath(), project + "/cavity.foam");
+  EXPECT_EQ(m_manager.filePath(), project + "/cavity.storm");
   EXPECT_EQ(m_manager.caseDirectory(), project + "/case");
   EXPECT_TRUE(m_manager.hasCase());
   for (const char *name : {"0", "constant", "system", "logs"})
@@ -72,7 +72,7 @@ TEST_F(ProjectManagerTest, ANewProjectRunsSeriallyOrOnTheProcessesChosen) {
 
   // Meshing's and the solver's, saved with the project
   ASSERT_TRUE(m_manager.newProject(m_dir.path(), "parallel", "", 3, 6));
-  ASSERT_TRUE(m_manager.openProject(m_dir.filePath("parallel/parallel.foam")));
+  ASSERT_TRUE(m_manager.openProject(m_dir.filePath("parallel/parallel.storm")));
   EXPECT_EQ(m_manager.caseModel().snappy.processors, 3);
   EXPECT_EQ(m_manager.caseModel().setup.values.value("case/run/processors").toInt(), 6);
 }
@@ -149,7 +149,7 @@ TEST_F(ProjectManagerTest, MissingGeometryFileIsSkippedAndSaveAsKeepsReferences)
   const QString stored = m_dir.filePath("cavity/geometry/part.stl");
 
   QDir(m_dir.path()).mkpath("elsewhere");
-  ASSERT_TRUE(m_manager.saveProjectAs(m_dir.filePath("elsewhere/copy.foam")));
+  ASSERT_TRUE(m_manager.saveProjectAs(m_dir.filePath("elsewhere/copy.storm")));
   EXPECT_EQ(m_manager.geometryFiles(), QStringList{stored});
 
   QFile::remove(stored);
@@ -170,13 +170,13 @@ TEST_F(ProjectManagerTest, NewProjectRefusesLocationOpenFoamCannotRead) {
 
 TEST_F(ProjectManagerTest, NewProjectRefusesExistingDirectoryAndLeavesItAlone) {
   QDir(m_dir.path()).mkpath("cavity");
-  writeFile(m_dir.filePath("cavity/cavity.foam"), "precious");
+  writeFile(m_dir.filePath("cavity/cavity.storm"), "precious");
 
   EXPECT_FALSE(m_manager.newProject(m_dir.path(), "cavity", "simpleFoam"));
 
   EXPECT_EQ(m_errors.size(), 1);
   EXPECT_FALSE(m_manager.hasProject());
-  QFile file(m_dir.filePath("cavity/cavity.foam"));
+  QFile file(m_dir.filePath("cavity/cavity.storm"));
   ASSERT_TRUE(file.open(QIODevice::ReadOnly));
   EXPECT_EQ(file.readAll(), QByteArray("precious"));
 }
@@ -219,7 +219,7 @@ TEST_F(ProjectManagerTest, MovedProjectFolderStillFindsCase) {
   ASSERT_TRUE(QDir().rename(m_dir.filePath("cavity"), m_dir.filePath("moved")));
 
   ProjectManager reopened;
-  ASSERT_TRUE(reopened.openProject(m_dir.filePath("moved/cavity.foam")));
+  ASSERT_TRUE(reopened.openProject(m_dir.filePath("moved/cavity.storm")));
 
   EXPECT_EQ(reopened.caseDirectory(), m_dir.filePath("moved/case"));
   EXPECT_TRUE(reopened.hasCase());
@@ -230,16 +230,16 @@ TEST_F(ProjectManagerTest, SaveAsKeepsPointingAtSameCase) {
   const QString caseDir = m_manager.caseDirectory();
   QDir(m_dir.path()).mkpath("elsewhere/deep");
 
-  ASSERT_TRUE(m_manager.saveProjectAs(m_dir.filePath("elsewhere/deep/copy.foam")));
+  ASSERT_TRUE(m_manager.saveProjectAs(m_dir.filePath("elsewhere/deep/copy.storm")));
 
   EXPECT_EQ(m_manager.caseDirectory(), caseDir);
   ProjectManager reopened;
-  ASSERT_TRUE(reopened.openProject(m_dir.filePath("elsewhere/deep/copy.foam")));
+  ASSERT_TRUE(reopened.openProject(m_dir.filePath("elsewhere/deep/copy.storm")));
   EXPECT_EQ(reopened.caseDirectory(), caseDir);
 }
 
 TEST_F(ProjectManagerTest, OlderProjectWithoutCaseOpensWithoutOne) {
-  const QString path = m_dir.filePath("old.foam");
+  const QString path = m_dir.filePath("old.storm");
   writeFile(path, R"({"version": "1.0", "name": "old", "solver": "simpleFoam"})");
 
   ASSERT_TRUE(m_manager.openProject(path));
@@ -250,7 +250,7 @@ TEST_F(ProjectManagerTest, OlderProjectWithoutCaseOpensWithoutOne) {
 }
 
 TEST_F(ProjectManagerTest, SavePreservesUnknownEntries) {
-  const QString path = m_dir.filePath("p.foam");
+  const QString path = m_dir.filePath("p.storm");
   writeFile(path, R"({"name": "p", "solver": "simpleFoam", "futureSetting": {"a": 1}})");
   ASSERT_TRUE(m_manager.openProject(path));
 
@@ -260,7 +260,7 @@ TEST_F(ProjectManagerTest, SavePreservesUnknownEntries) {
 }
 
 TEST_F(ProjectManagerTest, OpenReportsMalformedFile) {
-  const QString path = m_dir.filePath("bad.foam");
+  const QString path = m_dir.filePath("bad.storm");
   writeFile(path, "not json");
 
   EXPECT_FALSE(m_manager.openProject(path));
@@ -285,15 +285,15 @@ TEST_F(ProjectManagerTest, DeletingAProjectMovesItsOwnFolderToTheTrash) {
   EXPECT_FALSE(m_manager.deleteProject(m_manager.filePath()));
   EXPECT_TRUE(QFile::exists(m_manager.filePath()));
   // Nor a project file whose folder is not its own
-  writeFile(m_dir.filePath("loose.foam"), "{}");
-  EXPECT_FALSE(m_manager.deleteProject(m_dir.filePath("loose.foam")));
-  EXPECT_TRUE(QFile::exists(m_dir.filePath("loose.foam")));
+  writeFile(m_dir.filePath("loose.storm"), "{}");
+  EXPECT_FALSE(m_manager.deleteProject(m_dir.filePath("loose.storm")));
+  EXPECT_TRUE(QFile::exists(m_dir.filePath("loose.storm")));
   EXPECT_EQ(m_errors.size(), 2);
 
   EXPECT_TRUE(m_manager.deleteProject(old)) << m_errors.join('\n').toStdString();
   EXPECT_TRUE(trashFailures.isEmpty());
   EXPECT_FALSE(QFileInfo::exists(m_dir.filePath("old")));
-  EXPECT_TRUE(QFileInfo::exists(m_dir.filePath("data/Trash/files/old/old.foam")));
+  EXPECT_TRUE(QFileInfo::exists(m_dir.filePath("data/Trash/files/old/old.storm")));
   EXPECT_TRUE(QFile::exists(m_manager.filePath()));
 
   EXPECT_EQ(m_manager.folderUrl(old), QUrl::fromLocalFile(m_dir.filePath("old")));
@@ -310,4 +310,35 @@ TEST_F(ProjectManagerTest, DeletingAProjectMovesItsOwnFolderToTheTrash) {
     qunsetenv("XDG_DATA_HOME");
   else
     qputenv("XDG_DATA_HOME", dataHome);
+}
+
+TEST_F(ProjectManagerTest, AProjectFromBeforeStormIsRenamedAsItOpens) {
+  QDir().mkpath(m_dir.filePath("old"));
+  const QString older = m_dir.filePath("old/old.foam");
+  writeFile(older, R"({"name": "old", "solver": "simpleFoam", "caseDirectory": "case"})");
+  EXPECT_TRUE(ProjectManager::isProjectFileName(older));
+  EXPECT_TRUE(ProjectManager::isProjectFileName("a/b.STORM"));
+  EXPECT_FALSE(ProjectManager::isProjectFileName("a/b.stl"));
+
+  ASSERT_TRUE(m_manager.openProject(older));
+  EXPECT_EQ(m_manager.filePath(), m_dir.filePath("old/old.storm"));
+  EXPECT_FALSE(QFile::exists(older));
+  EXPECT_EQ(readJson(m_manager.filePath())["name"].toString(), QStringLiteral("old"));
+
+  // One that has a .storm beside it already is opened as it is
+  QDir().mkpath(m_dir.filePath("both"));
+  writeFile(m_dir.filePath("both/both.foam"), R"({"name": "both", "solver": ""})");
+  writeFile(m_dir.filePath("both/both.storm"), R"({"name": "both", "solver": ""})");
+  ASSERT_TRUE(m_manager.openProject(m_dir.filePath("both/both.foam")));
+  EXPECT_EQ(m_manager.filePath(), m_dir.filePath("both/both.foam"));
+  EXPECT_TRUE(QFile::exists(m_dir.filePath("both/both.foam")));
+}
+
+TEST_F(ProjectManagerTest, SaveAsAlwaysWritesAStormFile) {
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "cavity", "simpleFoam"));
+  ASSERT_TRUE(m_manager.saveProjectAs(m_dir.filePath("copy")));
+  EXPECT_EQ(m_manager.filePath(), m_dir.filePath("copy.storm"));
+  EXPECT_TRUE(QFile::exists(m_dir.filePath("copy.storm")));
+  ASSERT_TRUE(m_manager.saveProjectAs(m_dir.filePath("again.foam")));
+  EXPECT_EQ(m_manager.filePath(), m_dir.filePath("again.foam.storm"));
 }

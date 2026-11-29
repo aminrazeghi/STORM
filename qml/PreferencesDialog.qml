@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import AppConfig
+import FileAssociation
 
 Window {
     id: preferencesWindow
@@ -610,6 +611,24 @@ Window {
                 spacing: 8
                 Label { text: qsTr("New projects are created in:"); color: Style.textColor; font.pixelSize: 11 }
                 ProjectsFolderField { Layout.fillWidth: true }
+
+                Label { Layout.topMargin: 14; text: qsTr("Project files"); color: Style.white; font.pixelSize: 12; font.bold: true }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Style.textColor
+                    font.pixelSize: 11
+                    text: !FileAssociation.supported
+                          ? qsTr("Projects are saved as .storm files. This system's file types cannot be set from STORM.")
+                          : FileAssociation.registered
+                            ? qsTr("Projects are saved as .storm files, which open with this STORM when double-clicked: %1").arg(FileAssociation.launcher)
+                            : qsTr("Projects are saved as .storm files. Let the system open them with this STORM when they are double-clicked (for you only; no administrator rights needed).")
+                }
+                AppButton {
+                    visible: FileAssociation.supported
+                    text: FileAssociation.registered ? qsTr("Register Again") : qsTr("Open .storm Files with STORM")
+                    onClicked: FileAssociation.registerFileType()
+                }
                 Item { Layout.fillHeight: true }
             }
         }

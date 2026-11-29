@@ -8,7 +8,7 @@ the app under `:/storm/examples/<folder>/`:
   `"snappyHexMesh"`, STORM's own from the project's settings and STLs, started once the
   view has read them
 - `preview.png`: the card's picture
-- `project.json`: entries of the project's `.foam` file, laid over a new project's:
+- `project.json`: entries of the project's `.storm` file, laid over a new project's:
   `solver` and `physics` (the solver's settings, conditions, numerics, run controls, and
   monitors), and for a snappyHexMesh example `geometry`, `stlPatches`, `meshingMethod`,
   `blockMesh`, and `snappyHexMesh`, so STORM writes the rest of the case

@@ -12,7 +12,7 @@
 #include <QUrl>
 #include <QVariantList>
 
-// Beside a project's .foam file: what its 3D view looked like when last saved
+// Beside a project's .storm file: what its 3D view looked like when last saved
 inline constexpr char kProjectPreviewFile[] = "preview.png";
 
 class ConfigManager : public QObject
@@ -70,7 +70,7 @@ public:
     Q_INVOKABLE void addRecentProject(const QString &filePath);
     // Newest first, as {name, file, preview (a URL, empty if there is no screenshot),
     // modified}: remembered projects that still exist, and any
-    // <projectsDirectory>/<name>/<name>.foam
+    // <projectsDirectory>/<name>/<name>.storm (or an older project's .foam)
     Q_INVOKABLE QVariantList previousProjects() const;
 
     Q_INVOKABLE void save();

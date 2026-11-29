@@ -2,7 +2,8 @@
 Type=Application
 Name=STORM
 Comment=Desktop GUI for OpenFOAM simulations
-Exec=STORM
+Exec=STORM %f
 Icon=STORM
 Categories=Science;Engineering;
+MimeType=application/x-storm-project;
 Terminal=false

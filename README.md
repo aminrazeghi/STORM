@@ -50,6 +50,11 @@ coefficient is 0.404; the tutorial's own run gives 0.418.*
 OpenFOAM cannot read paths with spaces or non-ASCII characters, so keep projects (and the app)
 somewhere without them. STORM says so when a path won't work.
 
+Projects are saved as `.storm` files. The Windows installer makes them open with STORM when
+double-clicked; on Linux, **Preferences → Projects → Open .storm Files with STORM** does the same
+for your user (and follows the AppImage if you move or update it). Projects from earlier versions,
+saved as `.foam`, still open, and are renamed to `.storm` as they do.
+
 ## What it does
 
 ![The Run tab after the motorbike run: every step done, the residuals falling over 500 iterations, and live graphs of the force coefficients (Cd 0.4037, Cl 0.075) and y+ beside the bike's surface mesh](docs/screenshots/motorbike-run.png)
