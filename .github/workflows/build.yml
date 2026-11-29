@@ -2,6 +2,9 @@
 # VTK, OpenFOAM and MPI (Open MPI on Linux, MS-MPI on Windows) bundled, when a tag v<version> is
 # pushed (matching the version in qml/AboutDialog.qml), and publishes them as a GitHub release. Commits to main do not trigger it. "Run workflow" in the Actions tab
 # builds any branch on demand and uploads the packages as workflow artifacts, without a release.
+# A tag's build uploads each package straight to a draft release, published once both are there:
+# workflow artifacts count against the account's storage (500 MB for a private repository on the
+# free plan), which the packages alone exceed.
 name: Build packages
 
 on:
@@ -25,10 +28,32 @@ env:
   DEPS_DIR: /home/runner/deps   # Linux: Qt, VTK, OpenCASCADE and Open MPI; cached between runs
 
 jobs:
+  # A tag's draft release, which the build jobs upload their packages to (kept if a run is repeated)
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The release $GITHUB_REF_NAME exists already; its packages will be replaced"
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
+              --title "STORM ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+          fi
+
   linux-x86_64:
     # The packages run on distributions with a glibc at least as new as this runner's.
+    needs: draft
+    if: ${{ !cancelled() && needs.draft.result != 'failure' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    permissions:
+      contents: write   # a tag's packages go to its release
     steps:
       - uses: actions/checkout@v5
         with:
@@ -63,7 +88,14 @@ jobs:
         working-directory: dist
         run: sha256sum *.AppImage *.tar.gz | tee SHA256SUMS-linux.txt
 
+      - name: Upload to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.AppImage dist/*.tar.gz dist/SHA256SUMS-linux.txt --repo "$GITHUB_REPOSITORY" --clobber
+
       - uses: actions/upload-artifact@v6
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
           name: storm-linux-x86_64
           path: |
@@ -72,11 +104,15 @@ jobs:
             dist/SHA256SUMS-linux.txt
           if-no-files-found: error
           compression-level: 0   # already compressed
-          retention-days: 1      # only the release job reads it; the release keeps the files
+          retention-days: 1      # "Run workflow" builds only; download them soon
 
   windows-x86_64:
+    needs: draft
+    if: ${{ !cancelled() && needs.draft.result != 'failure' }}
     runs-on: windows-2022
     timeout-minutes: 240
+    permissions:
+      contents: write   # a tag's packages go to its release
     env:
       DEPS_DIR: C:\deps   # Qt, VTK, OpenCASCADE, OpenFOAM for Windows and MS-MPI; cached between runs
     defaults:
@@ -107,7 +143,14 @@ jobs:
           Get-ChildItem *.exe | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } |
             Tee-Object SHA256SUMS-windows.txt
 
+      - name: Upload to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$env:GITHUB_REF_NAME" (Get-ChildItem dist/*.exe).FullName dist/SHA256SUMS-windows.txt --repo "$env:GITHUB_REPOSITORY" --clobber
+
       - uses: actions/upload-artifact@v6
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
           name: storm-windows-x86_64
           path: |
@@ -115,7 +158,7 @@ jobs:
             dist/SHA256SUMS-windows.txt
           if-no-files-found: error
           compression-level: 0   # already compressed
-          retention-days: 1      # only the release job reads it; the release keeps the files
+          retention-days: 1      # "Run workflow" builds only; download them soon
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -124,12 +167,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: storm-*
-          merge-multiple: true
-          path: dist
-
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -137,7 +174,4 @@ jobs:
           # Tags with a suffix (v0.2.0-rc1) are published as pre-releases.
           prerelease=""
           [[ "$GITHUB_REF_NAME" == *-* ]] && prerelease="--prerelease"
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "STORM ${GITHUB_REF_NAME#v}" \
-            --generate-notes --verify-tag $prerelease
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false $prerelease
