@@ -48,8 +48,23 @@ $SUDO apt-get install -y -q --no-install-recommends \
 # ---------------------------------------------------------------------------------------------
 log "OpenFOAM v$OPENFOAM_VERSION (OpenCFD repository)"
 if [ ! -f "/usr/lib/openfoam/openfoam$OPENFOAM_VERSION/etc/bashrc" ]; then
-    curl -fsSL https://dl.openfoam.com/add-debian-repo.sh | $SUDO bash
-    $SUDO apt-get install -y -q "openfoam$OPENFOAM_VERSION"
+    curl -fsSL --retry 5 --retry-delay 10 https://dl.openfoam.com/add-debian-repo.sh | $SUDO bash
+    # The repository redirects each package to a SourceForge mirror, which now and then
+    # answers a runner with a small page in place of the package ("File has unexpected
+    # size ... Mirror sync in progress?"). Another try, a little later, usually reaches a
+    # good mirror: up to five, the downloaded parts cleared in between.
+    installed=""
+    for attempt in 1 2 3 4 5; do
+        if $SUDO apt-get install -y -q -o Acquire::Retries=3 "openfoam$OPENFOAM_VERSION"; then
+            installed=yes
+            break
+        fi
+        echo "OpenFOAM's packages could not be downloaded (attempt $attempt of 5); trying again" >&2
+        $SUDO apt-get clean
+        sleep $((attempt * 30))
+        $SUDO apt-get update -q || true
+    done
+    [ -n "$installed" ] || { echo "OpenFOAM v$OPENFOAM_VERSION could not be installed from OpenCFD's repository" >&2; exit 1; }
 fi
 
 # ---------------------------------------------------------------------------------------------
