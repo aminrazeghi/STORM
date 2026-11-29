@@ -70,6 +70,10 @@ class FluidDomainController : public QObject {
   // The section shows: the view shows this layer and its clicks come here
   Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
   Q_PROPERTY(VtkViewport *viewport READ viewport WRITE setViewport NOTIFY viewportChanged)
+  // What the view shows, for the session (the view's options box, as fluidx's): bodies,
+  // bodyOpacity (0.05 to 1; until set, 0.35, or 0.12 once there are regions), edges,
+  // excluded (bodies left out), plugs, fluid (regions kept), otherRegions, fillers
+  Q_PROPERTY(QVariantMap view READ view NOTIFY viewChanged)
 
 public:
   explicit FluidDomainController(QObject *parent = nullptr);
@@ -139,6 +143,9 @@ public:
   Q_INVOKABLE void updateUserPlug(int index, const QVariantMap &changes);
   Q_INVOKABLE void removeUserPlug(int index);
   Q_INVOKABLE void removeUserPlugs();
+  // key as in view; a bool, or bodyOpacity's number
+  Q_INVOKABLE void setViewOption(const QString &key, const QVariant &value);
+  QVariantMap view() const;
 
 signals:
   void modelChanged();
@@ -154,6 +161,7 @@ signals:
   void pickingChanged();
   void activeChanged();
   void viewportChanged();
+  void viewChanged();
   void errorOccurred(const QString &message);
   // The fluid is in the project as this CAD item
   void added(const QString &id);
@@ -187,6 +195,17 @@ private:
   int m_selectedPlug = -1;
   int m_highlighted = -1;
   std::shared_ptr<const CadScene> m_scene;
+  // The view's options
+  bool m_showBodies = true;
+  bool m_showEdges = true;
+  bool m_showExcluded = true;
+  bool m_showPlugs = true;
+  bool m_showFluid = true;
+  bool m_showOtherRegions = true;
+  bool m_showFillers = true;
+  // Set by the user, else the default for whether there are regions
+  double m_bodyOpacity = -1;
+  double bodyOpacity() const;
 };
 
 #endif // FLUIDDOMAINCONTROLLER_H

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import STORM 1.0
+import FluidDomain
 import "."
 
 Rectangle {
@@ -78,6 +79,7 @@ Rectangle {
     }
 
     ViewGizmo {
+        id: gizmo
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 14
@@ -86,6 +88,15 @@ Rectangle {
         viewUp: vtkView.viewUp
         onAxisClicked: function(axis) { vtkView.viewFrom(axis) }
         onHomeClicked: vtkView.setCameraView("home")
+    }
+
+    // The Fluid Domain section's view options, below the gizmo while it shows
+    FluidViewOptions {
+        anchors.top: gizmo.bottom
+        anchors.topMargin: 10
+        anchors.right: parent.right
+        anchors.rightMargin: 14 + root.rightInset
+        visible: FluidDomain.active && FluidDomain.hasModel
     }
 
     LoadProgress {

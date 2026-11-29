@@ -194,7 +194,10 @@ struct FluidDomainController::State {
   }
 };
 
-FluidDomainController::FluidDomainController(QObject *parent) : QObject(parent), d(std::make_unique<State>()) {}
+FluidDomainController::FluidDomainController(QObject *parent) : QObject(parent), d(std::make_unique<State>()) {
+  // The bodies' opacity, until set, follows whether there are regions
+  connect(this, &FluidDomainController::resultChanged, this, &FluidDomainController::viewChanged);
+}
 
 FluidDomainController::~FluidDomainController() {
   if (d->progress)
@@ -1068,22 +1071,26 @@ void FluidDomainController::rebuildScene(bool fit) {
   auto scene = std::make_shared<CadScene>();
   scene->fit = fit;
   const bool results = d->result.has_value() && !d->regionMeshes.empty();
-  if (d->loaded) {
+  if (d->loaded && m_showBodies) {
     for (size_t i = 0; i < d->loaded->bodies.size(); ++i) {
       const bool included = i < d->bodyIncluded.size() && d->bodyIncluded[i];
+      if (!included && !m_showExcluded)
+        continue;
       CadScene::Item body;
       body.key = QStringLiteral("body:%1").arg(i);
       body.surface = d->loaded->bodies[i].surface;
-      body.edges = d->loaded->bodies[i].edges;
+      body.edges = m_showEdges ? d->loaded->bodies[i].edges : nullptr;
       body.color = {0.74, 0.75, 0.79};
-      // See-through, so plugs in the bores and the fluid show
-      body.opacity = !included ? 0.06 : results ? 0.12 : 0.35;
+      // See-through, so plugs in the bores and the fluid show; one left out fainter still
+      body.opacity = included ? bodyOpacity() : std::min(0.06, bodyOpacity());
       body.pickable = included;
       body.styled = true;
       scene->items.push_back(body);
     }
   }
   for (const Opening &o : d->detected) {
+    if (!m_showPlugs)
+      break;
     const bool enabled = std::find(d->disabled.begin(), d->disabled.end(), o.id) == d->disabled.end();
     const bool leaking = d->result && std::find(d->result->leaking_openings.begin(), d->result->leaking_openings.end(), o.id) !=
                                           d->result->leaking_openings.end();
@@ -1101,7 +1108,7 @@ void FluidDomainController::rebuildScene(bool fit) {
     plug.opacity = enabled || o.id == m_highlighted ? 0.95 : 0.3;
     scene->items.push_back(plug);
   }
-  for (size_t i = 0; i < d->job.extra_plugs.size(); ++i) {
+  for (size_t i = 0; i < d->job.extra_plugs.size() && m_showPlugs; ++i) {
     const Plug &p = d->job.extra_plugs[i];
     CadScene::Item plug;
     plug.key = QStringLiteral("userplug:%1").arg(i);
@@ -1113,6 +1120,8 @@ void FluidDomainController::rebuildScene(bool fit) {
   if (d->result) {
     for (const auto &[id, mesh] : d->regionMeshes) {
       const bool kept = std::find(d->result->kept.begin(), d->result->kept.end(), id) != d->result->kept.end();
+      if (kept ? !m_showFluid : !m_showOtherRegions)
+        continue;
       CadScene::Item region;
       region.key = QStringLiteral("region:%1").arg(id);
       region.surface = mesh;
@@ -1121,6 +1130,8 @@ void FluidDomainController::rebuildScene(bool fit) {
       scene->items.push_back(region);
     }
     for (const auto &mesh : d->fillerMeshes) {
+      if (!m_showFillers)
+        break;
       CadScene::Item filler;
       filler.key = QStringLiteral("filler");
       filler.surface = mesh;
@@ -1132,7 +1143,7 @@ void FluidDomainController::rebuildScene(bool fit) {
   }
   // The selected plug's handles: across the face (x, y), along the axis, its length, and
   // its size
-  if (m_selectedPlug >= 0 && m_selectedPlug < int(d->job.extra_plugs.size())) {
+  if (m_showPlugs && m_selectedPlug >= 0 && m_selectedPlug < int(d->job.extra_plugs.size())) {
     const Plug &p = d->job.extra_plugs[size_t(m_selectedPlug)];
     const auto xy = plugCrossAxes(p);
     const Vec3 middle = add(p.base, p.axis, 0.5 * p.length);
@@ -1216,3 +1227,39 @@ void FluidDomainController::setStatus(const QString &) {}
 void FluidDomainController::markUnsaved() {}
 
 #endif // STORM_HAS_FLUIDX
+
+// ── The view's options (any build) ──
+
+double FluidDomainController::bodyOpacity() const {
+  if (m_bodyOpacity > 0)
+    return m_bodyOpacity;
+  // Fainter once there are regions, which are inside the bodies
+  return hasResult() ? 0.12 : 0.35;
+}
+
+QVariantMap FluidDomainController::view() const {
+  return {{QStringLiteral("bodies"), m_showBodies},       {QStringLiteral("bodyOpacity"), bodyOpacity()},
+          {QStringLiteral("edges"), m_showEdges},         {QStringLiteral("excluded"), m_showExcluded},
+          {QStringLiteral("plugs"), m_showPlugs},         {QStringLiteral("fluid"), m_showFluid},
+          {QStringLiteral("otherRegions"), m_showOtherRegions}, {QStringLiteral("fillers"), m_showFillers}};
+}
+
+void FluidDomainController::setViewOption(const QString &key, const QVariant &value) {
+  if (key == QLatin1String("bodyOpacity")) {
+    m_bodyOpacity = std::clamp(value.toDouble(), 0.05, 1.0);
+  } else {
+    const std::pair<const char *, bool *> flags[] = {
+        {"bodies", &m_showBodies}, {"edges", &m_showEdges},   {"excluded", &m_showExcluded},  {"plugs", &m_showPlugs},
+        {"fluid", &m_showFluid},   {"otherRegions", &m_showOtherRegions}, {"fillers", &m_showFillers}};
+    bool *flag = nullptr;
+    for (const auto &[name, target] : flags) {
+      if (key == QLatin1String(name))
+        flag = target;
+    }
+    if (!flag || *flag == value.toBool())
+      return;
+    *flag = value.toBool();
+  }
+  emit viewChanged();
+  rebuildScene();
+}

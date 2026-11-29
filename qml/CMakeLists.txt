@@ -84,6 +84,7 @@ set(APP_QML_SOURCES
     qml/FluidPlugEditor.qml
     qml/FluidRegionRow.qml
     qml/FluidTag.qml
+    qml/FluidViewOptions.qml
     qml/CadMenu.qml
     qml/FluidOpeningRow.qml
     qml/PointFields.qml
