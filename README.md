@@ -4,6 +4,8 @@
 
 <h1 align="center">STORM</h1>
 
+<p align="center"><em>Simulation Toolkit for OpenFOAM Runs and Monitoring</em></p>
+
 <p align="center">
   <strong>A desktop app for OpenFOAM: from CAD to results in one window.</strong><br />
   Import geometry, extract the fluid domain, mesh it, set up the physics, run the solver and watch
