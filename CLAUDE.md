@@ -594,7 +594,7 @@ The first product milestone is the `simpleFoam` workflow in the [Development pla
 - **Layered validation**: distinguish errors, warnings, and informational recommendations. Passing static validation does not establish numerical convergence or physical correctness, and the UI must not imply that it does.
 - **Execution monitoring**: plan for process status, stdout and stderr, residual histories, continuity errors, engineering quantities, Courant numbers, mesh-quality indicators, and crash diagnostics. Residual reduction alone is not proof of convergence.
 - **VTK threading**: keep the `initializeVTK`/`dispatch_async` pattern and the OpenGL initialization described above.
-- **Licensing and distribution**: packages ship OpenFOAM (GPL-3.0) and MPI with their license files in `usr/share/licenses` or `licenses`, and the Windows installer shows the MS-MPI terms. Recheck the licenses whenever what is shipped changes.
+- **Licensing and distribution**: STORM is MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, both copied into the packages' licence folder `STORM/`), `third-party/fluidx` included. Packages ship OpenFOAM (GPL-3.0) and MPI with their license files in `usr/share/licenses` or `licenses`, and the Windows installer shows the MS-MPI terms. Recheck the licenses whenever what is shipped changes.
 
 ### Existing sketches
 

@@ -1,41 +1,171 @@
-# STORM
+<p align="center">
+  <img src="icons/icons/storm_png_icons/storm_icon_256.png" width="96" height="96" alt="STORM" />
+</p>
 
-STORM (Simulation Toolkit for OpenFOAM Runs and Monitoring) is a GUI for OpenFOAM.
+<h1 align="center">STORM</h1>
 
+<p align="center">
+  <strong>A desktop app for OpenFOAM: from CAD to results in one window.</strong><br />
+  Import geometry, extract the fluid domain, mesh it, set up the physics, run the solver and watch
+  it converge, then look at the flow, without writing a dictionary by hand. Every case STORM
+  writes is a normal OpenFOAM case that also runs from a terminal.
+</p>
 
-# TODOs:
-- FoamEnvironment class to detect which version of OpenFOAM:
-- IFoamVaraint class to abstract the interface for fork differences: variants (i.g. FoundationVarient, EsiVarient)
-- DictRenderer class: wrapper around inja
-- CaseParams struct: solver agnostic data struct
-- ISolverPlugin: base class for IncompressiblePlugin, simpleFoam plugins, etc
-- CaseManager: orchestration
-- ToolchainManager: OpenFOAM, cfMesh download/probe
-- Import Obj, and Step files too (convert step to STL)
-- Console doesn't contain all the logs (fix)
+<div align="center">
 
-## Packages
+[![Download for Linux][badge-linux]][releases]
+[![Download for Windows][badge-windows]][releases]
 
-Release packages ship with OpenFOAM and MPI, so no OpenFOAM install is needed. On Linux,
-Preferences → Tools → OpenFOAM can switch to an OpenFOAM installed on the computer. On Windows,
-only the shipped one is used for now. OpenFOAM cannot read paths with spaces or non-ASCII
-characters, so projects and the app itself need to be somewhere without them.
+</div>
+
+<p align="center">
+  <a href="https://github.com/aminrazeghi/STORM/actions/workflows/build.yml"><img src="https://github.com/aminrazeghi/STORM/actions/workflows/build.yml/badge.svg" alt="Build" /></a>
+  <a href="https://github.com/aminrazeghi/STORM/releases/latest"><img src="https://img.shields.io/github/v/release/aminrazeghi/STORM?label=release" alt="Latest release" /></a>
+  <a href="https://github.com/aminrazeghi/STORM/releases"><img src="https://img.shields.io/github/downloads/aminrazeghi/STORM/total?label=downloads" alt="Downloads" /></a>
+  <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue" alt="Licence: MIT OR Apache-2.0" /></a>
+  <a href="https://github.com/aminrazeghi/STORM/stargazers"><img src="https://img.shields.io/github/stars/aminrazeghi/STORM?style=flat" alt="Stars" /></a>
+</p>
+
+![STORM showing OpenFOAM's motorbike tutorial after a simpleFoam run: the rider and bike in grey on the y = 0 plane coloured by velocity, the stagnation point red at the helmet and the slow wake blue behind, with the project tree of mesh patches, physics and boundary conditions on the left](docs/screenshots/motorbike-results.png)
+
+*OpenFOAM's motorbike tutorial, opened from STORM's examples: meshed by snappyHexMesh to 349,533
+cells in about a minute, then potentialFoam and 500 iterations of simpleFoam with k-ω SST on 4
+processes in about two and a half minutes. The view shows the y = 0 plane coloured by velocity
+(0 to 28 m/s): the stagnation point at the helmet and the wake behind the rider. The run's drag
+coefficient is 0.404; the tutorial's own run gives 0.418.*
+
+> **Early release.** STORM is young and changing fast. The workflow below works end to end for
+> steady and transient incompressible flow, buoyant flow and VoF, but expect rough edges, and
+> check your results as you would any CFD: a run that finishes is not proof of a correct solution.
+
+## Download
+
+- **Linux (x86_64):** the AppImage or the tar.gz from the [latest release][releases]. Both ship
+  their own OpenFOAM (OpenCFD's) and Open MPI, so nothing else needs installing. Preferences can
+  switch to an OpenFOAM already on the computer. They need a glibc at least as new as Ubuntu
+  24.04's.
+- **Windows (x64):** an installer, also on the [releases page][releases], with OpenCFD's Windows
+  build of OpenFOAM and MS-MPI. **It has not been tested yet**: please report what you find.
+
+OpenFOAM cannot read paths with spaces or non-ASCII characters, so keep projects (and the app)
+somewhere without them. STORM says so when a path won't work.
+
+## What it does
+
+![The Run tab after the motorbike run: every step done, the residuals falling over 500 iterations, and live graphs of the force coefficients (Cd 0.4037, Cl 0.075) and y+ beside the bike's surface mesh](docs/screenshots/motorbike-run.png)
+
+- **Geometry:** STL, OBJ and STEP import. Name patches by clicking surfaces in the view, split an
+  STL by angle, check, clean, subset, scale, rotate and translate it with OpenFOAM's own tools.
+  Leave a geometry out of meshing by suppressing it.
+- **CAD and fluid domains:** STEP files stay as CAD. Extract the fluid volume an assembly encloses,
+  such as a valve's, with [fluidx](third-party/fluidx/STORM.md): openings are found and plugged,
+  each plug becomes an inlet or outlet patch, and the point inside the fluid is set for you. Cut a
+  symmetric model in half by a plane you drag in the view; the cut becomes a symmetry patch.
+- **Meshing:** a background block sized around the geometry with a live preview, then
+  snappyHexMesh (refinement per patch, feature edges, a refinement box, boundary layers, on
+  several MPI processes, in one run or step by step) or cfMesh (`cartesianMesh`, `tetMesh`,
+  `pMesh`). Or import a mesh made elsewhere: Fluent, Gmsh, STAR-CD, ANSYS, I-DEAS, GAMBIT,
+  TetGen, Netgen and more. `checkMesh` reports each quality measure against its limit.
+- **Physics:** a wizard that narrows the solvers by what you are simulating, or pick one by name.
+  simpleFoam, pimpleFoam, pisoFoam, icoFoam, buoyantSimpleFoam, buoyantPimpleFoam, interFoam and
+  multiphaseInterFoam write complete cases. Turbulence (RANS and LES), materials, gravity,
+  phases, and the reference pressure.
+- **Boundary and initial conditions:** each patch by its role (inlet, outlet, wall, ...) with
+  presets, every field's condition editable, uniform initial values, potentialFoam
+  initialisation, and setFields regions (box, sphere, cylinder, or a closed STL) placed with
+  arrows in the view.
+- **Numerics and run control:** schemes, linear solvers, SIMPLE/PIMPLE controls, relaxation and
+  convergence criteria, each change marked and resettable, with an Advanced table of every entry.
+- **Running and monitoring:** run serially or in parallel with live residuals, stop and continue,
+  and add monitors by purpose: probes, forces and coefficients, flow rates, patch averages,
+  uniformity index, minima and maxima, Courant number, y+, time averages. Each is drawn live in a
+  panel of graphs.
+- **Results:** fields on the patches with a legend, isosurfaces, a cutting plane and streamlines,
+  each coloured by its own field, played through the saved times; or open the case in ParaView.
+- **Undo and export:** every geometry and meshing step can be undone, and Export for HPC writes
+  the case with an `Allrun` of the exact commands STORM ran, to rerun it (finer, or elsewhere) on
+  a cluster.
+- **Both OpenFOAMs:** case generation knows the differences between OpenCFD's releases (v2306 to
+  v2606 tested) and the Foundation's (11 onward, tested on 12), and offers only what the OpenFOAM in use has.
+
+## Examples
+
+The start screen opens three examples as new projects, meshed and ready to run:
+
+| Example | What it is |
+|---|---|
+| **Motorbike** | OpenFOAM's `simpleFoam/motorBike` tutorial: air past a motorbike and rider at 20 m/s, k-ω SST, started from potential flow. |
+| **Globe Valve** | Water through half a globe valve, 4.5 L/s, steady k-ω SST, with flow-rate and pressure monitors. |
+| **Vortex Shedding** | OpenFOAM's `pimpleFoam/LES/vortexShed`: a cylinder at Re 100 shedding vortices, Spalart-Allmaras DDES. |
+
+![STORM's start screen: New Project, Open, the three examples with their pictures, and recent projects](docs/screenshots/start.png)
+
+## Build from source
+
+You need CMake 3.21+, a C++17 compiler, Qt 6.8+ (Quick, Quick Controls, Concurrent), VTK 9.3+
+with its `GUISupportQtQuick` module, and an OpenFOAM installation to run anything. OpenCASCADE
+7.8+ adds STEP import and fluid-domain extraction; without it STORM builds without them.
 
 ```sh
-packaging/package-linux.sh            # Release build, AppImage and tar.gz in dist/
+git clone https://github.com/aminrazeghi/STORM.git
+cd STORM
+git submodule update --init                       # inja, which configuring needs
+scripts/setup_dependencies.sh                     # optional: builds VTK 9.4 into ~/.local
+cmake --preset release -DCMAKE_PREFIX_PATH=~/.local
+cmake --build --preset release
+ctest --preset release                            # tests; real-OpenFOAM ones need STORM_TEST_BASHRC
+./build/release/appSTORM
+```
+
+`--new <folder>`, `--open <file>` and `-p <processes>` start STORM on a new project or a file;
+`STORM_CLI=1 appSTORM --help` lists them. [CLAUDE.md](CLAUDE.md) describes the code in detail:
+how it is organised, what each part does, and how it is tested.
+
+### Packages
+
+```sh
+packaging/package-linux.sh            # release build, AppImage and tar.gz in dist/
 packaging/package-linux.sh --help     # options, and what can be overridden
 ```
 
 On Windows, in PowerShell 7 with Visual Studio 2022 (C++), CMake and 7-Zip:
 
 ```powershell
-packaging/ci/install-deps-windows.ps1   # Qt, VTK, OpenFOAM for Windows, MS-MPI, Inno Setup (into C:\deps)
-packaging/package-windows.ps1           # Release build and dist/storm-<version>-windows-x86_64-setup.exe
+packaging/ci/install-deps-windows.ps1   # Qt, VTK, OpenCASCADE, OpenFOAM for Windows, MS-MPI, Inno Setup (into C:\deps)
+packaging/package-windows.ps1           # release build and dist/storm-<version>-windows-x86_64-setup.exe
 ```
 
-Pushing a tag `v<version>` matching the version in `qml/AboutDialog.qml` builds both on GitHub and
-publishes a release; "Run workflow" in the Actions tab builds any branch without releasing.
+Pushing a tag `v<version>` that matches the version in `qml/AboutDialog.qml` builds both on
+GitHub and publishes a release; "Run workflow" in the Actions tab builds any branch without
+releasing.
+
+## Contributing
+
+Bug reports, test cases and pull requests are welcome. If a case STORM writes does not run, or
+runs differently from the same case set up by hand, please open an issue with the project's
+`.foam` file and the log from `case/logs/`.
+
+## Licence
+
+STORM is licensed under either of
+
+- the [MIT License](LICENSE-MIT), or
+- the [Apache License, Version 2.0](LICENSE-APACHE),
+
+at your option. This includes the copy of fluidx in `third-party/fluidx`.
+
+Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion
+in STORM, as defined in the Apache-2.0 licence, is dual-licensed as above, without any additional
+terms or conditions.
+
+Third-party code keeps its own licence: inja and nlohmann/json (MIT) in the source, and in the
+packages Qt (LGPL-3.0), VTK (BSD-3-Clause), OpenCASCADE (LGPL-2.1 with its exception), OpenFOAM
+(GPL-3.0) and Open MPI or MS-MPI. The packages ship OpenFOAM and MPI as separate programs that
+STORM runs; their licence files and source links are inside the packages, next to STORM's.
 
 This project is not approved or endorsed by OpenCFD Limited, producer and distributor of the
 OpenFOAM software via www.openfoam.com, and owner of the OPENFOAM® and OpenCFD® trademarks.
-OpenFOAM is shipped under the GNU GPL v3; licenses and source links are in the packages.
+
+[releases]: https://github.com/aminrazeghi/STORM/releases/latest
+[badge-linux]: https://img.shields.io/badge/Linux-AppImage-E95420?style=for-the-badge&logo=linux&logoColor=white
+[badge-windows]: https://img.shields.io/badge/Windows-Installer-0078D6?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0yIDJoOS41djkuNUgyek0xMi41IDJIMjJ2OS41aC05LjV6TTIgMTIuNWg5LjVWMjJIMnpNMTIuNSAxMi41SDIyVjIyaC05LjV6Ii8%2BPC9zdmc%2B

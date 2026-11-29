@@ -13,3 +13,7 @@ submodule of its own.
 
 Change fluidx in its own repository, then copy `core/include`, `core/src`, `vtk/include`,
 and `vtk/src` here again and update the commit above.
+
+Licence: fluidx is by the same author as STORM and is licensed as STORM is, under the MIT
+License or the Apache License 2.0 at your option (`LICENSE-MIT` and `LICENSE-APACHE` at the
+repository root).

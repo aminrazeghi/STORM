@@ -402,6 +402,9 @@ ln -sf "$PKG_NAME.png" "$APPDIR/.DirIcon"
 
 licenses="$USR/share/licenses"
 mkdir -p "$licenses"/{OpenFOAM,OpenMPI,Qt,VTK,inja,nlohmann-json}
+# STORM itself, MIT OR Apache-2.0
+mkdir -p "$licenses/STORM"
+cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$licenses/STORM/"
 cp "$OPENMPI_DIR/share/licenses/openmpi/LICENSE" "$licenses/OpenMPI/"
 of_package="$(dpkg -S "$OPENFOAM_DIR/etc/bashrc" 2>/dev/null | cut -d: -f1 || true)"
 [ -n "$of_package" ] && cp "/usr/share/doc/$of_package/copyright" "$licenses/OpenFOAM/" 2>/dev/null || true

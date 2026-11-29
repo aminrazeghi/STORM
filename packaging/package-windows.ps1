@@ -160,7 +160,7 @@ Copy-Item "$MsMpiDir\mpiexec.exe", "$MsMpiDir\smpd.exe" $OfBin
 # 4. Licenses
 Log 'Writing licenses'
 $Licenses = Join-Path $Stage 'licenses'
-foreach ($dir in 'OpenFOAM', 'MS-MPI', 'Qt', 'VTK', 'OpenCASCADE', 'inja', 'nlohmann-json') { New-Item -ItemType Directory -Force -Path "$Licenses\$dir" | Out-Null }
+foreach ($dir in 'STORM', 'OpenFOAM', 'MS-MPI', 'Qt', 'VTK', 'OpenCASCADE', 'inja', 'nlohmann-json') { New-Item -ItemType Directory -Force -Path "$Licenses\$dir" | Out-Null }
 $ofLicense = Join-Path (Split-Path -Parent $OpenFoamDir) 'License.txt'
 if (Test-Path $ofLicense) { Copy-Item $ofLicense "$Licenses\OpenFOAM\" }
 Copy-Item "$MsMpiDir\MicrosoftMPI_Redistributable_EULA.rtf", "$MsMpiDir\MPI_Redistributables_TPN.txt" "$Licenses\MS-MPI\"
@@ -168,12 +168,14 @@ $qtLicenses = Join-Path (Split-Path -Parent (Split-Path -Parent $QtDir)) 'Licens
 if (Test-Path $qtLicenses) { Copy-Item "$qtLicenses\*" "$Licenses\Qt\" }
 $vtkLicense = Get-ChildItem -Recurse "$VtkPrefix\share" -Filter 'Copyright.txt' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($vtkLicense) { Copy-Item $vtkLicense.FullName "$Licenses\VTK\" }
+Copy-Item "$Root\LICENSE-MIT", "$Root\LICENSE-APACHE" "$Licenses\STORM\"
 Copy-Item "$Root\third-party\inja\LICENSE" "$Licenses\inja\"
 Copy-Item "$Root\third-party\inja\third_party\include\nlohmann\LICENSE.MIT" "$Licenses\nlohmann-json\"
 Copy-Item "$OcctDir\share\licenses\opencascade\*" "$Licenses\OpenCASCADE\"
 $QtVersion = Split-Path -Leaf (Split-Path -Parent $QtDir)
 @"
-STORM $Version bundles third-party software under its own licenses:
+STORM $Version is licensed under the MIT License or the Apache License 2.0, at your option
+(STORM\LICENSE-MIT, STORM\LICENSE-APACHE). It bundles third-party software under its own licenses:
 
   OpenFOAM ($OpenFoamName, OpenCFD's Windows build)   GPL-3.0-or-later   $OpenFoamName
       Source: https://develop.openfoam.com/Development/openfoam
