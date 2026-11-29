@@ -142,6 +142,9 @@ public:
   Q_INVOKABLE void setSnappyMarkers(const QVariantMap &markers);
   // See-through and not pickable, for reaching what is behind the geometry
   Q_INVOKABLE void setGeometryFaded(bool faded);
+  // Every STL hidden, over each one's own visibility and setGeometryVisible, while a section
+  // shows a CAD layer of its own (Fluid Domain); the tree's eyes keep their state
+  Q_INVOKABLE void setGeometryHidden(bool hidden);
   // The location in mesh's arrows; hidden ones cannot be dragged. Its sphere stays.
   Q_INVOKABLE void setLocationArrowsVisible(bool visible);
   // The location in mesh's sphere, for display only

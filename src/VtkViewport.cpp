@@ -336,6 +336,8 @@ struct MyVtkData : vtkObject {
   bool geometryVisible = true;
   QString geometryStyle = QStringLiteral("shaded");
   bool geometryFaded = false;
+  // Every STL hidden, whatever else says (setGeometryHidden)
+  bool geometryHidden = false;
   bool meshVisible = true;
   QString meshStyle = QStringLiteral("transparent");
   double seeThroughOpacity = 0.25;
@@ -1191,7 +1193,8 @@ vtkSmartPointer<vtkActor> backdropActor(MyVtkData *vtk, double lineWidth) {
 }
 
 void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
-  entry.actor->SetVisibility(entry.visible && vtk->geometryVisible);
+  const bool shown = entry.visible && vtk->geometryVisible && !vtk->geometryHidden;
+  entry.actor->SetVisibility(shown);
   const bool wireframe = vtk->geometryStyle == QLatin1String("wireframe");
   entry.actor->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
   entry.actor->GetProperty()->SetLighting(vtk->geometryStyle != QLatin1String("solid"));
@@ -1201,7 +1204,7 @@ void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
   entry.actor->GetProperty()->SetOpacity(vtk->geometryFaded ? std::min(opacity, 0.25) : opacity);
   entry.actor->SetPickable(!vtk->geometryFaded);
   if (entry.edges)
-    entry.edges->SetVisibility(entry.visible && vtk->geometryVisible && !wireframe && !vtk->geometryFaded);
+    entry.edges->SetVisibility(shown && !wireframe && !vtk->geometryFaded);
 }
 
 void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
@@ -2827,6 +2830,18 @@ void VtkViewport::setGeometryFaded(bool faded) {
     for (const auto &entry : vtk->actors)
       applyGeometryDisplay(vtk, entry);
     renderWindow->Render();
+  });
+}
+
+void VtkViewport::setGeometryHidden(bool hidden) {
+  dispatch_async([hidden](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer || vtk->geometryHidden == hidden)
+      return;
+    vtk->geometryHidden = hidden;
+    for (const auto &entry : vtk->actors)
+      applyGeometryDisplay(vtk, entry);
+    vtk->renderer->ResetCameraClippingRange();
   });
 }
 

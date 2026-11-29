@@ -650,11 +650,13 @@ ApplicationWindow {
             errorDialog.open()
         }
     }
-    // The section's layer stands in for the project's CAD while it shows
+    // The section's layer stands in for the project's CAD and STLs while it shows
     Connections {
         target: FluidDomain
         function onActiveChanged() {
             workspaceArea.vtkViewport.setCadLayerVisible("project", !FluidDomain.active)
+            // The project's STLs, the fluid's converted one among them, would cover the section's
+            workspaceArea.vtkViewport.setGeometryHidden(FluidDomain.active)
         }
         function onErrorOccurred(message) {
             errorDialog.notify(qsTr("Fluid Domain"), message)
