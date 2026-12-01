@@ -30,7 +30,7 @@ $Stage = Join-Path $Work 'STORM'
 # objects, models and boundary conditions at run time).
 $OpenFoamPrograms = 'blockMesh', 'checkMesh', 'snappyHexMesh', 'surfaceFeatureExtract', 'surfaceCheck', 'surfaceTransformPoints', 'surfaceConvert', 'surfacePatch', 'surfaceClean', 'surfaceSubset', 'simpleFoam',
                     'foamDictionary', 'fluentMeshToFoam', 'decomposePar', 'reconstructPar', 'reconstructParMesh', 'renumberMesh',
-                    'pimpleFoam', 'pisoFoam', 'icoFoam', 'interFoam', 'setFields', 'potentialFoam', 'topoSet'
+                    'pimpleFoam', 'pisoFoam', 'icoFoam', 'interFoam', 'laplacianFoam', 'setFields', 'potentialFoam', 'topoSet'
 # Import Mesh's converters, copied where this OpenFOAM build has them: the app offers only those it finds
 $OptionalOpenFoamPrograms = 'ansysToFoam', 'cfx4ToFoam', 'ensightToFoam', 'fireToFoam', 'fluent3DMeshToFoam', 'gambitToFoam',
                             'gmshToFoam', 'ideasUnvToFoam', 'kivaToFoam', 'mshToFoam', 'netgenNeutralToFoam', 'plot3dToFoam',

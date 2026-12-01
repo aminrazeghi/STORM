@@ -1,0 +1,7 @@
+{
+  "title": "Flange",
+  "description": "Heat conducted through a steel flange from its hot bore, laplacianFoam",
+  "source": "OpenFOAM-v2606 tutorials: basic/laplacianFoam/flange",
+  "mesh": "import",
+  "meshImport": { "format": "ansys", "file": "flange.ans", "scale": 0.001 }
+}

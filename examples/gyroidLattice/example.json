@@ -1,0 +1,6 @@
+{
+  "title": "Gyroid Lattice",
+  "description": "Steady heat conduction through a gyroid lattice block: 50 W in at the bottom, 300 K at the top, laplacianFoam",
+  "source": "A gyroid sheet lattice in AlSi10Mg (3 x 3 x 3 cells of 10 mm between 2 mm plates)",
+  "mesh": "snappyHexMesh"
+}

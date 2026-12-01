@@ -6,7 +6,9 @@ the app under `:/storm/examples/<folder>/`:
 - `example.json`: its `title`, a one-line `description`, its `source`, and how its mesh
   is made: `"mesh": "blockMesh"`, from the case's own `system/blockMeshDict`, or
   `"snappyHexMesh"`, STORM's own from the project's settings and STLs, started once the
-  view has read them
+  view has read them, or `"import"`, a mesh file in its `case/` converted by Import Mesh and
+  checked, given by `meshImport`: `{"format": <a MeshImport format>, "file": <in case/>,
+  "scale": <to metres>}`
 - `preview.png`: the card's picture
 - `project.json`: entries of the project's `.storm` file, laid over a new project's:
   `solver` and `physics` (the solver's settings, conditions, numerics, run controls, and
@@ -31,6 +33,19 @@ triangles), and its meshing, conditions, numerics, and monitors in `project.json
 (GPL-3.0-or-later, OpenCFD Ltd): its `motorBike.obj` (from `tutorials/resources/geometry`,
 unzipped: 10 MB, an 80 MB STL once converted) and its setup in `project.json`, the 67
 parts one wall patch `motorBike` (see CLAUDE.md for what differs).
+
+`flange` is OpenFOAM-v2606's `basic/laplacianFoam/flange` tutorial (GPL-3.0-or-later,
+OpenCFD Ltd): its mesh, `flange.ans` from `tutorials/resources/geometry` (the same file as
+Foundation 12's), converted by `ansysToFoam -scale 0.001`, and its setup in `project.json`;
+the tutorial's DT of 4e-05 m²/s comes from a material of κ 160, ρ 8000, Cp 500 (see its
+`case/README.md`).
+
+`gyroidLattice` is the user's own case `gyroid/lattice_conduction` (a gyroid sheet lattice
+made by `gyroid_geometry.py`, run there with chtMultiRegionSimpleFoam on one solid region): its
+surface `geometry/lattice.obj`, decimated from 1.48 million triangles to 150,000 (still closed,
+volume within 0.05%) with the faces regrouped as `bottom`, `top`, `sides`, and
+`lattice_surface` and written to 7 significant digits (5.6 MB); laplacianFoam made steady, its
+bottom's 50 W as a fixed gradient q / k (see its `case/README.md`).
 
 `vortexShed` is OpenFOAM-v2606's `incompressible/pimpleFoam/LES/vortexShed` tutorial
 (GPL-3.0-or-later, OpenCFD Ltd): its `blockMeshDict` and README unchanged, and its setup in

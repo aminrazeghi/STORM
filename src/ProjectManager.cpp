@@ -109,6 +109,11 @@ bool ProjectManager::newProjectFromExample(const QString &parentDir, const QStri
     }
     if (!createProject(parentDir, ExampleProjects::freeName(parentDir, id), {}, 1, 1, {}, folder))
         return false;
+    // Its mesh file is in the case, copied with it
+    m_exampleMeshImport = ExampleProjects::meshImport(id, m_examplesRoot);
+    if (!m_exampleMeshImport.isEmpty())
+        m_exampleMeshImport.insert(QStringLiteral("file"),
+                                   QDir(caseDirectory()).filePath(m_exampleMeshImport.value(QStringLiteral("file")).toString()));
     emit exampleCreated(ExampleProjects::meshMethod(id, m_examplesRoot));
     return true;
 }

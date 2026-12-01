@@ -118,6 +118,47 @@ TEST_F(PhysicsSetupTest, SettingsTheSolverLacksAreDormantAndComeBack) {
   EXPECT_EQ(m_project.caseModel().setup.tree.regions.first().type, QStringLiteral("solid"));
 }
 
+namespace {
+QStringList sorted(QStringList list) {
+  list.sort();
+  return list;
+}
+} // namespace
+
+// A solid: its patches walls, its presets temperatures, and its material's diffusivity
+TEST_F(PhysicsSetupTest, ASolidsPatchesAreWallsWithTemperaturePresets) {
+  ASSERT_TRUE(m_setup.setSolver("laplacianFoam"));
+  const QString region = m_project.caseModel().setup.tree.regions.first().name;
+  // An imported mesh's patches are plain patches; a 2D case's empty sides stay so
+  m_setup.syncPatches({"bore", "rim", "sides"}, {{"bore", "patch"}, {"rim", "wall"}, {"sides", "empty"}});
+  EXPECT_EQ(m_setup.value("regions/" + region + "/patches/bore/role").toString(), "wall");
+  EXPECT_EQ(m_setup.value("regions/" + region + "/patches/rim/role").toString(), "wall");
+  EXPECT_EQ(m_setup.value("regions/" + region + "/patches/sides/role").toString(), "empty");
+
+  const QVariantMap view = m_setup.regionView();
+  QStringList presets;
+  for (const QVariant &preset : view.value("presets").toList())
+    presets << preset.toMap().value("id").toString();
+  EXPECT_EQ(sorted(presets), (QStringList{"fixedTemperature", "insulated", "temperatureGradient"}));
+  EXPECT_EQ(view.value("roles").toStringList().first(), "wall");
+  EXPECT_FALSE(view.value("roles").toStringList().contains("inlet"));
+  // The starter solid, aluminium: 200 / (2700 × 900)
+  EXPECT_NEAR(view.value("thermalDiffusivity").toDouble(), 200.0 / (2700 * 900), 1e-12);
+
+  ASSERT_TRUE(m_setup.applyPreset("regions/" + region + "/patches/bore", "fixedTemperature", {{"temperature", 573}}));
+  EXPECT_EQ(m_setup.value("regions/" + region + "/patches/bore/T/type").toString(), "fixedValue");
+  EXPECT_EQ(m_setup.value("regions/" + region + "/patches/bore/T/value").toDouble(), 573);
+  ASSERT_TRUE(m_setup.applyPreset("regions/" + region + "/patches/rim", "insulated", {}));
+  EXPECT_EQ(m_setup.value("regions/" + region + "/patches/rim/T/type").toString(), "zeroGradient");
+  bool errors = false;
+  for (const QVariant &issue : m_setup.issues())
+    errors = errors || issue.toMap().value("severity") == "error";
+  EXPECT_FALSE(errors);
+
+  // A fluid's presets are a fluid's
+  ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
+}
+
 TEST_F(PhysicsSetupTest, TheCaseIsReadAndWrittenByScope) {
   ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
   // A starter material for the region, ν from it, and a copy of it when ν changes

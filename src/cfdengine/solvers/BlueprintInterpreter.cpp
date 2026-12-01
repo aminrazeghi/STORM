@@ -604,8 +604,14 @@ void Run::patches(const RegionScope *scope, EffectiveRegion &region) {
       patch.neighbour = neighbours.value(name);
     } else {
       patch.role = stored(prefix + QStringLiteral("/role")).toString();
+      // A solid's boundary is a wall unless it is a constraint, such as a 2D case's empty sides
+      if (region.type == QLatin1String("solid") && patch.role.isEmpty())
+        patch.role = QStringLiteral("wall");
     }
-    if (patch.role.isEmpty()) {
+    if (region.type == QLatin1String("solid") && kRoles.contains(patch.role) && patch.role != QLatin1String("wall")) {
+      error(QStringLiteral("The patch %1 is an %2, but a solid has only walls: make it a wall.").arg(name, patch.role),
+            prefix + QStringLiteral("/role"));
+    } else if (patch.role.isEmpty()) {
       error(QStringLiteral("The patch %1 has no role: make it an inlet, outlet, opening, or wall.").arg(name),
             prefix + QStringLiteral("/role"));
     } else if (!kRoles.contains(patch.role) && !kConstraintRoles.contains(patch.role) && patch.role != kInterface) {

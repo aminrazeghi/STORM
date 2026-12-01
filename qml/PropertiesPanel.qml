@@ -38,7 +38,10 @@ FloatingPanel {
     readonly property bool showsBlock: showsMesh && MeshWorkflow.meshingMethod === "snappyHexMesh"
 
     // The section's title: the Run tab's run is not snappyHexMesh's steps
-    readonly property string title: currentTab === "run" && currentTool === "run" ? qsTr("Run") : toolTitles[currentTool] || ""
+    // and Boundary Conditions' patches are not meshing's
+    readonly property string title: currentTab === "run" && currentTool === "run" ? qsTr("Run")
+                                    : currentTab === "boundaries" && currentTool === "patches" ? qsTr("Patches")
+                                    : toolTitles[currentTool] || ""
     readonly property var toolTitles: ({
         "surfaces": qsTr("Geometry"),
         "fluid-domain": qsTr("Fluid Domain"),

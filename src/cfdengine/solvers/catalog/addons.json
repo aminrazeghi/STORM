@@ -540,7 +540,7 @@
     "continuityError": {
       "label": "Continuity error",
       "category": "monitor",
-      "appliesTo": {},
+      "appliesTo": { "modules": ["incompressibleFlow", "compressibleFlow", "driftFlux", "multiphaseEuler"] },
       "multiplicity": "single",
       "params": [],
       "contributes": [
@@ -562,7 +562,7 @@
     "courant": {
       "label": "Courant number",
       "category": "monitor",
-      "appliesTo": { "tags": { "time": "transient" }},
+      "appliesTo": { "modules": ["incompressibleFlow", "compressibleFlow", "driftFlux", "multiphaseEuler"], "tags": { "time": "transient" }},
       "multiplicity": "single",
       "params": [],
       "contributes": [

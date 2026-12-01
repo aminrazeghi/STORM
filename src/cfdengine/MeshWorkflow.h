@@ -583,6 +583,8 @@ private:
   QStringList m_meshWarnings;
   bool m_pendingSnappy = false;
   bool m_exampleMeshWaiting = false;
+  // An example's imported mesh is checked once converted
+  bool m_checkAfterImport = false;
   // Starts an example's snappyHexMesh once it can: its STLs read, nothing running
   void startExampleMesh();
   bool m_pendingCfMesh = false;

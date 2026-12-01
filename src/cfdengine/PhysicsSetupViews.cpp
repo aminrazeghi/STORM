@@ -12,6 +12,7 @@
 #include "solvers/ICaseLayout.h"
 #include "solvers/NumericsOverrides.h"
 #include "solvers/catalog/Catalog.h"
+#include "solvers/modules/SolidEnergyModule.h"
 #include "solvers/scope/ScopePath.h"
 
 #include <QJsonArray>
@@ -236,6 +237,10 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
   const BlueprintInterpreter interpreter(catalog, m_adapter.get());
   for (const QString &id : presetIds) {
     const QJsonObject preset = catalog.preset(id);
+    // A fluid's inlets and walls, or a solid's temperatures
+    const QJsonArray regionTypes = preset.value(QStringLiteral("regionTypes")).toArray();
+    if (!regionTypes.isEmpty() && !regionTypes.contains(QJsonValue(region->type)))
+      continue;
     const QJsonObject defaults = interpreter.presetInputDefaults(id, region);
     QJsonArray inputs;
     for (const QJsonValue &inputValue : preset.value(QStringLiteral("inputs")).toArray()) {
@@ -434,13 +439,19 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
           {QStringLiteral("modules"), region->modules},
           {QStringLiteral("options"), moduleOptions},
           {QStringLiteral("materialKind"), region->materialKind},
+          // laplacianFoam's DT, from the material: 0 where it lacks a property
+          {QStringLiteral("thermalDiffusivity"),
+           region->hasModule(QStringLiteral("solidEnergy")) ? SolidEnergyModule::thermalDiffusivity(region->material) : 0.0},
           {QStringLiteral("material"), QVariantMap{{QStringLiteral("name"), region->materialName},
                                                    {QStringLiteral("path"), regionPath + QStringLiteral("/material")},
                                                    {QStringLiteral("user"), userMaterial},
                                                    {QStringLiteral("properties"), properties}}},
           {QStringLiteral("fields"), fields},
           {QStringLiteral("patches"), patches},
-          {QStringLiteral("roles"), BlueprintInterpreter::roles()},
+          // A solid's patches are walls, or constraints
+          {QStringLiteral("roles"), region->type == QLatin1String("solid")
+                                        ? QStringList{QStringLiteral("wall")} + BlueprintInterpreter::constraintRoles()
+                                        : BlueprintInterpreter::roles()},
           {QStringLiteral("presets"), presets},
           {QStringLiteral("collections"), collections},
           {QStringLiteral("addons"), addons},

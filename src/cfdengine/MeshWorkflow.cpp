@@ -275,6 +275,14 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
       m_exampleMeshWaiting = true;
       emit availabilityChanged();
       startExampleMesh();
+    } else if (mesh == QLatin1String("import")) {
+      // The example's mesh file, converted, then checked as a made mesh is
+      const QVariantMap spec = m_project->exampleMeshImport();
+      m_checkAfterImport = true;
+      importMesh(spec.value(QStringLiteral("format")).toString(), spec.value(QStringLiteral("file")).toString(),
+                 spec.value(QStringLiteral("scale"), 1.0).toDouble());
+      if (m_step != Step::ImportMesh)
+        m_checkAfterImport = false;
     }
   });
   // Another project ends the wait; created ones send exampleCreated after this
@@ -2343,6 +2351,7 @@ void MeshWorkflow::finishImport() {
                                   format ? format->summary : QString()));
     }
     endOperation(false);
+    m_checkAfterImport = false;
     return;
   }
 
@@ -2355,6 +2364,8 @@ void MeshWorkflow::finishImport() {
   emit domainChanged();
   emit meshGenerated();
   announceMesh(kViewCurrent);
+  if (std::exchange(m_checkAfterImport, false))
+    checkMesh();
 }
 
 QString MeshWorkflow::stlFile(const QString &id) const {

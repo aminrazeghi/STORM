@@ -17,8 +17,12 @@ QVariantList list(const QString &root = QString::fromLatin1(kRoot));
 // The example's folder, or an empty string if there is no such example
 QString folder(const QString &id, const QString &root = QString::fromLatin1(kRoot));
 // How the example's mesh is made: "blockMesh" (its own blockMeshDict), "snappyHexMesh"
-// (STORM's, from the settings and STLs of its project), or empty
+// (STORM's, from the settings and STLs of its project), "import" (a mesh file in its case,
+// converted by Import Mesh: meshImport), or empty
 QString meshMethod(const QString &id, const QString &root = QString::fromLatin1(kRoot));
+// An "import" example's mesh: {format (a MeshImport format), file (relative to the
+// case), scale}, from example.json's meshImport; empty for another example
+QVariantMap meshImport(const QString &id, const QString &root = QString::fromLatin1(kRoot));
 // The project settings the example starts with (project.json: entries of a .storm file,
 // such as solver and physics), or an empty object
 QJsonObject projectSettings(const QString &exampleFolder);

@@ -152,6 +152,9 @@ public:
     Q_INVOKABLE bool newProjectFromExample(const QString &parentDir, const QString &id);
     // Where the examples are read from: tests use a folder of their own
     void setExamplesRoot(const QString &root) { m_examplesRoot = root; }
+    // The last example created whose mesh is imported: {format, file (absolute), scale},
+    // for MeshWorkflow on exampleCreated("import"); empty for another
+    QVariantMap exampleMeshImport() const { return m_exampleMeshImport; }
     Q_INVOKABLE bool openProject(const QString &filePath);
     // The folder holding a project file (the open project's with none given), as a URL
     // for Qt.openUrlExternally
@@ -172,7 +175,8 @@ public:
     Q_INVOKABLE bool isDebugBuild() const;
 
 signals:
-    // A project made from an example is open; mesh is how its mesh is made ("blockMesh")
+    // A project made from an example is open; mesh is how its mesh is made ("blockMesh",
+    // "snappyHexMesh", or "import", with exampleMeshImport)
     void exampleCreated(const QString &mesh);
     void projectNameChanged();
     void filePathChanged();
@@ -205,6 +209,7 @@ private:
     CadItem    *findCad(const QString &id);
     bool storeCadFiles(const CadItem &item, const QString &directory, QString *error);
     QString m_examplesRoot = QString::fromLatin1(":/storm/examples");
+    QVariantMap m_exampleMeshImport;
     QJsonObject m_document;   // as last read: keeps entries this version doesn't know
     QDateTime m_createdAt;
     bool      m_modified = false;

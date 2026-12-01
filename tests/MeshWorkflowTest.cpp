@@ -76,6 +76,16 @@ if [ -s "$last" ]; then cells=8; else cells=0; fi
 echo "note \"nPoints:27  nCells:$cells  nFaces:36  nInternalFaces:12\";" > constant/polyMesh/owner
 )";
 
+// ansysToFoam -scale <factor> <file>: a mesh of 8 cells from any file
+const char *const kFakeAnsysToFoam = R"SH(test -f system/controlDict || exit 3
+for last; do :; done
+test -f "$last" || exit 1
+echo "ansysToFoam $1 $2 $(basename "$last")" >> ran
+mkdir -p constant/polyMesh
+touch constant/polyMesh/boundary
+echo 'note "nPoints:27  nCells:8  nFaces:36  nInternalFaces:12";' > constant/polyMesh/owner
+)SH";
+
 const char *const kFakeSurfaceCheck = R"SH(test -f "$1" || exit 2
 echo surfaceCheck >> ran
 echo "Triangles    : 12 in 1 region(s)"
@@ -216,6 +226,7 @@ protected:
                                       "mkdir -p constant/polyMesh && touch constant/polyMesh/boundary\n");
     m_install.addProgram("checkMesh", QByteArray("cat <<'EOF'\n") + kCheckMeshOk + "EOF\n");
     m_install.addProgram("fluentMeshToFoam", kFakeFluentMeshToFoam);
+    m_install.addProgram("ansysToFoam", kFakeAnsysToFoam);
     m_install.addProgram("surfaceCheck", kFakeSurfaceCheck);
     m_install.addProgram("surfaceFeatureExtract", "test -f system/surfaceFeatureExtractDict || exit 3\necho surfaceFeatureExtract >> ran\n");
     m_install.addProgram("snappyHexMesh", kFakeSnappyHexMesh);
@@ -1486,6 +1497,22 @@ TEST_F(MeshWorkflowTest, AnExampleIsMeshedFromItsOwnBlockMeshDict) {
   EXPECT_EQ(m_meshReady.size(), 1);
   // blockMesh read STORM's placeholder controlDict, which the solver's case replaces
   EXPECT_TRUE(m_project.caseModel().generatedFiles.contains("system/controlDict"));
+}
+
+// The flange: the tutorial's ANSYS file in its case, converted in millimetres by Import
+// Mesh and checked, so the example is ready to run
+TEST_F(MeshWorkflowTest, AnExampleWithAMeshFileIsImportedAndChecked) {
+  m_project.setExamplesRoot(QStringLiteral(STORM_EXAMPLES_DIR));
+  ASSERT_TRUE(m_project.newProjectFromExample(m_dir.path(), "flange"));
+  ASSERT_TRUE(m_workflow.isBusy()) << m_errors.join('\n').toStdString();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran(), QStringList{"ansysToFoam -scale 0.001 flange.ans"});
+  EXPECT_TRUE(m_workflow.hasMesh());
+  EXPECT_EQ(m_project.caseModel().importedMesh.format, "ansys");
+  EXPECT_EQ(m_project.caseModel().importedMesh.file, "flange.ans");
+  EXPECT_TRUE(m_workflow.checkReport()["complete"].toBool());
+  EXPECT_EQ(m_meshReady.size(), 1);
 }
 
 // The valve: STORM's snappyHexMesh from its settings, once the view has read its STL

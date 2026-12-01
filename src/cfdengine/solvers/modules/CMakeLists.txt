@@ -13,6 +13,7 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/RheologyModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/RheologyModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SolidEnergyModule.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/SolidEnergyModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/TurbulenceModule.h
     ${CMAKE_CURRENT_SOURCE_DIR}/TurbulenceModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/VoFModule.h

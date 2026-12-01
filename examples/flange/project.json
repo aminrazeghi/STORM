@@ -1,0 +1,46 @@
+{
+  "solver": "laplacianFoam",
+  "physics": {
+    "format": 3,
+    "tree": {
+      "regions": [
+        {
+          "name": "solid",
+          "type": "solid",
+          "patches": ["patch1", "patch2", "patch3", "patch4"],
+          "collections": {
+            "addons.probes": ["core"],
+            "addons.volumeValue": ["meanT"]
+          }
+        }
+      ],
+      "collections": {}
+    },
+    "materials": [
+      { "name": "Flange", "kind": "solid", "properties": { "rho": 8000, "Cp": 500, "kappa": 160 } }
+    ],
+    "values": {
+      "case/time/endTime": 3,
+      "case/time/deltaT": 0.005,
+      "case/time/writeInterval": 0.1,
+      "regions/solid/material": "Flange",
+      "regions/solid/initialFields/T": 273,
+
+      "regions/solid/patches/patch1/role": "wall",
+      "regions/solid/patches/patch1/T/type": "zeroGradient",
+      "regions/solid/patches/patch2/role": "wall",
+      "regions/solid/patches/patch2/T/type": "fixedValue",
+      "regions/solid/patches/patch2/T/value": 273,
+      "regions/solid/patches/patch3/role": "wall",
+      "regions/solid/patches/patch3/T/type": "zeroGradient",
+      "regions/solid/patches/patch4/role": "wall",
+      "regions/solid/patches/patch4/T/type": "fixedValue",
+      "regions/solid/patches/patch4/T/value": 573,
+
+      "regions/solid/addons.probes/core/fields": ["T"],
+      "regions/solid/addons.probes/core/points": [[0.0141, -0.00225, -0.0108]],
+      "regions/solid/addons.volumeValue/meanT/field": "T",
+      "regions/solid/addons.volumeValue/meanT/operation": "volAverage"
+    }
+  }
+}

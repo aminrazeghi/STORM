@@ -652,9 +652,14 @@ void PhysicsSetup::syncPatches(const QStringList &names, const QVariantMap &type
   RegionScope &region = setup.tree.regions.first();
   static const QStringList kRoles = {QStringLiteral("inlet"), QStringLiteral("outlet"), QStringLiteral("wall"),
                                      QStringLiteral("symmetry"), QStringLiteral("empty")};
+  // A solid has no inlets or outlets: each patch is a wall, but for a constraint (a 2D
+  // case's empty sides)
+  const bool solid = region.type == QLatin1String("solid");
   for (const QString &name : names) {
     const QString rolePath = ScopePath::patch(region.name, name) + QStringLiteral("/role");
-    const QString type = types.value(name).toString();
+    QString type = types.value(name).toString();
+    if (solid && (type.isEmpty() || type == QLatin1String("patch") || type == QLatin1String("inlet") || type == QLatin1String("outlet")))
+      type = QStringLiteral("wall");
     if (!setup.values.contains(rolePath) && kRoles.contains(type))
       setup.values.set(rolePath, type);
   }

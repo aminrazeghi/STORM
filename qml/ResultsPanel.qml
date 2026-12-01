@@ -78,6 +78,14 @@ ColumnLayout {
         if (active) {
             Results.refresh()
             view = PhysicsSetup.hasSolver ? PhysicsSetup.regionView() : ({})
+            // A field the solver does not have (a solid's case has T, no p) becomes its first
+            const names = (view.fields || []).map(function(entry) { return entry.name })
+            if (names.length > 0) {
+                for (const key of ["field", "isoField", "contourField"]) {
+                    if (names.indexOf(settings[key]) < 0)
+                        settings[key] = names[0]
+                }
+            }
             show()
         } else if (viewport) {
             viewport.clearResults()

@@ -1,0 +1,78 @@
+{
+  "solver": "laplacianFoam",
+  "geometry": ["geometry/lattice.stl"],
+  "stlPatches": {
+    "lattice": [
+      { "name": "bottom", "type": "wall", "parts": ["bottom"] },
+      { "name": "top", "type": "wall", "parts": ["top"] },
+      { "name": "sides", "type": "wall", "parts": ["sides"] },
+      { "name": "lattice_surface", "type": "wall", "parts": ["lattice_surface"] }
+    ]
+  },
+  "meshingMethod": "snappyHexMesh",
+  "blockMesh": {
+    "min": [-0.0005, -0.0005, -0.0005], "max": [0.0305, 0.0305, 0.0345], "cells": [62, 62, 70], "grading": [1, 1, 1],
+    "autosizePercent": 10, "patches": ["background", "background", "background", "background", "background", "background"]
+  },
+  "snappyHexMesh": {
+    "surfaceLevelMin": 1, "surfaceLevelMax": 1, "extractFeatures": true, "featureAngle": 150, "featureLevel": 1,
+    "featureOpenEdges": true, "featureNonManifoldEdges": false, "cellsBetweenLevels": 2, "addLayers": false,
+    "processors": 4, "reconstruct": true, "location": [0.0151371, 0.0152371, 0.0010371]
+  },
+  "physics": {
+    "format": 3,
+    "tree": {
+      "regions": [
+        {
+          "name": "solid",
+          "type": "solid",
+          "patches": ["bottom", "top", "sides", "lattice_surface"],
+          "collections": {
+            "addons.patchValue": ["bottomT", "bottomTmax"]
+          }
+        }
+      ],
+      "collections": {}
+    },
+    "materials": [
+      { "name": "AlSi10Mg", "kind": "solid", "properties": { "rho": 2670, "Cp": 900, "kappa": 130 } }
+    ],
+    "values": {
+      "case/run/processors": 4,
+      "case/time/endTime": 50,
+      "case/time/deltaT": 1,
+      "case/time/writeInterval": 10,
+      "case/write/purgeWrite": 2,
+      "regions/solid/material": "AlSi10Mg",
+      "regions/solid/initialFields/T": 300,
+
+      "regions/solid/numerics/fvSchemes/ddtSchemes/default": "steadyState",
+      "regions/solid/numerics/fvSchemes/laplacianSchemes/default": "Gauss linear limited corrected 0.5",
+      "regions/solid/numerics/fvSchemes/laplacianSchemes/laplacian(DT,T)": "Gauss linear limited corrected 0.5",
+      "regions/solid/numerics/fvSchemes/snGradSchemes/default": "limited corrected 0.5",
+      "regions/solid/numerics/fvSolution/solvers/T/solver": "GAMG",
+      "regions/solid/numerics/fvSolution/solvers/T/preconditioner": null,
+      "regions/solid/numerics/fvSolution/solvers/T/smoother": "GaussSeidel",
+      "regions/solid/numerics/fvSolution/solvers/T/tolerance": 1e-09,
+      "regions/solid/numerics/fvSolution/solvers/T/relTol": 0.01,
+
+      "regions/solid/patches/bottom/role": "wall",
+      "regions/solid/patches/bottom/T/type": "fixedGradient",
+      "regions/solid/patches/bottom/T/gradient": 433.106,
+      "regions/solid/patches/top/role": "wall",
+      "regions/solid/patches/top/T/type": "fixedValue",
+      "regions/solid/patches/top/T/value": 300,
+      "regions/solid/patches/sides/role": "wall",
+      "regions/solid/patches/sides/T/type": "zeroGradient",
+      "regions/solid/patches/lattice_surface/role": "wall",
+      "regions/solid/patches/lattice_surface/T/type": "zeroGradient",
+
+      "regions/solid/addons.patchValue/bottomT/patch": "bottom",
+      "regions/solid/addons.patchValue/bottomT/field": "T",
+      "regions/solid/addons.patchValue/bottomT/operation": "areaAverage",
+      "regions/solid/addons.patchValue/bottomTmax/patch": "bottom",
+      "regions/solid/addons.patchValue/bottomTmax/field": "T",
+      "regions/solid/addons.patchValue/bottomTmax/operation": "max"
+    }
+  }
+}

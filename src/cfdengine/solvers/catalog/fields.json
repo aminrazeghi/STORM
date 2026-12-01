@@ -76,7 +76,7 @@
     },
     "T_solid": {
       "group": "energy", "name": "T", "label": "Temperature", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 1 0 0 0]",
-      "unit": "K", "scope": "region", "internalDefault": 300,
+      "unit": "K", "scope": "region", "internalDefault": 300, "positive": true,
       "bcByRole": {
         "wall": { "allowed": ["zeroGradient", "fixedValue", "fixedGradient"], "default": "zeroGradient" }
       }

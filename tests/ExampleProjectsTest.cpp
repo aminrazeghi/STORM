@@ -113,6 +113,54 @@ TEST(ExampleProjectsTest, TheValveExampleBringsItsStlWithItsPatches) {
   EXPECT_EQ(model.setup.values.value("regions/fluid/patches/inlet/U/type").toString(), "flowRateInletVelocity");
 }
 
+// The flange: laplacianFoam in a solid, its mesh the tutorial's ANSYS file in the case,
+// which Import Mesh converts from millimetres
+TEST(ExampleProjectsTest, TheFlangeExampleImportsItsMeshFile) {
+  QTemporaryDir dir;
+  ProjectManager project;
+  project.setExamplesRoot(kExamples);
+  QStringList created;
+  QObject::connect(&project, &ProjectManager::exampleCreated, [&](const QString &mesh) { created << mesh; });
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "flange"));
+  EXPECT_EQ(created, QStringList{"import"});
+  EXPECT_EQ(project.solver(), "laplacianFoam");
+  const QVariantMap mesh = project.exampleMeshImport();
+  EXPECT_EQ(mesh.value("format").toString(), "ansys");
+  EXPECT_DOUBLE_EQ(mesh.value("scale").toDouble(), 0.001);
+  EXPECT_EQ(mesh.value("file").toString(), project.caseDirectory() + "/flange.ans");
+  EXPECT_EQ(contents(mesh.value("file").toString()), contents(kExamples + "/flange/case/flange.ans"));
+  EXPECT_TRUE(project.geometryFiles().isEmpty());
+  const CaseSetup &setup = project.caseModel().setup;
+  EXPECT_EQ(setup.tree.regions.first().type, "solid");
+  EXPECT_EQ(setup.values.value("regions/solid/patches/patch4/T/value").toDouble(), 573);
+
+  // Another example's mesh is not imported
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "vortexShed"));
+  EXPECT_TRUE(project.exampleMeshImport().isEmpty());
+}
+
+// The gyroid lattice's decimated OBJ becomes its STL, a solid of each face group, each a patch
+TEST(ExampleProjectsTest, TheGyroidLatticeExampleMakesItsStlFromTheObj) {
+  QTemporaryDir dir;
+  ProjectManager project;
+  project.setExamplesRoot(kExamples);
+  QStringList created;
+  QObject::connect(&project, &ProjectManager::exampleCreated, [&](const QString &mesh) { created << mesh; });
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "gyroidLattice"));
+  EXPECT_EQ(created, QStringList{"snappyHexMesh"});
+  EXPECT_EQ(project.solver(), "laplacianFoam");
+  const QString stl = dir.path() + "/gyroidLattice/geometry/lattice.stl";
+  EXPECT_EQ(project.geometryFiles(), QStringList{stl});
+  EXPECT_EQ(stlPartNames(stl), (QStringList{"bottom", "top", "sides", "lattice_surface"}));
+  const StlClosure closure = stlClosure(stl);
+  EXPECT_TRUE(closure.closed());
+  const CaseModel &model = project.caseModel();
+  ASSERT_EQ(model.stlPatches.value("lattice").size(), 4);
+  EXPECT_EQ(model.snappy.processors, 4);
+  EXPECT_TRUE(model.snappy.hasLocation);
+  EXPECT_EQ(model.blockMesh.cells, (std::array<int, 3>{62, 62, 70}));
+}
+
 // motorBike's OBJ, bundled for its size, becomes the project's STL: a solid of each of its
 // 67 groups, all one patch, the wall the forces are measured on
 TEST(ExampleProjectsTest, TheMotorbikeExampleMakesItsStlFromTheObj) {

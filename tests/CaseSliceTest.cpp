@@ -338,8 +338,10 @@ namespace {
 
 // Writes the case into a temporary directory with the tutorial's blockMeshDict, and runs
 // blockMesh and its steps with this installation
+// meshCommands, where given, make the mesh instead (no blockMeshDict is copied then)
 void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QString &solverId, const CaseSetup &setup,
-             const QString &tutorial, const QString &expected, const QString &projectDirectory = {}) {
+             const QString &tutorial, const QString &expected, const QString &projectDirectory = {},
+             const QList<Command> &meshCommands = {}) {
   FoamEnvironment environment(bashrc);
   ASSERT_TRUE(environment.found()) << environment.error().toStdString();
   ASSERT_EQ(environment.variant(), variant);
@@ -360,13 +362,15 @@ void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QStr
     ASSERT_FALSE(hasErrors(surfaceIssues)) << surfaceIssues.first().message.toStdString();
     ASSERT_TRUE(InitializationSurfaces::copy(effective, projectDirectory, dir.path(), &error)) << error.toStdString();
   }
-  const QString blockMeshDict = QDir::isAbsolutePath(tutorial) ? tutorial + "/system/blockMeshDict"
-                                                              : QDir(environment.root()).filePath("tutorials/" + tutorial + "/system/blockMeshDict");
-  ASSERT_TRUE(QFile::copy(blockMeshDict, dir.filePath("system/blockMeshDict"))) << blockMeshDict.toStdString();
+  if (meshCommands.isEmpty()) {
+    const QString blockMeshDict = QDir::isAbsolutePath(tutorial) ? tutorial + "/system/blockMeshDict"
+                                                                : QDir(environment.root()).filePath("tutorials/" + tutorial + "/system/blockMeshDict");
+    ASSERT_TRUE(QFile::copy(blockMeshDict, dir.filePath("system/blockMeshDict"))) << blockMeshDict.toStdString();
+  }
 
   FoamJobRunner runner;
   runner.setFoamBashrc(bashrc);
-  QList<Command> steps = {{"blockMesh", {}, {}, false}};
+  QList<Command> steps = meshCommands.isEmpty() ? QList<Command>{{"blockMesh", {}, {}, false}} : meshCommands;
   steps += solver->runSteps(effective);
   for (const Command &step : steps) {
     // STORM's own step: 0 from 0.orig, where setFields or potentialFoam rewrites it
@@ -381,6 +385,10 @@ void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QStr
   }
   EXPECT_TRUE(QFile::exists(dir.filePath(expected))) << expected.toStdString();
   // What the monitors wrote
+  if (solverId == QLatin1String("laplacianFoam")) {
+    for (const char *output : {"postProcessing/core/0/T", "postProcessing/meanT/0"})
+      EXPECT_TRUE(QFileInfo::exists(dir.filePath(output))) << output << " in " << QDir(dir.filePath("postProcessing")).entryList().join(' ').toStdString();
+  }
   if (solverId == QLatin1String("simpleFoam")) {
     for (const char *output : {"postProcessing/probes1/0/p", "postProcessing/wallForces/0", "postProcessing/midPlane/5",
                                "5/static(p)"})
@@ -643,6 +651,37 @@ TEST(CaseSliceInstallTest, TheSlicesRunOnFoundation) {
           "0/phi");
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "interFoam", shortDamBreak(), "incompressibleVoF/damBreakLaminar",
           "0.005/alpha.water");
+}
+
+namespace {
+
+// The flange example, four steps of 5 ms, on the tutorial's mesh converted from ANSYS
+CaseSetup shortFlange() {
+  CaseSetup setup = example(QStringLiteral("flange"));
+  setup.values.set("case/time/endTime", 0.02);
+  setup.values.set("case/time/writeInterval", 0.02);
+  return setup;
+}
+
+QList<Command> flangeMesh() {
+  return {{"ansysToFoam", {STORM_EXAMPLES_DIR "/flange/case/flange.ans", "-scale", "0.001"}, {}, false}};
+}
+
+} // namespace
+
+// laplacianFoam on the flange: ESI's, and Foundation 12's legacy one
+TEST(CaseSliceInstallTest, SolidConductionRunsOnEsi) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
+  runCase(bashrc, FoamEnvironment::Variant::Esi, "laplacianFoam", shortFlange(), {}, "0.02/T", {}, flangeMesh());
+}
+
+TEST(CaseSliceInstallTest, SolidConductionRunsOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
+  runCase(bashrc, FoamEnvironment::Variant::Foundation, "laplacianFoam", shortFlange(), {}, "0.02/T", {}, flangeMesh());
 }
 
 namespace {
@@ -1321,3 +1360,109 @@ TEST(CaseSliceTest, AMovedSurfaceSelectorReadsAMovedCopyAndIsCheckedWhereItIs) {
   EXPECT_TRUE(hasMessage(InitializationSurfaces::check(solver->interpret(inside), project.path()), Issue::Severity::Error,
                          "is inside tank"));
 }
+
+// The flange example's files on each fork, as basic/laplacianFoam/flange has them: DT from
+// the material (κ / (ρ Cp) = 160 / (8000 × 500)) with its name and dimensions, which
+// both forks read, in transportProperties or Foundation's physicalProperties; a fixed
+// step; laplacian(DT,T); PCG for T; and SIMPLE's two non-orthogonal correctors
+TEST(CaseSliceTest, TheFlangeExampleConductsHeatOnBothForks) {
+  const CaseSetup setup = example(QStringLiteral("flange"));
+  ASSERT_FALSE(setup.values.isEmpty());
+  SolverRegistry registry;
+  for (const auto &adapter : {esi(), foundation()}) {
+    const bool onEsi = adapter->forkKey() == QLatin1String("esi");
+    const auto solver = registry.createSolver("laplacianFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(setup);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(effective, builder);
+    for (const Issue &issue : issues)
+      EXPECT_NE(issue.severity, Issue::Severity::Error) << issue.message.toStdString();
+    const QString properties = onEsi ? "constant/transportProperties" : "constant/physicalProperties";
+    EXPECT_EQ(entry(builder, properties, {}, "DT"), "DT [0 2 -1 0 0 0 0] 4e-05");
+    EXPECT_EQ(entry(builder, "system/controlDict", {}, "application"), "laplacianFoam");
+    EXPECT_EQ(entry(builder, "system/controlDict", {}, "writeControl"), "runTime");
+    EXPECT_EQ(entry(builder, "system/controlDict", {}, "deltaT"), "0.005");
+    EXPECT_TRUE(entry(builder, "system/controlDict", {}, "adjustTimeStep").isEmpty());
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"ddtSchemes"}, "default"), "Euler");
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"laplacianSchemes"}, "laplacian(DT,T)"), "Gauss linear corrected");
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "T"}, "solver"), "PCG");
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE"}, "nNonOrthogonalCorrectors"), "2");
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "patch4"}, "type"), "fixedValue");
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "patch4"}, "value"), "uniform 573");
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "patch1"}, "type"), "zeroGradient");
+    EXPECT_EQ(entry(builder, "0/T", {}, "internalField"), "uniform 273");
+    // Its monitors, and no flow's: a solid has no flux for a Courant number
+    EXPECT_NE(node(builder, "system/controlDict", {"functions", "core"}), nullptr);
+    EXPECT_NE(node(builder, "system/controlDict", {"functions", "meanT"}), nullptr);
+    EXPECT_EQ(entry(builder, "system/controlDict", {"functions", "residuals"}, "fields"), "(T)");
+    EXPECT_FALSE(builder.contains("constant/turbulenceProperties"));
+    EXPECT_FALSE(builder.contains("constant/momentumTransport"));
+  }
+}
+
+// A solid's patches are walls (or constraints): one without a role is a wall, an inlet is
+// refused, and its material must give a thermal diffusivity
+TEST(CaseSliceTest, ASolidHasOnlyWallsAndNeedsItsMaterialsProperties) {
+  SolverRegistry registry;
+  const auto adapter = esi();
+  const auto solver = registry.createSolver("laplacianFoam", *adapter);
+  CaseSetup setup;
+  RegionScope &region = setup.tree.regions.first();
+  region.type = QStringLiteral("solid");
+  region.patches = {QStringLiteral("hot"), QStringLiteral("cold"), QStringLiteral("sides")};
+  setRole(setup, region.name, QStringLiteral("sides"), QStringLiteral("empty"));
+  setup.values.set(ScopePath::region(region.name) + QStringLiteral("/material"), QStringLiteral("Copper"));
+  EffectiveCase effective = solver->interpret(setup);
+  QList<Issue> issues = solver->validate(effective);
+  EXPECT_TRUE(errorsOf(issues).isEmpty()) << errorsOf(issues).join('\n').toStdString();
+  const auto roleOf = [&effective](const QString &name) {
+    for (const EffectivePatch &patch : effective.regions.first().patches) {
+      if (patch.name == name)
+        return patch.role;
+    }
+    return QString();
+  };
+  EXPECT_EQ(roleOf("hot"), QStringLiteral("wall"));
+  EXPECT_EQ(roleOf("sides"), QStringLiteral("empty"));
+  DictBuilder builder;
+  solver->generate(effective, builder);
+  // Copper: 401 / (8960 × 385)
+  EXPECT_EQ(entry(builder, "constant/transportProperties", {}, "DT"), "DT [0 2 -1 0 0 0 0] 0.000116245");
+
+  setRole(setup, region.name, QStringLiteral("hot"), QStringLiteral("inlet"));
+  EXPECT_TRUE(hasMessage(solver->validate(solver->interpret(setup)), Issue::Severity::Error, "a solid has only walls"));
+  setRole(setup, region.name, QStringLiteral("hot"), QStringLiteral("wall"));
+  setup.materials.append({QStringLiteral("Foam"), QStringLiteral("solid"), QJsonObject{{"rho", 30}, {"Cp", 1400}, {"kappa", 0}}});
+  setup.values.set(ScopePath::region(region.name) + QStringLiteral("/material"), QStringLiteral("Foam"));
+  EXPECT_TRUE(hasMessage(solver->validate(solver->interpret(setup)), Issue::Severity::Error, "kappa must be above 0"));
+}
+
+// The gyroid lattice: laplacianFoam made steady (steadyState ddt) by overrides, GAMG for T,
+// the snapped mesh's limited schemes, and 50 W in at the bottom as a fixed gradient q / k
+TEST(CaseSliceTest, TheGyroidLatticeExampleIsSteadyConduction) {
+  const CaseSetup setup = example(QStringLiteral("gyroidLattice"));
+  ASSERT_FALSE(setup.values.isEmpty());
+  SolverRegistry registry;
+  for (const auto &adapter : {esi(), foundation()}) {
+    const auto solver = registry.createSolver("laplacianFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(setup);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(effective, builder);
+    for (const Issue &issue : issues)
+      EXPECT_NE(issue.severity, Issue::Severity::Error) << issue.message.toStdString();
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"ddtSchemes"}, "default"), "steadyState");
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"laplacianSchemes"}, "laplacian(DT,T)"), "Gauss linear limited corrected 0.5");
+    EXPECT_EQ(entry(builder, "system/fvSchemes", {"snGradSchemes"}, "default"), "limited corrected 0.5");
+    EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "T"}, "solver"), "GAMG");
+    EXPECT_TRUE(entry(builder, "system/fvSolution", {"solvers", "T"}, "preconditioner").isEmpty());
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "bottom"}, "type"), "fixedGradient");
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "bottom"}, "gradient"), "uniform 433.106");
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "top"}, "value"), "uniform 300");
+    // 130 / (2670 × 900)
+    const QString properties = adapter->forkKey() == QLatin1String("esi") ? "constant/transportProperties" : "constant/physicalProperties";
+    EXPECT_EQ(entry(builder, properties, {}, "DT"), "DT [0 2 -1 0 0 0 0] 5.4099e-05");
+    EXPECT_NE(node(builder, "system/controlDict", {"functions", "bottomTmax"}), nullptr);
+    EXPECT_EQ(entry(builder, "system/decomposeParDict", {}, "numberOfSubdomains"), "4");
+  }
+}
+

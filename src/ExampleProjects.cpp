@@ -101,6 +101,16 @@ QString meshMethod(const QString &id, const QString &root) {
   return path.isEmpty() ? QString() : description(path).value(QStringLiteral("mesh")).toString();
 }
 
+QVariantMap meshImport(const QString &id, const QString &root) {
+  const QString path = folder(id, root);
+  if (path.isEmpty())
+    return {};
+  const QJsonObject about = description(path);
+  if (about.value(QStringLiteral("mesh")).toString() != QLatin1String("import"))
+    return {};
+  return about.value(QStringLiteral("meshImport")).toObject().toVariantMap();
+}
+
 QJsonObject projectSettings(const QString &exampleFolder) {
   QFile file(QDir(exampleFolder).filePath(QStringLiteral("project.json")));
   if (!file.open(QIODevice::ReadOnly))

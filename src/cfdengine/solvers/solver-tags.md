@@ -69,7 +69,7 @@ Legend: ✓ supported · ◐ limited / version-dependent · — not applicable
 | rhoPimpleFoam | laminar, rans, les | newtonian, ◐ non-newtonian² | pimple | main | tier-1 | fluid |
 | chtMultiRegionSimpleFoam | laminar, rans | newtonian | simple | main | tier-1 | foamMultiRun: fluid + solid |
 | chtMultiRegionFoam | laminar, rans, les | newtonian | pimple | main | tier-1 | foamMultiRun: fluid + solid |
-| laplacianFoam | — | — | — | main | tier-2 | solid |
+| laplacianFoam | — | — | — | main | tier-2 | laplacianFoam (legacy in 12) |
 | rhoCentralFoam | laminar, rans, les | newtonian | density-based | main | tier-2 | shockFluid |
 | interFoam | laminar, rans, les | newtonian, non-newtonian (per phase) | pimple | main | tier-1 | incompressibleVoF |
 | multiphaseInterFoam | laminar, rans, les | newtonian, ◐ non-newtonian | pimple | main | tier-2 | incompressibleMultiphaseVoF |

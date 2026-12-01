@@ -956,8 +956,7 @@
           ],
           "tool": "uniform"
         },
-        "layout": "singleRegion",
-        "_todo": "verify: laplacianFoam reads DT from transportProperties rather than a solid's properties"
+        "layout": "singleRegion"
       },
       "tags": {
         "domain": [
@@ -978,13 +977,10 @@
           "cmd": "laplacianFoam"
         },
         "foundation": {
-          "cmd": "foamRun",
-          "args": [
-            "-solver",
-            "solid"
-          ]
+          "cmd": "laplacianFoam"
         }
       },
+      "timeStep": "fixed",
       "role": "main",
       "tier": 2,
       "hidden": false

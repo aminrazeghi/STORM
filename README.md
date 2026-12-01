@@ -74,9 +74,9 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
   `pMesh`). Or import a mesh made elsewhere: Fluent, Gmsh, STAR-CD, ANSYS, I-DEAS, GAMBIT,
   TetGen, Netgen and more. `checkMesh` reports each quality measure against its limit.
 - **Physics:** a wizard that narrows the solvers by what you are simulating, or pick one by name.
-  simpleFoam, pimpleFoam, pisoFoam, icoFoam, buoyantSimpleFoam, buoyantPimpleFoam, interFoam and
-  multiphaseInterFoam write complete cases. Turbulence (RANS and LES), materials, gravity,
-  phases, and the reference pressure.
+  simpleFoam, pimpleFoam, pisoFoam, icoFoam, buoyantSimpleFoam, buoyantPimpleFoam, interFoam,
+  multiphaseInterFoam, and laplacianFoam (heat conduction in a solid) write complete cases.
+  Turbulence (RANS and LES), materials, gravity, phases, and the reference pressure.
 - **Boundary and initial conditions:** each patch by its role (inlet, outlet, wall, ...) with
   presets, every field's condition editable, uniform initial values, potentialFoam
   initialisation, and setFields regions (box, sphere, cylinder, or a closed STL) placed with
@@ -97,15 +97,17 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
 
 ## Examples
 
-The start screen opens three examples as new projects, meshed and ready to run:
+The start screen opens five examples as new projects, meshed and ready to run:
 
 | Example | What it is |
 |---|---|
+| **Gyroid Lattice** | Steady heat conduction through a gyroid lattice block: 50 W in at the bottom, the top held at 300 K, meshed inside with snappyHexMesh. |
 | **Motorbike** | OpenFOAM's `simpleFoam/motorBike` tutorial: air past a motorbike and rider at 20 m/s, k-ω SST, started from potential flow. |
 | **Globe Valve** | Water through half a globe valve, 4.5 L/s, steady k-ω SST, with flow-rate and pressure monitors. |
+| **Flange** | OpenFOAM's `laplacianFoam/flange`: heat conducted through a flange from its bore at 573 K, its mesh imported from an ANSYS file. |
 | **Vortex Shedding** | OpenFOAM's `pimpleFoam/LES/vortexShed`: a cylinder at Re 100 shedding vortices, Spalart-Allmaras DDES. |
 
-![STORM's start screen: New Project, Open, the three examples with their pictures, and recent projects](docs/screenshots/start.png)
+![STORM's start screen: New Project, Open, the examples with their pictures, and recent projects](docs/screenshots/start.png)
 
 ## Build from source
 

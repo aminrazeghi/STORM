@@ -142,6 +142,16 @@ ColumnLayout {
                         color: Style.textColor
                         text: qsTr("Each phase has its own material: see Phases.")
                     }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: (root.view.materialKind || "") === "solid"
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: (root.view.thermalDiffusivity || 0) > 0
+                              ? qsTr("Thermal diffusivity κ / (ρ Cp): %1 m²/s").arg(Number(root.view.thermalDiffusivity).toPrecision(4))
+                              : qsTr("The thermal diffusivity κ / (ρ Cp) needs a density, specific heat, and conductivity above 0.")
+                    }
                 }
 
                 // ── Gravity ──
@@ -201,7 +211,9 @@ ColumnLayout {
                         wrapMode: Text.Wrap
                         font.pixelSize: 11
                         color: Style.textColor
-                        text: qsTr("It solves the sensible enthalpy h, from which T follows. The fluid's specific heat and Prandtl number are in Transport Properties, the starting temperature in Initial Conditions, and each patch's temperature in Boundary Conditions, on its Energy tab.")
+                        text: root.view.type === "solid"
+                              ? qsTr("It conducts heat through the solid: ∂T/∂t = DT ∇²T, with the thermal diffusivity DT = κ / (ρ Cp) from the solid's material in Transport Properties. The starting temperature is in Initial Conditions, and each patch's temperature (fixed, insulated, or a gradient) in Boundary Conditions.")
+                              : qsTr("It solves the sensible enthalpy h, from which T follows. The fluid's specific heat and Prandtl number are in Transport Properties, the starting temperature in Initial Conditions, and each patch's temperature in Boundary Conditions, on its Energy tab.")
                     }
                     Label {
                         Layout.fillWidth: true

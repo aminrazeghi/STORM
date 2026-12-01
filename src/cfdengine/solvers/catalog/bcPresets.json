@@ -4,6 +4,7 @@
     "velocityInlet": {
       "label": "Velocity Inlet",
       "role": "inlet",
+      "regionTypes": ["fluid"],
       "inputs": [
         { "key": "mode", "type": "enum", "label": "Given as", "default": "normalSpeed", "level": "basic",
           "enum": [ { "value": "normalSpeed", "label": "Normal speed" }, { "value": "velocity", "label": "Velocity" },
@@ -27,6 +28,7 @@
     "massFlowInlet": {
       "label": "Mass Flow Inlet",
       "role": "inlet",
+      "regionTypes": ["fluid"],
       "inputs": [ { "key": "massFlowRate", "type": "number", "label": "Mass flow rate", "unit": "kg/s", "default": 1, "min": 0, "level": "basic" } ],
       "fields": {
         "U": { "bc": "massFlowRateInletVelocity", "params": { "massFlowRate": "${massFlowRate}" } },
@@ -39,6 +41,7 @@
     "pressureInlet": {
       "label": "Pressure Inlet",
       "role": "inlet",
+      "regionTypes": ["fluid"],
       "inputs": [ { "key": "pressure", "type": "number", "label": "Total pressure", "default": 0, "level": "basic" } ],
       "fields": {
         "U": { "bc": "pressureInletOutletVelocity" },
@@ -52,6 +55,7 @@
     "pressureOutlet": {
       "label": "Pressure Outlet",
       "role": "outlet",
+      "regionTypes": ["fluid"],
       "inputs": [ { "key": "pressure", "type": "number", "label": "Static pressure", "default": 0, "level": "basic" } ],
       "fields": {
         "U": { "bc": "inletOutlet", "params": { "inletValue": [0, 0, 0], "value": [0, 0, 0] } },
@@ -65,6 +69,7 @@
     "opening": {
       "label": "Opening",
       "role": "opening",
+      "regionTypes": ["fluid"],
       "inputs": [ { "key": "pressure", "type": "number", "label": "Total pressure", "default": 0, "level": "basic" } ],
       "fields": {
         "U": { "bc": "pressureInletOutletVelocity" },
@@ -78,6 +83,7 @@
     "wall": {
       "label": "Wall",
       "role": "wall",
+      "regionTypes": ["fluid"],
       "inputs": [
         { "key": "mode", "type": "enum", "label": "Motion", "default": "noSlip", "level": "basic",
           "enum": [ { "value": "noSlip", "label": "No slip" }, { "value": "moving", "label": "Moving" }, { "value": "slip", "label": "Slip" } ] },
@@ -89,6 +95,37 @@
           { "when": { "mode": "moving" }, "bc": "movingWallVelocity", "params": { "value": "${velocity}" } },
           { "when": { "mode": "slip" }, "bc": "slip" }
         ],
+        "*": { "bc": "@roleDefault" }
+      }
+    },
+    "fixedTemperature": {
+      "label": "Fixed Temperature",
+      "role": "wall",
+      "regionTypes": ["solid"],
+      "inputs": [ { "key": "temperature", "type": "number", "label": "Temperature", "unit": "K", "default": 300, "min": 0, "level": "basic" } ],
+      "fields": {
+        "T_solid": { "bc": "fixedValue", "params": { "value": "${temperature}" } },
+        "*": { "bc": "@roleDefault" }
+      }
+    },
+    "insulated": {
+      "label": "Insulated",
+      "role": "wall",
+      "regionTypes": ["solid"],
+      "inputs": [],
+      "fields": {
+        "T_solid": { "bc": "zeroGradient" },
+        "*": { "bc": "@roleDefault" }
+      }
+    },
+    "temperatureGradient": {
+      "label": "Temperature Gradient",
+      "role": "wall",
+      "regionTypes": ["solid"],
+      "inputs": [ { "key": "gradient", "type": "number", "label": "Gradient", "unit": "K/m", "default": 0, "level": "basic",
+                    "description": "How fast the temperature rises outward across the patch: the heat flux into the solid divided by its conductivity" } ],
+      "fields": {
+        "T_solid": { "bc": "fixedGradient", "params": { "gradient": "${gradient}" } },
         "*": { "bc": "@roleDefault" }
       }
     }
