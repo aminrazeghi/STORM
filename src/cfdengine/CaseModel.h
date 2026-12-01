@@ -59,6 +59,27 @@ struct PatchMeshSettings {
 	int layers = -1;
 };
 
+/**
+ * MeshRegion — one region of a multi-region mesh (conjugate heat transfer): the cells
+ * snappyHexMesh reaches from its point, a cellZone of its name, split off into a region
+ * of its own by splitMeshRegions. A geometry's region (geometry: an STL's or CAD item's
+ * id) is what that item encloses, its point found inside it until set by hand.
+ */
+struct MeshRegion {
+	QString name;
+	// "fluid" or "solid"
+	QString type = QStringLiteral("fluid");
+	bool hasLocation = false;
+	std::array<double, 3> location{};
+	QString geometry;
+
+	bool operator==(const MeshRegion &other) const {
+		return name == other.name && type == other.type && hasLocation == other.hasLocation &&
+		       (!hasLocation || location == other.location) && geometry == other.geometry;
+	}
+	static QStringList types() { return {QStringLiteral("fluid"), QStringLiteral("solid")}; }
+};
+
 struct SnappySettings {
 	// The point in the region to keep. Until set, a point near the domain's minimum
 	// corner: outside the geometry, for an external flow.
@@ -97,6 +118,21 @@ struct SnappySettings {
 	bool separateSteps = false;
 	// By patch name; an STL with no named patches goes by its surface name
 	QMap<QString, PatchMeshSettings> patchMesh;
+	// Multi-region meshing: with any region here, the location in mesh is the default
+	// region's point (defaultRegion, of defaultRegionType, meshed unless
+	// defaultRegionKept is off), and each region's point makes a region of its own
+	// (locationsInMesh), which splitMeshRegions then splits off
+	QVector<MeshRegion> regions;
+	QString defaultRegion = QStringLiteral("fluid");
+	QString defaultRegionType = QStringLiteral("fluid");
+	bool defaultRegionKept = true;
+
+	bool multiRegion() const { return !regions.isEmpty(); }
+	// Every region meshed, the default first while kept, each with its point; a region
+	// without a point is left out (validationError says so)
+	QVector<MeshRegion> meshedRegions(const BlockMeshSettings &domain) const;
+	// The region of a geometry, or nullptr
+	const MeshRegion *regionOf(const QString &geometry) const;
 
 	// A patch's own count, else the project's on a wall while every wall has layers
 	int patchLayers(const QString &patch, bool wall) const;

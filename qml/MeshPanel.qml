@@ -243,6 +243,29 @@ ColumnLayout {
                         report: root.report
                     }
 
+                    // A multi-region mesh's regions, as splitMeshRegions split it
+                    SectionTitle { Layout.topMargin: 6; title: qsTr("Regions"); visible: MeshWorkflow.meshRegions.length > 0 }
+                    MeshRegionReportView {
+                        Layout.fillWidth: true
+                        visible: MeshWorkflow.meshRegions.length > 0 && MeshWorkflow.regionReport.complete === true
+                        report: MeshWorkflow.regionReport
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: MeshWorkflow.meshRegions.length > 0 && MeshWorkflow.regionReport.complete !== true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.textColor
+                        text: qsTr("Not split into regions yet: generating the mesh splits it, or Split Regions does with the mesh there is.")
+                    }
+                    AppButton {
+                        Layout.fillWidth: true
+                        visible: MeshWorkflow.meshRegions.length > 0
+                        enabled: MeshWorkflow.hasMesh && !MeshWorkflow.busy
+                        text: MeshWorkflow.regionReport.complete === true ? qsTr("Split Regions Again") : qsTr("Split Regions")
+                        onClicked: MeshWorkflow.splitRegions()
+                    }
+
                     // renumberMesh, optional for every method
                     SectionTitle { Layout.topMargin: 6; title: qsTr("Cell order") }
                     AppCheckBox {

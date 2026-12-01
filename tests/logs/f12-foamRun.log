@@ -1,0 +1,108 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  12
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+Build  : 12
+Exec   : foamRun
+Date   : Nov 09 2026
+Time   : 16:32:25
+Host   : "Z2-Tower-G9"
+PID    : 4103638
+I/O    : uncollated
+Case   : /tmp/claude-1000/-home-amin-coding-cpp-STORM/bc992ea7-2749-4680-98d0-f54c18eb9fa0/scratchpad/logs/f12
+nProcs : 1
+sigFpe : Enabling floating point exception trapping (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 10)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Create mesh for time = 0
+
+Selecting solver incompressibleFluid
+Selecting viscosity model constant
+Selecting turbulence model type RAS
+Selecting RAS turbulence model kEpsilon
+Selecting generalised Newtonian model Newtonian
+RAS
+{
+    model           kEpsilon;
+    turbulence      on;
+    printCoeffs     on;
+    viscosityModel  Newtonian;
+    Cmu             0.09;
+    C1              1.44;
+    C2              1.92;
+    C3              0;
+    sigmak          1;
+    sigmaEps        1.3;
+}
+
+No MRF models present
+
+
+SIMPLE: Convergence criteria found
+        p: tolerance 0.01
+        U: tolerance 0.001
+        "(k|epsilon|omega|f|v2)": tolerance 0.001
+
+
+SIMPLE: Operating solver in steady-state mode with 1 outer corrector
+SIMPLE: Operating solver in SIMPLE mode
+
+
+
+Starting time loop
+
+streamlines streamlines:
+    automatic track length specified through number of sub cycles : 5
+
+streamlines streamlines write:
+    Seeded 10 particles
+    Sampled 114 locations
+Time = 1s
+
+smoothSolver:  Solving for Ux, Initial residual = 1, Final residual = 0.0538101, No Iterations 1
+smoothSolver:  Solving for Uy, Initial residual = 1, Final residual = 0.030925, No Iterations 2
+GAMG:  Solving for p, Initial residual = 1, Final residual = 0.068427, No Iterations 17
+time step continuity errors : sum local = 1.19733, global = 0.179883, cumulative = 0.179883
+smoothSolver:  Solving for epsilon, Initial residual = 0.232889, Final residual = 0.0114607, No Iterations 3
+smoothSolver:  Solving for k, Initial residual = 1, Final residual = 0.045463, No Iterations 3
+ExecutionTime = 0.132775 s  ClockTime = 0 s
+
+Time = 2s
+
+smoothSolver:  Solving for Ux, Initial residual = 0.442439, Final residual = 0.0304776, No Iterations 5
+smoothSolver:  Solving for Uy, Initial residual = 0.293363, Final residual = 0.0257277, No Iterations 4
+GAMG:  Solving for p, Initial residual = 0.0522866, Final residual = 0.0043522, No Iterations 15
+time step continuity errors : sum local = 3.97243, global = 0.123316, cumulative = 0.303199
+smoothSolver:  Solving for epsilon, Initial residual = 0.177004, Final residual = 0.0103032, No Iterations 3
+smoothSolver:  Solving for k, Initial residual = 0.446455, Final residual = 0.0395205, No Iterations 3
+ExecutionTime = 0.145157 s  ClockTime = 0 s
+
+Time = 3s
+
+smoothSolver:  Solving for Ux, Initial residual = 0.136548, Final residual = 0.00964649, No Iterations 4
+smoothSolver:  Solving for Uy, Initial residual = 0.314051, Final residual = 0.0227517, No Iterations 3
+GAMG:  Solving for p, Initial residual = 0.137792, Final residual = 0.0118874, No Iterations 6
+time step continuity errors : sum local = 3.32338, global = 0.322775, cumulative = 0.625974
+smoothSolver:  Solving for epsilon, Initial residual = 0.181476, Final residual = 0.00934332, No Iterations 2
+smoothSolver:  Solving for k, Initial residual = 0.217367, Final residual = 0.0133722, No Iterations 4
+ExecutionTime = 0.153733 s  ClockTime = 0 s
+
+Time = 4s
+
+smoothSolver:  Solving for Ux, Initial residual = 0.249431, Final residual = 0.0203466, No Iterations 2
+smoothSolver:  Solving for Uy, Initial residual = 0.36268, Final residual = 0.0234389, No Iterations 2
+GAMG:  Solving for p, Initial residual = 0.110979, Final residual = 0.00850432, No Iterations 6
+time step continuity errors : sum local = 1.42316, global = 0.131344, cumulative = 0.757319
+smoothSolver:  Solving for epsilon, Initial residual = 0.344284, Final residual = 0.0194948, No Iterations 1
+smoothSolver:  Solving for k, Initial residual = 0.377527, Final residual = 0.0364438, No Iterations 4
+ExecutionTime = 0.161696 s  ClockTime = 0 s
+
+End
+

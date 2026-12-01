@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <vector>
 #include <QSaveFile>
@@ -162,11 +163,100 @@ std::vector<std::array<double, 3>> readCorners(const QByteArray &contents) {
 
 } // namespace
 
-bool stlContains(const QString &path, const std::array<double, 3> &point) {
+namespace {
+
+bool cornersContain(const std::vector<std::array<double, 3>> &corners, const std::array<double, 3> &point);
+
+// The distance from a point to a triangle (Ericson, Real-Time Collision Detection 5.1.5)
+double triangleDistance(const std::array<double, 3> &p, const std::array<double, 3> &a, const std::array<double, 3> &b,
+                        const std::array<double, 3> &c) {
+	const auto sub = [](const std::array<double, 3> &x, const std::array<double, 3> &y) {
+		return std::array<double, 3>{x[0] - y[0], x[1] - y[1], x[2] - y[2]};
+	};
+	const auto dot = [](const std::array<double, 3> &x, const std::array<double, 3> &y) { return x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; };
+	const auto at = [](const std::array<double, 3> &origin, const std::array<double, 3> &u, double s, const std::array<double, 3> &v, double t) {
+		return std::array<double, 3>{origin[0] + s * u[0] + t * v[0], origin[1] + s * u[1] + t * v[1], origin[2] + s * u[2] + t * v[2]};
+	};
+	const auto length = [&](const std::array<double, 3> &x) { return std::sqrt(dot(x, x)); };
+	const auto ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
+	const double d1 = dot(ab, ap), d2 = dot(ac, ap);
+	if (d1 <= 0 && d2 <= 0)
+		return length(ap);
+	const auto bp = sub(p, b);
+	const double d3 = dot(ab, bp), d4 = dot(ac, bp);
+	if (d3 >= 0 && d4 <= d3)
+		return length(bp);
+	const double vc = d1 * d4 - d3 * d2;
+	if (vc <= 0 && d1 >= 0 && d3 <= 0)
+		return length(sub(p, at(a, ab, d1 / (d1 - d3), ac, 0)));
+	const auto cp = sub(p, c);
+	const double d5 = dot(ab, cp), d6 = dot(ac, cp);
+	if (d6 >= 0 && d5 <= d6)
+		return length(cp);
+	const double vb = d5 * d2 - d1 * d6;
+	if (vb <= 0 && d2 >= 0 && d6 <= 0)
+		return length(sub(p, at(a, ab, 0, ac, d2 / (d2 - d6))));
+	const double va = d3 * d6 - d5 * d4;
+	if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+		const double w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+		return length(sub(p, at(b, sub(c, b), w, ab, 0)));
+	}
+	const double denominator = 1 / (va + vb + vc);
+	return length(sub(p, at(a, ab, vb * denominator, ac, vc * denominator)));
+}
+
+} // namespace
+
+bool stlInteriorPoint(const QString &path, std::array<double, 3> &point) {
 	QFile file(path);
 	if (!file.open(QIODevice::ReadOnly))
 		return false;
 	const std::vector<std::array<double, 3>> corners = readCorners(file.readAll());
+	if (corners.size() < 3)
+		return false;
+	std::array<double, 3> low = corners.front(), high = corners.front();
+	for (const auto &corner : corners) {
+		for (int axis = 0; axis < 3; ++axis) {
+			low[axis] = std::min(low[axis], corner[axis]);
+			high[axis] = std::max(high[axis], corner[axis]);
+		}
+	}
+	// A grid of candidates across the bounding box, off its middle planes and round
+	// fractions, where cell faces would be; the one inside farthest from the surface
+	constexpr int kSteps = 7;
+	double best = -1;
+	for (int i = 0; i < kSteps; ++i) {
+		for (int j = 0; j < kSteps; ++j) {
+			for (int k = 0; k < kSteps; ++k) {
+				const int index[3] = {i, j, k};
+				std::array<double, 3> candidate;
+				for (int axis = 0; axis < 3; ++axis)
+					candidate[axis] = low[axis] + (index[axis] + 0.5 + 0.0137 * (axis + 1)) / kSteps * (high[axis] - low[axis]);
+				if (!cornersContain(corners, candidate))
+					continue;
+				double nearest = std::numeric_limits<double>::max();
+				for (size_t at = 0; at + 2 < corners.size() && nearest > best; at += 3)
+					nearest = std::min(nearest, triangleDistance(candidate, corners[at], corners[at + 1], corners[at + 2]));
+				if (nearest > best) {
+					best = nearest;
+					point = candidate;
+				}
+			}
+		}
+	}
+	return best > 0;
+}
+
+bool stlContains(const QString &path, const std::array<double, 3> &point) {
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly))
+		return false;
+	return cornersContain(readCorners(file.readAll()), point);
+}
+
+namespace {
+
+bool cornersContain(const std::vector<std::array<double, 3>> &corners, const std::array<double, 3> &point) {
 	// A direction unlikely to graze an edge or lie in a face of a meshed shape
 	const std::array<double, 3> direction{0.5773, 0.5779, 0.5767};
 	const auto sub = [](const std::array<double, 3> &a, const std::array<double, 3> &b) {
@@ -198,6 +288,8 @@ bool stlContains(const QString &path, const std::array<double, 3> &point) {
 	}
 	return crossings % 2 == 1;
 }
+
+} // namespace
 
 bool stlBounds(const QString &path, std::array<double, 3> &min, std::array<double, 3> &max) {
 	QFile file(path);

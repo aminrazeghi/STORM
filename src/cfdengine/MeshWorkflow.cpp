@@ -8,6 +8,7 @@
 #include "FoamEnvironment.h"
 #include "FoamJobRunner.h"
 #include "MeshImport.h"
+#include "MeshRegionReport.h"
 #include "../Logger.h"
 #include "solvers/ForkAdapter.h"
 #include "ProjectManager.h"
@@ -268,6 +269,9 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   // Queued, so an import has finished (and the units question opened) first
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
   connect(m_project, &ProjectManager::projectOpened, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
+  // A geometry's region needs its STL for its point, and goes with the geometry
+  for (auto changed : {&ProjectManager::geometryChanged, &ProjectManager::cadChanged})
+    connect(m_project, changed, this, &MeshWorkflow::updateGeometryRegions, Qt::QueuedConnection);
   connect(m_project, &ProjectManager::exampleCreated, this, [this](const QString &mesh) {
     if (mesh == QLatin1String("blockMesh")) {
       meshFromCaseBlockMeshDict();
@@ -1155,6 +1159,8 @@ QString MeshWorkflow::stepLabel() const {
     return tr("Building background mesh…");
   case Step::CheckMesh:
     return tr("Checking mesh…");
+  case Step::SplitRegions:
+    return tr("Splitting regions…");
   case Step::ImportMesh:
     return tr("Importing mesh…");
   case Step::RenumberMesh:
@@ -1414,7 +1420,7 @@ QString MeshWorkflow::snappyBlockedReason() const {
         return tr("The block and %1 both have a patch named %2. Rename one.").arg(it.key(), patch.name);
     }
   }
-  return model.snappy.validationError(model.blockMesh);
+  return meshingSnappy().validationError(model.blockMesh);
 }
 
 QString MeshWorkflow::locationWarning() const {
@@ -1446,9 +1452,27 @@ QVariantMap MeshWorkflow::snappyMarkers() const {
   double diagonal = 0;
   for (int axis = 0; axis < 3; ++axis)
     diagonal += std::pow(domain.max[axis] - domain.min[axis], 2);
-  QVariantMap markers{{QStringLiteral("location"), toList(model.snappy.effectiveLocation(domain))},
+  QVariantMap markers{{QStringLiteral("location"), toList(activePoint())},
                       {QStringLiteral("radius"), 0.01 * std::sqrt(diagonal)},
                       {QStringLiteral("arrowLength"), 0.12 * std::sqrt(diagonal)}};
+  // Each region's point in its colour, with its name; the active one has the arrows
+  if (model.snappy.multiRegion()) {
+    QVariantList others;
+    for (const QVariant &entry : meshRegions()) {
+      const QVariantMap region = entry.toMap();
+      if (!region.value(QStringLiteral("hasLocation")).toBool() || !region.value(QStringLiteral("meshed")).toBool())
+        continue;
+      if (region.value(QStringLiteral("index")).toInt() == m_activeRegion) {
+        markers[QStringLiteral("locationColor")] = region.value(QStringLiteral("color"));
+        markers[QStringLiteral("locationName")] = region.value(QStringLiteral("name"));
+        continue;
+      }
+      others.append(QVariantMap{{QStringLiteral("location"), region.value(QStringLiteral("location"))},
+                                {QStringLiteral("color"), region.value(QStringLiteral("color"))},
+                                {QStringLiteral("name"), region.value(QStringLiteral("name"))}});
+    }
+    markers[QStringLiteral("regions")] = others;
+  }
   if (model.snappy.hasRegion) {
     markers[QStringLiteral("regionMin")] = toList(model.snappy.regionMin);
     markers[QStringLiteral("regionMax")] = toList(model.snappy.regionMax);
@@ -1543,11 +1567,29 @@ void MeshWorkflow::setLocationInMesh(int axis, double value) {
   const CaseModel &model = m_project->caseModel();
   if (axis < 0 || axis > 2 || model.importedMesh.exists())
     return;
-  SnappySettings settings = model.snappy;
   // The other two stay where they appear to be
-  settings.location = settings.effectiveLocation(model.blockMesh);
-  settings.hasLocation = true;
-  settings.location[axis] = value;
+  std::array<double, 3> point = activePoint();
+  point[axis] = value;
+  setActivePoint(point);
+}
+
+std::array<double, 3> MeshWorkflow::activePoint() const {
+  const CaseModel &model = m_project->caseModel();
+  const QVector<MeshRegion> &regions = model.snappy.regions;
+  if (m_activeRegion >= 0 && m_activeRegion < regions.size() && regions[m_activeRegion].hasLocation)
+    return regions[m_activeRegion].location;
+  return model.snappy.effectiveLocation(model.blockMesh);
+}
+
+void MeshWorkflow::setActivePoint(const std::array<double, 3> &point) {
+  SnappySettings settings = m_project->caseModel().snappy;
+  if (m_activeRegion >= 0 && m_activeRegion < settings.regions.size()) {
+    settings.regions[m_activeRegion].location = point;
+    settings.regions[m_activeRegion].hasLocation = true;
+  } else {
+    settings.location = point;
+    settings.hasLocation = true;
+  }
   setSnappySettings(settings);
 }
 
@@ -1566,7 +1608,7 @@ void MeshWorkflow::moveLocation(int axis, double position) {
   const double index = std::clamp(std::round((position - domain.min[axis]) / step - kOffset), 0.0, positions - 1.0);
   const double scale = std::pow(10.0, 5 - std::floor(std::log10(size)));
   const double moved = std::round((domain.min[axis] + (index + kOffset) * step) * scale) / scale;
-  if (moved != model.snappy.effectiveLocation(domain)[axis])
+  if (moved != activePoint()[axis])
     setLocationInMesh(axis, moved);
 }
 
@@ -1576,7 +1618,7 @@ void MeshWorkflow::nudgeLocation(int axis, int direction, bool fine) {
   if (axis < 0 || axis > 2 || !domain.hasDomain || domain.cells[axis] < 1)
     return;
   const double cell = (domain.max[axis] - domain.min[axis]) / domain.cells[axis];
-  moveLocation(axis, model.snappy.effectiveLocation(domain)[axis] + direction * (fine ? cell / 8 : cell));
+  moveLocation(axis, activePoint()[axis] + direction * (fine ? cell / 8 : cell));
 }
 
 void MeshWorkflow::resetLocationInMesh() {
@@ -1767,6 +1809,7 @@ bool MeshWorkflow::writeDictionaries(bool overwrite) {
 
 bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
   dropSettingsOfGonePatches();
+  updateGeometryRegions();
   QDir caseDirectory(m_project->caseDirectory());
   const CaseModel &model = m_project->caseModel();
   const QStringList files = m_project->meshedGeometryFiles();
@@ -1778,7 +1821,7 @@ bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
 
   QVector<std::pair<QString, QByteArray>> dictionaries = {
       {kBlockMeshDict, renderBlockMeshDict(model.blockMesh)},
-      {kSnappyHexMeshDict, renderSnappyHexMeshDict(model.snappy, model.blockMesh, names, stage, patches)}};
+      {kSnappyHexMeshDict, renderSnappyHexMeshDict(meshingSnappy(), model.blockMesh, names, stage, patches)}};
   if (model.snappy.extractFeatures)
     dictionaries.append({variant->featureExtractDict(), renderSurfaceFeatureExtractDict(model.snappy, names)});
   if (model.snappy.processors > 1)
@@ -1908,12 +1951,15 @@ void MeshWorkflow::generateSnappyMesh(bool overwrite) {
   setReport({});
   removeMeshCopies(kSteps);
   removeProcessorDirectories();
+  removeRegionMeshes();
   m_jobCase = m_project->caseDirectory();
   m_jobs.clear();
   appendSurfaceJobs();
   appendSnappyJobs(m_project->caseModel().snappy.reconstruct, {}, kViewCurrent);
   const bool decomposed = m_project->caseModel().snappy.processors > 1 && !m_project->caseModel().snappy.reconstruct;
   appendRenumberJob(decomposed ? m_project->caseModel().snappy.processors : 1);
+  // Before the check, which a mesh may fail and still be the mesh it made
+  appendSplitRegionsJob(decomposed ? m_project->caseModel().snappy.processors : 1);
   Job check;
   check.step = Step::CheckMesh;
   check.program = QStringLiteral("checkMesh");
@@ -2030,6 +2076,10 @@ void MeshWorkflow::confirmOverwrite() {
 void MeshWorkflow::clearSnappyResults() {
   m_surfaceReports.clear();
   m_meshWarnings.clear();
+  if (!m_regionReport.isEmpty()) {
+    m_regionReport.clear();
+    emit regionReportChanged();
+  }
   emit snappySurfacesChanged();
 }
 
@@ -2060,6 +2110,12 @@ void MeshWorkflow::finishSnappy() {
       emptyPatches += missing;
     else
       untouched << name;
+  }
+  // Between two regions a surface's faces are the interface (faceZones, then patches of
+  // the regions' meshes), not patches of the whole mesh: the regions' report says what is there
+  if (meshingSnappy().multiRegion()) {
+    untouched.clear();
+    emptyPatches.clear();
   }
   if (!untouched.isEmpty())
     m_meshWarnings << tr("The mesh has no faces on %1: the STL may be outside the domain, or smaller than the cells.")
@@ -3027,6 +3083,17 @@ bool MeshWorkflow::applyRenameStl(const QString &id, const QString &newId) {
   if (!m_project->renameGeometry(id, name))
     return false;
   movePatchSettings(surface, surfaceOf(name));
+  // Its region follows it, and keeps its name unless the name was the STL's
+  SnappySettings snappy = m_project->caseModel().snappy;
+  for (MeshRegion &region : snappy.regions) {
+    if (region.geometry != id)
+      continue;
+    region.geometry = name;
+    if (region.name == id)
+      region.name = name;
+  }
+  if (!(snappy.toJson() == m_project->caseModel().snappy.toJson()))
+    setSnappySettings(snappy);
   if (m_stlBounds.contains(id)) {
     m_stlBounds[name] = m_stlBounds.take(id);
     if (m_selectedStl == id)
@@ -3050,6 +3117,7 @@ bool MeshWorkflow::applyCleanMesh() {
   }
   removeMeshCopies(kSteps);
   removeProcessorDirectories();
+  removeRegionMeshes();
   m_project->setImportedMesh({});
   m_project->setMeshMethod({});
   m_shownMeshView = kViewCurrent;
@@ -3068,6 +3136,20 @@ bool MeshWorkflow::applyCleanMesh() {
 void MeshWorkflow::onProjectOpened() {
   setReport({});
   clearSnappyResults();
+  m_activeRegion = -1;
+  m_snappyLog.clear();
+  emit activeRegionChanged();
+  // A split mesh's report again, from the latest logs, while its regions are there
+  if (m_project->hasCase() && m_project->caseModel().snappy.multiRegion()) {
+    const QDir caseDirectory(m_project->caseDirectory());
+    const QStringList logs = QDir(caseDirectory.filePath(QStringLiteral("logs")))
+                                 .entryList({QStringLiteral("splitMeshRegions-*.log")}, QDir::Files, QDir::Name);
+    bool split = false;
+    for (const QString &name : QDir(caseDirectory.filePath(QStringLiteral("constant"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+      split = split || caseDirectory.exists(QStringLiteral("constant/%1/polyMesh/cellRegionAddressing").arg(name));
+    if (split && !logs.isEmpty())
+      finishSplitRegions(caseDirectory.path(), caseDirectory.filePath(QStringLiteral("logs/") + logs.last()));
+  }
   // The viewport is about to load this project's own STLs and report their bounds
   m_stlBounds.clear();
   m_selectedStl.clear();
@@ -3095,6 +3177,11 @@ void MeshWorkflow::onProjectOpened() {
 
 // What a completed job leaves to be done. False if the rest cannot go on.
 bool MeshWorkflow::finishJob(const Job &job) {
+  // Where each region's point was, which only snappyHexMesh's log says
+  if (job.step == Step::SnappyHexMesh)
+    m_snappyLog = m_runner->logFilePath();
+  if (job.step == Step::SplitRegions)
+    finishSplitRegions(m_jobCase, m_runner->logFilePath());
   if (job.step == Step::CfMesh) {
     // Not counted here: cfMesh's owner file has no nCells note, which the other
     // meshers' files have, so the checkMesh that follows is what says how many cells
@@ -3926,4 +4013,335 @@ void MeshWorkflow::reloadAfterUndo(const QVariantMap &operation) {
       files.append(caseDirectory.filePath(kFeatureEdges + QLatin1Char('/') + name));
     emit featureEdgesReady(caseDirectory.path(), files);
   }
+}
+
+// ── Multi-region meshing ──
+
+namespace {
+
+// A region's name from a geometry's id: an OpenFOAM word, as it names a cellZone, a
+// directory, and the interface patches
+QString regionNameFor(const QString &id) {
+  QString name = id;
+  name.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_]")), QStringLiteral("_"));
+  name.replace(QLatin1String("_to_"), QLatin1String("_"));
+  if (name.isEmpty() || !name.front().isLetter())
+    name.prepend(QLatin1Char('r'));
+  return name;
+}
+
+} // namespace
+
+QString MeshWorkflow::regionColor(int position) {
+  // Apart from the patch types' colours, and from each other in both themes
+  static const char *const kColors[] = {"#4fa3ff", "#ff8a3d", "#5ed17a", "#e05ac9", "#f2d04b", "#46d5d0", "#b38bff", "#ff5f6d"};
+  return QString::fromLatin1(kColors[qMax(0, position) % 8]);
+}
+
+SnappySettings MeshWorkflow::meshingSnappy() const {
+  SnappySettings settings = m_project->caseModel().snappy;
+  QStringList meshed;
+  for (const QString &file : m_project->meshedGeometryFiles())
+    meshed << QFileInfo(file).completeBaseName();
+  // A suppressed geometry is not meshed, so neither is what it encloses
+  settings.regions.erase(std::remove_if(settings.regions.begin(), settings.regions.end(),
+                                        [&meshed](const MeshRegion &region) {
+                                          return !region.geometry.isEmpty() && !meshed.contains(region.geometry);
+                                        }),
+                         settings.regions.end());
+  return settings;
+}
+
+QVariantList MeshWorkflow::meshRegions() const {
+  const CaseModel &model = m_project->caseModel();
+  const SnappySettings &settings = model.snappy;
+  if (!settings.multiRegion())
+    return {};
+  QStringList meshed;
+  for (const QString &file : m_project->meshedGeometryFiles())
+    meshed << QFileInfo(file).completeBaseName();
+  QVariantList list{QVariantMap{{QStringLiteral("index"), -1},
+                                {QStringLiteral("name"), settings.defaultRegion},
+                                {QStringLiteral("type"), settings.defaultRegionType},
+                                {QStringLiteral("location"), toList(settings.effectiveLocation(model.blockMesh))},
+                                {QStringLiteral("hasLocation"), true},
+                                {QStringLiteral("geometry"), QString()},
+                                {QStringLiteral("color"), regionColor(0)},
+                                {QStringLiteral("kept"), settings.defaultRegionKept},
+                                {QStringLiteral("meshed"), settings.defaultRegionKept}}};
+  for (int i = 0; i < settings.regions.size(); ++i) {
+    const MeshRegion &region = settings.regions[i];
+    const bool present = region.geometry.isEmpty() || meshed.contains(region.geometry);
+    list.append(QVariantMap{{QStringLiteral("index"), i},
+                            {QStringLiteral("name"), region.name},
+                            {QStringLiteral("type"), region.type},
+                            {QStringLiteral("location"), region.hasLocation ? toList(region.location) : QVariantList()},
+                            {QStringLiteral("hasLocation"), region.hasLocation},
+                            {QStringLiteral("geometry"), region.geometry},
+                            {QStringLiteral("color"), regionColor(i + 1)},
+                            {QStringLiteral("kept"), true},
+                            {QStringLiteral("meshed"), present && region.hasLocation}});
+  }
+  return list;
+}
+
+void MeshWorkflow::setActiveRegion(int index) {
+  const int count = m_project->caseModel().snappy.regions.size();
+  const int active = index >= 0 && index < count ? index : -1;
+  if (active == m_activeRegion)
+    return;
+  m_activeRegion = active;
+  emit activeRegionChanged();
+  emit snappyChanged();
+}
+
+int MeshWorkflow::addMeshRegion(const QString &type) {
+  const CaseModel &model = m_project->caseModel();
+  if (model.importedMesh.exists() || !MeshRegion::types().contains(type))
+    return -1;
+  SnappySettings settings = model.snappy;
+  MeshRegion region;
+  region.type = type;
+  QStringList names{settings.defaultRegion};
+  for (const MeshRegion &other : settings.regions)
+    names << other.name;
+  for (int n = 1; region.name.isEmpty() || names.contains(region.name); ++n)
+    region.name = QStringLiteral("%1%2").arg(type).arg(n);
+  // Where the active point is, to be moved into the space it should mark
+  region.location = activePoint();
+  region.hasLocation = true;
+  settings.regions.append(region);
+  setSnappySettings(settings);
+  m_project->saveProject();
+  m_activeRegion = settings.regions.size() - 1;
+  emit activeRegionChanged();
+  emit snappyChanged();
+  return m_activeRegion;
+}
+
+void MeshWorkflow::removeMeshRegion(int index) {
+  SnappySettings settings = m_project->caseModel().snappy;
+  if (index < 0 || index >= settings.regions.size())
+    return;
+  settings.regions.removeAt(index);
+  if (m_activeRegion >= settings.regions.size() || m_activeRegion == index)
+    m_activeRegion = -1;
+  else if (m_activeRegion > index)
+    --m_activeRegion;
+  setSnappySettings(settings);
+  m_project->saveProject();
+  emit activeRegionChanged();
+}
+
+void MeshWorkflow::setMeshRegionValue(int index, const QString &key, const QVariant &value) {
+  SnappySettings settings = m_project->caseModel().snappy;
+  if (index >= settings.regions.size())
+    return;
+  if (key == QLatin1String("name")) {
+    const QString name = value.toString().trimmed();
+    if (name.isEmpty())
+      return;
+    (index < 0 ? settings.defaultRegion : settings.regions[index].name) = name;
+  } else if (key == QLatin1String("type")) {
+    if (!MeshRegion::types().contains(value.toString()))
+      return;
+    (index < 0 ? settings.defaultRegionType : settings.regions[index].type) = value.toString();
+  } else if (key == QLatin1String("kept") && index < 0) {
+    settings.defaultRegionKept = value.toBool();
+  } else {
+    return;
+  }
+  setSnappySettings(settings);
+  m_project->saveProject();
+}
+
+QString MeshWorkflow::geometryRegion(const QString &id) const {
+  const MeshRegion *region = m_project->caseModel().snappy.regionOf(id);
+  return region ? region->type : QString();
+}
+
+void MeshWorkflow::setGeometryRegion(const QString &id, const QString &type) {
+  SnappySettings settings = m_project->caseModel().snappy;
+  const auto found = std::find_if(settings.regions.begin(), settings.regions.end(),
+                                  [&id](const MeshRegion &region) { return region.geometry == id; });
+  if (type.isEmpty()) {
+    if (found == settings.regions.end())
+      return;
+    const int index = int(found - settings.regions.begin());
+    settings.regions.erase(found);
+    if (m_activeRegion == index)
+      m_activeRegion = -1;
+    else if (m_activeRegion > index)
+      --m_activeRegion;
+    emit activeRegionChanged();
+  } else if (!MeshRegion::types().contains(type)) {
+    return;
+  } else if (found != settings.regions.end()) {
+    found->type = type;
+  } else {
+    MeshRegion region;
+    region.geometry = id;
+    region.type = type;
+    QStringList names{settings.defaultRegion};
+    for (const MeshRegion &other : settings.regions)
+      names << other.name;
+    const QString base = regionNameFor(id);
+    region.name = base;
+    for (int n = 2; names.contains(region.name); ++n)
+      region.name = base + QString::number(n);
+    settings.regions.append(region);
+  }
+  setSnappySettings(settings);
+  updateGeometryRegions();
+  m_project->saveProject();
+}
+
+void MeshWorkflow::updateGeometryRegions() {
+  SnappySettings settings = m_project->caseModel().snappy;
+  if (!settings.multiRegion())
+    return;
+  // What the project still has: its STLs and its CAD items
+  QStringList present;
+  for (const QString &file : m_project->geometryFiles())
+    present << QFileInfo(file).completeBaseName();
+  for (const CadItem &item : m_project->caseModel().cad)
+    present << item.id;
+  const BlockMeshSettings &domain = m_project->caseModel().blockMesh;
+  bool changed = false;
+  for (int i = settings.regions.size() - 1; i >= 0; --i) {
+    MeshRegion &region = settings.regions[i];
+    if (region.geometry.isEmpty())
+      continue;
+    if (!present.contains(region.geometry)) {
+      settings.regions.removeAt(i);
+      if (m_activeRegion >= settings.regions.size())
+        m_activeRegion = -1;
+      changed = true;
+      continue;
+    }
+    if (region.hasLocation)
+      continue;
+    // A CAD item has its STL once it is converted, under its id
+    const QString file = stlFile(region.geometry);
+    std::array<double, 3> point;
+    if (file.isEmpty() || !stlInteriorPoint(file, point))
+      continue;
+    // Off the background mesh's cell faces, as a dragged point is
+    if (domain.hasDomain) {
+      for (int axis = 0; axis < 3; ++axis) {
+        const double size = domain.max[axis] - domain.min[axis];
+        if (domain.cells[axis] < 1 || !(size > 0))
+          continue;
+        const double step = size / (domain.cells[axis] * 8);
+        point[axis] = domain.min[axis] + (std::floor((point[axis] - domain.min[axis]) / step) + 0.37) * step;
+      }
+    }
+    region.location = point;
+    region.hasLocation = true;
+    changed = true;
+    Logger::info(tr("The region %1's point is inside %2, at (%3 %4 %5).")
+                     .arg(region.name, region.geometry)
+                     .arg(point[0])
+                     .arg(point[1])
+                     .arg(point[2]));
+  }
+  if (changed)
+    setSnappySettings(settings);
+}
+
+void MeshWorkflow::appendSplitRegionsJob(int processors) {
+  if (!meshingSnappy().multiRegion())
+    return;
+  Job split;
+  split.step = Step::SplitRegions;
+  split.program = QStringLiteral("splitMeshRegions");
+  split.arguments = {QStringLiteral("-cellZones"), QStringLiteral("-overwrite")};
+  if (processors > 1) {
+    split.arguments << QStringLiteral("-parallel");
+    split.processors = processors;
+  }
+  m_jobs.append(split);
+}
+
+void MeshWorkflow::splitRegions() {
+  if (isBusy() || !hasMesh() || !meshingSnappy().multiRegion())
+    return;
+  if (m_runner->isRunning()) {
+    emit errorOccurred(tr("Another OpenFOAM job is running. Stop it before splitting the regions."));
+    return;
+  }
+  removeRegionMeshes();
+  m_jobCase = m_project->caseDirectory();
+  m_jobs.clear();
+  appendSplitRegionsJob(meshDecomposed() ? int(processorDirectories(m_jobCase).size()) : 1);
+  startNextJob();
+  emit availabilityChanged();
+}
+
+void MeshWorkflow::finishSplitRegions(const QString &casePath, const QString &splitLogPath) {
+  const QDir caseDirectory(casePath);
+  QFile splitFile(splitLogPath);
+  QString splitLog;
+  if (splitFile.open(QIODevice::ReadOnly))
+    splitLog = QString::fromLocal8Bit(splitFile.readAll());
+  // The latest snappyHexMesh run's log, which after a step-by-step mesh is not this session's
+  QString snappyPath = m_snappyLog;
+  if (snappyPath.isEmpty() || !QFile::exists(snappyPath)) {
+    const QStringList logs = QDir(caseDirectory.filePath(QStringLiteral("logs")))
+                                 .entryList({QStringLiteral("snappyHexMesh-*.log")}, QDir::Files, QDir::Name);
+    if (!logs.isEmpty())
+      snappyPath = caseDirectory.filePath(QStringLiteral("logs/") + logs.last());
+  }
+  QFile snappyFile(snappyPath);
+  QString snappyLog;
+  if (snappyFile.open(QIODevice::ReadOnly))
+    snappyLog = QString::fromLocal8Bit(snappyFile.readAll());
+
+  const QVector<MeshRegion> asked = meshingSnappy().meshedRegions(m_project->caseModel().blockMesh);
+  const MeshRegionReport report = MeshRegionReport::parse(snappyLog, splitLog, asked, [&caseDirectory](const QString &name) {
+    const QString owner = QStringLiteral("constant/%1/polyMesh/owner").arg(name);
+    return caseDirectory.exists(owner) || caseDirectory.exists(QStringLiteral("processor0/") + owner);
+  });
+
+  // splitMeshRegions' map of each cell's region, which nothing here reads, out of 0/
+  QStringList places{caseDirectory.path()};
+  for (const QString &processor : processorDirectories(caseDirectory.path()))
+    places << caseDirectory.filePath(processor);
+  for (const QString &place : std::as_const(places)) {
+    const QDir root(place);
+    QFile::remove(root.filePath(QStringLiteral("constant/cellToRegion")));
+    QFile::remove(root.filePath(QStringLiteral("0/cellToRegion")));
+    for (const MeshRegionReport::Region &region : report.regions) {
+      QFile::remove(root.filePath(QStringLiteral("0/%1/cellToRegion").arg(region.name)));
+      root.rmdir(QStringLiteral("0/%1").arg(region.name));
+    }
+  }
+
+  m_regionReport = report.toVariantMap();
+  emit regionReportChanged();
+  QStringList counts;
+  for (const MeshRegionReport::Region &region : report.regions)
+    counts << QStringLiteral("%1 %2").arg(region.name).arg(region.cells);
+  Logger::info(tr("Regions: %1; %2 interface(s)").arg(counts.join(QStringLiteral(", "))).arg(report.interfaces.size()));
+  for (const MeshRegionReport::Issue &issue : report.issues) {
+    if (issue.severity == QLatin1String("info"))
+      Logger::info(issue.message);
+    else
+      Logger::warning(issue.message);
+  }
+}
+
+void MeshWorkflow::removeRegionMeshes() {
+  const QDir caseDirectory(m_project->caseDirectory());
+  const QDir constant(caseDirectory.filePath(QStringLiteral("constant")));
+  // A region's mesh is splitMeshRegions', which writes its addressing to the whole mesh
+  for (const QString &name : constant.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    const QString polyMesh = constant.filePath(name + QStringLiteral("/polyMesh"));
+    if (!QFile::exists(polyMesh + QStringLiteral("/cellRegionAddressing")))
+      continue;
+    QDir(polyMesh).removeRecursively();
+    constant.rmdir(name);
+  }
+  QFile::remove(constant.filePath(QStringLiteral("cellToRegion")));
+  QFile::remove(caseDirectory.filePath(QStringLiteral("0/cellToRegion")));
 }

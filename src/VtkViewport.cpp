@@ -76,6 +76,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDateTime>
+#include <QColor>
 #include <QDir>
 #include <QMap>
 #include <QHash>
@@ -360,7 +361,7 @@ struct MyVtkData : vtkObject {
   // The arrows that move each side, in the order xMin, xMax, yMin, yMax, zMin, zMax
   std::array<vtkSmartPointer<vtkActor>, 6> previewHandles;
   int draggedSide = -1;
-  std::vector<vtkSmartPointer<vtkActor>> snappyMarkers;
+  std::vector<vtkSmartPointer<vtkProp>> snappyMarkers;
   // The arrows that move the location in mesh along x, y, and z
   std::array<vtkSmartPointer<vtkActor>, 3> locationHandles;
   int draggedLocationAxis = -1;
@@ -2323,7 +2324,7 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
     if (!vtk || !vtk->renderer)
       return;
     for (const auto &marker : vtk->snappyMarkers)
-      vtk->renderer->RemoveActor(marker);
+      vtk->renderer->RemoveViewProp(marker);
     vtk->snappyMarkers.clear();
     vtk->locationHandles = {};
     vtk->locationSphere = nullptr;
@@ -2348,7 +2349,9 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
       sphere->SetThetaResolution(16);
       sphere->SetPhiResolution(16);
       sphere->Update();
-      vtk->locationSphere = addMarker(sphere->GetOutputPort(), 0.9, 0.75, 0.2);
+      // A multi-region mesh's points each in their region's colour
+      const QColor tint(markers.value(QStringLiteral("locationColor"), QStringLiteral("#e6bf33")).toString());
+      vtk->locationSphere = addMarker(sphere->GetOutputPort(), tint.redF(), tint.greenF(), tint.blueF());
       vtk->locationSphere->SetVisibility(vtk->locationSphereVisible);
 
       // The source points along +x. Rebuilt while dragged, so the style tracks the
@@ -2369,6 +2372,38 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
         vtk->locationHandles[axis] = handle;
         setLocationHandleActive(vtk, axis, axis == vtk->draggedLocationAxis);
       }
+    }
+    // The other regions' points, and every point's region named beside it
+    const double radius = markers.value(QStringLiteral("radius")).toDouble();
+    const auto addLabel = [vtk, radius](const std::vector<double> &at, const QString &text, const QColor &tint) {
+      vtkNew<vtkBillboardTextActor3D> label;
+      label->SetInput(text.toUtf8().constData());
+      label->SetPosition(at[0], at[1], at[2] + 2.5 * radius);
+      label->GetTextProperty()->SetFontSize(14);
+      label->GetTextProperty()->SetBold(true);
+      label->GetTextProperty()->SetJustificationToCentered();
+      label->GetTextProperty()->SetColor(tint.redF(), tint.greenF(), tint.blueF());
+      label->SetPickable(false);
+      vtk->renderer->AddActor(label);
+      vtk->snappyMarkers.emplace_back(label.GetPointer());
+    };
+    if (location.size() == 3 && markers.contains(QStringLiteral("locationName")))
+      addLabel(location, markers.value(QStringLiteral("locationName")).toString(),
+               QColor(markers.value(QStringLiteral("locationColor")).toString()));
+    for (const QVariant &entry : markers.value(QStringLiteral("regions")).toList()) {
+      const QVariantMap region = entry.toMap();
+      const std::vector<double> at = doubles(region.value(QStringLiteral("location")));
+      if (at.size() != 3)
+        continue;
+      const QColor tint(region.value(QStringLiteral("color")).toString());
+      vtkNew<vtkSphereSource> sphere;
+      sphere->SetCenter(at[0], at[1], at[2]);
+      sphere->SetRadius(radius);
+      sphere->SetThetaResolution(16);
+      sphere->SetPhiResolution(16);
+      sphere->Update();
+      addMarker(sphere->GetOutputPort(), tint.redF(), tint.greenF(), tint.blueF())->SetVisibility(vtk->locationSphereVisible);
+      addLabel(at, region.value(QStringLiteral("name")).toString(), tint);
     }
     const std::vector<double> low = doubles(markers.value(QStringLiteral("regionMin")));
     const std::vector<double> high = doubles(markers.value(QStringLiteral("regionMax")));

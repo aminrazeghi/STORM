@@ -26,6 +26,8 @@ bld/
 
 # Temporary and log files
 *.log
+# but the real logs the tests parse
+!tests/logs/**
 *.temp
 *.tmp
 

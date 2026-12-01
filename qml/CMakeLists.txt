@@ -91,6 +91,9 @@ set(APP_QML_SOURCES
     qml/StlEditDialog.qml
     qml/StlUnitDialog.qml
     qml/SuppressCheckBox.qml
+    qml/GeometryRegionChoice.qml
+    qml/MeshRegionRow.qml
+    qml/MeshRegionReportView.qml
     qml/SplitPlanePanel.qml
     qml/StepImportDialog.qml
     qml/UnitButtonRow.qml

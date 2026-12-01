@@ -37,6 +37,7 @@ qt_add_executable(stormTests
     FoamJobRunnerTest.cpp
     ProjectManagerTest.cpp
     MeshWorkflowTest.cpp
+    MeshRegionTest.cpp
     MeshImportTest.cpp
     SolverRegistryTest.cpp
     PhysicsSetupTest.cpp

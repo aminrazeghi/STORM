@@ -129,6 +129,7 @@ ColumnLayout {
                                         .arg(Number((root.stlBounds[5] - root.stlBounds[4]).toPrecision(4))) : ""
                     }
                     SuppressCheckBox { geometryId: root.showsStl ? root.chosen.id : "" }
+                    GeometryRegionChoice { geometryId: root.showsStl ? root.chosen.id : "" }
                     AdvancedSection {
                         Repeater {
                             model: [
@@ -198,6 +199,7 @@ ColumnLayout {
                         }
                     }
                     SuppressCheckBox { geometryId: root.cadItem !== undefined ? root.chosen.id : "" }
+                    GeometryRegionChoice { geometryId: root.cadItem !== undefined ? root.chosen.id : "" }
                 }
 
                 // ── A patch ──

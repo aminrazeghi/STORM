@@ -15,6 +15,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/CaseWriter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/CheckMeshReport.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CheckMeshReport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/MeshRegionReport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/MeshRegionReport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/DictRenderer.h
     ${CMAKE_CURRENT_SOURCE_DIR}/DictRenderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/FieldSymbols.h

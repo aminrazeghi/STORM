@@ -103,7 +103,8 @@ QString RenameStlOperation::label() const {
 }
 
 QStringList RenameStlOperation::documentPaths(const ProjectManager &) const {
-  return {QStringLiteral("geometry"), QStringLiteral("stlPatches"), QStringLiteral("snappyHexMesh/patchMesh")};
+  return {QStringLiteral("geometry"), QStringLiteral("stlPatches"), QStringLiteral("snappyHexMesh/patchMesh"),
+          QStringLiteral("snappyHexMesh/regions")};
 }
 
 QStringList RenameStlOperation::copiedPaths(const ProjectManager &project) const {

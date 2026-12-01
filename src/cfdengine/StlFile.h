@@ -47,6 +47,10 @@ StlClosure stlClosure(const QString &path);
 // Whether a point is inside a closed STL, by the parity of a ray's crossings; false for a
 // file that cannot be read. Meaningful only where stlClosure says it is closed.
 bool stlContains(const QString &path, const std::array<double, 3> &point);
+// A point well inside a closed STL, as far from its surface as a 7 × 7 × 7 grid over its
+// bounding box finds, off the box's middle and round fractions; false when no grid
+// point is inside (the file cannot be read, or the shape is thinner than the grid)
+bool stlInteriorPoint(const QString &path, std::array<double, 3> &point);
 // The corners of a file's bounding box; false for a file with no triangles or that
 // cannot be read
 bool stlBounds(const QString &path, std::array<double, 3> &min, std::array<double, 3> &max);

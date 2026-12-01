@@ -125,8 +125,14 @@ castellatedMeshControls
 {% if hasRegion %}        refinementBox { mode inside; levels ((1e15 {{ regionLevel }})); }
 {% endif %}    }
 
-    locationInMesh ({{ location }});
+{% if length(regions) > 0 %}    locationsInMesh
+    (
+{% for region in regions %}        (({{ region.location }}) {{ region.name }})
+{% endfor %}    );
+    allowFreeStandingZoneFaces false;
+{% else %}    locationInMesh ({{ location }});
     allowFreeStandingZoneFaces true;
+{% endif %}
 }
 
 snapControls
@@ -338,6 +344,11 @@ QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMe
   data["levelMin"] = settings.surfaceLevelMin;
   data["levelMax"] = settings.surfaceLevelMax;
   data["location"] = vector(settings.effectiveLocation(domain));
+  // A multi-region mesh: each region the cells reachable from its point, a cellZone of
+  // its name (heatTransfer/chtMultiRegionFoam/snappyMultiRegionHeater)
+  data["regions"] = inja::json::array();
+  for (const MeshRegion &region : settings.meshedRegions(domain))
+    data["regions"].push_back({{"name", region.name.toStdString()}, {"location", vector(region.location)}});
   data["layers"] = settings.layers;
   data["expansionRatio"] = number(settings.expansionRatio);
   data["finalLayerThickness"] = number(settings.finalLayerThickness);

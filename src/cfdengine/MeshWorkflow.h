@@ -64,6 +64,13 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QString snappyBlockedReason READ snappyBlockedReason NOTIFY snappyChanged)
   Q_PROPERTY(QString locationWarning READ locationWarning NOTIFY snappyChanged)
   Q_PROPERTY(QVariantMap snappyMarkers READ snappyMarkers NOTIFY snappyChanged)
+  // Multi-region meshing: every region (the default first, index -1) as {index, name,
+  // type, location, hasLocation, geometry, color, kept}; empty for one region
+  Q_PROPERTY(QVariantList meshRegions READ meshRegions NOTIFY snappyChanged)
+  // The region whose point the arrows, keys, and Location's fields move: -1 the default
+  Q_PROPERTY(int activeRegion READ activeRegion WRITE setActiveRegion NOTIFY activeRegionChanged)
+  // What the last multi-region mesh came out as (MeshRegionReport), empty without one
+  Q_PROPERTY(QVariantMap regionReport READ regionReport NOTIFY regionReportChanged)
   Q_PROPERTY(QStringList meshWarnings READ meshWarnings NOTIFY snappySurfacesChanged)
   Q_PROPERTY(QVariantList snappySteps READ snappySteps NOTIFY availabilityChanged)
   Q_PROPERTY(QVariantList meshViews READ meshViews NOTIFY availabilityChanged)
@@ -287,6 +294,26 @@ public:
   Q_INVOKABLE void nudgeLocation(int axis, int direction, bool fine);
   /** Goes back to the automatic location. */
   Q_INVOKABLE void resetLocationInMesh();
+
+  // Multi-region meshing (see SnappySettings::regions)
+  QVariantList meshRegions() const;
+  int activeRegion() const { return m_activeRegion; }
+  void setActiveRegion(int index);
+  QVariantMap regionReport() const { return m_regionReport; }
+  // A region of its own point, starting at the active region's; makes the mesh
+  // multi-region. Returns its index, or -1
+  Q_INVOKABLE int addMeshRegion(const QString &type);
+  Q_INVOKABLE void removeMeshRegion(int index);
+  // name or type, of a region or (-1) the default, whose kept is whether it is meshed
+  Q_INVOKABLE void setMeshRegionValue(int index, const QString &key, const QVariant &value);
+  // A geometry's region: "fluid" or "solid", named after it, its point found inside its
+  // STL; empty removes it
+  Q_INVOKABLE void setGeometryRegion(const QString &id, const QString &type);
+  Q_INVOKABLE QString geometryRegion(const QString &id) const;
+  // splitMeshRegions on the mesh there is, and the report (after step by step)
+  Q_INVOKABLE void splitRegions();
+  // The colour regions are drawn in, by their index among meshRegions
+  static QString regionColor(int position);
   /** kind is "min" or "max". */
   Q_INVOKABLE void setRefinementBox(const QString &kind, int axis, double value);
 
@@ -410,6 +437,8 @@ signals:
   void autosizePercentChanged();
   void availabilityChanged();
   void checkReportChanged();
+  void activeRegionChanged();
+  void regionReportChanged();
   void overwriteConfirmationRequired(const QString &file, const QString &change);
   void errorOccurred(const QString &message);
   void meshReady(const QString &caseDirectory);
@@ -452,7 +481,7 @@ signals:
   void cfMeshPatchPicked(const QString &target, const QString &patch);
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert, GeometrySplit };
+  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, SplitRegions, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert, GeometrySplit };
   // What cfMesh reads from one STL: its file, the name of its surface, and its patches
   struct CfMeshInput {
     QString file;
@@ -492,6 +521,22 @@ private:
     QString viewFile;          // the .vtm a FMSToVTK job writes, relative to the case
   };
 
+  // The settings snappyHexMesh is written with: regions of suppressed or gone geometry left out
+  SnappySettings meshingSnappy() const;
+  // Points for geometries' regions that have none yet, from their STLs; regions of
+  // geometry that is gone dropped
+  void updateGeometryRegions();
+  // splitMeshRegions -cellZones -overwrite after the jobs queued so far, for a multi-region mesh
+  void appendSplitRegionsJob(int processors);
+  // The report from splitMeshRegions' log and the latest snappyHexMesh run's, and
+  // splitMeshRegions' cellToRegion fields removed
+  void finishSplitRegions(const QString &casePath, const QString &splitLogPath);
+  // Removes the regions' meshes splitMeshRegions wrote (constant/<region>/polyMesh) and
+  // its cellToRegion fields
+  void removeRegionMeshes();
+  // The active region's point, and setting it
+  std::array<double, 3> activePoint() const;
+  void setActivePoint(const std::array<double, 3> &point);
   // renumberMesh after the jobs queued so far, where the project asks for it, before their
   // checkMesh; it takes over showing the mesh, which is read once it is renumbered
   void appendRenumberJob(int processors);
@@ -567,6 +612,9 @@ private:
   QVariantMap m_stlBounds;
   QString m_selectedStl;
   QVariantMap m_report;
+  QVariantMap m_regionReport;
+  int m_activeRegion = -1;
+  QString m_snappyLog; // the latest snappyHexMesh run's, which says where each region's point was
   Step m_step = Step::None;
   QString m_jobCase;
   ImportedMesh m_importing;

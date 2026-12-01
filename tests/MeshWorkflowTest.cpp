@@ -86,6 +86,27 @@ touch constant/polyMesh/boundary
 echo 'note "nPoints:27  nCells:8  nFaces:36  nInternalFaces:12";' > constant/polyMesh/owner
 )SH";
 
+// Like the real one: a region per cellZone of locationsInMesh, its mesh in constant/<name>,
+// and the map of each cell's region in 0/ and constant/; its log's tables as v2606's
+const char *const kFakeSplitMeshRegions = R"SH(echo "splitMeshRegions $*" >> ran
+names=$(sed -n '/locationsInMesh/,/);/p' system/snappyHexMeshDict | grep -o ') [A-Za-z0-9_]*)$' | sed 's/^) //; s/)$//')
+mkdir -p 0
+echo x > 0/cellToRegion
+echo x > constant/cellToRegion
+printf 'Region\tCells\n------\t-----\n'
+i=0; for n in $names; do printf '%s\t4\n' $i; i=$((i+1)); done
+printf '\nRegion\tZone\tName\n------\t----\t----\n'
+i=0
+for n in $names; do
+  printf '%s\t(%s)\t%s\n' $i $i $n
+  mkdir -p constant/$n/polyMesh 0/$n
+  touch constant/$n/polyMesh/owner constant/$n/polyMesh/cellRegionAddressing
+  echo x > 0/$n/cellToRegion
+  i=$((i+1))
+done
+printf '\nInterface\tRegion\tRegion\tFaces\n---------\t------\t------\t-----\n0\t\t0\t1\t6\n\n'
+)SH";
+
 const char *const kFakeSurfaceCheck = R"SH(test -f "$1" || exit 2
 echo surfaceCheck >> ran
 echo "Triangles    : 12 in 1 region(s)"
@@ -227,6 +248,7 @@ protected:
     m_install.addProgram("checkMesh", QByteArray("cat <<'EOF'\n") + kCheckMeshOk + "EOF\n");
     m_install.addProgram("fluentMeshToFoam", kFakeFluentMeshToFoam);
     m_install.addProgram("ansysToFoam", kFakeAnsysToFoam);
+    m_install.addProgram("splitMeshRegions", kFakeSplitMeshRegions);
     m_install.addProgram("surfaceCheck", kFakeSurfaceCheck);
     m_install.addProgram("surfaceFeatureExtract", "test -f system/surfaceFeatureExtractDict || exit 3\necho surfaceFeatureExtract >> ran\n");
     m_install.addProgram("snappyHexMesh", kFakeSnappyHexMesh);
@@ -3453,4 +3475,233 @@ TEST(MeshWorkflowInstallTest, RealRenumberMeshKeepsAValidMeshOnFoundation) {
   if (bashrc.isEmpty())
     GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   renumbersARealMesh(bashrc);
+}
+
+// A geometry's region: its point found inside it, both regions' points in the
+// dictionary, the mesh split into them after snappyHexMesh and before the check, the
+// report read, and splitMeshRegions' cellToRegion fields gone
+TEST_F(MeshWorkflowTest, AGeometrysRegionIsMeshedAndSplitIntoRegions) {
+  createProject();
+  addStl(octahedron(0.5), "heater.stl", boundsList(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5));
+  EXPECT_TRUE(m_workflow.meshRegions().isEmpty());
+  m_workflow.setGeometryRegion("heater", "solid");
+  QVariantList regions = m_workflow.meshRegions();
+  ASSERT_EQ(regions.size(), 2);
+  EXPECT_EQ(regions[0].toMap()["name"].toString(), "fluid");
+  EXPECT_EQ(regions[0].toMap()["type"].toString(), "fluid");
+  const QVariantMap heater = regions[1].toMap();
+  EXPECT_EQ(heater["name"].toString(), "heater");
+  EXPECT_EQ(heater["type"].toString(), "solid");
+  EXPECT_EQ(heater["geometry"].toString(), "heater");
+  ASSERT_TRUE(heater["hasLocation"].toBool());
+  EXPECT_NE(heater["color"], regions[0].toMap()["color"]);
+  const QVariantList at = heater["location"].toList();
+  EXPECT_TRUE(stlContains(m_project.geometryFiles().first(), {at[0].toDouble(), at[1].toDouble(), at[2].toDouble()}));
+  EXPECT_EQ(m_workflow.geometryRegion("heater"), "solid");
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().isEmpty()) << m_workflow.snappyBlockedReason().toStdString();
+
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran(), (QStringList{"surfaceCheck", "surfaceFeatureExtract", "snappyHexMesh castellatedMesh snap",
+                                "splitMeshRegions -cellZones -overwrite"}));
+  const QString dict = QString::fromUtf8(readFile(m_project.caseDirectory() + "/system/snappyHexMeshDict"));
+  EXPECT_TRUE(dict.contains("locationsInMesh")) << dict.toStdString();
+  EXPECT_TRUE(dict.contains(") heater)"));
+  EXPECT_TRUE(dict.contains(") fluid)"));
+  const QVariantMap report = m_workflow.regionReport();
+  ASSERT_TRUE(report["complete"].toBool());
+  EXPECT_TRUE(report["ok"].toBool());
+  ASSERT_EQ(report["regions"].toList().size(), 2);
+  EXPECT_EQ(report["regions"].toList()[1].toMap()["name"].toString(), "heater");
+  EXPECT_EQ(report["regions"].toList()[1].toMap()["type"].toString(), "solid");
+  EXPECT_EQ(report["interfaces"].toList().size(), 1);
+  EXPECT_EQ(report["interfaces"].toList()[0].toMap()["kind"].toString(), "fluid-solid");
+  EXPECT_TRUE(m_workflow.checkReport()["complete"].toBool());
+  const QDir caseDirectory(m_project.caseDirectory());
+  EXPECT_TRUE(caseDirectory.exists("constant/heater/polyMesh/owner"));
+  for (const char *gone : {"0/cellToRegion", "constant/cellToRegion", "0/heater"})
+    EXPECT_FALSE(caseDirectory.exists(gone)) << gone;
+
+  // Its region goes with it from meshing when it is suppressed, and the region can go
+  m_project.setSuppressed("heater", true);
+  EXPECT_FALSE(m_workflow.meshRegions()[1].toMap()["meshed"].toBool());
+  m_project.setSuppressed("heater", false);
+  m_workflow.setGeometryRegion("heater", "");
+  EXPECT_TRUE(m_workflow.meshRegions().isEmpty());
+  // One region again: no split, and the regions' meshes gone with the old mesh
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  EXPECT_FALSE(ran().last().startsWith("splitMeshRegions"));
+  EXPECT_FALSE(caseDirectory.exists("constant/heater"));
+  EXPECT_TRUE(m_workflow.regionReport().isEmpty());
+}
+
+// Regions added by hand: each its own point, moved while it is the active one, in a colour
+// of its own; the view shows the active point with the arrows and the others beside it
+TEST_F(MeshWorkflowTest, RegionsAddedByHandHaveTheirOwnPointsAndColours) {
+  createProject();
+  addStl();
+  const QVariantList before = m_workflow.snappyMarkers()["location"].toList();
+  EXPECT_EQ(m_workflow.addMeshRegion("solid"), 0);
+  EXPECT_EQ(m_workflow.activeRegion(), 0);
+  QVariantList regions = m_workflow.meshRegions();
+  ASSERT_EQ(regions.size(), 2);
+  EXPECT_EQ(regions[1].toMap()["name"].toString(), "solid1");
+  // It starts where the active point was, so it has to be moved before it is any use
+  EXPECT_EQ(regions[1].toMap()["location"].toList(), before);
+
+  m_workflow.setLocationInMesh(0, 0.3);
+  EXPECT_DOUBLE_EQ(m_workflow.meshRegions()[1].toMap()["location"].toList()[0].toDouble(), 0.3);
+  EXPECT_EQ(m_workflow.meshRegions()[0].toMap()["location"].toList(), before);
+  const QVariantMap markers = m_workflow.snappyMarkers();
+  EXPECT_DOUBLE_EQ(markers["location"].toList()[0].toDouble(), 0.3);
+  EXPECT_EQ(markers["locationColor"], m_workflow.meshRegions()[1].toMap()["color"]);
+  ASSERT_EQ(markers["regions"].toList().size(), 1);
+  EXPECT_EQ(markers["regions"].toList()[0].toMap()["name"].toString(), "fluid");
+
+  m_workflow.setActiveRegion(-1);
+  m_workflow.setLocationInMesh(0, 0.05);
+  EXPECT_DOUBLE_EQ(m_workflow.meshRegions()[0].toMap()["location"].toList()[0].toDouble(), 0.05);
+  EXPECT_DOUBLE_EQ(m_workflow.meshRegions()[1].toMap()["location"].toList()[0].toDouble(), 0.3);
+
+  m_workflow.setMeshRegionValue(0, "name", "plate");
+  m_workflow.setMeshRegionValue(-1, "name", "air");
+  m_workflow.setMeshRegionValue(0, "type", "gas"); // not a type
+  regions = m_workflow.meshRegions();
+  EXPECT_EQ(regions[0].toMap()["name"].toString(), "air");
+  EXPECT_EQ(regions[1].toMap()["name"].toString(), "plate");
+  EXPECT_EQ(regions[1].toMap()["type"].toString(), "solid");
+  // Saved with the project
+  EXPECT_EQ(m_project.caseModel().snappy.regions.size(), 1);
+  EXPECT_EQ(m_project.caseModel().snappy.defaultRegion, "air");
+
+  m_workflow.removeMeshRegion(0);
+  EXPECT_TRUE(m_workflow.meshRegions().isEmpty());
+  EXPECT_EQ(m_workflow.activeRegion(), -1);
+}
+
+
+namespace {
+
+// An octahedron of half-width r around (x, 0, 0), its solid named
+QByteArray octahedronAt(double r, double x, const QString &name) {
+  QByteArray text = octahedron(r);
+  // Shifted along x: every vertex line's first number
+  QStringList lines = QString::fromLatin1(text).split('\n');
+  for (QString &line : lines) {
+    if (!line.trimmed().startsWith("vertex"))
+      continue;
+    QStringList words = line.trimmed().split(' ', Qt::SkipEmptyParts);
+    words[1] = QString::number(words[1].toDouble() + x);
+    line = "   " + words.join(' ');
+  }
+  return lines.join('\n').replace("solid part", "solid " + name).toLatin1();
+}
+
+} // namespace
+
+// Real snappyHexMesh and splitMeshRegions (v2606): a solid octahedron in a fluid, its
+// region from the geometry; then two solids alone, the space around them removed; then
+// two points in one space. Set STORM_TEST_BASHRC to run it.
+TEST(MeshWorkflowInstallTest, RegionsAreMeshedSplitAndReported) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
+  QTemporaryDir dir;
+  ProjectManager project;
+  FoamJobRunner runner;
+  runner.setFoamBashrc(bashrc);
+  MeshWorkflow workflow(&project, &runner);
+  QStringList errors;
+  QObject::connect(&workflow, &MeshWorkflow::errorOccurred, [&](const QString &message) { errors << message; });
+  const auto generate = [&] {
+    workflow.generateSnappyMesh(true);
+    return pumpUntil([&] { return !workflow.isBusy(); }, 300000);
+  };
+
+  ASSERT_TRUE(project.newProject(dir.path(), "regions", "chtMultiRegionSimpleFoam"));
+  const QString heaterFile = dir.filePath("heater.stl");
+  writeFile(heaterFile, octahedronAt(0.5, 0, "heater"));
+  ASSERT_TRUE(project.addGeometry(heaterFile));
+  workflow.setStlBounds({{"heater", boundsList(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5)}});
+  const double min[3] = {-1, -1, -1}, max[3] = {2.2, 1, 1};
+  for (int axis = 0; axis < 3; ++axis) {
+    workflow.setDomainValue("min", axis, min[axis]);
+    workflow.setDomainValue("max", axis, max[axis]);
+    workflow.setDomainValue("cells", axis, axis == 0 ? 16 : 10);
+  }
+  workflow.setGeometryRegion("heater", "solid");
+  ASSERT_TRUE(generate());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+
+  // Two regions whose cells are the whole mesh's, an interface of two mappedWall
+  // patches, no cell in no region, every part with a point
+  QVariantMap report = workflow.regionReport();
+  ASSERT_TRUE(report["complete"].toBool());
+  EXPECT_TRUE(report["ok"].toBool()) << QJsonDocument::fromVariant(report).toJson().toStdString();
+  QVariantList regions = report["regions"].toList();
+  ASSERT_EQ(regions.size(), 2);
+  QStringList names;
+  qint64 cells = 0;
+  for (const QVariant &region : regions) {
+    names << region.toMap()["name"].toString();
+    EXPECT_GT(region.toMap()["cells"].toInt(), 0);
+    cells += region.toMap()["cells"].toInt();
+  }
+  names.sort();
+  EXPECT_EQ(names, (QStringList{"fluid", "heater"}));
+  EXPECT_EQ(cells, workflow.checkReport()["cells"].toLongLong());
+  EXPECT_EQ(report["unassignedCells"].toInt(), 0);
+  EXPECT_EQ(report["parts"].toInt(), 2);
+  EXPECT_EQ(report["reachedParts"].toInt(), 2);
+  ASSERT_EQ(report["interfaces"].toList().size(), 1);
+  const QVariantMap interface = report["interfaces"].toList()[0].toMap();
+  EXPECT_GT(interface["faces"].toInt(), 0);
+  EXPECT_EQ(interface["kind"].toString(), "fluid-solid");
+  const QString caseDirectory = project.caseDirectory();
+  const QByteArray heaterBoundary = readFile(caseDirectory + "/constant/heater/polyMesh/boundary");
+  EXPECT_TRUE(heaterBoundary.contains("heater_to_fluid")) << heaterBoundary.toStdString();
+  EXPECT_TRUE(heaterBoundary.contains("mappedWall"));
+  EXPECT_TRUE(readFile(caseDirectory + "/constant/fluid/polyMesh/boundary").contains("fluid_to_heater"));
+  EXPECT_FALSE(QFile::exists(caseDirectory + "/0/cellToRegion"));
+  EXPECT_FALSE(QFile::exists(caseDirectory + "/constant/cellToRegion"));
+  // The whole mesh stays where the view and checkMesh read it
+  EXPECT_TRUE(workflow.checkReport()["complete"].toBool());
+  EXPECT_TRUE(QFile::exists(caseDirectory + "/constant/polyMesh/owner"));
+
+  // Two solids and not the space around them: that part is removed, and nothing touches
+  const QString blockFile = dir.filePath("block.stl");
+  writeFile(blockFile, octahedronAt(0.4, 1.3, "block"));
+  ASSERT_TRUE(project.addGeometry(blockFile));
+  workflow.setGeometryRegion("block", "solid");
+  workflow.setMeshRegionValue(-1, "kept", false);
+  ASSERT_TRUE(generate());
+  ASSERT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+  report = workflow.regionReport();
+  regions = report["regions"].toList();
+  ASSERT_EQ(regions.size(), 2) << QJsonDocument::fromVariant(report).toJson().toStdString();
+  EXPECT_EQ(report["interfaces"].toList().size(), 0);
+  EXPECT_EQ(report["parts"].toInt(), 3);
+  EXPECT_EQ(report["reachedParts"].toInt(), 2);
+  EXPECT_FALSE(QDir(caseDirectory + "/constant/fluid").exists()); // the earlier split's, gone
+  bool removedWarning = false;
+  for (const QVariant &issue : report["issues"].toList())
+    removedWarning = removedWarning || issue.toMap()["message"].toString().contains("1 of the 3 parts");
+  EXPECT_TRUE(removedWarning) << QJsonDocument::fromVariant(report).toJson().toStdString();
+
+  // Two points in the heater: one region in fact, an error
+  workflow.setMeshRegionValue(-1, "kept", true);
+  workflow.setGeometryRegion("block", "");
+  workflow.addMeshRegion("solid");
+  const QVariantList heaterPoint = workflow.meshRegions()[1].toMap()["location"].toList();
+  for (int axis = 0; axis < 3; ++axis)
+    workflow.setLocationInMesh(axis, heaterPoint[axis].toDouble() + 0.05);
+  ASSERT_TRUE(generate());
+  report = workflow.regionReport();
+  EXPECT_FALSE(report["ok"].toBool()) << QJsonDocument::fromVariant(report).toJson().toStdString();
+  bool shared = false;
+  for (const QVariant &issue : report["issues"].toList())
+    shared = shared || issue.toMap()["message"].toString().contains("in the same part");
+  EXPECT_TRUE(shared) << QJsonDocument::fromVariant(report).toJson().toStdString();
 }

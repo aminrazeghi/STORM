@@ -126,6 +126,33 @@ std::array<double, 3> SnappySettings::effectiveLocation(const BlockMeshSettings 
 	return point;
 }
 
+QVector<MeshRegion> SnappySettings::meshedRegions(const BlockMeshSettings &domain) const {
+	QVector<MeshRegion> meshed;
+	if (!multiRegion())
+		return meshed;
+	if (defaultRegionKept) {
+		MeshRegion first;
+		first.name = defaultRegion;
+		first.type = defaultRegionType;
+		first.hasLocation = true;
+		first.location = effectiveLocation(domain);
+		meshed << first;
+	}
+	for (const MeshRegion &region : regions) {
+		if (region.hasLocation)
+			meshed << region;
+	}
+	return meshed;
+}
+
+const MeshRegion *SnappySettings::regionOf(const QString &geometry) const {
+	for (const MeshRegion &region : regions) {
+		if (!geometry.isEmpty() && region.geometry == geometry)
+			return &region;
+	}
+	return nullptr;
+}
+
 int SnappySettings::patchLayers(const QString &patch, bool wall) const {
 	const int own = patchMesh.value(patch).layers;
 	return own >= 0 ? own : (wall && addLayers ? layers : 0);
@@ -173,6 +200,38 @@ QString SnappySettings::validationError(const BlockMeshSettings &domain) const {
 	}
 	if (hasRegion && (regionLevel < 1 || regionLevel > 10))
 		return QStringLiteral("The refinement box's level must be between 1 and 10.");
+	if (multiRegion()) {
+		// Names OpenFOAM can read, which become cellZones, region directories, and the
+		// interface patches' names (<a>_to_<b>)
+		static const QRegularExpression word(QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$"));
+		QStringList names;
+		QVector<MeshRegion> all = regions;
+		if (defaultRegionKept) {
+			MeshRegion first;
+			first.name = defaultRegion;
+			first.type = defaultRegionType;
+			first.hasLocation = true;
+			first.location = point;
+			all.prepend(first);
+		}
+		for (const MeshRegion &region : all) {
+			if (!word.match(region.name).hasMatch() || region.name.contains(QLatin1String("_to_")) || region.name == QLatin1String("none"))
+				return QStringLiteral("\"%1\" cannot name a region: use letters, digits, and _, starting with a letter, without _to_.").arg(region.name);
+			if (names.contains(region.name))
+				return QStringLiteral("Two regions are named %1.").arg(region.name);
+			if (!MeshRegion::types().contains(region.type))
+				return QStringLiteral("The region %1 must be fluid or solid.").arg(region.name);
+			if (!region.hasLocation)
+				return QStringLiteral("The region %1 has no point: set one in Location.").arg(region.name);
+			for (int axis = 0; axis < 3; ++axis) {
+				if (!std::isfinite(region.location[axis]) || region.location[axis] <= domain.min[axis] || region.location[axis] >= domain.max[axis])
+					return QStringLiteral("The point of the region %1 must be inside the domain: %2 is outside it.").arg(region.name).arg(QLatin1Char(axes[axis]));
+			}
+			names << region.name;
+		}
+		if (names.size() < 2)
+			return QStringLiteral("A multi-region mesh needs at least two regions.");
+	}
 	if (usesLayers()) {
 		if (addLayers && layers < 1)
 			return QStringLiteral("There must be at least one layer.");
@@ -651,6 +710,21 @@ QJsonObject SnappySettings::toJson() const {
 		                                 {QStringLiteral("layers"), it.value().layers}};
 	if (!perPatch.isEmpty())
 		obj[QStringLiteral("patchMesh")] = perPatch;
+	if (multiRegion()) {
+		QJsonArray list;
+		for (const MeshRegion &region : regions) {
+			QJsonObject entry{{QStringLiteral("name"), region.name}, {QStringLiteral("type"), region.type}};
+			if (region.hasLocation)
+				entry[QStringLiteral("location")] = toArray(region.location);
+			if (!region.geometry.isEmpty())
+				entry[QStringLiteral("geometry")] = region.geometry;
+			list.append(entry);
+		}
+		obj[QStringLiteral("regions")] = list;
+		obj[QStringLiteral("defaultRegion")] = QJsonObject{{QStringLiteral("name"), defaultRegion},
+		                                                   {QStringLiteral("type"), defaultRegionType},
+		                                                   {QStringLiteral("kept"), defaultRegionKept}};
+	}
 	return obj;
 }
 
@@ -699,6 +773,22 @@ SnappySettings SnappySettings::fromJson(const QJsonObject &obj) {
 		patch.layers = entry[QStringLiteral("layers")].toInt(patch.layers);
 		settings.patchMesh[it.key()] = patch;
 	}
+	for (const QJsonValue &value : obj[QStringLiteral("regions")].toArray()) {
+		const QJsonObject entry = value.toObject();
+		MeshRegion region;
+		region.name = entry[QStringLiteral("name")].toString();
+		region.type = entry[QStringLiteral("type")].toString(region.type);
+		region.geometry = entry[QStringLiteral("geometry")].toString();
+		if (entry.contains(QStringLiteral("location"))) {
+			region.hasLocation = true;
+			readArray(entry[QStringLiteral("location")], region.location);
+		}
+		settings.regions << region;
+	}
+	const QJsonObject first = obj[QStringLiteral("defaultRegion")].toObject();
+	settings.defaultRegion = first[QStringLiteral("name")].toString(settings.defaultRegion);
+	settings.defaultRegionType = first[QStringLiteral("type")].toString(settings.defaultRegionType);
+	settings.defaultRegionKept = first[QStringLiteral("kept")].toBool(settings.defaultRegionKept);
 	return settings;
 }
 

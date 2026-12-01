@@ -161,7 +161,11 @@ ColumnLayout {
             text: qsTr("To move it, drag the sphere's arrows in the view, or click the view and use the arrow keys, Page Up and Page Down, with Shift for small steps. Or type it below.")
             color: Style.mutedText
         }
-        SectionTitle { title: qsTr("Point (locationInMesh)") }
+        SectionTitle {
+            title: MeshWorkflow.meshRegions.length > 0
+                   ? qsTr("Point of %1").arg((MeshWorkflow.meshRegions.find(function(region) { return region.index === MeshWorkflow.activeRegion }) || {}).name || "")
+                   : qsTr("Point (locationInMesh)")
+        }
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
@@ -172,7 +176,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 10
                     enabled: root.hasDomain
-                    value: root.settings.location[index]
+                    value: (MeshWorkflow.snappyMarkers.location || root.settings.location)[index]
                     ToolTip.text: root.axisNames[index]
                     ToolTip.visible: hovered
                     ToolTip.delay: 500
@@ -201,14 +205,44 @@ ColumnLayout {
             text: MeshWorkflow.locationWarning
         }
         Note {
+            visible: MeshWorkflow.activeRegion < 0
             text: root.settings.hasLocation ? qsTr("Set by hand.") : qsTr("Automatic: just inside the domain's corner, so outside the geometry. It follows the domain.")
             color: Style.mutedText
         }
         AppButton {
             Layout.fillWidth: true
-            visible: root.settings.hasLocation
+            visible: root.settings.hasLocation && MeshWorkflow.activeRegion < 0
             text: qsTr("Use Automatic Location")
             onClicked: MeshWorkflow.resetLocationInMesh()
+        }
+
+        // ── Regions: a multi-region mesh, one region per point ──
+        SectionTitle { Layout.topMargin: 6; title: qsTr("Regions") }
+        Note {
+            text: MeshWorkflow.meshRegions.length > 0
+                  ? qsTr("Each region is the space its point is in, between the surfaces: snappyHexMesh makes each a cellZone (locationsInMesh) and splitMeshRegions a region of its own, joined to each neighbour by a pair of interface patches (fluid_to_heater, heater_to_fluid). A part with no point is removed. Choose a region to move its point.")
+                  : qsTr("One region: the cells around the point. For heat transfer between fluids and solids, add regions here, or give an STL or CAD item a region in the Geometry tab.")
+            color: Style.mutedText
+        }
+        Repeater {
+            model: MeshWorkflow.meshRegions
+            MeshRegionRow { required property var modelData; region: modelData }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            AppButton {
+                Layout.fillWidth: true
+                text: MeshWorkflow.meshRegions.length > 0 ? qsTr("Add Fluid Region") : qsTr("Add a Fluid Region")
+                enabled: root.hasDomain && !MeshWorkflow.busy
+                onClicked: MeshWorkflow.addMeshRegion("fluid")
+            }
+            AppButton {
+                Layout.fillWidth: true
+                text: MeshWorkflow.meshRegions.length > 0 ? qsTr("Add Solid Region") : qsTr("Add a Solid Region")
+                enabled: root.hasDomain && !MeshWorkflow.busy
+                onClicked: MeshWorkflow.addMeshRegion("solid")
+            }
         }
     }
 
