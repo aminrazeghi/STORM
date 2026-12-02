@@ -97,7 +97,7 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
   const SolverDefinition *definition = m_registry.definition(solver());
   if (setup.tree.regions.isEmpty() || !definition)
     return {};
-  const QString regionName = name.isEmpty() ? setup.tree.regions.first().name : name;
+  const QString regionName = regionOrCurrent(name);
   const EffectiveCase found = effective();
   const EffectiveRegion *region = found.region(regionName);
   if (!region)
@@ -469,7 +469,7 @@ QVariantMap PhysicsSetup::numerics(const QString &name) const {
   const CaseSetup &setup = m_project->caseModel().setup;
   if (!instance || setup.tree.regions.isEmpty())
     return {};
-  const QString regionName = name.isEmpty() ? setup.tree.regions.first().name : name;
+  const QString regionName = regionOrCurrent(name);
   const EffectiveCase found = instance->interpret(setup);
   if (!found.region(regionName))
     return {};

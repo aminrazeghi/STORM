@@ -36,6 +36,11 @@ class FluidDomainController : public QObject {
   Q_PROPERTY(QString part READ part NOTIFY modelChanged)
   // What the fluid is called in the project; <part>_fluid at first
   Q_PROPERTY(QString fluidName READ fluidName WRITE setFluidName NOTIFY fluidNameChanged)
+  // The part's fluids in the project, as {id, current}: a part can enclose several, such as
+  // a heat exchanger's tube side and shell side
+  Q_PROPERTY(QVariantList partFluids READ partFluids NOTIFY partFluidsChanged)
+  // Whether Add replaces a fluid of the part (fluidName is one) rather than adding one
+  Q_PROPERTY(bool updatesFluid READ updatesFluid NOTIFY partFluidsChanged)
   Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
   Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
   Q_PROPERTY(QString stage READ stage NOTIFY progressChanged)
@@ -79,7 +84,7 @@ public:
   explicit FluidDomainController(QObject *parent = nullptr);
   ~FluidDomainController() override;
 
-  void setProject(ProjectManager *project) { m_project = project; }
+  void setProject(ProjectManager *project);
   void setCadView(CadView *view) { m_cadView = view; }
 
   bool available() const;
@@ -117,7 +122,14 @@ public:
   // Loads the part, a CAD id of the project, then finds its openings; a fluid the
   // project has of it brings back its settings, openings left open, plugs, bodies left
   // out, and regions. The part loaded already stays as it is.
-  Q_INVOKABLE void open(const QString &part);
+  // fluid: which of the part's fluids to open as it was made; its first without one
+  Q_INVOKABLE void open(const QString &part, const QString &fluid = QString());
+  // Another fluid of the same part: a free name, the extraction kept, to keep other regions
+  Q_INVOKABLE void newFluid();
+  // One of the part's fluids, opened again as it was made
+  Q_INVOKABLE void openFluid(const QString &fluid);
+  QVariantList partFluids() const;
+  bool updatesFluid() const;
   // Forgets the part, as when the project closes
   Q_INVOKABLE void close();
   Q_INVOKABLE void detectOpenings();
@@ -150,6 +162,7 @@ public:
 signals:
   void modelChanged();
   void fluidNameChanged();
+  void partFluidsChanged();
   void busyChanged();
   void progressChanged();
   void statusChanged();

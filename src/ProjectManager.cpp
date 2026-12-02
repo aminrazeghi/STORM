@@ -785,6 +785,12 @@ bool ProjectManager::addSplitStl(const QString &sourceId, const QString &stlPath
     return saved;
 }
 
+bool ProjectManager::runOperation(std::unique_ptr<Operation> operation, const std::function<bool()> &action) {
+    if (!m_history)
+        return action();
+    return m_history->run(std::move(operation), action);
+}
+
 bool ProjectManager::addSplitCad(const QString &sourceId, const CadItem &item, const QString &directory, QString *error) {
     if (m_filePath.isEmpty()) {
         *error = QStringLiteral("Create or open a project first.");

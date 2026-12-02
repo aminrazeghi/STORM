@@ -46,8 +46,11 @@ QString EffectiveRegion::equationOf(const QString &field) const {
   if (field == QLatin1String("p") && hasField(QStringLiteral("p_rgh")))
     return {};
   // sensibleEnthalpy, the energy every buoyant tutorial of both forks solves with hConst
-  if (field == QLatin1String("T") && hasModule(QStringLiteral("energy")))
+  if (field == QLatin1String("T") && (hasModule(QStringLiteral("energy")) || hasModule(QStringLiteral("solidThermo"))))
     return QStringLiteral("h");
+  // A conjugate heat transfer solid's p is read, not solved
+  if (field == QLatin1String("p") && hasModule(QStringLiteral("solidThermo")))
+    return {};
   return field;
 }
 

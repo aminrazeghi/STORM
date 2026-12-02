@@ -111,6 +111,9 @@ public:
   // {patch name: "inlet" | "outlet" | "wall" | "symmetry" | "patch" | "empty"}, which
   // colours the mesh's patches and the block preview's sides
   Q_INVOKABLE void setPatchTypes(const QVariantMap &types);
+  // A multi-region mesh's patches (<region>/<patch>) each in its region's colour: the regions
+  // as {name, color}, in order (an interface is drawn from the later region's side)
+  Q_INVOKABLE void setRegionColors(const QVariantList &regions);
 
   void addActor(const QString &id, vtkSmartPointer<vtkActor> actor);
   Q_INVOKABLE void removeActor(const QString &id);

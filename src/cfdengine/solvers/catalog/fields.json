@@ -81,6 +81,14 @@
         "wall": { "allowed": ["zeroGradient", "fixedValue", "fixedGradient"], "default": "zeroGradient" }
       }
     },
+    "p_solid": {
+      "group": "energy", "name": "p", "derived": true, "label": "Pressure", "kind": "scalar", "class": "volScalarField", "dimensions": "[1 -1 -2 0 0 0 0]",
+      "unit": "Pa", "scope": "region", "internalDefault": 100000, "positive": true,
+      "bcByRole": {
+        "wall": { "allowed": ["calculated"], "default": "calculated" }
+      },
+      "_source": "A conjugate heat transfer solid's pressure, which heSolidThermo reads and nothing solves: calculated on every patch (v2606 snappyMultiRegionHeater's solids)"
+    },
     "alphat": {
       "group": "energy", "name": "alphat", "derived": true, "label": "Turbulent thermal diffusivity", "kind": "scalar", "class": "volScalarField",
       "dimensions": "[1 -1 -1 0 0 0 0]", "unit": "kg/m/s", "scope": "region", "internalDefault": 0,

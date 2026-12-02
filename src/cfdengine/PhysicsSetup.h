@@ -41,6 +41,10 @@ class PhysicsSetup : public QObject {
   Q_PROPERTY(QVariantMap solverInfo READ solverInfo NOTIFY solverChanged)
   // The first region's module settings as the solver uses them, "<module>.<setting>"
   Q_PROPERTY(QVariantMap regionValues READ regionValues NOTIFY regionChanged)
+  // The case's regions as {name, type}, and the one the panels show (several in a conjugate
+  // heat transfer case, from the split mesh)
+  Q_PROPERTY(QVariantList regions READ regions NOTIFY regionChanged)
+  Q_PROPERTY(QString currentRegion READ currentRegion WRITE setCurrentRegion NOTIFY regionChanged)
   // The OpenFOAM the case is set up for, "OpenFOAM v2606": what it offers decides which
   // monitors can be added
   Q_PROPERTY(QString openFoamRelease READ openFoamRelease NOTIFY regionChanged)
@@ -123,6 +127,13 @@ public:
   // instances, initialization items, operating conditions, and issues. Every value
   // comes with its catalog description and its scope path, for setValue.
   Q_INVOKABLE QVariantMap regionView(const QString &region = {}) const;
+  QVariantList regions() const;
+  QString currentRegion() const;
+  void setCurrentRegion(const QString &region);
+  // The regions of a split mesh (MeshWorkflow::meshRegionPatches) as the case's: each with its
+  // patches, a role from stlTypes (an STL patch's type, by name) or the mesh's patch type, and
+  // a starter material of its kind; the interfaces (<a>_to_<b>) are found by the interpreter
+  void syncRegions(const QVariantList &regions, const QVariantMap &stlTypes);
   // The numerics the solver generates for a region, with the choices numerics.json
   // offers: schemes, linear solvers, the algorithm's controls, residuals, relaxation,
   // every entry (advanced), and overrides that do not apply (dormant)
@@ -146,6 +157,11 @@ public:
   // type ("inlet", "outlet", "wall", "symmetry", "empty"; "patch" has none). Values of
   // patches that went stay, dormant.
   void syncPatches(const QStringList &names, const QVariantMap &types);
+
+private:
+  // A region named, the current one, else the first
+  QString regionOrCurrent(const QString &name) const;
+  QString m_currentRegion;
 
 signals:
   void solverChanged();

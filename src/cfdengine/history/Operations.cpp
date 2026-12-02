@@ -173,6 +173,18 @@ QStringList SplitGeometryOperation::copiedPaths(const ProjectManager &) const {
           QStringLiteral("geometry/") + name + QStringLiteral("_ports")};
 }
 
+QString ExtractBodiesOperation::label() const {
+  return tr("Add bodies of %1 as %2").arg(param(QStringLiteral("id")), param(QStringLiteral("name")));
+}
+
+QStringList ExtractBodiesOperation::documentPaths(const ProjectManager &) const {
+  return {QStringLiteral("cad"), QStringLiteral("suppressed"), QStringLiteral("snappyHexMesh/regions")};
+}
+
+QStringList ExtractBodiesOperation::copiedPaths(const ProjectManager &) const {
+  return {QStringLiteral("geometry/") + param(QStringLiteral("name")) + QStringLiteral(".step")};
+}
+
 QString StlPatchOperation::label() const {
   const QString action = param(QStringLiteral("action"));
   const QString name = param(QStringLiteral("name"));

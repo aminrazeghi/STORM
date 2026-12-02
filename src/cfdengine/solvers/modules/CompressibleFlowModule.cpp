@@ -45,6 +45,8 @@ QStringList CompressibleFlowModule::materialProperties(const QString &equationOf
     return common;
   if (equationOfState == QLatin1String("Boussinesq"))
     return common + QStringList{QStringLiteral("rho0"), QStringLiteral("T0"), QStringLiteral("beta")};
+  if (equationOfState == QLatin1String("rhoConst"))
+    return common + QStringList{QStringLiteral("rho0")};
   return {};
 }
 
@@ -64,7 +66,10 @@ QList<Issue> CompressibleFlowModule::validate(const EffectiveRegion &region) con
     const QJsonValue value = region.material.value(key);
     if (!value.isDouble())
       issues << Issue::error(QStringLiteral("The material %1 has no %2, which the %3 density needs.")
-                                 .arg(region.materialName, key, eos == QLatin1String("Boussinesq") ? eos : QStringLiteral("perfect gas")),
+                                 .arg(region.materialName, key,
+                                      eos == QLatin1String("Boussinesq") ? eos
+                                      : eos == QLatin1String("rhoConst") ? QStringLiteral("constant")
+                                                                          : QStringLiteral("perfect gas")),
                              materialPath);
     else if (key != QLatin1String("Hf") && value.toDouble() <= 0)
       issues << Issue::error(QStringLiteral("The material %1's %2 must be above 0.").arg(region.materialName, key), materialPath);
@@ -85,7 +90,7 @@ QList<Issue> CompressibleFlowModule::validate(const EffectiveRegion &region) con
       if (rho0 > 10 * gas || rho0 < gas / 10)
         issues << Issue::error(
             QStringLiteral("%1 is not a gas: as a perfect gas its density would be %2 kg/m³, not %3 kg/m³. Choose the Boussinesq "
-                           "density, or a gas.")
+                           "or constant density, or a gas.")
                 .arg(region.materialName)
                 .arg(gas, 0, 'g', 3)
                 .arg(rho0, 0, 'g', 4),
@@ -135,6 +140,10 @@ QList<Issue> CompressibleFlowModule::contribute(const ModuleContext &context) co
         .set(QStringLiteral("rho0"), number(material, QStringLiteral("rho0")))
         .set(QStringLiteral("T0"), number(material, QStringLiteral("T0")))
         .set(QStringLiteral("beta"), number(material, QStringLiteral("beta")));
+  // A liquid of constant density (water in a heat exchanger), as v2606's chtMultiRegion cases
+  // take it: heRhoThermo, hConst, rhoConst
+  if (eos == QLatin1String("rhoConst"))
+    mixture.sub(QStringLiteral("equationOfState")).set(QStringLiteral("rho"), number(material, QStringLiteral("rho0")));
   mixture.sub(QStringLiteral("thermodynamics"))
       .set(QStringLiteral("Cp"), number(material, QStringLiteral("Cp")))
       .set(adapter.name(ForkName::HeatOfFormationKey), number(material, QStringLiteral("Hf")));

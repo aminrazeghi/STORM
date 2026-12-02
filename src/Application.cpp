@@ -211,6 +211,12 @@ void Application::registerQmlTypes() {
         // The case's patches follow the mesh: when one is made, and when a project opens
         auto *workflow = engine->singletonInstance<MeshWorkflow *>("MeshWorkflow", "MeshWorkflow");
         const auto sync = [physics, workflow] {
+          // A split mesh's regions, each with its patches; else the one mesh's patches
+          const QVariantList regions = workflow->meshRegionPatches();
+          if (!regions.isEmpty()) {
+            physics->syncRegions(regions, workflow->patchTypes());
+            return;
+          }
           const QStringList names = workflow->meshPatchNames();
           if (!names.isEmpty())
             physics->syncPatches(names, workflow->patchTypes());

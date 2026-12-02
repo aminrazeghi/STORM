@@ -69,10 +69,19 @@ void SolverLogParser::line(const QString &raw) {
     m_time = match.captured(1).toDouble();
     ++m_steps;
     m_solvedThisStep.clear();
+    m_region.clear();
+    return;
+  }
+  // A multi-region solver names the region it solves next: "Solving for fluid region
+  // TubeFluid", "Solving for solid region Bundle" (v2606's chtMultiRegion solvers), whose
+  // fields are then <region>/<field>
+  static const QRegularExpression region(QStringLiteral(R"(^Solving for (?:fluid|solid) region (\S+)$)"));
+  if (const QRegularExpressionMatch match = region.match(text); match.hasMatch()) {
+    m_region = match.captured(1);
     return;
   }
   if (const QRegularExpressionMatch match = solve.match(text); match.hasMatch()) {
-    const QString field = match.captured(1);
+    const QString field = m_region.isEmpty() ? match.captured(1) : m_region + QLatin1Char('/') + match.captured(1);
     // Later solves of a field in the same step (PISO's correctors) are not plotted
     if (m_solvedThisStep.contains(field))
       return;

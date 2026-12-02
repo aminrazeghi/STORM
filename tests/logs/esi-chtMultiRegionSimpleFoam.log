@@ -1,0 +1,566 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2606                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : _481094f-20260618 OPENFOAM=2606 version=2606
+Arch   : "LSB;label=32;scalar=64"
+Exec   : chtMultiRegionSimpleFoam
+Date   : Dec 01 2026
+Time   : 19:54:45
+Host   : Z2-Tower-G9
+PID    : 3097225
+I/O    : uncollated
+Case   : /case
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+memory pool : not available
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+
+--> FOAM Warning : allowSystemOperations : Allowing user-supplied system call operations.
+                   This can be a security risk if running untrusted cases
+                   through e.g. 'coded' on-the-fly-compilation functionality.
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Create fluid mesh for region fluid for time = 0
+
+Create solid mesh for region heater for time = 0
+
+*** Reading fluid mesh thermophysical properties for region fluid
+
+    Adding to thermoFluid
+
+Selecting thermodynamics package 
+{
+    type            heRhoThermo;
+    mixture         pureMixture;
+    transport       const;
+    thermo          hConst;
+    equationOfState rhoConst;
+    specie          specie;
+    energy          sensibleEnthalpy;
+}
+
+--> FOAM Warning : 
+    From Foam::compressible::turbulentTemperatureCoupledBaffleMixedFvPatchScalarField::turbulentTemperatureCoupledBaffleMixedFvPatchScalarField(const Foam::fvPatch&, const Foam::DimensionedField<double, Foam::volMesh>&, const Foam::dictionary&)
+    in file derivedFvPatchFields/turbulentTemperatureCoupledBaffleMixed/turbulentTemperatureCoupledBaffleMixedFvPatchScalarField.C at line 119
+    This BC has been superseded by compressible::turbulentTemperatureRadCoupledMixed which has more functionalities and it can handle the assemble coupled option for energy. 
+    Adding to rhoFluid
+
+    Adding to UFluid
+
+    Adding to phiFluid
+
+    Adding to hRefFluid
+
+    Adding to ghFluid
+
+    Adding to ghfFluid
+
+    Adding to turbulence
+
+Selecting turbulence model type RAS
+Selecting RAS turbulence model kOmegaSST
+Selecting patchDistMethod meshWave
+RAS
+{
+    RASModel        kOmegaSST;
+    turbulence      on;
+    printCoeffs     on;
+    alphaK1         0.85;
+    alphaK2         1;
+    alphaOmega1     0.5;
+    alphaOmega2     0.856;
+    gamma1          0.555556;
+    gamma2          0.44;
+    beta1           0.075;
+    beta2           0.0828;
+    betaStar        0.09;
+    a1              0.31;
+    b1              1;
+    c1              10;
+    F3              false;
+    decayControl    false;
+    kInf            0;
+    omegaInf        0;
+}
+
+Radiation model not active: radiationProperties not found
+Selecting radiationModel none
+    Adding MRF
+
+No MRF models present
+
+    Adding fvOptions
+
+*** Reading solid mesh thermophysical properties for region heater
+
+    Adding to thermos
+
+Selecting thermodynamics package 
+{
+    type            heSolidThermo;
+    mixture         pureMixture;
+    transport       constIso;
+    thermo          hConst;
+    equationOfState rhoConst;
+    specie          specie;
+    energy          sensibleEnthalpy;
+}
+
+--> FOAM Warning : 
+    From Foam::compressible::turbulentTemperatureCoupledBaffleMixedFvPatchScalarField::turbulentTemperatureCoupledBaffleMixedFvPatchScalarField(const Foam::fvPatch&, const Foam::DimensionedField<double, Foam::volMesh>&, const Foam::dictionary&)
+    in file derivedFvPatchFields/turbulentTemperatureCoupledBaffleMixed/turbulentTemperatureCoupledBaffleMixedFvPatchScalarField.C at line 119
+    This BC has been superseded by compressible::turbulentTemperatureRadCoupledMixed which has more functionalities and it can handle the assemble coupled option for energy. 
+    Adding to radiations
+
+Radiation model not active: radiationProperties not found
+Selecting radiationModel none
+    Adding fvOptions
+
+Time = 1
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 1, Final residual = 2.78353e-05, No Iterations 1
+Min/max T:300 350
+GAMG:  Solving for p_rgh, Initial residual = 0.697157, Final residual = 0.00579431, No Iterations 5
+GAMG:  Solving for p_rgh, Initial residual = 0.0076503, Final residual = 3.23567e-05, No Iterations 2
+time step continuity errors : sum local = 787.732, global = -208.204, cumulative = -208.204
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.424614, Final residual = 0.0179795, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 1, Final residual = 0.0388587, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 1, Final residual = 0.0383977, No Iterations 1
+Min/max T:300 300
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.015909, Final residual = 0.000819223, No Iterations 2
+Min/max T:300 300
+ExecutionTime = 2.83 s  ClockTime = 3 s
+
+Time = 2
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.228841, Final residual = 0.00487977, No Iterations 1
+Min/max T:299.829 350
+GAMG:  Solving for p_rgh, Initial residual = 0.0150972, Final residual = 0.000101353, No Iterations 4
+GAMG:  Solving for p_rgh, Initial residual = 0.000887645, Final residual = 4.57884e-06, No Iterations 2
+time step continuity errors : sum local = 398.585, global = -134.488, cumulative = -342.691
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.164427, Final residual = 0.00641143, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.334524, Final residual = 0.0140628, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.979483, Final residual = 0.0496826, No Iterations 1
+Min/max T:299.99 300.055
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0288683, Final residual = 0.00153585, No Iterations 2
+Min/max T:299.989 300.064
+ExecutionTime = 4.31 s  ClockTime = 5 s
+
+Time = 3
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.106609, Final residual = 0.00299275, No Iterations 1
+Min/max T:299.778 350
+GAMG:  Solving for p_rgh, Initial residual = 0.000673908, Final residual = 3.05526e-06, No Iterations 4
+GAMG:  Solving for p_rgh, Initial residual = 0.00112064, Final residual = 5.5123e-06, No Iterations 2
+time step continuity errors : sum local = 105.366, global = 31.9591, cumulative = -310.732
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.120679, Final residual = 0.00448265, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.364443, Final residual = 0.0148873, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.493004, Final residual = 0.0446213, No Iterations 1
+Min/max T:299.98 300.288
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.027867, Final residual = 0.00214459, No Iterations 2
+Min/max T:299.98 300.334
+ExecutionTime = 5.89 s  ClockTime = 6 s
+
+Time = 4
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0890628, Final residual = 0.00245105, No Iterations 1
+Min/max T:299.778 350
+GAMG:  Solving for p_rgh, Initial residual = 0.000843308, Final residual = 7.11561e-06, No Iterations 4
+GAMG:  Solving for p_rgh, Initial residual = 0.00690403, Final residual = 3.44358e-05, No Iterations 2
+time step continuity errors : sum local = 168.68, global = 52.2092, cumulative = -258.523
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0828759, Final residual = 0.00300221, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.303402, Final residual = 0.0124871, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.328753, Final residual = 0.010162, No Iterations 2
+Min/max T:299.977 300.916
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0130811, Final residual = 0.000906877, No Iterations 2
+Min/max T:299.977 301.051
+ExecutionTime = 7.47 s  ClockTime = 8 s
+
+Time = 5
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0747038, Final residual = 0.00205643, No Iterations 1
+Min/max T:299.783 350
+GAMG:  Solving for p_rgh, Initial residual = 0.00465459, Final residual = 2.03282e-05, No Iterations 4
+GAMG:  Solving for p_rgh, Initial residual = 0.00162648, Final residual = 8.1799e-06, No Iterations 2
+time step continuity errors : sum local = 69.7122, global = 22.0609, cumulative = -236.462
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0589392, Final residual = 0.0021486, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.253789, Final residual = 0.0107435, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.270715, Final residual = 0.00833172, No Iterations 2
+Min/max T:299.983 302.168
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.011275, Final residual = 0.000832426, No Iterations 2
+Min/max T:299.984 302.411
+ExecutionTime = 8.98 s  ClockTime = 9 s
+
+Time = 6
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0644357, Final residual = 0.00181018, No Iterations 1
+Min/max T:299.811 350
+GAMG:  Solving for p_rgh, Initial residual = 0.00206722, Final residual = 7.67449e-06, No Iterations 3
+GAMG:  Solving for p_rgh, Initial residual = 0.000560366, Final residual = 2.75599e-06, No Iterations 2
+time step continuity errors : sum local = 10.1933, global = -3.43811, cumulative = -239.9
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0450003, Final residual = 0.00167529, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.216318, Final residual = 0.00938056, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.22304, Final residual = 0.00670307, No Iterations 2
+Min/max T:299.983 304.026
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00951152, Final residual = 0.000717206, No Iterations 2
+Min/max T:299.983 304.388
+ExecutionTime = 10.58 s  ClockTime = 11 s
+
+Time = 7
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0564923, Final residual = 0.00161406, No Iterations 1
+Min/max T:299.845 350
+GAMG:  Solving for p_rgh, Initial residual = 0.00207513, Final residual = 6.50051e-06, No Iterations 4
+GAMG:  Solving for p_rgh, Initial residual = 0.0089376, Final residual = 4.23253e-05, No Iterations 2
+time step continuity errors : sum local = 25.8529, global = -8.37176, cumulative = -248.272
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0354116, Final residual = 0.00132281, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.190377, Final residual = 0.0084147, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.185025, Final residual = 0.0053366, No Iterations 2
+Min/max T:299.984 306.44
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00801227, Final residual = 0.000604102, No Iterations 2
+Min/max T:299.984 306.917
+ExecutionTime = 11.19 s  ClockTime = 12 s
+
+Time = 8
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0501776, Final residual = 0.0014514, No Iterations 1
+Min/max T:299.876 350
+GAMG:  Solving for p_rgh, Initial residual = 0.00943893, Final residual = 5.89531e-05, No Iterations 3
+GAMG:  Solving for p_rgh, Initial residual = 0.00164437, Final residual = 9.62993e-06, No Iterations 2
+time step continuity errors : sum local = 16.6723, global = -5.45844, cumulative = -253.731
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.028165, Final residual = 0.0010359, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.165736, Final residual = 0.00732279, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.156072, Final residual = 0.00427086, No Iterations 2
+Min/max T:299.985 309.305
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00676009, Final residual = 0.000505726, No Iterations 2
+Min/max T:299.985 309.884
+ExecutionTime = 11.76 s  ClockTime = 12 s
+
+Time = 9
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0451128, Final residual = 0.00131481, No Iterations 1
+Min/max T:299.903 350
+GAMG:  Solving for p_rgh, Initial residual = 0.007096, Final residual = 4.38285e-05, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.000370443, Final residual = 1.69995e-06, No Iterations 3
+time step continuity errors : sum local = 1.94036, global = -0.464066, cumulative = -254.195
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0228222, Final residual = 0.000834863, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.143983, Final residual = 0.00636093, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.133819, Final residual = 0.0129129, No Iterations 1
+Min/max T:299.986 312.487
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0116648, Final residual = 0.00103026, No Iterations 2
+Min/max T:299.986 313.119
+ExecutionTime = 12.31 s  ClockTime = 13 s
+
+Time = 10
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0410203, Final residual = 0.00119986, No Iterations 1
+Min/max T:299.926 350
+GAMG:  Solving for p_rgh, Initial residual = 0.00474628, Final residual = 4.42485e-05, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.00202113, Final residual = 1.43195e-05, No Iterations 2
+time step continuity errors : sum local = 6.6755, global = 2.03784, cumulative = -252.157
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0195555, Final residual = 0.000685221, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.121534, Final residual = 0.00529334, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.117602, Final residual = 0.0108704, No Iterations 1
+Min/max T:299.987 315.848
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0101315, Final residual = 0.000900799, No Iterations 2
+Min/max T:299.987 316.534
+ExecutionTime = 12.84 s  ClockTime = 13 s
+
+Time = 11
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.037643, Final residual = 0.00110262, No Iterations 1
+Min/max T:299.945 350
+GAMG:  Solving for p_rgh, Initial residual = 0.00676521, Final residual = 1.5601e-05, No Iterations 3
+GAMG:  Solving for p_rgh, Initial residual = 0.00318846, Final residual = 1.80112e-05, No Iterations 2
+time step continuity errors : sum local = 3.51081, global = 1.00599, cumulative = -251.151
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0171908, Final residual = 0.000563708, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.103737, Final residual = 0.00446959, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.103846, Final residual = 0.00910136, No Iterations 1
+Min/max T:299.987 319.26
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00873777, Final residual = 0.000766704, No Iterations 2
+Min/max T:299.987 319.977
+ExecutionTime = 13.34 s  ClockTime = 14 s
+
+Time = 12
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0348115, Final residual = 0.00101995, No Iterations 1
+Min/max T:299.961 350
+GAMG:  Solving for p_rgh, Initial residual = 0.0127048, Final residual = 7.00277e-05, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.000738938, Final residual = 2.37689e-06, No Iterations 3
+time step continuity errors : sum local = 0.736995, global = 0.176541, cumulative = -250.974
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0153326, Final residual = 0.000477934, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.0923756, Final residual = 0.00381179, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0927859, Final residual = 0.00770879, No Iterations 1
+Min/max T:299.988 322.616
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00758582, Final residual = 0.000654872, No Iterations 2
+Min/max T:299.988 323.341
+ExecutionTime = 13.97 s  ClockTime = 14 s
+
+Time = 13
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0323945, Final residual = 0.000948724, No Iterations 1
+Min/max T:299.975 350
+GAMG:  Solving for p_rgh, Initial residual = 0.0151418, Final residual = 0.000128486, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.000741919, Final residual = 6.93795e-06, No Iterations 2
+time step continuity errors : sum local = 2.87711, global = -1.05247, cumulative = -252.027
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0138219, Final residual = 0.000424688, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.0835291, Final residual = 0.00332921, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0836988, Final residual = 0.00658948, No Iterations 1
+Min/max T:299.989 325.83
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00662131, Final residual = 0.000562299, No Iterations 2
+Min/max T:299.989 326.544
+ExecutionTime = 14.55 s  ClockTime = 15 s
+
+Time = 14
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0303081, Final residual = 0.000886589, No Iterations 1
+Min/max T:299.98 350
+GAMG:  Solving for p_rgh, Initial residual = 0.0117098, Final residual = 8.84459e-05, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.000576496, Final residual = 5.62603e-06, No Iterations 2
+time step continuity errors : sum local = 2.55596, global = -0.969827, cumulative = -252.997
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0126291, Final residual = 0.000388715, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.0753496, Final residual = 0.00301789, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0760748, Final residual = 0.00568276, No Iterations 1
+Min/max T:299.99 328.84
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0058116, Final residual = 0.000485058, No Iterations 2
+Min/max T:299.99 329.529
+ExecutionTime = 15.13 s  ClockTime = 16 s
+
+Time = 15
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0284888, Final residual = 0.000832247, No Iterations 1
+Min/max T:299.981 350
+GAMG:  Solving for p_rgh, Initial residual = 0.0090237, Final residual = 4.74505e-05, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.000502072, Final residual = 4.43206e-06, No Iterations 2
+time step continuity errors : sum local = 1.93067, global = -0.770597, cumulative = -253.767
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0116325, Final residual = 0.000359087, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.0683336, Final residual = 0.00277691, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0695819, Final residual = 0.0049351, No Iterations 1
+Min/max T:299.99 331.607
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00512381, Final residual = 0.000420387, No Iterations 2
+Min/max T:299.99 332.26
+ExecutionTime = 15.66 s  ClockTime = 16 s
+
+Time = 16
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0268911, Final residual = 0.000784666, No Iterations 1
+Min/max T:299.981 350
+GAMG:  Solving for p_rgh, Initial residual = 0.00793492, Final residual = 4.20725e-05, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.000503365, Final residual = 1.0812e-06, No Iterations 3
+time step continuity errors : sum local = 0.452442, global = -0.164772, cumulative = -253.932
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0108677, Final residual = 0.000336058, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.0625501, Final residual = 0.00256194, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0639875, Final residual = 0.00431585, No Iterations 1
+Min/max T:299.991 334.11
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00454072, Final residual = 0.000366017, No Iterations 2
+Min/max T:299.991 334.719
+ExecutionTime = 16.19 s  ClockTime = 17 s
+
+Time = 17
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0254762, Final residual = 0.000742648, No Iterations 1
+Min/max T:299.981 350
+GAMG:  Solving for p_rgh, Initial residual = 0.00721308, Final residual = 4.11296e-05, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.000431062, Final residual = 1.08722e-06, No Iterations 3
+time step continuity errors : sum local = 0.445566, global = -0.164219, cumulative = -254.096
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0103014, Final residual = 0.000315394, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.0575833, Final residual = 0.00235696, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0591268, Final residual = 0.00380063, No Iterations 1
+Min/max T:299.992 336.343
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00404519, Final residual = 0.000320177, No Iterations 2
+Min/max T:299.992 336.905
+ExecutionTime = 16.81 s  ClockTime = 17 s
+
+Time = 18
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0242141, Final residual = 0.000705386, No Iterations 1
+Min/max T:299.981 350
+GAMG:  Solving for p_rgh, Initial residual = 0.00702977, Final residual = 4.15376e-05, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.000423639, Final residual = 9.91911e-07, No Iterations 3
+time step continuity errors : sum local = 0.403364, global = -0.145932, cumulative = -254.242
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.00978276, Final residual = 0.000295811, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.0531449, Final residual = 0.00215225, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0548684, Final residual = 0.00336504, No Iterations 1
+Min/max T:299.992 338.312
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00361975, Final residual = 0.000281185, No Iterations 2
+Min/max T:299.992 338.824
+ExecutionTime = 17.38 s  ClockTime = 18 s
+
+Time = 19
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0230833, Final residual = 0.00067205, No Iterations 1
+Min/max T:299.982 350
+GAMG:  Solving for p_rgh, Initial residual = 0.0076388, Final residual = 4.48794e-05, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.000436923, Final residual = 9.71383e-07, No Iterations 3
+time step continuity errors : sum local = 0.397515, global = -0.147366, cumulative = -254.389
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.0092837, Final residual = 0.000277414, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.0492351, Final residual = 0.00195102, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.051105, Final residual = 0.0029971, No Iterations 1
+Min/max T:299.993 340.029
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00325513, Final residual = 0.000247918, No Iterations 2
+Min/max T:299.993 340.492
+ExecutionTime = 17.96 s  ClockTime = 18 s
+
+Time = 20
+
+
+Solving for fluid region fluid
+DILUPBiCGStab:  Solving for h, Initial residual = 0.0220637, Final residual = 0.000641916, No Iterations 1
+Min/max T:299.982 350
+GAMG:  Solving for p_rgh, Initial residual = 0.00765477, Final residual = 4.94175e-05, No Iterations 2
+GAMG:  Solving for p_rgh, Initial residual = 0.000386843, Final residual = 9.28207e-07, No Iterations 3
+time step continuity errors : sum local = 0.384663, global = -0.144166, cumulative = -254.534
+Min/max rho:998.2 998.2
+DILUPBiCGStab:  Solving for omega, Initial residual = 0.00879921, Final residual = 0.000261171, No Iterations 1
+DILUPBiCGStab:  Solving for k, Initial residual = 0.0457982, Final residual = 0.00176069, No Iterations 1
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.0477485, Final residual = 0.0026854, No Iterations 1
+Min/max T:299.994 341.514
+
+Solving for solid region heater
+GAMG:  Solving for h, Initial residual = 0.00294144, Final residual = 0.000219477, No Iterations 2
+Min/max T:299.994 341.929
+ExecutionTime = 18.49 s  ClockTime = 19 s
+
+End
+

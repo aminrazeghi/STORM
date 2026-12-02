@@ -310,6 +310,18 @@ public:
   // STL; empty removes it
   Q_INVOKABLE void setGeometryRegion(const QString &id, const QString &type);
   Q_INVOKABLE QString geometryRegion(const QString &id) const;
+  // A CAD item's bodies, read on a worker, then cadBodiesListed(id, [{index, name, volume}])
+  Q_INVOKABLE void listCadBodies(const QString &id);
+  // Some of a CAD item's bodies (listCadBodies' indices) as a part of their own, name, in
+  // the region given ("fluid", "solid", or none), the item no longer meshed; on a worker,
+  // then cadBodiesAdded(name), empty on failure. An operation of the undo history
+  // merge: one body of their union, without the faces between them
+  Q_INVOKABLE void addCadBodies(const QString &id, const QVariantList &indices, const QString &name, const QString &region,
+                                bool merge = false);
+  // The regions of a split mesh (constant/<region>/polyMesh that splitMeshRegions wrote), as
+  // {name, type (fluid or solid, as meshed), patches, patchTypes (by name, the mesh's)};
+  // empty for a mesh of one region
+  QVariantList meshRegionPatches() const;
   // splitMeshRegions on the mesh there is, and the report (after step by step)
   Q_INVOKABLE void splitRegions();
   // The colour regions are drawn in, by their index among meshRegions
@@ -439,6 +451,8 @@ signals:
   void checkReportChanged();
   void activeRegionChanged();
   void regionReportChanged();
+  void cadBodiesListed(const QString &id, const QVariantList &bodies);
+  void cadBodiesAdded(const QString &name);
   void overwriteConfirmationRequired(const QString &file, const QString &change);
   void errorOccurred(const QString &message);
   void meshReady(const QString &caseDirectory);
@@ -481,7 +495,7 @@ signals:
   void cfMeshPatchPicked(const QString &target, const QString &patch);
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, SplitRegions, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert, GeometrySplit };
+  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, SplitRegions, CadBodies, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert, GeometrySplit };
   // What cfMesh reads from one STL: its file, the name of its surface, and its patches
   struct CfMeshInput {
     QString file;
@@ -530,7 +544,7 @@ private:
   void appendSplitRegionsJob(int processors);
   // The report from splitMeshRegions' log and the latest snappyHexMesh run's, and
   // splitMeshRegions' cellToRegion fields removed
-  void finishSplitRegions(const QString &casePath, const QString &splitLogPath);
+  void finishSplitRegions(const QString &casePath, const QString &splitLogPath, bool reload = true);
   // Removes the regions' meshes splitMeshRegions wrote (constant/<region>/polyMesh) and
   // its cellToRegion fields
   void removeRegionMeshes();
@@ -614,7 +628,9 @@ private:
   QVariantMap m_report;
   QVariantMap m_regionReport;
   int m_activeRegion = -1;
-  QString m_snappyLog; // the latest snappyHexMesh run's, which says where each region's point was
+  QString m_snappyLog;
+  // Each CAD file's bodies as listed, by its path, size, and time
+  QMap<QString, QVariantList> m_cadBodies; // the latest snappyHexMesh run's, which says where each region's point was
   Step m_step = Step::None;
   QString m_jobCase;
   ImportedMesh m_importing;

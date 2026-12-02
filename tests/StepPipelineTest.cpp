@@ -66,8 +66,11 @@ TEST(StepPipelineTest, SetFieldsRunsOnlyWithInitializationItems) {
   cht.values.set("case/run/processors", 2);
   const auto multiRegion = registry.createSolver("chtMultiRegionSimpleFoam", *adapter);
   const StepPipeline split = multiRegion->pipeline(multiRegion->interpret(cht));
-  EXPECT_EQ(stages(split), (QStringList{"regions", "decompose", "solve", "post"}));
+  // Then each region's patch types in its own mesh: the solid's outer wall a wall
+  EXPECT_EQ(stages(split), (QStringList{"regions", "init", "init", "init", "decompose", "solve", "post"}));
   EXPECT_EQ(split.commands().first(), (Command{"splitMeshRegions", {"-cellZones", "-overwrite"}, {}, false}));
+  ASSERT_NE(split.step("patchType:solid/outerWall"), nullptr);
+  EXPECT_EQ(split.step("patchType:solid/outerWall")->command.arguments.first(), "constant/solid/polyMesh/boundary");
   EXPECT_EQ(split.step("decomposePar")->command.arguments, (QStringList{"-force", "-allRegions"}));
   EXPECT_EQ(split.step("reconstructPar")->command.arguments, QStringList{"-allRegions"});
 

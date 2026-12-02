@@ -358,10 +358,26 @@ void SimulationRunner::run(bool fromLatest) {
 
   const StepPipeline steps = pipeline(m_project->caseModel().setup);
   m_queue.clear();
+  // A mesh STORM split into its regions as it made it (constant/<region>/polyMesh) is not
+  // split again: that would map 0/ into the regions over the fields just written
+  const QDir caseDirectory(m_project->caseDirectory());
+  const auto alreadySplit = [&caseDirectory, this] {
+    const CaseSetup &setup = m_project->caseModel().setup;
+    if (setup.tree.regions.size() < 2)
+      return false;
+    for (const RegionScope &region : setup.tree.regions) {
+      if (!caseDirectory.exists(QStringLiteral("constant/%1/polyMesh/owner").arg(region.name)) &&
+          !caseDirectory.exists(QStringLiteral("processor0/constant/%1/polyMesh/owner").arg(region.name)))
+        return false;
+    }
+    return true;
+  }();
   for (const PipelineStep &step : steps.steps()) {
     // Continuing runs the solver alone, and reconstructs a parallel run's times after it
     if (step.stage == QLatin1String("mesh") ||
         (m_continuing && step.stage != QLatin1String("solve") && step.stage != QLatin1String("post")))
+      continue;
+    if (alreadySplit && step.command.program == QLatin1String("splitMeshRegions"))
       continue;
     m_queue.append(step);
   }

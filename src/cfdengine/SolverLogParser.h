@@ -49,6 +49,8 @@ private:
   QMap<QString, QVector<QPointF>> m_series;
   QStringList m_order;
   QStringList m_solvedThisStep;
+  // The region being solved in a multi-region log, empty otherwise
+  QString m_region;
   double m_time = 0;
   int m_steps = 0;
   int m_historySteps = 0;

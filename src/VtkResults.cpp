@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 
+#include <vtkAppendFilter.h>
 #include <vtkAppendPolyData.h>
 #include <vtkCompositeDataSet.h>
 #include <vtkContourFilter.h>
@@ -125,7 +126,22 @@ ResultsScene buildResults(const ResultsRequest &request) {
   reader->SetCreateCellToPoint(1);
   reader->UpdateInformation();
   reader->EnableAllCellArrays();
-  reader->EnableAllPatchArrays();
+  // A case split into regions is read region by region (the whole mesh in constant/polyMesh
+  // has no fields of its own)
+  bool regions = false;
+  for (int i = 0; i < reader->GetNumberOfPatchArrays(); ++i)
+    regions = regions || QLatin1String(reader->GetPatchArrayName(i)).startsWith(QLatin1Char('/'));
+  if (regions) {
+    reader->DisableAllPatchArrays();
+    for (int i = 0; i < reader->GetNumberOfPatchArrays(); ++i) {
+      const QString array = QString::fromUtf8(reader->GetPatchArrayName(i));
+      const QString kind = array.section(QLatin1Char('/'), 2, 2);
+      if (array.startsWith(QLatin1Char('/')) && (kind == QLatin1String("patch") || kind == QLatin1String("internalMesh")))
+        reader->SetPatchArrayStatus(reader->GetPatchArrayName(i), 1);
+    }
+  } else {
+    reader->EnableAllPatchArrays();
+  }
 
   // The saved time nearest the one asked for, the latest by default
   vtkDoubleArray *times = reader->GetTimeValues();
@@ -143,42 +159,101 @@ ResultsScene buildResults(const ResultsRequest &request) {
   scene.time = time;
 
   vtkMultiBlockDataSet *output = reader->GetOutput();
-  vtkUnstructuredGrid *internal = nullptr;
-  vtkNew<vtkAppendPolyData> boundary;
-  int patches = 0;
-  for (unsigned int i = 0; output && i < output->GetNumberOfBlocks(); ++i) {
-    const char *name = output->GetMetaData(i)->Get(vtkCompositeDataSet::NAME());
-    if (name && QLatin1String(name) == QLatin1String("internalMesh")) {
-      internal = vtkUnstructuredGrid::SafeDownCast(output->GetBlock(i));
-    } else if (name && QLatin1String(name) == QLatin1String("boundary")) {
-      auto *blocks = vtkMultiBlockDataSet::SafeDownCast(output->GetBlock(i));
-      for (unsigned int j = 0; blocks && j < blocks->GetNumberOfBlocks(); ++j) {
-        auto *patch = vtkPolyData::SafeDownCast(blocks->GetBlock(j));
-        const char *patchName = blocks->GetMetaData(j)->Get(vtkCompositeDataSet::NAME());
-        if (!patch || patch->GetNumberOfCells() == 0 || (patchName && QLatin1String(patchName).startsWith(QLatin1String("procBoundary"))))
-          continue;
-        boundary->AddInputData(patch);
-        ++patches;
+  // Each region's cells and patches: the case's own, or each region's of a split case
+  struct RegionData {
+    vtkUnstructuredGrid *internal = nullptr;
+    std::vector<vtkPolyData *> patches;
+  };
+  std::vector<RegionData> found;
+  const auto collect = [](vtkMultiBlockDataSet *blocks, RegionData &data) {
+    for (unsigned int i = 0; blocks && i < blocks->GetNumberOfBlocks(); ++i) {
+      const char *name = blocks->GetMetaData(i)->Get(vtkCompositeDataSet::NAME());
+      if (name && QLatin1String(name) == QLatin1String("internalMesh")) {
+        data.internal = vtkUnstructuredGrid::SafeDownCast(blocks->GetBlock(i));
+      } else if (name && QLatin1String(name) == QLatin1String("boundary")) {
+        auto *patchBlocks = vtkMultiBlockDataSet::SafeDownCast(blocks->GetBlock(i));
+        for (unsigned int j = 0; patchBlocks && j < patchBlocks->GetNumberOfBlocks(); ++j) {
+          auto *patch = vtkPolyData::SafeDownCast(patchBlocks->GetBlock(j));
+          const char *patchName = patchBlocks->GetMetaData(j)->Get(vtkCompositeDataSet::NAME());
+          if (!patch || patch->GetNumberOfCells() == 0 || (patchName && QLatin1String(patchName).startsWith(QLatin1String("procBoundary"))))
+            continue;
+          data.patches.push_back(patch);
+        }
       }
     }
+  };
+  if (regions) {
+    for (unsigned int i = 0; output && i < output->GetNumberOfBlocks(); ++i) {
+      const char *name = output->GetMetaData(i)->Get(vtkCompositeDataSet::NAME());
+      if (name && QLatin1String(name) == QLatin1String("defaultRegion"))
+        continue;
+      RegionData data;
+      collect(vtkMultiBlockDataSet::SafeDownCast(output->GetBlock(i)), data);
+      if (data.internal && data.internal->GetNumberOfCells() > 0)
+        found.push_back(data);
+    }
+  } else {
+    RegionData data;
+    collect(output, data);
+    if (data.internal && data.internal->GetNumberOfCells() > 0)
+      found.push_back(data);
   }
-  if (!internal || internal->GetNumberOfCells() == 0) {
+  if (found.empty()) {
     scene.error = QStringLiteral("The case has no mesh to show results on.");
     return scene;
   }
 
-  // Every field, with its range at this time
-  vtkPointData *points = internal->GetPointData();
-  for (int i = 0; i < points->GetNumberOfArrays(); ++i) {
-    vtkDataArray *array = points->GetArray(i);
-    if (!array || !array->GetName())
-      continue;
-    double range[2];
-    array->GetRange(range, array->GetNumberOfComponents() > 1 ? -1 : 0);
-    scene.fields.append(QVariantMap{{QStringLiteral("name"), QString::fromUtf8(array->GetName())},
-                                    {QStringLiteral("components"), array->GetNumberOfComponents()},
-                                    {QStringLiteral("range"), QVariantList{range[0], range[1]}}});
+  // Every field of any region, with its range at this time over the regions that have it
+  QStringList fieldOrder;
+  QMap<QString, QVariantMap> fieldInfo;
+  for (const RegionData &data : found) {
+    vtkPointData *regionPoints = data.internal->GetPointData();
+    for (int i = 0; i < regionPoints->GetNumberOfArrays(); ++i) {
+      vtkDataArray *array = regionPoints->GetArray(i);
+      if (!array || !array->GetName())
+        continue;
+      const QString name = QString::fromUtf8(array->GetName());
+      double range[2];
+      array->GetRange(range, array->GetNumberOfComponents() > 1 ? -1 : 0);
+      if (!fieldInfo.contains(name)) {
+        fieldOrder << name;
+        fieldInfo.insert(name, QVariantMap{{QStringLiteral("name"), name},
+                                           {QStringLiteral("components"), array->GetNumberOfComponents()},
+                                           {QStringLiteral("range"), QVariantList{range[0], range[1]}}});
+        continue;
+      }
+      const QVariantList before = fieldInfo[name].value(QStringLiteral("range")).toList();
+      fieldInfo[name].insert(QStringLiteral("range"), QVariantList{std::min(before[0].toDouble(), range[0]),
+                                                                    std::max(before[1].toDouble(), range[1])});
+    }
   }
+  for (const QString &name : std::as_const(fieldOrder))
+    scene.fields.append(fieldInfo.value(name));
+
+  // What is shown: the regions that have the field asked for, together (T across the fluids
+  // and the solids of a heat exchanger, U across its fluids)
+  vtkNew<vtkAppendFilter> joined;
+  vtkNew<vtkAppendPolyData> boundary;
+  int patches = 0;
+  int joinedRegions = 0;
+  for (const RegionData &data : found) {
+    if (found.size() > 1 && !data.internal->GetPointData()->GetArray(request.field.toUtf8().constData()))
+      continue;
+    joined->AddInputData(data.internal);
+    ++joinedRegions;
+    for (vtkPolyData *patch : data.patches) {
+      boundary->AddInputData(patch);
+      ++patches;
+    }
+  }
+  vtkSmartPointer<vtkUnstructuredGrid> internalHeld = found.front().internal;
+  if (found.size() > 1 && joinedRegions > 0) {
+    joined->MergePointsOff();
+    joined->Update();
+    internalHeld = joined->GetOutput();
+  }
+  vtkUnstructuredGrid *internal = internalHeld;
+  vtkPointData *points = internal->GetPointData();
   vtkDataArray *colour = points->GetArray(request.field.toUtf8().constData());
   if (!colour) {
     scene.error = QStringLiteral("No field %1 at time %2.").arg(request.field).arg(time);

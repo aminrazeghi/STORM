@@ -214,7 +214,7 @@ QVariantMap PhysicsSetup::regionValues() const {
   QVariantMap values;
   if (setup.tree.regions.isEmpty())
     return values;
-  const QString name = setup.tree.regions.first().name;
+  const QString name = regionOrCurrent({});
   const EffectiveCase found = effective();
   const EffectiveRegion *region = found.region(name);
   if (!region) {
@@ -286,7 +286,7 @@ void PhysicsSetup::setRegionValue(const QString &key, const QVariant &value) {
   CaseSetup setup = m_project->caseModel().setup;
   if (setup.tree.regions.isEmpty())
     return;
-  const QString region = setup.tree.regions.first().name;
+  const QString region = regionOrCurrent({});
   if (key == QLatin1String("incompressibleFlow.nu")) {
     // ν is a property of the region's material: a starter material is copied into one
     // of the user's, which then takes the value
@@ -328,7 +328,7 @@ void PhysicsSetup::setRegionValue(const QString &key, const QVariant &value) {
 QStringList PhysicsSetup::bcTypes(const QString &field) const {
   const CaseSetup &setup = m_project->caseModel().setup;
   const EffectiveCase found = effective();
-  const EffectiveRegion *region = setup.tree.regions.isEmpty() ? nullptr : found.region(setup.tree.regions.first().name);
+  const EffectiveRegion *region = setup.tree.regions.isEmpty() ? nullptr : found.region(regionOrCurrent({}));
   const EffectiveField *spec = region ? region->field(field) : nullptr;
   if (!spec)
     return {};
@@ -642,6 +642,86 @@ QVariantList PhysicsSetup::issues() const {
                             {QStringLiteral("message"), issue.message},
                             {QStringLiteral("target"), issue.target}});
   return list;
+}
+
+QVariantList PhysicsSetup::regions() const {
+  QVariantList list;
+  for (const RegionScope &region : m_project->caseModel().setup.tree.regions)
+    list.append(QVariantMap{{QStringLiteral("name"), region.name}, {QStringLiteral("type"), region.type}});
+  return list;
+}
+
+QString PhysicsSetup::regionOrCurrent(const QString &name) const {
+  const QVector<RegionScope> &regions = m_project->caseModel().setup.tree.regions;
+  for (const QString &wanted : {name, m_currentRegion}) {
+    for (const RegionScope &region : regions) {
+      if (!wanted.isEmpty() && region.name == wanted)
+        return wanted;
+    }
+  }
+  return regions.isEmpty() ? QString() : regions.first().name;
+}
+
+QString PhysicsSetup::currentRegion() const { return regionOrCurrent({}); }
+
+void PhysicsSetup::setCurrentRegion(const QString &region) {
+  if (region == m_currentRegion)
+    return;
+  m_currentRegion = region;
+  emit regionChanged();
+}
+
+void PhysicsSetup::syncRegions(const QVariantList &regions, const QVariantMap &stlTypes) {
+  CaseSetup setup = m_project->caseModel().setup;
+  QStringList names;
+  for (const QVariant &entry : regions)
+    names << entry.toMap().value(QStringLiteral("name")).toString();
+  static const QStringList kRoles = {QStringLiteral("inlet"), QStringLiteral("outlet"), QStringLiteral("wall"),
+                                     QStringLiteral("symmetry"), QStringLiteral("empty")};
+  const SolverDefinition *definition = m_registry.definition(m_project->caseModel().solver);
+  QVector<RegionScope> next;
+  for (const QVariant &entry : regions) {
+    const QVariantMap map = entry.toMap();
+    const QString name = map.value(QStringLiteral("name")).toString();
+    const QString type = map.value(QStringLiteral("type")).toString();
+    // What it had before (its collections: monitors, phases) stays
+    RegionScope region{name, type, {}, {}};
+    for (const RegionScope &old : setup.tree.regions) {
+      if (old.name == name)
+        region.collections = old.collections;
+    }
+    region.patches = map.value(QStringLiteral("patches")).toStringList();
+    const QVariantMap meshTypes = map.value(QStringLiteral("patchTypes")).toMap();
+    for (const QString &patch : std::as_const(region.patches)) {
+      // An interface's role is the interpreter's: it couples the two regions
+      if (patch.startsWith(name + QStringLiteral("_to_")) && names.contains(patch.mid(name.size() + 4)))
+        continue;
+      const QString rolePath = ScopePath::patch(name, patch) + QStringLiteral("/role");
+      if (setup.values.contains(rolePath))
+        continue;
+      // A patch made from an STL's patch keeps that one's type (a fluid's port as its inlet)
+      QString role = stlTypes.value(patch).toString();
+      if (!kRoles.contains(role))
+        role = meshTypes.value(patch).toString();
+      if (type == QLatin1String("solid") && !QStringList{QStringLiteral("empty"), QStringLiteral("symmetry")}.contains(role))
+        role = QStringLiteral("wall");
+      if (kRoles.contains(role))
+        setup.values.set(rolePath, role);
+    }
+    // A starter material of its kind, where the solver says which
+    const QString materialPath = ScopePath::region(name) + QStringLiteral("/material");
+    if (definition && setup.values.value(materialPath).toString().isEmpty()) {
+      if (const Blueprint::RegionSpec *spec = definition->blueprint.region(type); spec && !spec->materialKind.isEmpty())
+        setup.values.set(materialPath, starterMaterial(m_registry.catalog(), spec->materialKind));
+    }
+    next << region;
+  }
+  if (next.isEmpty())
+    return;
+  setup.tree.regions = next;
+  if (setup == m_project->caseModel().setup)
+    return;
+  store(setup, true);
 }
 
 void PhysicsSetup::syncPatches(const QStringList &names, const QVariantMap &types) {

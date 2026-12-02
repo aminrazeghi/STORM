@@ -86,7 +86,8 @@ TEST_F(BlueprintInterpreterTest, RegionsCoupleAtTheirInterface) {
   EXPECT_EQ(solidSide.bcs.value("T").params.value("kappaMethod").toString(), QStringLiteral("solidThermo"));
   // To the fields that do not couple, an interface is a wall
   EXPECT_EQ(fluidSide.bcs.value("U").type, QStringLiteral("noSlip"));
-  EXPECT_EQ(effective.region("solid")->fieldNames(), QStringList{"T"});
+  // T, and the p a conjugate heat transfer solid's thermophysical model reads
+  EXPECT_EQ(effective.region("solid")->fieldNames(), (QStringList{"T", "p"}));
   EXPECT_EQ(effective.region("solid")->material.value("kappa").toDouble(), 80);
   // Its settings are the interface's, on both sides
   EXPECT_TRUE(effective.applies("interfaces/fluid_to_solid/T/value"));

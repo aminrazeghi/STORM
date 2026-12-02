@@ -92,6 +92,7 @@ set(APP_QML_SOURCES
     qml/StlUnitDialog.qml
     qml/SuppressCheckBox.qml
     qml/GeometryRegionChoice.qml
+    qml/CadBodiesSection.qml
     qml/MeshRegionRow.qml
     qml/MeshRegionReportView.qml
     qml/SplitPlanePanel.qml

@@ -237,7 +237,16 @@ Series Reader::read(const QString &caseDirectory, const QStringList &dirs, doubl
   };
   QVector<Run> runs;
   for (const QString &dir : dirs) {
-    const QDir directory(postProcessing.filePath(dir));
+    QDir directory(postProcessing.filePath(dir));
+    // A function object of a region writes to postProcessing/<region>/<name> (a multi-region case)
+    if (!directory.exists()) {
+      for (const QString &region : postProcessing.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        if (QDir(postProcessing.filePath(region + QLatin1Char('/') + dir)).exists()) {
+          directory.setPath(postProcessing.filePath(region + QLatin1Char('/') + dir));
+          break;
+        }
+      }
+    }
     for (const QString &name : directory.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
       bool number = false;
       const double start = name.toDouble(&number);

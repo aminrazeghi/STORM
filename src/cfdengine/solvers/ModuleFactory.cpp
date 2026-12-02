@@ -8,6 +8,7 @@
 #include "modules/MultiphaseEulerModule.h"
 #include "modules/RheologyModule.h"
 #include "modules/SolidEnergyModule.h"
+#include "modules/SolidThermoModule.h"
 #include "modules/TurbulenceModule.h"
 #include "modules/VoFModule.h"
 
@@ -25,6 +26,7 @@ const QList<std::pair<QString, std::function<std::unique_ptr<IPhysicsModule>()>>
       {QStringLiteral("vof"), [] { return std::make_unique<VoFModule>(); }},
       {QStringLiteral("rheology"), [] { return std::make_unique<RheologyModule>(); }},
       {QStringLiteral("solidEnergy"), [] { return std::make_unique<SolidEnergyModule>(); }},
+      {QStringLiteral("solidThermo"), [] { return std::make_unique<SolidThermoModule>(); }},
       {QStringLiteral("driftFlux"), [] { return std::make_unique<DriftFluxModule>(); }},
       {QStringLiteral("multiphaseEuler"), [] { return std::make_unique<MultiphaseEulerModule>(); }},
   };

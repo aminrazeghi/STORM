@@ -17,7 +17,7 @@
         { "key": "Pr", "type": "number", "label": "Prandtl number", "min": 0, "level": "basic" },
         { "key": "Hf", "type": "number", "label": "Heat of formation", "unit": "J/kg", "level": "expert" },
         { "key": "rho0", "type": "number", "label": "Reference density", "unit": "kg/m³", "min": 0, "level": "basic",
-          "description": "Boussinesq: the density at the reference temperature" },
+          "description": "Boussinesq: the density at the reference temperature; a constant-density liquid's density" },
         { "key": "T0", "type": "number", "label": "Reference temperature", "unit": "K", "min": 0, "level": "basic",
           "description": "Boussinesq: the temperature at which the density is the reference density" },
         { "key": "beta", "type": "number", "label": "Thermal expansion coefficient", "unit": "1/K", "min": 0, "level": "basic",

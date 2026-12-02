@@ -263,8 +263,22 @@ std::shared_ptr<LoadedMesh> readMeshForScene(const QString &caseDirectory, LoadT
   reader->SetCreateCellToPoint(0);
   reader->SetReadZones(0);
   reader->UpdateInformation();
-  reader->EnableAllPatchArrays();
-  reader->SetPatchArrayStatus("internalMesh", 0);
+  // A case split into regions (constant/<region>/polyMesh) is shown region by region, its
+  // patches named <region>/<patch>: the whole mesh in constant/polyMesh is the same cells
+  bool regions = false;
+  for (int i = 0; i < reader->GetNumberOfPatchArrays(); ++i)
+    regions = regions || QLatin1String(reader->GetPatchArrayName(i)).startsWith(QLatin1Char('/'));
+  if (regions) {
+    reader->DisableAllPatchArrays();
+    for (int i = 0; i < reader->GetNumberOfPatchArrays(); ++i) {
+      const QString array = QString::fromUtf8(reader->GetPatchArrayName(i));
+      if (array.startsWith(QLatin1Char('/')) && array.section(QLatin1Char('/'), 2, 2) == QLatin1String("patch"))
+        reader->SetPatchArrayStatus(reader->GetPatchArrayName(i), 1);
+    }
+  } else {
+    reader->EnableAllPatchArrays();
+    reader->SetPatchArrayStatus("internalMesh", 0);
+  }
   reader->DisableAllCellArrays();
   reader->DisableAllPointArrays();
   reader->DisableAllLagrangianArrays();
@@ -272,11 +286,26 @@ std::shared_ptr<LoadedMesh> readMeshForScene(const QString &caseDirectory, LoadT
   task.setStep(QObject::tr("Preparing the view"), LoadTask::kReadShare);
 
   vtkMultiBlockDataSet *output = reader->GetOutput();
+  // Each boundary block: the mesh's, or each region's within its own block
+  std::vector<std::pair<QString, vtkMultiBlockDataSet *>> boundaries;
   for (unsigned int i = 0; output && i < output->GetNumberOfBlocks(); ++i) {
     const char *name = output->GetMetaData(i)->Get(vtkCompositeDataSet::NAME());
-    if (!name || QLatin1String(name) != QLatin1String("boundary"))
+    if (!name)
       continue;
-    auto *boundary = vtkMultiBlockDataSet::SafeDownCast(output->GetBlock(i));
+    if (QLatin1String(name) == QLatin1String("boundary")) {
+      boundaries.push_back({QString(), vtkMultiBlockDataSet::SafeDownCast(output->GetBlock(i))});
+      continue;
+    }
+    auto *region = vtkMultiBlockDataSet::SafeDownCast(output->GetBlock(i));
+    if (!regions || !region || QLatin1String(name) == QLatin1String("defaultRegion"))
+      continue;
+    for (unsigned int j = 0; j < region->GetNumberOfBlocks(); ++j) {
+      const char *inner = region->GetMetaData(j)->Get(vtkCompositeDataSet::NAME());
+      if (inner && QLatin1String(inner) == QLatin1String("boundary"))
+        boundaries.push_back({QString::fromUtf8(name), vtkMultiBlockDataSet::SafeDownCast(region->GetBlock(j))});
+    }
+  }
+  for (const auto &[regionName, boundary] : boundaries) {
     for (unsigned int j = 0; boundary && j < boundary->GetNumberOfBlocks(); ++j) {
       auto *polyData = vtkPolyData::SafeDownCast(boundary->GetBlock(j));
       const char *patchName = boundary->GetMetaData(j)->Get(vtkCompositeDataSet::NAME());
@@ -284,6 +313,7 @@ std::shared_ptr<LoadedMesh> readMeshForScene(const QString &caseDirectory, LoadT
       if (!polyData || !patchName || polyData->GetNumberOfCells() == 0 ||
           QLatin1String(patchName).startsWith(QLatin1String("procBoundary")))
         continue;
+      const QString patch = QString::fromUtf8(patchName);
       double b[6];
       polyData->GetBounds(b);
       const bool first = loaded->patches.empty();
@@ -291,7 +321,7 @@ std::shared_ptr<LoadedMesh> readMeshForScene(const QString &caseDirectory, LoadT
         loaded->bounds[2 * axis] = first ? b[2 * axis] : std::min(loaded->bounds[2 * axis], b[2 * axis]);
         loaded->bounds[2 * axis + 1] = first ? b[2 * axis + 1] : std::max(loaded->bounds[2 * axis + 1], b[2 * axis + 1]);
       }
-      loaded->patches.push_back({QString::fromUtf8(patchName), polyData});
+      loaded->patches.push_back({regionName.isEmpty() ? patch : regionName + QLatin1Char('/') + patch, polyData});
     }
   }
   if (loaded->patches.empty()) {
@@ -349,6 +379,9 @@ struct MyVtkData : vtkObject {
   QSet<QString> selectedParts;
   QVariantMap partGroups;
   QVariantMap patchTypes;
+  // By region name, the colour of its mesh's patches
+  QVariantMap regionColors;
+  QStringList regionOrder;
 
   QMap<QString, ActorEntry> actors;
   QMap<vtkActor *, QString> actorToId;
@@ -1089,6 +1122,13 @@ const double kGeometryColor[3] = {0.60, 0.62, 0.65};
 
 // A patch of unknown type, such as one of an older mesh, looks like a wall
 void setMeshPatchColor(MyVtkData *vtk, const QString &name, vtkActor *actor) {
+  // A region's patch, <region>/<patch>, in its region's colour
+  const int slash = name.indexOf(QLatin1Char('/'));
+  if (slash > 0) {
+    const QColor tint(vtk->regionColors.value(name.left(slash), QStringLiteral("#9aa3b2")).toString());
+    actor->GetProperty()->SetColor(tint.redF(), tint.greenF(), tint.blueF());
+    return;
+  }
   const unsigned char *color = patchTypeColor(vtk->patchTypes.value(name).toString());
   if (color)
     actor->GetProperty()->SetColor(color[0] / 255.0, color[1] / 255.0, color[2] / 255.0);
@@ -1208,8 +1248,30 @@ void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
     entry.edges->SetVisibility(shown && !wireframe && !vtk->geometryFaded);
 }
 
+// An interface a_to_b of region a whose other side, b_to_a, is shown instead: the same
+// faces, drawn once, from the side of the region listed later (inside the default region,
+// listed first), so an inner region's colour shows through its neighbour
+bool coveredInterface(const MyVtkData *vtk, const QString &name) {
+  const int slash = name.indexOf(QLatin1Char('/'));
+  if (slash <= 0)
+    return false;
+  const QString region = name.left(slash);
+  const QString patch = name.mid(slash + 1);
+  if (!patch.startsWith(region + QStringLiteral("_to_")))
+    return false;
+  const QString other = patch.mid(region.size() + 4);
+  if (!vtk->meshPatches.contains(other + QLatin1Char('/') + other + QStringLiteral("_to_") + region))
+    return false;
+  const qsizetype here = vtk->regionOrder.indexOf(region), there = vtk->regionOrder.indexOf(other);
+  return here >= 0 && there >= 0 ? here < there : region < other;
+}
+
+bool meshPatchShown(const MyVtkData *vtk, const QString &name) {
+  return vtk->meshVisible && !vtk->hiddenPatches.contains(name) && !coveredInterface(vtk, name);
+}
+
 void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
-  patch->SetVisibility(vtk->meshVisible && !vtk->hiddenPatches.contains(name));
+  patch->SetVisibility(meshPatchShown(vtk, name));
   const bool wireframe = vtk->meshStyle == QLatin1String("wireframe");
   patch->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
   patch->GetProperty()->SetLighting(vtk->meshStyle != QLatin1String("solid"));
@@ -1675,6 +1737,27 @@ void VtkViewport::setPartGroups(const QVariantMap &groups) {
     for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it)
       paintParts(vtk, it.key(), it.value());
     renderWindow->Render();
+  });
+}
+
+void VtkViewport::setRegionColors(const QVariantList &regions) {
+  QVariantMap colors;
+  QStringList order;
+  for (const QVariant &entry : regions) {
+    const QVariantMap region = entry.toMap();
+    colors.insert(region.value(QStringLiteral("name")).toString(), region.value(QStringLiteral("color")));
+    order << region.value(QStringLiteral("name")).toString();
+  }
+  dispatch_async([colors, order](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || (vtk->regionColors == colors && vtk->regionOrder == order))
+      return;
+    vtk->regionColors = colors;
+    vtk->regionOrder = order;
+    for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it) {
+      setMeshPatchColor(vtk, it.key(), it.value());
+      applyMeshDisplay(vtk, it.key(), it.value());
+    }
   });
 }
 
@@ -2205,7 +2288,7 @@ void VtkViewport::clearResults() {
     vtk->showingResults = false;
     // The mesh as it was before
     for (auto it = vtk->meshPatches.begin(); it != vtk->meshPatches.end(); ++it)
-      it.value()->SetVisibility(vtk->meshVisible && !vtk->hiddenPatches.contains(it.key()));
+      it.value()->SetVisibility(meshPatchShown(vtk, it.key()));
   });
 }
 

@@ -735,7 +735,9 @@ void Run::checks(const EffectiveRegion &region) {
                 ScopePath::patch(region.name, patch.name));
     }
   }
-  const bool hasPressure = region.hasField(QStringLiteral("p")) || region.hasField(QStringLiteral("p_rgh"));
+  // A solid's p (conjugate heat transfer) is read, not solved
+  const bool hasPressure = region.type != QLatin1String("solid") &&
+                           (region.hasField(QStringLiteral("p")) || region.hasField(QStringLiteral("p_rgh")));
   if (hasPressure && !region.patches.isEmpty() && !region.fixesPressure())
     warning(QStringLiteral("No patch of %1 fixes the pressure, so its level is set in one cell (pRefCell).").arg(region.name),
             ScopePath::region(region.name));

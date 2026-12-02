@@ -1,6 +1,7 @@
 #include "GravityModule.h"
 
 #include "../DictTemplate.h"
+#include "../ForkAdapter.h"
 #include "../ICaseLayout.h"
 #include "../scope/ScopePath.h"
 
@@ -18,9 +19,13 @@ QList<Issue> GravityModule::validate(const EffectiveRegion &region) const {
 }
 
 QList<Issue> GravityModule::contribute(const ModuleContext &context) const {
-  // As damBreak has it in both forks
-  // TODO(verify): ESI's multi-region tutorials keep g in constant/, not in each region
-  DictNode &g = context.file(CaseFile::g(), QStringLiteral("uniformDimensionedVectorField")).root;
+  // As damBreak has it in both forks. ESI's multi-region solvers read the case's constant/g
+  // (v2606's chtMultiRegionSimpleFoam stops without it; snappyMultiRegionHeater keeps it
+  // there), Foundation's foamMultiRun each region's (12 multiRegion/CHT/heatedDuct)
+  const bool caseWide = context.layout.multiRegion() && context.adapter.forkKey() == QLatin1String("esi");
+  DictFile &file = caseWide ? context.caseFile(CaseFile::g()) : context.file(CaseFile::g(), QStringLiteral("uniformDimensionedVectorField"));
+  file.foamClass = QStringLiteral("uniformDimensionedVectorField");
+  DictNode &g = file.root;
   g.set(QStringLiteral("dimensions"), QStringLiteral("[0 1 -2 0 0 0 0]"));
   g.set(QStringLiteral("value"), DictTemplate::foamValue(context.region.option(id(), QStringLiteral("g"))));
   return {};

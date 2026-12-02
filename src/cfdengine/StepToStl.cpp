@@ -5,6 +5,9 @@
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <TopTools_ListOfShape.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepGProp.hxx>
@@ -500,6 +503,68 @@ StepSplit splitStep(const QString &source, const QString &target, const PlaneSpl
     result.error = QObject::tr("OpenCASCADE failed on %1: %2").arg(fileName, QString::fromUtf8(failure.GetMessageString()));
   }
   return result;
+}
+
+StepBodies listStepBodies(const QString &source) {
+  StepBodies result;
+  try {
+    std::vector<Body> found;
+    if (!readStepBodies(source, found, result.error))
+      return result;
+    for (const Body &body : found) {
+      GProp_GProps properties;
+      BRepGProp::VolumeProperties(body.shape, properties);
+      result.bodies.append({body.name, std::abs(properties.Mass())});
+    }
+  } catch (const Standard_Failure &failure) {
+    result.error = QObject::tr("OpenCASCADE failed on %1: %2").arg(QFileInfo(source).fileName(), QString::fromUtf8(failure.GetMessageString()));
+  }
+  return result;
+}
+
+QString extractStepBodies(const QString &source, const QString &target, const QList<int> &indices, const QString &merged) {
+  QString error;
+  try {
+    std::vector<Body> found;
+    if (!readStepBodies(source, found, error))
+      return error;
+    std::vector<Body> chosen;
+    for (const int index : indices) {
+      if (index < 0 || size_t(index) >= found.size())
+        return QObject::tr("%1 has no body %2.").arg(QFileInfo(source).fileName()).arg(index);
+      chosen.push_back(found[size_t(index)]);
+    }
+    if (chosen.empty())
+      return QObject::tr("Choose at least one body.");
+    // Their solids: a body stored as one compound (a tube bundle with its tie rods) has several
+    std::vector<TopoDS_Shape> solids;
+    for (const Body &body : chosen) {
+      for (TopExp_Explorer explorer(body.shape, TopAbs_SOLID); explorer.More(); explorer.Next())
+        solids.push_back(explorer.Current());
+    }
+    if (!merged.isEmpty() && solids.size() > 1) {
+      // Their union, with the faces between them gone and the pieces of each face joined
+      TopTools_ListOfShape arguments, tools;
+      arguments.Append(solids.front());
+      for (size_t i = 1; i < solids.size(); ++i)
+        tools.Append(solids[i]);
+      BRepAlgoAPI_Fuse fuse;
+      fuse.SetArguments(arguments);
+      fuse.SetTools(tools);
+      fuse.SetRunParallel(true);
+      fuse.Build();
+      if (!fuse.IsDone() || fuse.HasErrors())
+        return QObject::tr("The bodies could not be merged into one.");
+      ShapeUpgrade_UnifySameDomain unify(fuse.Shape(), true, true, false);
+      unify.Build();
+      chosen = {Body{merged, unify.Shape()}};
+    }
+    if (!writeStepShapes(target, chosen, error))
+      return error;
+  } catch (const Standard_Failure &failure) {
+    return QObject::tr("OpenCASCADE failed on %1: %2").arg(QFileInfo(source).fileName(), QString::fromUtf8(failure.GetMessageString()));
+  }
+  return {};
 }
 
 } // namespace GeometryConverter

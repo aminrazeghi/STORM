@@ -144,7 +144,7 @@ snapControls
     nFeatureSnapIter    10;
     implicitFeatureSnap {{ implicitSnap }};
     explicitFeatureSnap {{ explicitSnap }};
-    multiRegionFeatureSnap false;
+    multiRegionFeatureSnap {{ multiRegionSnap }};
 }
 
 addLayersControls
@@ -346,6 +346,9 @@ QByteArray renderSnappyHexMeshDict(const SnappySettings &settings, const BlockMe
   data["location"] = vector(settings.effectiveLocation(domain));
   // A multi-region mesh: each region the cells reachable from its point, a cellZone of
   // its name (heatTransfer/chtMultiRegionFoam/snappyMultiRegionHeater)
+  // Snapping a point where several regions meet to the feature edge between them, as
+  // snappyMultiRegionHeater has it
+  data["multiRegionSnap"] = settings.multiRegion() ? "true" : "false";
   data["regions"] = inja::json::array();
   for (const MeshRegion &region : settings.meshedRegions(domain))
     data["regions"].push_back({{"name", region.name.toStdString()}, {"location", vector(region.location)}});

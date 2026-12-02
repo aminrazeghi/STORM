@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import PhysicsSetup
 import AppConfig
 import MeshWorkflow
 import "."
@@ -293,6 +294,15 @@ FloatingPanel {
                 tool: root.currentTool
                 onCreatePatchRequested: root.createPatchRequested()
                 onStlEditRequested: function(kind, id) { root.stlEditRequested(kind, id) }
+            }
+            // Which region the setup panels show, in a case of several (conjugate heat transfer)
+            UnitButtonRow {
+                Layout.fillWidth: true
+                Layout.margins: 8
+                visible: PhysicsSetup.regions.length > 1 && ["physics", "boundaries", "numerics"].indexOf(root.currentTab) >= 0
+                units: PhysicsSetup.regions.map(function(region) { return { id: region.name, label: region.name + " · " + region.type } })
+                current: PhysicsSetup.currentRegion
+                onChosen: function(id) { PhysicsSetup.currentRegion = id }
             }
             PhysicsPanel {
                 Layout.fillWidth: true

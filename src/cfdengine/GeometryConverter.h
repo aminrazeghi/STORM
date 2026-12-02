@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QVector>
 #include <QStringList>
 #include <QVariantMap>
 
@@ -76,6 +77,24 @@ struct StepSplit {
 // the middle of the largest body kept. Needs OpenCASCADE.
 StepSplit splitStep(const QString &source, const QString &target, const PlaneSplit::Plane &plane,
                     const QString &capFile = {}, const std::array<double, 3> *location = nullptr);
+
+// A STEP file's bodies, as the reader places them: each one's name and volume (m³), in the
+// order the reader finds them, which extractStepBodies takes. Needs OpenCASCADE.
+struct StepBody {
+  QString name;
+  double volume = 0;
+};
+struct StepBodies {
+  QString error;
+  QVector<StepBody> bodies;
+};
+StepBodies listStepBodies(const QString &source);
+// Writes the bodies of source with these indices (listStepBodies' order) to target, a STEP
+// file of those bodies under their names, in metres; or with merged, one body of the union of
+// their solids (a body may be a compound of several) named merged (a tube bundle with its tie
+// rods, as one conductor: no faces inside it);
+// empty, or why it could not
+QString extractStepBodies(const QString &source, const QString &target, const QList<int> &indices, const QString &merged = {});
 
 // A part's name as an STL solid and an OpenFOAM word: letters, digits, and _, not starting with
 // a digit; unique among `taken`, which it joins

@@ -113,7 +113,7 @@ TEST(CatalogTest, EachDensityReadsThePropertiesItsModuleWrites) {
   const QJsonArray options = catalog.module("compressibleFlow").value("options").toArray();
   ASSERT_EQ(options.size(), 1);
   const QJsonArray values = options.first().toObject().value("enum").toArray();
-  ASSERT_EQ(values.size(), 2);
+  ASSERT_EQ(values.size(), 3); // perfect gas, Boussinesq, constant density
   for (const QJsonValue &value : values) {
     const QString eos = value.toObject().value("value").toString();
     QStringList listed;

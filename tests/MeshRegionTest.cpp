@@ -212,3 +212,31 @@ TEST(MeshRegionTest, APointInsideAClosedStlIsFound) {
   EXPECT_NE(point[0], 1.0);
   EXPECT_FALSE(stlInteriorPoint(dir.filePath("missing.stl"), point));
 }
+
+// A thin plate (10 × 10 × 0.2), which no point of a 7 × 7 × 7 grid over its box is in:
+// the middle across it from one of its large faces is
+TEST(MeshRegionTest, APointInsideAThinSolidIsFound) {
+  QTemporaryDir dir;
+  const QString path = dir.filePath("plate.stl");
+  const double x = 10, y = 10, z = 0.2;
+  const double v[8][3] = {{0, 0, 0}, {x, 0, 0}, {x, y, 0}, {0, y, 0}, {0, 0, z}, {x, 0, z}, {x, y, z}, {0, y, z}};
+  const int quads[6][4] = {{0, 3, 2, 1}, {4, 5, 6, 7}, {0, 1, 5, 4}, {2, 3, 7, 6}, {0, 4, 7, 3}, {1, 2, 6, 5}};
+  QByteArray text = "solid plate\n";
+  for (const auto &q : quads) {
+    for (const auto &t : {std::array<int, 3>{q[0], q[1], q[2]}, std::array<int, 3>{q[0], q[2], q[3]}}) {
+      text += " facet normal 0 0 0\n  outer loop\n";
+      for (const int corner : t)
+        text += QStringLiteral("   vertex %1 %2 %3\n").arg(v[corner][0]).arg(v[corner][1]).arg(v[corner][2]).toLatin1();
+      text += "  endloop\n endfacet\n";
+    }
+  }
+  QFile file(path);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.write(text + "endsolid plate\n");
+  file.close();
+  std::array<double, 3> point{};
+  ASSERT_TRUE(stlInteriorPoint(path, point));
+  EXPECT_TRUE(stlContains(path, point));
+  // Halfway through its thickness
+  EXPECT_NEAR(point[2], z / 2, 1e-6);
+}

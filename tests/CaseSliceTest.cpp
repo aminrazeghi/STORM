@@ -190,49 +190,6 @@ TEST(CaseSliceTest, InterFoamBreaksADam) {
   EXPECT_FALSE(node(foundationFiles, "system/fvSolution", {"solvers", "\"alpha.water.*\""})->contains("cAlpha"));
 }
 
-TEST(CaseSliceTest, ConjugateHeatTransferHasItsStructureAndWritesNothingYet) {
-  SolverRegistry registry;
-  const auto onEsi = esi();
-  const auto cht = registry.createSolver("chtMultiRegionSimpleFoam", *onEsi);
-  const EffectiveCase effective = cht->interpret(heatedPipe());
-
-  // Nothing partial is written: the compressible physics is not implemented yet
-  DictBuilder written;
-  const QList<Issue> issues = cht->generate(effective, written);
-  EXPECT_TRUE(written.isEmpty());
-  EXPECT_TRUE(std::any_of(issues.cbegin(), issues.cend(),
-                          [](const Issue &issue) { return issue.message.startsWith("not implemented yet: "); }));
-
-  // What it would write so far, which is only looked at
-  DictBuilder preview;
-  cht->preview(effective, preview);
-  const QStringList paths = preview.paths();
-  for (const QString &path : {"constant/regionProperties", "system/controlDict", "system/fluid/fvSchemes",
-                              "system/fluid/fvSolution", "system/solid/fvSchemes", "system/solid/fvSolution", "0/fluid/T",
-                              "0/fluid/U", "0/fluid/p", "0/solid/T"})
-    EXPECT_TRUE(paths.contains(path)) << path.toStdString();
-  EXPECT_FALSE(paths.contains("0/T"));
-  EXPECT_FALSE(paths.contains("0/solid/U"));
-  EXPECT_TRUE(text(preview, "constant/regionProperties").contains("regions\n(\n    fluid (fluid)\n    solid (solid)\n);"));
-  EXPECT_EQ(entry(preview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "type"),
-            QStringLiteral("compressible::turbulentTemperatureCoupledBaffleMixed"));
-  EXPECT_EQ(entry(preview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "Tnbr"), QStringLiteral("T"));
-  EXPECT_EQ(entry(preview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "kappaMethod"), QStringLiteral("fluidThermo"));
-  EXPECT_EQ(entry(preview, "0/solid/T", {"boundaryField", "solid_to_fluid"}, "kappaMethod"), QStringLiteral("solidThermo"));
-  EXPECT_EQ(entry(preview, "0/solid/T", {"boundaryField", "outerWall"}, "type"), QStringLiteral("zeroGradient"));
-  EXPECT_EQ(cht->runSteps(effective).first(), (Command{"splitMeshRegions", {"-cellZones", "-overwrite"}, {}, false}));
-
-  // Foundation names the regions' solvers in controlDict, and couples T its own way
-  const auto onFoundation = foundation();
-  const auto multiRun = registry.createSolver("chtMultiRegionSimpleFoam", *onFoundation);
-  DictBuilder foundationPreview;
-  multiRun->preview(multiRun->interpret(heatedPipe()), foundationPreview);
-  EXPECT_FALSE(foundationPreview.contains("constant/regionProperties"));
-  EXPECT_EQ(entry(foundationPreview, "system/controlDict", {}, "application"), QStringLiteral("foamMultiRun"));
-  EXPECT_EQ(entry(foundationPreview, "system/controlDict", {"regionSolvers"}, "solid"), QStringLiteral("solid"));
-  EXPECT_EQ(entry(foundationPreview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "type"), QStringLiteral("coupledTemperature"));
-}
-
 // icoFoam is laminar and Newtonian with nothing to choose: no turbulence or viscosity
 // model, and in ESI no file for them (icoFoam/cavity); Foundation's incompressibleFluid
 // still reads both, so they are written laminar and constant (12: incompressibleFluid/cavity)
@@ -1466,3 +1423,69 @@ TEST(CaseSliceTest, TheGyroidLatticeExampleIsSteadyConduction) {
   }
 }
 
+TEST(CaseSliceTest, ConjugateHeatTransferWritesEachRegionsCaseOnEsi) {
+  SolverRegistry registry;
+  const auto onEsi = esi();
+  const auto cht = registry.createSolver("chtMultiRegionSimpleFoam", *onEsi);
+  CaseSetup setup = heatedPipe();
+  // Water of constant density, as a heat exchanger's
+  setup.values.set("regions/fluid/material", "Water");
+  setup.values.set(ScopePath::moduleOption("fluid", "compressibleFlow", "equationOfState"), "rhoConst");
+  const EffectiveCase effective = cht->interpret(setup);
+
+  // The whole case on ESI (v2606 snappyMultiRegionHeater's files), run by
+  // CaseSliceInstallTest... on a split mesh in the app
+  DictBuilder preview;
+  const QList<Issue> issues = cht->generate(effective, preview);
+  EXPECT_TRUE(errorsOf(issues).isEmpty()) << errorsOf(issues).join('\n').toStdString();
+  // The solid's p is not solved, so nothing warns of its level
+  EXPECT_FALSE(hasMessage(issues, Issue::Severity::Warning, "No patch of solid"));
+  EXPECT_EQ(entry(preview, "constant/fluid/thermophysicalProperties", {"thermoType"}, "equationOfState"), "rhoConst");
+  EXPECT_EQ(entry(preview, "constant/fluid/thermophysicalProperties", {"mixture", "equationOfState"}, "rho"), "998.2");
+  EXPECT_EQ(entry(preview, "constant/solid/thermophysicalProperties", {"thermoType"}, "type"), "heSolidThermo");
+  EXPECT_EQ(entry(preview, "constant/solid/thermophysicalProperties", {"mixture", "transport"}, "kappa"), "80");
+  EXPECT_EQ(entry(preview, "constant/g", {}, "dimensions"), "[0 1 -2 0 0 0 0]");
+  EXPECT_FALSE(preview.contains("constant/fluid/g"));
+  EXPECT_EQ(entry(preview, "system/fvSolution", {"PIMPLE"}, "nOuterCorrectors"), "1");
+  EXPECT_NE(node(preview, "system/fvSchemes", {"ddtSchemes"}), nullptr);
+  EXPECT_EQ(entry(preview, "system/fluid/fvSolution", {"SIMPLE"}, "nNonOrthogonalCorrectors"), "1");
+  EXPECT_EQ(entry(preview, "system/solid/fvSolution", {"solvers", "h"}, "solver"), "GAMG");
+  EXPECT_EQ(entry(preview, "system/solid/fvSolution", {"relaxationFactors", "equations"}, "h"), "1");
+  EXPECT_EQ(entry(preview, "0/solid/p", {"boundaryField", "solid_to_fluid"}, "type"), "calculated");
+  for (const char *region : {"fluid", "solid"}) {
+    const QString schemes = QStringLiteral("system/%1/fvSchemes").arg(region);
+    EXPECT_EQ(entry(preview, schemes, {"laplacianSchemes"}, "default"), "Gauss linear limited corrected 0.33") << region;
+    EXPECT_EQ(entry(preview, schemes, {"snGradSchemes"}, "default"), "limited corrected 0.33") << region;
+  }
+  const QStringList paths = preview.paths();
+  for (const QString &path : {"constant/regionProperties", "system/controlDict", "system/fluid/fvSchemes",
+                              "system/fluid/fvSolution", "system/solid/fvSchemes", "system/solid/fvSolution", "0/fluid/T",
+                              "0/fluid/U", "0/fluid/p", "0/solid/T"})
+    EXPECT_TRUE(paths.contains(path)) << path.toStdString();
+  EXPECT_FALSE(paths.contains("0/T"));
+  EXPECT_FALSE(paths.contains("0/solid/U"));
+  EXPECT_TRUE(text(preview, "constant/regionProperties").contains("regions\n(\n    fluid (fluid)\n    solid (solid)\n);"));
+  EXPECT_EQ(entry(preview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "type"),
+            QStringLiteral("compressible::turbulentTemperatureCoupledBaffleMixed"));
+  EXPECT_EQ(entry(preview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "Tnbr"), QStringLiteral("T"));
+  EXPECT_EQ(entry(preview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "kappaMethod"), QStringLiteral("fluidThermo"));
+  EXPECT_EQ(entry(preview, "0/solid/T", {"boundaryField", "solid_to_fluid"}, "kappaMethod"), QStringLiteral("solidThermo"));
+  EXPECT_EQ(entry(preview, "0/solid/T", {"boundaryField", "outerWall"}, "type"), QStringLiteral("zeroGradient"));
+  EXPECT_EQ(cht->runSteps(effective).first(), (Command{"splitMeshRegions", {"-cellZones", "-overwrite"}, {}, false}));
+
+  // Foundation names the regions' solvers in controlDict, and couples T its own way; its
+  // solid (constSolidThermo, solving e) is not written yet, so nothing is
+  const auto onFoundation = foundation();
+  const auto multiRun = registry.createSolver("chtMultiRegionSimpleFoam", *onFoundation);
+  DictBuilder foundationWritten;
+  const QList<Issue> foundationIssues = multiRun->generate(multiRun->interpret(heatedPipe()), foundationWritten);
+  EXPECT_TRUE(foundationWritten.isEmpty());
+  EXPECT_TRUE(std::any_of(foundationIssues.cbegin(), foundationIssues.cend(),
+                          [](const Issue &issue) { return issue.message.startsWith("not implemented yet: "); }));
+  DictBuilder foundationPreview;
+  multiRun->preview(multiRun->interpret(heatedPipe()), foundationPreview);
+  EXPECT_FALSE(foundationPreview.contains("constant/regionProperties"));
+  EXPECT_EQ(entry(foundationPreview, "system/controlDict", {}, "application"), QStringLiteral("foamMultiRun"));
+  EXPECT_EQ(entry(foundationPreview, "system/controlDict", {"regionSolvers"}, "solid"), QStringLiteral("solid"));
+  EXPECT_EQ(entry(foundationPreview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "type"), QStringLiteral("coupledTemperature"));
+}

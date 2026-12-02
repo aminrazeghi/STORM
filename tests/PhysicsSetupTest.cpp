@@ -224,7 +224,7 @@ TEST_F(PhysicsSetupTest, TheSolverSaysWhatItNeedsAndWhatIsNotReady) {
   EXPECT_TRUE(info.value("rheologyModels").toStringList().contains("powerLaw"));
 
   ASSERT_TRUE(m_setup.setSolver("chtMultiRegionSimpleFoam"));
-  EXPECT_TRUE(m_setup.solverInfo().value("modules").toStringList().contains("solidEnergy"));
+  EXPECT_TRUE(m_setup.solverInfo().value("modules").toStringList().contains("solidThermo"));
 }
 
 namespace {
@@ -609,4 +609,41 @@ TEST_F(PhysicsSetupTest, AMassFlowInletIsAPreset) {
   EXPECT_EQ(m_setup.value("regions/fluid/patches/inlet/role").toString(), QStringLiteral("inlet"));
   EXPECT_EQ(m_setup.value("regions/fluid/patches/inlet/U/type").toString(), QStringLiteral("massFlowRateInletVelocity"));
   EXPECT_DOUBLE_EQ(m_setup.value("regions/fluid/patches/inlet/U/massFlowRate").toDouble(), 2.5);
+}
+
+// A split mesh's regions become the case's: each with its patches, roles from the STLs'
+// patch types or the mesh's (a solid's walls), interfaces left to couple, starter materials
+// of each kind, and the panels on the region chosen
+TEST_F(PhysicsSetupTest, ASplitMeshsRegionsAreTheCasesRegions) {
+  ASSERT_TRUE(m_setup.setSolver("chtMultiRegionSimpleFoam"));
+  const QVariantList regions{
+      QVariantMap{{"name", "water"}, {"type", "fluid"},
+                  {"patches", QStringList{"inlet", "outlet", "shell", "water_to_tubes"}},
+                  {"patchTypes", QVariantMap{{"inlet", "patch"}, {"outlet", "patch"}, {"shell", "wall"}, {"water_to_tubes", "mappedWall"}}}},
+      QVariantMap{{"name", "tubes"}, {"type", "solid"},
+                  {"patches", QStringList{"ends", "tubes_to_water"}},
+                  {"patchTypes", QVariantMap{{"ends", "patch"}, {"tubes_to_water", "mappedWall"}}}}};
+  m_setup.syncRegions(regions, {{"inlet", "inlet"}, {"outlet", "outlet"}});
+  const QVariantList listed = m_setup.regions();
+  ASSERT_EQ(listed.size(), 2);
+  EXPECT_EQ(listed[1].toMap()["type"].toString(), "solid");
+  EXPECT_EQ(m_setup.value("regions/water/patches/inlet/role").toString(), "inlet");
+  EXPECT_EQ(m_setup.value("regions/water/patches/shell/role").toString(), "wall");
+  EXPECT_EQ(m_setup.value("regions/tubes/patches/ends/role").toString(), "wall");
+  EXPECT_EQ(m_setup.value("regions/water/patches/water_to_tubes/role").toString(), "interface");
+  EXPECT_EQ(m_setup.value("regions/water/material").toString(), "Air");
+  EXPECT_EQ(m_setup.value("regions/tubes/material").toString(), "Aluminium");
+
+  // The panels follow the region chosen
+  EXPECT_EQ(m_setup.currentRegion(), "water");
+  m_setup.setCurrentRegion("tubes");
+  EXPECT_EQ(m_setup.regionView().value("name").toString(), "tubes");
+  EXPECT_EQ(m_setup.regionView().value("type").toString(), "solid");
+  // The interface couples T, and nothing in the case is an error
+  QStringList errors;
+  for (const QVariant &issue : m_setup.issues()) {
+    if (issue.toMap().value("severity") == "error")
+      errors << issue.toMap().value("message").toString();
+  }
+  EXPECT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
 }

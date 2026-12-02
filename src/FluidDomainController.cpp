@@ -206,12 +206,60 @@ FluidDomainController::~FluidDomainController() {
 
 bool FluidDomainController::available() const { return true; }
 
+void FluidDomainController::setProject(ProjectManager *project) {
+  m_project = project;
+  // A fluid added, removed, or undone changes the part's list
+  if (project)
+    connect(project, &ProjectManager::cadChanged, this, &FluidDomainController::partFluidsChanged);
+}
+
 void FluidDomainController::setFluidName(const QString &name) {
   const QString trimmed = name.trimmed();
   if (trimmed == m_fluidName)
     return;
   m_fluidName = trimmed;
+  // Another name is another fluid, not yet in the project as this one
+  if (m_saved) {
+    m_saved = false;
+    emit resultChanged();
+  }
   emit fluidNameChanged();
+  emit partFluidsChanged();
+}
+
+QVariantList FluidDomainController::partFluids() const {
+  QVariantList fluids;
+  if (!m_project || m_part.isEmpty())
+    return fluids;
+  for (const CadItem &item : m_project->caseModel().cad) {
+    if (item.isFluid() && item.source == m_part)
+      fluids.append(QVariantMap{{QStringLiteral("id"), item.id}, {QStringLiteral("current"), item.id == m_fluidName}});
+  }
+  return fluids;
+}
+
+bool FluidDomainController::updatesFluid() const {
+  const CadItem *item = m_project ? m_project->cadItem(m_fluidName) : nullptr;
+  return item && item->isFluid() && item->source == m_part;
+}
+
+void FluidDomainController::newFluid() {
+  if (!m_project || m_part.isEmpty())
+    return;
+  // <part>_fluid, then <part>_fluid2, ...: a name no item of the project has
+  QString name = m_part + QStringLiteral("_fluid");
+  for (int n = 2; m_project->cadItem(name); ++n)
+    name = m_part + QStringLiteral("_fluid") + QString::number(n);
+  setFluidName(name);
+  setStatus(tr("A new fluid of %1: keep its regions, then add it.").arg(m_part));
+}
+
+void FluidDomainController::openFluid(const QString &fluid) {
+  if (m_busy || m_part.isEmpty() || fluid == m_fluidName)
+    return;
+  const QString part = m_part;
+  close();
+  open(part, fluid);
 }
 
 double FluidDomainController::progress() const {
@@ -557,7 +605,7 @@ void FluidDomainController::close() {
   rebuildScene();
 }
 
-void FluidDomainController::open(const QString &part) {
+void FluidDomainController::open(const QString &part, const QString &chosenFluid) {
   if (m_busy || !m_project)
     return;
   const CadItem *item = m_project->cadItem(part);
@@ -574,7 +622,7 @@ void FluidDomainController::open(const QString &part) {
   // The project's fluid of this part, to open as it was made
   QString fluid = part + QStringLiteral("_fluid");
   for (const CadItem &other : m_project->caseModel().cad) {
-    if (other.isFluid() && other.source == part) {
+    if (other.isFluid() && other.source == part && (chosenFluid.isEmpty() || other.id == chosenFluid)) {
       fluid = other.id;
       if (!other.job.isEmpty()) {
         try {
@@ -746,6 +794,11 @@ void FluidDomainController::addToProject() {
   }
   if (m_fluidName == m_part) {
     emit errorOccurred(tr("Give the fluid a name other than the part's, %1.").arg(m_part));
+    return;
+  }
+  // A name another part's fluid, or an STL, has would replace it
+  if (const CadItem *other = m_project->cadItem(m_fluidName); other && (!other->isFluid() || other->source != m_part)) {
+    emit errorOccurred(tr("%1 is the name of another item of the project: give this fluid its own.").arg(m_fluidName));
     return;
   }
   if (d->result->kept.empty()) {
@@ -1176,6 +1229,7 @@ struct FluidDomainController::State {};
 FluidDomainController::FluidDomainController(QObject *parent) : QObject(parent), d(std::make_unique<State>()) {}
 FluidDomainController::~FluidDomainController() = default;
 bool FluidDomainController::available() const { return false; }
+void FluidDomainController::setProject(ProjectManager *project) { m_project = project; }
 void FluidDomainController::setFluidName(const QString &) {}
 double FluidDomainController::progress() const { return 0; }
 QString FluidDomainController::stage() const { return {}; }
@@ -1196,7 +1250,11 @@ void FluidDomainController::setHighlightedOpening(int) {}
 void FluidDomainController::setPicking(bool) {}
 void FluidDomainController::setActive(bool active) { m_active = active; }
 void FluidDomainController::setViewport(VtkViewport *viewport) { m_viewport = viewport; }
-void FluidDomainController::open(const QString &) {}
+void FluidDomainController::open(const QString &, const QString &) {}
+void FluidDomainController::newFluid() {}
+void FluidDomainController::openFluid(const QString &) {}
+QVariantList FluidDomainController::partFluids() const { return {}; }
+bool FluidDomainController::updatesFluid() const { return false; }
 void FluidDomainController::close() {}
 void FluidDomainController::detectOpenings() {}
 void FluidDomainController::run() {}

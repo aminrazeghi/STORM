@@ -64,6 +64,16 @@ ApplicationWindow {
         patchTypes = MeshWorkflow.patchTypes()
         workspaceArea.vtkViewport.setPatchTypes(patchTypes)
     }
+    // A multi-region mesh's regions in the colours of their points
+    function updateRegionColors() {
+        workspaceArea.vtkViewport.setRegionColors(MeshWorkflow.meshRegions.map(function(region) {
+            return { name: region.name, color: region.color }
+        }))
+    }
+    Connections {
+        target: MeshWorkflow
+        function onSnappyChanged() { mainWindow.updateRegionColors() }
+    }
     function showPatchGroups() {
         var groups = {}
         for (const patch of MeshWorkflow.stlPatches) {
@@ -72,6 +82,7 @@ ApplicationWindow {
         }
         workspaceArea.vtkViewport.setPartGroups(groups)
         updatePatchTypes()
+        updateRegionColors()
     }
 
     // Each tab comes back to the section last shown in it

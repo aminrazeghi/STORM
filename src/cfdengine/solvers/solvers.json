@@ -271,7 +271,7 @@
           "min": 0,
           "max": null,
           "modules": [
-            "solidEnergy"
+            "solidThermo"
           ],
           "materialKind": "solid"
         }

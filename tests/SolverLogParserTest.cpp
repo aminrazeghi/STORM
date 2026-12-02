@@ -74,3 +74,20 @@ TEST(SolverLogParserTest, AContinuedRunCountsTheStepsOfTheRunsBeforeIt) {
   EXPECT_EQ(parser.totalSteps(), 502);
   EXPECT_EQ(parser.series("Ux").size(), 502);
 }
+
+// A conjugate heat transfer log (v2606 chtMultiRegionSimpleFoam, a fluid and a solid
+// region): each region's equations apart, as <region>/<field>
+TEST(SolverLogParserTest, AMultiRegionLogKeepsEachRegionsResiduals) {
+  SolverLogParser parser;
+  const QString text = log("esi-chtMultiRegionSimpleFoam.log");
+  ASSERT_FALSE(text.isEmpty());
+  parser.feed(text);
+  EXPECT_GE(parser.steps(), 20);
+  const QStringList fields = parser.fields();
+  // No Ux: buoyantCavity's SIMPLE, which the fluid takes, has no momentum predictor
+  for (const char *field : {"fluid/h", "fluid/p_rgh", "fluid/k", "fluid/omega", "heater/h"})
+    EXPECT_TRUE(fields.contains(field)) << field << " in " << fields.join(' ').toStdString();
+  EXPECT_FALSE(fields.contains("h"));
+  // The solid's h once a step, not once per region solved before it
+  EXPECT_EQ(parser.series("heater/h").size(), parser.series("fluid/h").size());
+}

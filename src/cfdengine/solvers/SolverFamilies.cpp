@@ -27,7 +27,15 @@ QString finalKey(const QString &key) {
 
 } // namespace
 
-QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective, const ModuleContext &context) const {
+namespace {
+
+// A segregated algorithm in one region's fvSolution: SIMPLE or PISO/PIMPLE, each equation's
+// residual and relaxation factor, Final solvers, and the reference pressure where nothing
+// fixes it. A single-region solver's, and each fluid region's of a conjugate heat transfer case
+void segregatedAlgorithm(const SolverDefinition &definitionOf, const IForkAdapter &adapterOf, const EffectiveCase &effective,
+                         const ModuleContext &context) {
+  const auto definition = [&definitionOf]() -> const SolverDefinition & { return definitionOf; };
+  const auto adapter = [&adapterOf]() -> const IForkAdapter & { return adapterOf; };
   const QString algorithm = definition().algorithm;
   const EffectiveRegion &region = context.region;
   DictNode &solution = context.solution();
@@ -110,6 +118,12 @@ QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective,
       block.set(QStringLiteral("pRefCell"), region.operating.value(QStringLiteral("pRefCell")).toInt(0));
     block.set(QStringLiteral("pRefValue"), region.operating.value(QStringLiteral("pRefValue")).toDouble(region.defaultPRefValue()));
   }
+}
+
+} // namespace
+
+QList<Issue> SegregatedSolver::generateAlgorithm(const EffectiveCase &effective, const ModuleContext &context) const {
+  segregatedAlgorithm(definition(), adapter(), effective, context);
   return {};
 }
 
@@ -133,8 +147,46 @@ QList<Issue> MultiRegionSolver::validateFamily(const EffectiveCase &effective) c
   return {};
 }
 
-QList<Issue> MultiRegionSolver::generateAlgorithm(const EffectiveCase &, const ModuleContext &) const {
-  return {Issue::notImplemented(QStringLiteral("multi-region numerics (each region's PIMPLE and solvers)"))};
+QList<Issue> MultiRegionSolver::generateAlgorithm(const EffectiveCase &effective, const ModuleContext &context) const {
+  const EffectiveRegion &region = context.region;
+  const QString algorithm = definition().algorithm;
+  // Regions meshed together by snappyHexMesh have skewed cells at their interfaces: full
+  // non-orthogonal correction overshot there and a heat exchanger's bundle ran away (424 K,
+  // then below 0 K, in 14 iterations), so limited, as v2606's snapped CHT tutorials
+  // (cpuCabinet, heatExchanger) and hx_case have it. A Numerics override wins.
+  context.schemes().sub(QStringLiteral("laplacianSchemes")).set(QStringLiteral("default"), QStringLiteral("Gauss linear limited corrected 0.33"));
+  context.schemes().sub(QStringLiteral("snGradSchemes")).set(QStringLiteral("default"), QStringLiteral("limited corrected 0.33"));
+  if (region.type == QLatin1String("fluid")) {
+    segregatedAlgorithm(definition(), adapter(), effective, context);
+  } else {
+    // A solid: its energy alone (snappyMultiRegionHeater's solids)
+    DictNode &solution = context.solution();
+    solution.sub(adapter().algorithmDict(algorithm)).setDefault(QStringLiteral("nNonOrthogonalCorrectors"), context.steady ? 1 : 0);
+    const QString h = region.equationOf(QStringLiteral("T"));
+    if (context.steady) {
+      solution.sub(QStringLiteral("relaxationFactors")).sub(QStringLiteral("equations")).setDefault(h, 1);
+    } else {
+      DictNode &solvers = solution.sub(QStringLiteral("solvers"));
+      if (const DictNode *each = solvers.child(h)) {
+        DictNode &last = solvers.sub(finalKey(h));
+        copyNode(*each, last);
+        last.set(QStringLiteral("relTol"), 0);
+      }
+    }
+  }
+  // The case's own fvSchemes and fvSolution, which the solver reads besides each region's:
+  // the outer correctors that couple the regions (snappyMultiRegionHeater's, v2606)
+  DictNode &caseSolution = context.caseFile(CaseFile::fvSolution()).root;
+  caseSolution.sub(QStringLiteral("PIMPLE")).setDefault(QStringLiteral("nOuterCorrectors"), 1);
+  DictNode &caseSchemes = context.caseFile(CaseFile::fvSchemes()).root;
+  for (const char *schemes : {"ddtSchemes", "gradSchemes", "divSchemes", "laplacianSchemes", "interpolationSchemes", "snGradSchemes"})
+    caseSchemes.sub(QLatin1String(schemes));
+  // A transient case's step follows the fluids' Courant number and the solids' diffusion
+  // number (chtMultiRegionFoam's maxCo and maxDi)
+  if (!context.steady && definition().adjustableTimeStep())
+    context.caseFile(CaseFile::controlDict())
+        .root.set(QStringLiteral("maxDi"), effective.caseValue(QStringLiteral("time/maxDi"), 10).toDouble());
+  return {};
 }
 
 QList<Issue> SolidSolver::generateAlgorithm(const EffectiveCase &, const ModuleContext &context) const {

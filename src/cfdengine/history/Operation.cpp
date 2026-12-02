@@ -82,6 +82,7 @@ std::unique_ptr<Operation> Operation::create(const QString &kind, const QJsonObj
     add([](const QJsonObject &p) { return std::make_unique<FluidDomainOperation>(p); });
     add([](const QJsonObject &p) { return std::make_unique<ConvertCadOperation>(p); });
     add([](const QJsonObject &p) { return std::make_unique<SplitGeometryOperation>(p); });
+    add([](const QJsonObject &p) { return std::make_unique<ExtractBodiesOperation>(p); });
     add([](const QJsonObject &p) { return std::make_unique<StlPatchOperation>(p); });
     add([](const QJsonObject &p) { return std::make_unique<BlockMeshOperation>(p); });
     add([](const QJsonObject &p) { return std::make_unique<SnappyOperation>(p); });

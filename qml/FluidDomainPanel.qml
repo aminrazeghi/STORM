@@ -199,6 +199,45 @@ ColumnLayout {
             value: FluidDomain.fluidName
             onEdited: function(text) { FluidDomain.fluidName = text }
         }
+        // The part's fluids: a heat exchanger has a tube side and a shell side
+        Label {
+            Layout.fillWidth: true
+            visible: FluidDomain.partFluids.length > 0
+            wrapMode: Text.Wrap
+            font.pixelSize: 11
+            color: Style.textColor
+            text: FluidDomain.updatesFluid
+                  ? qsTr("Fluids of %1 in the project: %2. Adding updates %3; New Fluid keeps other regions as another fluid.")
+                    .arg(FluidDomain.part).arg(FluidDomain.partFluids.map(function(fluid) { return fluid.id }).join(", ")).arg(FluidDomain.fluidName)
+                  : qsTr("Fluids of %1 in the project: %2. This is a new one.")
+                    .arg(FluidDomain.part).arg(FluidDomain.partFluids.map(function(fluid) { return fluid.id }).join(", "))
+        }
+        Flow {
+            Layout.fillWidth: true
+            visible: FluidDomain.partFluids.length > 0
+            spacing: 4
+            Repeater {
+                model: FluidDomain.partFluids
+                AppButton {
+                    required property var modelData
+                    text: modelData.id
+                    primary: modelData.current
+                    enabled: !FluidDomain.busy && !modelData.current
+                    onClicked: FluidDomain.openFluid(modelData.id)
+                    ToolTip.text: qsTr("Open %1 as it was made").arg(modelData.id)
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                }
+            }
+            AppButton {
+                text: qsTr("New Fluid")
+                enabled: !FluidDomain.busy
+                onClicked: FluidDomain.newFluid()
+                ToolTip.text: qsTr("Another fluid of this part: keep its regions and add it under a new name")
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+            }
+        }
         Label {
             Layout.fillWidth: true
             visible: !FluidDomain.hasResult

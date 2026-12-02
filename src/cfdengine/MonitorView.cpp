@@ -67,9 +67,10 @@ void MonitorView::refresh() {
   if (m_project->hasProject() && m_physics->hasSolver() && !setup.tree.regions.isEmpty()) {
     const EffectiveCase effective = m_physics->effective();
     const Catalog &catalog = m_physics->catalog();
-    const RegionScope &scope = setup.tree.regions.first();
-    const EffectiveRegion *region = effective.region(scope.name);
     const SolverDefinition *definition = effective.solver;
+    // Every region's monitors: a conjugate heat transfer case has them in each region
+    for (const RegionScope &scope : setup.tree.regions) {
+    const EffectiveRegion *region = effective.region(scope.name);
     for (const QString &id : catalog.addonIds()) {
       const QJsonObject addon = catalog.addon(id);
       if (addon.value(QStringLiteral("category")).toString() != QLatin1String("monitor"))
@@ -81,6 +82,7 @@ void MonitorView::refresh() {
           monitor = Monitor();
         monitor.name = item;
         monitor.addon = id;
+        monitor.region = scope.name;
         monitor.params = {};
         monitor.unavailable.clear();
         monitor.invalid.clear();
@@ -121,6 +123,7 @@ void MonitorView::refresh() {
         monitors.insert(item, monitor);
         order.append({{std::max(0, int(kGroups.indexOf(spec.value(QStringLiteral("group")).toString()))), id}, item});
       }
+    }
     }
     // A time average takes the unit of the monitor it averages
     for (Monitor &monitor : monitors) {
@@ -260,8 +263,8 @@ QVariantMap MonitorView::monitor(const QString &name) const {
   }
   QString message;
   const QString state = this->state(monitor, message);
-  const QString path = ScopePath::item(m_project->caseModel().setup.tree.regions.value(0).name, QStringLiteral("addons.") + monitor.addon,
-                                       monitor.name);
+  const QString path = ScopePath::item(monitor.region.isEmpty() ? m_project->caseModel().setup.tree.regions.value(0).name : monitor.region,
+                                       QStringLiteral("addons.") + monitor.addon, monitor.name);
   return {{QStringLiteral("name"), monitor.name},
           {QStringLiteral("addon"), monitor.addon},
           {QStringLiteral("label"), addon.value(QStringLiteral("label")).toString()},

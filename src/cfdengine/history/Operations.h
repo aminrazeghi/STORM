@@ -108,6 +108,19 @@ public:
   QStringList copiedPaths(const ProjectManager &project) const override;
 };
 
+// {id, name}: bodies of the CAD item id added to the project as the part name, its region
+// with it; undoing removes the part, and meshes the source again if it was
+class ExtractBodiesOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("extractBodies"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("surfaces"); }
+  QStringList documentPaths(const ProjectManager &project) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
 // {id, action (create, rename, type, remove), name}
 class StlPatchOperation : public Operation {
 public:

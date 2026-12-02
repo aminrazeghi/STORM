@@ -221,10 +221,12 @@ bool stlInteriorPoint(const QString &path, std::array<double, 3> &point) {
 			high[axis] = std::max(high[axis], corner[axis]);
 		}
 	}
-	// A grid of candidates across the bounding box, off its middle planes and round
-	// fractions, where cell faces would be; the one inside farthest from the surface
+	// Candidates: a grid across the bounding box, off its middle planes and round fractions,
+	// where cell faces would be; and, for a thin shape a grid misses (a tube's wall, a
+	// plate), the middle of the solid across from each of its largest triangles, along the
+	// triangle's normal. The one inside farthest from the surface wins
+	std::vector<std::array<double, 3>> candidates;
 	constexpr int kSteps = 7;
-	double best = -1;
 	for (int i = 0; i < kSteps; ++i) {
 		for (int j = 0; j < kSteps; ++j) {
 			for (int k = 0; k < kSteps; ++k) {
@@ -232,16 +234,77 @@ bool stlInteriorPoint(const QString &path, std::array<double, 3> &point) {
 				std::array<double, 3> candidate;
 				for (int axis = 0; axis < 3; ++axis)
 					candidate[axis] = low[axis] + (index[axis] + 0.5 + 0.0137 * (axis + 1)) / kSteps * (high[axis] - low[axis]);
-				if (!cornersContain(corners, candidate))
-					continue;
-				double nearest = std::numeric_limits<double>::max();
-				for (size_t at = 0; at + 2 < corners.size() && nearest > best; at += 3)
-					nearest = std::min(nearest, triangleDistance(candidate, corners[at], corners[at + 1], corners[at + 2]));
-				if (nearest > best) {
-					best = nearest;
-					point = candidate;
-				}
+				candidates.push_back(candidate);
 			}
+		}
+	}
+	const auto sub = [](const std::array<double, 3> &a, const std::array<double, 3> &b) {
+		return std::array<double, 3>{a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+	};
+	const auto cross = [](const std::array<double, 3> &a, const std::array<double, 3> &b) {
+		return std::array<double, 3>{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+	};
+	const auto dot = [](const std::array<double, 3> &a, const std::array<double, 3> &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+	std::vector<std::pair<double, size_t>> byArea;
+	for (size_t at = 0; at + 2 < corners.size(); at += 3) {
+		const auto n = cross(sub(corners[at + 1], corners[at]), sub(corners[at + 2], corners[at]));
+		byArea.push_back({dot(n, n), at});
+	}
+	std::sort(byArea.begin(), byArea.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+	const double diagonal = std::sqrt(dot(sub(high, low), sub(high, low)));
+	for (size_t c = 0; c < std::min<size_t>(byArea.size(), 64); ++c) {
+		const size_t at = byArea[c].second;
+		std::array<double, 3> n = cross(sub(corners[at + 1], corners[at]), sub(corners[at + 2], corners[at]));
+		const double length = std::sqrt(dot(n, n));
+		if (!(length > 0))
+			continue;
+		for (double &component : n)
+			component /= length;
+		std::array<double, 3> centre;
+		for (int axis = 0; axis < 3; ++axis)
+			centre[axis] = (corners[at][axis] + corners[at + 1][axis] + corners[at + 2][axis]) / 3;
+		// Both ways, as the triangles may face either way: the nearest surface across
+		for (const double sign : {-1.0, 1.0}) {
+			const std::array<double, 3> direction{sign * n[0], sign * n[1], sign * n[2]};
+			const std::array<double, 3> start{centre[0] + 1e-9 * diagonal * direction[0], centre[1] + 1e-9 * diagonal * direction[1],
+			                                  centre[2] + 1e-9 * diagonal * direction[2]};
+			double nearest = std::numeric_limits<double>::max();
+			for (size_t other = 0; other + 2 < corners.size(); other += 3) {
+				if (other == at)
+					continue;
+				const auto edge1 = sub(corners[other + 1], corners[other]);
+				const auto edge2 = sub(corners[other + 2], corners[other]);
+				const auto h = cross(direction, edge2);
+				const double det = dot(edge1, h);
+				if (std::abs(det) < 1e-300)
+					continue;
+				const auto sv = sub(start, corners[other]);
+				const double u = dot(sv, h) / det;
+				if (u < 0 || u > 1)
+					continue;
+				const auto q = cross(sv, edge1);
+				const double v = dot(direction, q) / det;
+				if (v < 0 || u + v > 1)
+					continue;
+				const double t = dot(edge2, q) / det;
+				if (t > 0)
+					nearest = std::min(nearest, t);
+			}
+			if (nearest < std::numeric_limits<double>::max())
+				candidates.push_back({start[0] + direction[0] * nearest / 2, start[1] + direction[1] * nearest / 2,
+				                      start[2] + direction[2] * nearest / 2});
+		}
+	}
+	double best = -1;
+	for (const std::array<double, 3> &candidate : candidates) {
+		if (!cornersContain(corners, candidate))
+			continue;
+		double nearest = std::numeric_limits<double>::max();
+		for (size_t at = 0; at + 2 < corners.size() && nearest > best; at += 3)
+			nearest = std::min(nearest, triangleDistance(candidate, corners[at], corners[at + 1], corners[at + 2]));
+		if (nearest > best) {
+			best = nearest;
+			point = candidate;
 		}
 	}
 	return best > 0;

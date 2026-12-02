@@ -200,6 +200,7 @@ ColumnLayout {
                     }
                     SuppressCheckBox { geometryId: root.cadItem !== undefined ? root.chosen.id : "" }
                     GeometryRegionChoice { geometryId: root.cadItem !== undefined ? root.chosen.id : "" }
+                    CadBodiesSection { cadId: root.cadItem !== undefined && root.cadItem.kind !== "fluid" ? root.chosen.id : "" ; visible: cadId !== "" }
                 }
 
                 // ── A patch ──
@@ -366,7 +367,8 @@ ColumnLayout {
         AppButton {
             Layout.fillWidth: true
             primary: FluidDomain.hasResult
-            text: FluidDomain.saved ? qsTr("Added") : qsTr("Add to Project")
+            text: FluidDomain.saved ? qsTr("Added as %1").arg(FluidDomain.fluidName)
+                  : FluidDomain.updatesFluid ? qsTr("Update %1").arg(FluidDomain.fluidName) : qsTr("Add %1 to Project").arg(FluidDomain.fluidName)
             enabled: fluidPanel.ready && FluidDomain.hasResult && !FluidDomain.saved && FluidDomain.regions.length > 0
             onClicked: FluidDomain.addToProject()
         }

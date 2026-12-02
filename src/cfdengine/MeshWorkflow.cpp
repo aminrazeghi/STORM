@@ -1161,6 +1161,8 @@ QString MeshWorkflow::stepLabel() const {
     return tr("Checking mesh…");
   case Step::SplitRegions:
     return tr("Splitting regions…");
+  case Step::CadBodies:
+    return tr("Adding bodies…");
   case Step::ImportMesh:
     return tr("Importing mesh…");
   case Step::RenumberMesh:
@@ -2708,6 +2710,8 @@ void MeshWorkflow::finishCadConversion(const std::shared_ptr<CadConversion> &con
   }
   QStringList errors;
   QStringList paths;
+  // The patch names this conversion gives, for the next fluid's to differ from
+  QStringList givenNames;
   for (const CadConversion::Item &item : conversion->items) {
     for (const QString &warning : item.result.warnings)
       Logger::warning(QStringLiteral("%1: %2").arg(item.id, warning));
@@ -2715,11 +2719,28 @@ void MeshWorkflow::finishCadConversion(const std::shared_ptr<CadConversion> &con
       errors << item.result.error;
       continue;
     }
-    // A fluid's walls and ports are its patches; a part's bodies stay parts, as walls
+    // A fluid's walls and ports are its patches; a part's bodies stay parts, as walls. A
+    // second fluid's walls and port_0 would take the first's names, which snappyHexMesh
+    // would merge: its own are then <fluid>_walls, ...
     QVector<StlPatch> patches;
     if (item.fluid) {
+      QStringList taken;
+      const CaseModel &model = m_project->caseModel();
+      for (auto it = model.stlPatches.cbegin(); it != model.stlPatches.cend(); ++it) {
+        if (it.key() == item.id)
+          continue;
+        for (const StlPatch &patch : it.value())
+          taken << patch.name;
+      }
+      taken += givenNames;
+      bool clash = false;
       for (const QString &solid : item.result.parts)
-        patches.append(StlPatch{solid, StlPatch::typeFromName(solid), {solid}, false});
+        clash = clash || taken.contains(solid);
+      for (const QString &solid : item.result.parts) {
+        const QString name = clash ? item.id + QLatin1Char('_') + solid : solid;
+        patches.append(StlPatch{name, StlPatch::typeFromName(solid), {solid}, false});
+        givenNames << name;
+      }
     }
     if (!m_project->adoptCadStl(item.id, item.stl, patches)) {
       errors << tr("Cannot add the STL of %1 to the project.").arg(item.id);
@@ -3148,7 +3169,7 @@ void MeshWorkflow::onProjectOpened() {
     for (const QString &name : QDir(caseDirectory.filePath(QStringLiteral("constant"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
       split = split || caseDirectory.exists(QStringLiteral("constant/%1/polyMesh/cellRegionAddressing").arg(name));
     if (split && !logs.isEmpty())
-      finishSplitRegions(caseDirectory.path(), caseDirectory.filePath(QStringLiteral("logs/") + logs.last()));
+      finishSplitRegions(caseDirectory.path(), caseDirectory.filePath(QStringLiteral("logs/") + logs.last()), false);
   }
   // The viewport is about to load this project's own STLs and report their bounds
   m_stlBounds.clear();
@@ -4239,6 +4260,14 @@ void MeshWorkflow::updateGeometryRegions() {
     region.location = point;
     region.hasLocation = true;
     changed = true;
+    // The default point in what this region encloses would make the two one part: the
+    // regions are then the geometries' own (a heat exchanger's two fluids and its bundle)
+    if (settings.defaultRegionKept && stlContains(file, settings.effectiveLocation(domain))) {
+      settings.defaultRegionKept = false;
+      Logger::info(tr("The default region's point is inside %1, so the default region is not meshed: the regions are the "
+                      "geometries'. Move its point and tick Mesh this region in Location to mesh it too.")
+                       .arg(region.geometry));
+    }
     Logger::info(tr("The region %1's point is inside %2, at (%3 %4 %5).")
                      .arg(region.name, region.geometry)
                      .arg(point[0])
@@ -4278,7 +4307,7 @@ void MeshWorkflow::splitRegions() {
   emit availabilityChanged();
 }
 
-void MeshWorkflow::finishSplitRegions(const QString &casePath, const QString &splitLogPath) {
+void MeshWorkflow::finishSplitRegions(const QString &casePath, const QString &splitLogPath, bool reload) {
   const QDir caseDirectory(casePath);
   QFile splitFile(splitLogPath);
   QString splitLog;
@@ -4319,6 +4348,9 @@ void MeshWorkflow::finishSplitRegions(const QString &casePath, const QString &sp
 
   m_regionReport = report.toVariantMap();
   emit regionReportChanged();
+  // The view shows the regions' meshes now, each in its colour
+  if (reload && report.complete && casePath == m_project->caseDirectory())
+    emit meshReady(casePath);
   QStringList counts;
   for (const MeshRegionReport::Region &region : report.regions)
     counts << QStringLiteral("%1 %2").arg(region.name).arg(region.cells);
@@ -4344,4 +4376,156 @@ void MeshWorkflow::removeRegionMeshes() {
   }
   QFile::remove(constant.filePath(QStringLiteral("cellToRegion")));
   QFile::remove(caseDirectory.filePath(QStringLiteral("0/cellToRegion")));
+}
+
+// ── Bodies of a CAD item as a part of their own ──
+
+namespace {
+
+QString cadBodiesKey(const QString &path) {
+  const QFileInfo info(path);
+  return QStringLiteral("%1|%2|%3").arg(info.absoluteFilePath()).arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch());
+}
+
+} // namespace
+
+void MeshWorkflow::listCadBodies(const QString &id) {
+  const CadItem *item = m_project->cadItem(id);
+  if (!item)
+    return;
+  const QString path = m_project->projectPath(item->file);
+  const QString key = cadBodiesKey(path);
+  if (m_cadBodies.contains(key)) {
+    emit cadBodiesListed(id, m_cadBodies.value(key));
+    return;
+  }
+  auto listed = std::make_shared<GeometryConverter::StepBodies>();
+  QThread *thread = QThread::create([path, listed] { *listed = GeometryConverter::listStepBodies(path); });
+  connect(thread, &QThread::finished, this, [this, thread, id, key, listed] {
+    thread->deleteLater();
+    if (!listed->error.isEmpty()) {
+      emit errorOccurred(tr("Cannot list the bodies of %1: %2").arg(id, listed->error));
+      return;
+    }
+    QVariantList bodies;
+    for (int i = 0; i < listed->bodies.size(); ++i)
+      bodies.append(QVariantMap{{QStringLiteral("index"), i},
+                                {QStringLiteral("name"), listed->bodies[i].name},
+                                {QStringLiteral("volume"), listed->bodies[i].volume}});
+    m_cadBodies.insert(key, bodies);
+    emit cadBodiesListed(id, bodies);
+  });
+  thread->start();
+}
+
+void MeshWorkflow::addCadBodies(const QString &id, const QVariantList &indices, const QString &name, const QString &region, bool merge) {
+  if (isBusy())
+    return;
+  const CadItem *item = m_project->cadItem(id);
+  if (!item) {
+    emit errorOccurred(tr("The project has no CAD item named %1.").arg(id));
+    return;
+  }
+  static const QRegularExpression fileName(QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$"));
+  const QString trimmed = name.trimmed();
+  if (!fileName.match(trimmed).hasMatch()) {
+    emit errorOccurred(tr("\"%1\" cannot name a part: use letters, digits, and _, starting with a letter.").arg(trimmed));
+    return;
+  }
+  if (m_project->cadItem(trimmed) || !stlFile(trimmed).isEmpty()) {
+    emit errorOccurred(tr("The project has %1 already: give the part another name.").arg(trimmed));
+    return;
+  }
+  QList<int> chosen;
+  for (const QVariant &index : indices)
+    chosen << index.toInt();
+  if (chosen.isEmpty()) {
+    emit errorOccurred(tr("Choose at least one body."));
+    return;
+  }
+  auto directory = std::make_shared<QTemporaryDir>();
+  if (!directory->isValid()) {
+    emit errorOccurred(tr("Cannot create a temporary directory: %1").arg(directory->errorString()));
+    return;
+  }
+  const QString source = m_project->projectPath(item->file);
+  const QString target = QDir(directory->path()).filePath(trimmed + QStringLiteral(".step"));
+  auto error = std::make_shared<QString>();
+  m_cadProject = m_project->filePath();
+  m_step = Step::CadBodies;
+  emit availabilityChanged();
+  Logger::info(tr("Adding %n body(ies) of %1 as %2…", "", int(chosen.size())).arg(id, trimmed));
+  m_cadThread = QThread::create([source, target, chosen, error, merged = merge ? trimmed : QString()] {
+    *error = GeometryConverter::extractStepBodies(source, target, chosen, merged);
+  });
+  connect(m_cadThread, &QThread::finished, this, [this, directory, error, id, trimmed, region, count = chosen.size()] {
+    m_cadThread->deleteLater();
+    m_cadThread = nullptr;
+    m_step = Step::None;
+    emit availabilityChanged();
+    if (m_project->filePath() != m_cadProject)
+      return;
+    if (!error->isEmpty()) {
+      emit errorOccurred(tr("Cannot add the bodies of %1: %2").arg(id, *error));
+      emit cadBodiesAdded({});
+      return;
+    }
+    bool added = false;
+    m_project->runOperation(std::make_unique<ExtractBodiesOperation>(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("name"), trimmed}}),
+                            [&] {
+                              CadItem part;
+                              part.id = trimmed;
+                              part.kind = QStringLiteral("part");
+                              QString failure;
+                              added = m_project->addSplitCad(id, part, directory->path(), &failure);
+                              if (!added)
+                                emit errorOccurred(failure);
+                              if (added && MeshRegion::types().contains(region))
+                                setGeometryRegion(trimmed, region);
+                              return added;
+                            });
+    if (added)
+      Logger::info(tr("%1: %n body(ies) of %2%3; %2 is no longer meshed", "", int(count))
+                       .arg(trimmed, id, MeshRegion::types().contains(region) ? tr(", a %1 region").arg(region) : QString()));
+    emit cadBodiesAdded(added ? trimmed : QString());
+  });
+  m_cadThread->start();
+}
+
+QVariantList MeshWorkflow::meshRegionPatches() const {
+  QVariantList regions;
+  if (!m_project->hasCase())
+    return regions;
+  const QDir caseDirectory(m_project->caseDirectory());
+  // A decomposed case has them in each processor directory
+  QString constant = QStringLiteral("constant");
+  if (!caseDirectory.exists(constant + QStringLiteral("/polyMesh")) && caseDirectory.exists(QStringLiteral("processor0/constant")))
+    constant = QStringLiteral("processor0/constant");
+  QMap<QString, QString> types;
+  for (const MeshRegion &region : m_project->caseModel().snappy.meshedRegions(m_project->caseModel().blockMesh))
+    types.insert(region.name, region.type);
+  static const QRegularExpression patch(QStringLiteral(R"(^\s*(\S+)\s*\{[^{}]*?\btype\s+(\w+)\s*;)"), QRegularExpression::MultilineOption);
+  for (const QString &name : QDir(caseDirectory.filePath(constant)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    const QString polyMesh = constant + QLatin1Char('/') + name + QStringLiteral("/polyMesh/");
+    if (!caseDirectory.exists(polyMesh + QStringLiteral("cellRegionAddressing")))
+      continue;
+    QFile file(caseDirectory.filePath(polyMesh + QStringLiteral("boundary")));
+    if (!file.open(QIODevice::ReadOnly))
+      continue;
+    QStringList patches;
+    QVariantMap patchTypes;
+    const QString text = QString::fromLatin1(file.readAll());
+    for (auto it = patch.globalMatch(text); it.hasNext();) {
+      const QRegularExpressionMatch match = it.next();
+      if (match.captured(1).startsWith(QLatin1String("procBoundary")))
+        continue;
+      patches << match.captured(1);
+      patchTypes.insert(match.captured(1), match.captured(2));
+    }
+    regions.append(QVariantMap{{QStringLiteral("name"), name},
+                               {QStringLiteral("type"), types.value(name, QStringLiteral("fluid"))},
+                               {QStringLiteral("patches"), patches},
+                               {QStringLiteral("patchTypes"), patchTypes}});
+  }
+  return regions;
 }

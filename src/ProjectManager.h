@@ -4,6 +4,8 @@
 #include <QDateTime>
 #include <QJsonObject>
 #include <QObject>
+#include <memory>
+#include <functional>
 #include <QUrl>
 #include <QString>
 #include <QVariantList>
@@ -11,6 +13,7 @@
 #include "cfdengine/CaseModel.h"
 
 class History;
+class Operation;
 
 class ProjectManager : public QObject {
     Q_OBJECT
@@ -74,6 +77,8 @@ public:
     bool restoreDocument(const QStringList &paths, const QJsonObject &entries);
     // Undo history: STL imports from the UI go through it (see importGeometry)
     void setHistory(History *history) { m_history = history; }
+    // An action as an operation of the undo history, or alone without one
+    bool runOperation(std::unique_ptr<Operation> operation, const std::function<bool()> &action);
 
     // Copies an imported STL into <project>/geometry and lists it in the project
     // file, replacing one of the same name. With no project open, it waits for

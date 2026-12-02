@@ -65,6 +65,7 @@ private:
   struct Monitor {
     QString name;
     QString addon;
+    QString region;
     QJsonObject params;
     // Why it is not written, or its settings' first error
     QString unavailable;

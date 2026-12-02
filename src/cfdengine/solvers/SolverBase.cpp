@@ -98,20 +98,26 @@ QList<Issue> SolverBase::generateCommon(const EffectiveCase &effective, const IC
 
   // Each equation's initial residual at every step, kept in postProcessing, so the plot
   // of a run continued from its latest time goes on from the runs before (ResidualHistory)
-  if (!layout.multiRegion() && !effective.regions.isEmpty()) {
+  // A multi-region case has one for each region, residuals_<region>, which names it
+  for (const EffectiveRegion &region : effective.regions) {
+    if (!layout.multiRegion() && &region != &effective.regions.first())
+      break;
     // By the equations solved: a buoyant solver's h and p_rgh, not T and p
-    const EffectiveRegion &region = effective.regions.first();
     QStringList fields;
     for (const QString &field : region.fieldNames()) {
       const QString equation = region.equationOf(field);
       if (!equation.isEmpty() && field != QLatin1String("nut") && field != QLatin1String("alphat") && !fields.contains(equation))
         fields << equation;
     }
-    DictNode &residuals = control.sub(QStringLiteral("functions")).sub(ResidualHistory::functionName());
+    const QString name = layout.multiRegion() ? ResidualHistory::functionName() + QLatin1Char('_') + region.name
+                                              : ResidualHistory::functionName();
+    DictNode &residuals = control.sub(QStringLiteral("functions")).sub(name);
     for (const auto &[key, value] : m_adapter.keywordEntries(QStringLiteral("residuals.type"), {}))
       residuals.set(key, value);
     for (const auto &[key, value] : m_adapter.keywordEntries(QStringLiteral("libs"), QStringLiteral("utilityFunctionObjects")))
       residuals.set(key, value);
+    if (layout.multiRegion())
+      residuals.set(QStringLiteral("region"), region.name);
     residuals.set(QStringLiteral("fields"), QStringLiteral("(%1)").arg(fields.join(QLatin1Char(' '))));
   }
 
@@ -235,6 +241,10 @@ QList<Issue> SolverBase::writeAddons(const EffectiveRegion &region, const ICaseL
       DictNode &root = builder.file(path, QStringLiteral("dictionary"), CaseFile::location(logical)).root;
       DictNode &node = DictTemplate::nodeAt(root, DictTemplate::fill(contribution.value(QStringLiteral("path")).toString(), vars));
       DictTemplate::render(contribution.value(QStringLiteral("entries")).toObject(), vars, node, m_adapter);
+      // A multi-region case's function objects each name their region (v2606's
+      // chtMultiRegion tutorials), and write to postProcessing/<region>/<name>
+      if (layout.multiRegion() && target == QLatin1String("controlDict"))
+        node.set(QStringLiteral("region"), region.name);
     }
   }
   return issues;
@@ -358,23 +368,24 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
   // Each patch's type in the mesh as its role needs it: wall functions need a wall, and
   // an empty or symmetry condition a patch of that type. Meshing names patches without
   // knowing their roles, so this runs before each run; a cyclic needs its neighbour
-  // and is left as the mesh has it. Single-region cases: a multi-region case's
-  // patches come from splitMeshRegions.
-  if (!layout->multiRegion()) {
-    for (const EffectiveRegion &region : effective.regions) {
-      for (const EffectivePatch &patch : region.patches) {
-        const QString type = meshPatchType(patch.role);
-        if (type.isEmpty())
-          continue;
-        steps.add({QStringLiteral("patchType:") + patch.name, QStringLiteral("patches"),
-                   Command{QStringLiteral("foamDictionary"),
-                           {CaseFile::boundary(), QStringLiteral("-entry"),
-                            QStringLiteral("entry0/%1/type").arg(patch.name), QStringLiteral("-set"), type},
-                           {},
-                           false},
-                   {},
-                   {}});
-      }
+  // and is left as the mesh has it. A multi-region case's are in each region's mesh
+  // (constant/<region>/polyMesh), its interfaces mappedWall as splitMeshRegions makes them.
+  const bool multiRegion = layout->multiRegion();
+  for (const EffectiveRegion &region : effective.regions) {
+    for (const EffectivePatch &patch : region.patches) {
+      const QString type = meshPatchType(patch.role);
+      if (type.isEmpty())
+        continue;
+      steps.add({QStringLiteral("patchType:") + (multiRegion ? region.name + QLatin1Char('/') : QString()) + patch.name,
+                 // A region's mesh exists once splitMeshRegions (stage regions) has run
+                 multiRegion ? QStringLiteral("init") : QStringLiteral("patches"),
+                 Command{QStringLiteral("foamDictionary"),
+                         {layout->pathFor(CaseFile::boundary(), multiRegion ? region.name : QString()), QStringLiteral("-entry"),
+                          QStringLiteral("entry0/%1/type").arg(patch.name), QStringLiteral("-set"), type},
+                         {},
+                         false},
+                 {},
+                 {}});
     }
   }
 
