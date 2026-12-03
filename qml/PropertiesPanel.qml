@@ -300,7 +300,7 @@ FloatingPanel {
                 Layout.fillWidth: true
                 Layout.margins: 8
                 visible: PhysicsSetup.regions.length > 1 && ["physics", "boundaries", "numerics"].indexOf(root.currentTab) >= 0
-                units: PhysicsSetup.regions.map(function(region) { return { id: region.name, label: region.name + " · " + region.type } })
+                units: PhysicsSetup.regions.map(function(region) { return { id: region.name, label: region.name } })
                 current: PhysicsSetup.currentRegion
                 onChosen: function(id) { PhysicsSetup.currentRegion = id }
             }

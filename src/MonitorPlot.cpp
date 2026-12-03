@@ -1,5 +1,7 @@
 #include "MonitorPlot.h"
 
+#include "cfdengine/AxisLabels.h"
+
 #include "cfdengine/MonitorView.h"
 
 #include <QPainter>
@@ -93,8 +95,14 @@ void MonitorPlot::paint(QPainter *painter) {
 
   const QVector<double> valueTicks = ticks(vMin, vMax, std::max(3, int(height() / 30)));
   int labelWidth = 0;
+  // As many digits as the ticks' spacing needs
+  const double tickStep = valueTicks.size() > 1 ? valueTicks[1] - valueTicks[0] : 0;
+  const double tickReach = valueTicks.isEmpty() ? 0 : std::max(std::abs(valueTicks.first()), std::abs(valueTicks.last()));
+  const auto tickLabel = [&](double tick) {
+    return tickStep > 0 ? AxisLabels::label(tick, tickReach, tickStep) : QString::number(tick, 'g', 6);
+  };
   for (const double tick : valueTicks)
-    labelWidth = std::max(labelWidth, metrics.horizontalAdvance(QString::number(tick, 'g', 4)));
+    labelWidth = std::max(labelWidth, metrics.horizontalAdvance(tickLabel(tick)));
   const QRectF area(labelWidth + 8, 6, width() - labelWidth - 14, height() - 22);
   if (area.width() < 20 || area.height() < 20)
     return;
@@ -106,7 +114,7 @@ void MonitorPlot::paint(QPainter *painter) {
     painter->setPen(QPen(m_gridColor, 1));
     painter->drawLine(QPointF(area.left(), at), QPointF(area.right(), at));
     painter->setPen(m_textColor);
-    painter->drawText(QRectF(0, at - 7, area.left() - 4, 14), Qt::AlignRight | Qt::AlignVCenter, QString::number(tick, 'g', 4));
+    painter->drawText(QRectF(0, at - 7, area.left() - 4, 14), Qt::AlignRight | Qt::AlignVCenter, tickLabel(tick));
   }
   painter->setPen(QPen(m_gridColor, 1));
   painter->drawRect(area);

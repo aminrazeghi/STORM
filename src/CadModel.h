@@ -27,6 +27,10 @@ struct CadModel {
   std::shared_ptr<fluidx::Model> model;
   // By body index
   std::vector<Body> bodies;
+  // Every body's surface and edges as one each, for the view: a model of hundreds of
+  // bodies drawn as two actors a body made every frame hundreds of draw calls
+  vtkSmartPointer<vtkPolyData> surface;
+  vtkSmartPointer<vtkPolyData> edges;
 };
 
 // The key a file is cached under

@@ -310,6 +310,91 @@ bool stlInteriorPoint(const QString &path, std::array<double, 3> &point) {
 	return best > 0;
 }
 
+double stlThickness(const QString &path) {
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly))
+		return 0;
+	const std::vector<std::array<double, 3>> corners = readCorners(file.readAll());
+	if (corners.size() < 3)
+		return 0;
+	const auto sub = [](const std::array<double, 3> &a, const std::array<double, 3> &b) {
+		return std::array<double, 3>{a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+	};
+	const auto cross = [](const std::array<double, 3> &a, const std::array<double, 3> &b) {
+		return std::array<double, 3>{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+	};
+	const auto dot = [](const std::array<double, 3> &a, const std::array<double, 3> &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+	std::array<double, 3> low = corners.front(), high = corners.front();
+	for (const auto &corner : corners) {
+		for (int axis = 0; axis < 3; ++axis) {
+			low[axis] = std::min(low[axis], corner[axis]);
+			high[axis] = std::max(high[axis], corner[axis]);
+		}
+	}
+	const double diagonal = std::sqrt(dot(sub(high, low), sub(high, low)));
+	if (!(diagonal > 0))
+		return 0;
+	const size_t count = corners.size() / 3;
+	std::vector<std::pair<double, size_t>> byArea;
+	byArea.reserve(count);
+	for (size_t at = 0; at + 2 < corners.size(); at += 3) {
+		const auto n = cross(sub(corners[at + 1], corners[at]), sub(corners[at + 2], corners[at]));
+		byArea.push_back({dot(n, n), at});
+	}
+	std::partial_sort(byArea.begin(), byArea.begin() + std::min<size_t>(64, count), byArea.end(),
+	                  [](const auto &a, const auto &b) { return a.first > b.first; });
+	std::vector<size_t> samples;
+	for (size_t c = 0; c < std::min<size_t>(64, count); ++c)
+		samples.push_back(byArea[c].second);
+	const size_t stride = std::max<size_t>(1, count / 64);
+	for (size_t triangle = stride / 2; triangle < count && samples.size() < 128; triangle += stride)
+		samples.push_back(3 * triangle);
+	std::vector<double> across;
+	for (const size_t at : samples) {
+		std::array<double, 3> n = cross(sub(corners[at + 1], corners[at]), sub(corners[at + 2], corners[at]));
+		const double length = std::sqrt(dot(n, n));
+		if (!(length > 0))
+			continue;
+		for (double &component : n)
+			component /= length;
+		std::array<double, 3> centre;
+		for (int axis = 0; axis < 3; ++axis)
+			centre[axis] = (corners[at][axis] + corners[at + 1][axis] + corners[at + 2][axis]) / 3;
+		double nearest = std::numeric_limits<double>::max();
+		for (const double sign : {-1.0, 1.0}) {
+			const std::array<double, 3> direction{sign * n[0], sign * n[1], sign * n[2]};
+			for (size_t other = 0; other + 2 < corners.size(); other += 3) {
+				if (other == at)
+					continue;
+				const auto edge1 = sub(corners[other + 1], corners[other]);
+				const auto edge2 = sub(corners[other + 2], corners[other]);
+				const auto h = cross(direction, edge2);
+				const double det = dot(edge1, h);
+				if (std::abs(det) < 1e-300)
+					continue;
+				const auto sv = sub(centre, corners[other]);
+				const double u = dot(sv, h) / det;
+				if (u < 0 || u > 1)
+					continue;
+				const auto q = cross(sv, edge1);
+				const double v = dot(direction, q) / det;
+				if (v < 0 || u + v > 1)
+					continue;
+				const double t = dot(edge2, q) / det;
+				// A neighbour at the triangle's own edge is not across from it
+				if (t > 1e-5 * diagonal)
+					nearest = std::min(nearest, t);
+			}
+		}
+		if (nearest < std::numeric_limits<double>::max())
+			across.push_back(nearest);
+	}
+	if (across.empty())
+		return 0;
+	std::sort(across.begin(), across.end());
+	return across[across.size() / 10];
+}
+
 bool stlContains(const QString &path, const std::array<double, 3> &point) {
 	QFile file(path);
 	if (!file.open(QIODevice::ReadOnly))

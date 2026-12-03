@@ -203,6 +203,10 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
       for (QVariant &param : params) {
         QVariantMap map = param.toMap();
         const QString type = map.value(QStringLiteral("type")).toString();
+        // A function1 with a unit of its own (a flow rate) is a number whatever the field
+        // is; without one it is a value of the field, a vector of U
+        if (type == QLatin1String("function1") && map.contains(QStringLiteral("unit")))
+          map.insert(QStringLiteral("scalar"), true);
         if ((type == QLatin1String("fieldValue") || type == QLatin1String("function1")) && !map.contains(QStringLiteral("unit")))
           map.insert(QStringLiteral("unit"), unit);
         param = map;
@@ -237,9 +241,8 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
   const BlueprintInterpreter interpreter(catalog, m_adapter.get());
   for (const QString &id : presetIds) {
     const QJsonObject preset = catalog.preset(id);
-    // A fluid's inlets and walls, or a solid's temperatures
-    const QJsonArray regionTypes = preset.value(QStringLiteral("regionTypes")).toArray();
-    if (!regionTypes.isEmpty() && !regionTypes.contains(QJsonValue(region->type)))
+    // A fluid's inlets and walls, a solid's temperatures, heat fluxes where T takes them
+    if (!interpreter.presetFits(id, region))
       continue;
     const QJsonObject defaults = interpreter.presetInputDefaults(id, region);
     QJsonArray inputs;

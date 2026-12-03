@@ -71,6 +71,13 @@ public:
       return {{QStringLiteral("type"), QStringLiteral("compressible::turbulentTemperatureCoupledBaffleMixed")},
               {QStringLiteral("Tnbr"), QStringLiteral("T")},
               {QStringLiteral("kappaMethod"), value}};
+    // A wall's heat flux, power, or convection to the outside (src/thermoTools/
+    // derivedFvPatchFields/externalWallHeatFluxTemperature: mode flux, power, or
+    // coefficient, and κ from the region's thermo as the coupled temperature takes it)
+    if (symbol.startsWith(QLatin1String("externalWallHeat.")))
+      return {{QStringLiteral("type"), QStringLiteral("externalWallHeatFluxTemperature")},
+              {QStringLiteral("mode"), symbol.mid(17)},
+              {QStringLiteral("kappaMethod"), value}};
     // A cutting plane of a surfaces function object
     // (etc/caseDicts/postProcessing/visualization/surfaces.cfg: cuttingPlane, pointAndNormalDict)
     if (symbol == QLatin1String("cutPlane.point"))
@@ -233,6 +240,11 @@ public:
     // multiRegion/CHT/heatedDuct's 0/*/T: the thermal conductivity comes from each region
     if (symbol == QLatin1String("coupledTemperature"))
       return {{QStringLiteral("type"), QStringLiteral("coupledTemperature")}};
+    // externalTemperature (src/ThermophysicalTransportModels/coupledThermophysicalTransportModels/
+    // derivedFvPatchFields/externalTemperature): q, Q, or h with Ta say which, and κ comes
+    // from the region's thermophysical transport model
+    if (symbol.startsWith(QLatin1String("externalWallHeat.")))
+      return {{QStringLiteral("type"), QStringLiteral("externalTemperature")}};
     // etc/caseDicts/functions/surface/cutPlaneSurface.cfg: cutPlane with point and normal
     if (symbol == QLatin1String("cutPlane.point"))
       return {{QStringLiteral("type"), QStringLiteral("cutPlane")},

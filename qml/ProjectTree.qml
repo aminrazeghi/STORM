@@ -128,6 +128,7 @@ FloatingPanel {
                             indent: 30
                             name: modelData.id
                             badge: modelData.kind === "fluid" ? "FLUID" : "STEP"
+                            swatch: MeshWorkflow.geometryColors[modelData.id] || "transparent"
                             italic: !modelData.meshed
                             editable: false
                             active: root.chosen.kind === "cad" && root.chosen.id === modelData.id
@@ -167,6 +168,7 @@ FloatingPanel {
                                 width: parent.width
                                 indent: 30
                                 name: stlEntry.model.actorId
+                                swatch: MeshWorkflow.geometryColors[stlEntry.model.actorId] || "transparent"
                                 // Suppressed: left out of meshing
                                 italic: ProjectManager.suppressed.indexOf(stlEntry.model.actorId) >= 0
                                 active: root.chosen.kind === "stl" && root.chosen.id === stlEntry.model.actorId
@@ -230,6 +232,28 @@ FloatingPanel {
                     selected: root.chosen.kind === "mesh"
                     onToggled: root.meshOpen = !root.meshOpen
                     onTapped: root.itemChosen({ kind: "mesh" })
+
+                    // Every patch at once: a background mesh's sides crowd the location's point
+                    EyeToggle {
+                        visible: root.meshInfo !== null && root.meshInfo.patches.length > 0
+                        shown: {
+                            const patches = root.meshInfo ? root.meshInfo.patches : []
+                            for (let i = 0; i < patches.length; ++i)
+                                if (!root.hiddenPatches[patches[i].name])
+                                    return true
+                            return false
+                        }
+                        what: qsTr("the mesh's patches")
+                        onSwitched: function(shown) {
+                            const copy = Object.assign({}, root.hiddenPatches)
+                            for (const patch of root.meshInfo.patches) {
+                                copy[patch.name] = !shown
+                                if (root.viewport)
+                                    root.viewport.setMeshPatchVisible(patch.name, shown)
+                            }
+                            root.hiddenPatches = copy
+                        }
+                    }
                 }
                 Column {
                     Layout.fillWidth: true

@@ -7,7 +7,9 @@
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/MeshWorkflow.h"
 
+#include <QEventLoop>
 #include <QFile>
+#include <QTimer>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -102,6 +104,9 @@ for n in $names; do
   mkdir -p constant/$n/polyMesh 0/$n
   touch constant/$n/polyMesh/owner constant/$n/polyMesh/cellRegionAddressing
   echo x > 0/$n/cellToRegion
+  mkdir -p system/$n
+  printf '/* v2412 */\nFoamFile\n{\n    version 2.0;\n    object fvSchemes;\n}\n// * * //\n\ndivSchemes\n{\n}\n\ngradSchemes\n{\n}\n' > system/$n/fvSchemes
+  printf 'FoamFile\n{\n    object fvSolution;\n}\n\n' > system/$n/fvSolution
   i=$((i+1))
 done
 printf '\nInterface\tRegion\tRegion\tFaces\n---------\t------\t------\t-----\n0\t\t0\t1\t6\n\n'
@@ -3520,7 +3525,7 @@ TEST_F(MeshWorkflowTest, AGeometrysRegionIsMeshedAndSplitIntoRegions) {
   EXPECT_TRUE(m_workflow.checkReport()["complete"].toBool());
   const QDir caseDirectory(m_project.caseDirectory());
   EXPECT_TRUE(caseDirectory.exists("constant/heater/polyMesh/owner"));
-  for (const char *gone : {"0/cellToRegion", "constant/cellToRegion", "0/heater"})
+  for (const char *gone : {"0/cellToRegion", "constant/cellToRegion", "0/heater", "system/heater"})
     EXPECT_FALSE(caseDirectory.exists(gone)) << gone;
 
   // Its region goes with it from meshing when it is suppressed, and the region can go
@@ -3535,6 +3540,100 @@ TEST_F(MeshWorkflowTest, AGeometrysRegionIsMeshedAndSplitIntoRegions) {
   EXPECT_FALSE(ran().last().startsWith("splitMeshRegions"));
   EXPECT_FALSE(caseDirectory.exists("constant/heater"));
   EXPECT_TRUE(m_workflow.regionReport().isEmpty());
+}
+
+// A multi-region mesh's block holds every region, not only the STL selected (a water
+// block's fluid was selected, and its copper base's point fell outside the block)
+TEST_F(MeshWorkflowTest, AMultiRegionDomainFitsEveryGeometry) {
+  createProject();
+  addStl(octahedron(0.1), "fluid.stl", boundsList(-0.1, 0.1, -0.1, 0.1, -0.1, 0.1));
+  addStl(octahedron(0.1), "base.stl", boundsList(-0.3, 0.3, -0.3, 0.3, -0.4, -0.1));
+  // The view reports every STL's bounds at once
+  m_workflow.setStlBounds({{"fluid", boundsList(-0.1, 0.1, -0.1, 0.1, -0.1, 0.1)},
+                           {"base", boundsList(-0.3, 0.3, -0.3, 0.3, -0.4, -0.1)}});
+  m_workflow.selectStl("fluid");
+  m_workflow.autosize();
+  EXPECT_GT(m_project.caseModel().blockMesh.min[2], -0.4);
+  m_workflow.setGeometryRegion("fluid", "fluid");
+  m_workflow.setGeometryRegion("base", "solid");
+  m_workflow.autosize();
+  const BlockMeshSettings &domain = m_project.caseModel().blockMesh;
+  for (int axis = 0; axis < 2; ++axis) {
+    EXPECT_LT(domain.min[axis], -0.3);
+    EXPECT_GT(domain.max[axis], 0.3);
+  }
+  EXPECT_LT(domain.min[2], -0.4);
+  EXPECT_GT(domain.max[2], 0.1);
+}
+
+// More geometries than the regions' eight colours still each have a colour of their own
+// (a shell and tube split in halves had nine, two of them yellow)
+TEST_F(MeshWorkflowTest, ManyGeometriesNeverShareAColour) {
+  createProject();
+  for (int i = 0; i < 24; ++i)
+    addStl(octahedron(0.1), QStringLiteral("part%1.stl").arg(i), boundsList(-0.1, 0.1, -0.1, 0.1, -0.1, 0.1));
+  m_workflow.setGeometryRegion("part3", "solid");
+  const QVariantMap colors = m_workflow.geometryColors();
+  ASSERT_EQ(colors.size(), 24);
+  QSet<QString> seen;
+  for (const QVariant &color : colors) {
+    EXPECT_TRUE(QRegularExpression("^#[0-9a-f]{6}$").match(color.toString()).hasMatch()) << color.toString().toStdString();
+    EXPECT_NE(color.toString(), MeshWorkflow::regionColor(0));
+    seen.insert(color.toString());
+  }
+  EXPECT_EQ(seen.size(), 24);
+}
+
+// With several geometries, each has a colour of its own, a region's geometry its region's;
+// the location's ball fits in the thinnest geometry, and the active region's geometry is
+// the one the view keeps in sight
+TEST_F(MeshWorkflowTest, GeometriesHaveColoursAndTheBallFitsInTheThinnest) {
+  createProject();
+  addStl(octahedron(0.5), "heater.stl", boundsList(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5));
+  EXPECT_TRUE(m_workflow.geometryColors().isEmpty());
+  addStl(octahedron(0.05), "pin.stl", boundsList(-0.05, 0.05, -0.05, 0.05, -0.05, 0.05));
+  QVariantMap colors = m_workflow.geometryColors();
+  ASSERT_EQ(colors.size(), 2);
+  EXPECT_NE(colors["heater"], colors["pin"]);
+  // None in the default region's colour, which is the space around them
+  EXPECT_NE(colors["heater"].toString(), MeshWorkflow::regionColor(0));
+  EXPECT_NE(colors["pin"].toString(), MeshWorkflow::regionColor(0));
+
+  m_workflow.setGeometryRegion("heater", "solid");
+  colors = m_workflow.geometryColors();
+  const QVariantMap heater = m_workflow.meshRegions()[1].toMap();
+  EXPECT_EQ(colors["heater"], heater["color"]);
+  EXPECT_NE(colors["pin"], heater["color"]);
+
+  // Until measured, the ball is a hundredth of the domain (4 m across); then it fits in the pin
+  for (int axis = 0; axis < 3; ++axis) {
+    m_workflow.setDomainValue("min", axis, -1);
+    m_workflow.setDomainValue("max", axis, 1);
+  }
+  m_workflow.setActiveRegion(-1);
+  const double domain = m_workflow.snappyMarkers()["radius"].toDouble();
+  struct {
+    void wait(int ms) {
+      QEventLoop loop;
+      QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+      loop.exec();
+    }
+  } measured;
+  for (int i = 0; i < 100 && m_workflow.snappyMarkers()["radius"].toDouble() == domain; ++i)
+    measured.wait(100);
+  const QVariantMap markers = m_workflow.snappyMarkers();
+  EXPECT_LT(markers["radius"].toDouble(), domain);
+  EXPECT_LT(2 * markers["radius"].toDouble(), 0.1);
+  EXPECT_LT(markers["arrowLength"].toDouble(), 12 * domain);
+  EXPECT_TRUE(markers["focus"].toString().isEmpty());
+  // The heater's own point: its ball fits in the heater, and the view keeps it in sight
+  m_workflow.setActiveRegion(0);
+  for (int i = 0; i < 100 && m_workflow.snappyMarkers()["focus"].toString().isEmpty(); ++i)
+    measured.wait(100);
+  for (int i = 0; i < 50 && m_workflow.snappyMarkers()["radius"].toDouble() <= markers["radius"].toDouble(); ++i)
+    measured.wait(100);
+  EXPECT_EQ(m_workflow.snappyMarkers()["focus"].toString(), "heater");
+  EXPECT_GT(m_workflow.snappyMarkers()["radius"].toDouble(), markers["radius"].toDouble());
 }
 
 // Regions added by hand: each its own point, moved while it is the active one, in a colour

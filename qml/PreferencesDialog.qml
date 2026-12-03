@@ -117,8 +117,11 @@ Window {
                     anchors.margins: 12
                     clip: true
 
+                    Column {
+                    width: themeTab.width - 24
+                    spacing: 16
                     Flow {
-                        width: themeTab.width - 24
+                        width: parent.width
                         spacing: 10
 
                         Repeater {
@@ -203,6 +206,24 @@ Window {
                                 }
                             }
                         }
+                    }
+                    Column {
+                        width: parent.width
+                        spacing: 4
+                        Label { text: qsTr("3D view"); color: Style.white; font.pixelSize: 12; font.bold: true }
+                        AppCheckBox {
+                            text: qsTr("Show the frame rate")
+                            checked: ConfigManager.showFrameRate
+                            onToggled: ConfigManager.showFrameRate = checked
+                        }
+                        Label {
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            color: Style.mutedText
+                            font.pixelSize: 11
+                            text: qsTr("For debugging: frames per second, each frame's render time, and the triangles drawn, in the view's lower right corner.")
+                        }
+                    }
                     }
                 }
             }

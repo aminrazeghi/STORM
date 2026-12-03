@@ -1,4 +1,5 @@
 #include "CadModel.h"
+#include "Logger.h"
 #include "cfdengine/GeometryConverter.h"
 
 #ifdef STORM_HAS_FLUIDX
@@ -6,6 +7,9 @@
 #include <fluidx/vtk.hpp>
 
 #include <BRepBuilderAPI_Copy.hxx>
+
+#include <vtkAppendPolyData.h>
+#include <vtkNew.h>
 
 #include <QDateTime>
 #include <QFileInfo>
@@ -41,6 +45,28 @@ std::shared_ptr<CadModel> loadCadModel(const QString &path, const fluidx::Progre
     mesh.edges = fluidx::vtk::edges(copy, {deflection, 0.35, false});
     loaded->bodies.push_back(mesh);
   }
+  vtkNew<vtkAppendPolyData> surfaces, edges;
+  for (const CadModel::Body &body : loaded->bodies) {
+    if (body.surface && body.surface->GetNumberOfCells() > 0)
+      surfaces->AddInputData(body.surface);
+    if (body.edges && body.edges->GetNumberOfCells() > 0)
+      edges->AddInputData(body.edges);
+  }
+  const auto merged = [](vtkAppendPolyData &append) {
+    auto data = vtkSmartPointer<vtkPolyData>::New();
+    if (append.GetNumberOfInputConnections(0) > 0) {
+      append.Update();
+      data->ShallowCopy(append.GetOutput());
+    }
+    return data;
+  };
+  loaded->surface = merged(*surfaces);
+  loaded->edges = merged(*edges);
+  const vtkIdType triangles = loaded->surface->GetNumberOfPolys() + loaded->surface->GetNumberOfStrips();
+  const vtkIdType lines = loaded->edges->GetNumberOfLines();
+  Logger::info(QStringLiteral("%1 shown as %2 bodies: %3 triangles and %4 edge segments, at a deflection of %5 mm")
+                   .arg(QFileInfo(path).fileName()).arg(bodies.size()).arg(triangles).arg(lines)
+                   .arg(deflection, 0, 'g', 3));
   return loaded;
 }
 

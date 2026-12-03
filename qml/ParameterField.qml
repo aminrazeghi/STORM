@@ -31,7 +31,7 @@ ColumnLayout {
         return Array.prototype.slice.call(candidate)
     }
     readonly property var valueList: list(value) !== null ? list(value) : (value && typeof value === "object" ? list(value.value) : null)
-    readonly property bool isVector: type === "vector" || ((type === "fieldValue" || type === "function1")
+    readonly property bool isVector: type === "vector" || ((type === "fieldValue" || type === "function1") && !spec.scalar
                                                            && (fieldKind === "vector" || (valueList !== null && valueList.length === 3)))
     readonly property string title: (spec.label || spec.key || "") + (spec.unit ? " (" + spec.unit + ")" : "")
     // What a patch, field, or monitor setting offers, from the view: [{value, label}]

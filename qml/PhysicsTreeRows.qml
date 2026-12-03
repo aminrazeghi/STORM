@@ -109,7 +109,7 @@ ColumnLayout {
                 indent: 30
                 badge: (modelData.role || "?").toUpperCase().slice(0, 5)
                 editable: false
-                swatch: Style.patchColor(modelData.role === "opening" ? "outlet" : modelData.role)
+                swatch: Style.patchColor(modelData.role === "opening" ? "outlet" : modelData.role === "interface" ? "wall" : modelData.role)
                 name: modelData.name
                 active: root.chosen.kind === "bcPatch" && root.chosen.id === modelData.name
                 onTapped: root.itemChosen({ kind: "bcPatch", id: modelData.name })

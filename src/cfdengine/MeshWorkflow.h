@@ -64,6 +64,9 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QString snappyBlockedReason READ snappyBlockedReason NOTIFY snappyChanged)
   Q_PROPERTY(QString locationWarning READ locationWarning NOTIFY snappyChanged)
   Q_PROPERTY(QVariantMap snappyMarkers READ snappyMarkers NOTIFY snappyChanged)
+  // Each geometry's colour by its id (an STL's, a CAD item's), with two or more: its
+  // region's, or one no region has; empty with one geometry
+  Q_PROPERTY(QVariantMap geometryColors READ geometryColors NOTIFY geometryColorsChanged)
   // Multi-region meshing: every region (the default first, index -1) as {index, name,
   // type, location, hasLocation, geometry, color, kept}; empty for one region
   Q_PROPERTY(QVariantList meshRegions READ meshRegions NOTIFY snappyChanged)
@@ -326,6 +329,7 @@ public:
   Q_INVOKABLE void splitRegions();
   // The colour regions are drawn in, by their index among meshRegions
   static QString regionColor(int position);
+  QVariantMap geometryColors() const;
   /** kind is "min" or "max". */
   Q_INVOKABLE void setRefinementBox(const QString &kind, int axis, double value);
 
@@ -476,6 +480,7 @@ signals:
    *  loads; empty if it failed, which errorOccurred reports */
   void geometrySplit(const QString &id, const QString &stlPath);
   void snappyChanged();
+  void geometryColorsChanged();
   void snappySurfacesChanged();
   void snappyPatchesChanged();
   void cfMeshChanged();
@@ -514,6 +519,16 @@ private:
   // Without waiting: nothing if not checked yet, and a worker then checks it
   std::optional<StlClosure> knownClosure(const QString &file) const;
   void finishClosureCheck(const QString &file, const ClosureEntry &entry);
+  // How thin an STL is (stlThickness), measured on a worker: nothing until it is, then
+  // snappyChanged
+  std::optional<double> knownThickness(const QString &file) const;
+  struct ThicknessEntry {
+    qint64 size = 0;
+    QDateTime modified;
+    double thickness = 0;
+  };
+  mutable QMap<QString, ThicknessEntry> m_thicknessCache;
+  mutable QSet<QString> m_thicknessChecks;
   void reportDueClosures();
   QVariantMap closureReport(const CfMeshInput &input, const StlClosure &closure) const;
   // Why cfMesh cannot mesh; empty if it can. Without wait, an STL not checked yet
@@ -548,6 +563,8 @@ private:
   // Removes the regions' meshes splitMeshRegions wrote (constant/<region>/polyMesh) and
   // its cellToRegion fields
   void removeRegionMeshes();
+  // A dictionary with no entries: its header, comments, and empty sub-dictionaries only
+  static bool isEmptyDictionary(const QString &path);
   // The active region's point, and setting it
   std::array<double, 3> activePoint() const;
   void setActivePoint(const std::array<double, 3> &point);

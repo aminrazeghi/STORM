@@ -44,6 +44,8 @@ ColumnLayout {
     }
     ChoiceSettingRow {
         Layout.fillWidth: true
+        // An interface's role is the mesh's: the faces two regions share
+        visible: root.patch.role !== "interface"
         label: qsTr("Role")
         hint: qsTr("What the patch is: an inlet, an outlet, a wall, an opening, or a constraint such as empty or symmetry")
         value: root.patch.role || ""
@@ -65,6 +67,14 @@ ColumnLayout {
         font.pixelSize: 11
         color: Style.textColor
         text: qsTr("A %1 patch takes the %1 condition for every field.").arg(root.patch.role || "")
+    }
+    Label {
+        Layout.fillWidth: true
+        visible: root.patch.role === "interface"
+        wrapMode: Text.Wrap
+        font.pixelSize: 11
+        color: Style.textColor
+        text: qsTr("Faces this region shares with another: the temperature is coupled to the other region's, and every other field takes a wall's condition.")
     }
     Label {
         Layout.fillWidth: true

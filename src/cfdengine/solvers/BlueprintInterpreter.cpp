@@ -1021,6 +1021,33 @@ EffectiveCase BlueprintInterpreter::interpret(const SolverDefinition &solver, co
   return result;
 }
 
+bool BlueprintInterpreter::presetFits(const QString &presetId, const EffectiveRegion *region) const {
+  const QJsonObject preset = m_catalog.preset(presetId);
+  if (preset.isEmpty() || !region)
+    return false;
+  const QJsonArray regionTypes = preset.value(QStringLiteral("regionTypes")).toArray();
+  if (!regionTypes.isEmpty() && !regionTypes.contains(QJsonValue(region->type)))
+    return false;
+  const QString role = preset.value(QStringLiteral("role")).toString();
+  const QJsonObject fields = preset.value(QStringLiteral("fields")).toObject();
+  for (const QString &needed : strings(preset.value(QStringLiteral("needs")))) {
+    const EffectiveField *field = region->field(needed);
+    if (!field)
+      return false;
+    QJsonValue choices = fields.value(field->id);
+    if (choices.isUndefined())
+      choices = fields.value(field->name);
+    const QStringList allowed =
+        strings(field->spec.value(QStringLiteral("bcByRole")).toObject().value(role).toObject().value(QStringLiteral("allowed")));
+    bool takes = false;
+    for (const QJsonValue &choice : choices.isArray() ? choices.toArray() : QJsonArray{choices})
+      takes = takes || allowed.contains(choice.toObject().value(QStringLiteral("bc")).toString());
+    if (!takes)
+      return false;
+  }
+  return true;
+}
+
 QJsonObject BlueprintInterpreter::presetInputDefaults(const QString &presetId, const EffectiveRegion *region) const {
   const QJsonObject preset = m_catalog.preset(presetId);
   QJsonObject defaults;
@@ -1054,6 +1081,9 @@ QList<Issue> BlueprintInterpreter::applyPreset(const SolverDefinition &solver, C
 
   // The inputs, given or defaulted for this solver's fields
   const EffectiveCase before = interpret(solver, setup);
+  if (!presetFits(presetId, before.region(regionName)))
+    return {Issue::error(QStringLiteral("%1 cannot be a %2 with %3.")
+                             .arg(patchName, preset.value(QStringLiteral("label")).toString(), solver.id))};
   QJsonObject inputs;
   const QJsonObject defaults = presetInputDefaults(presetId, before.region(regionName));
   for (auto it = defaults.begin(); it != defaults.end(); ++it)

@@ -76,12 +76,21 @@ ColumnLayout {
 
     // The box in the view: the subset's while it is being set, the STL's own while checking
     readonly property bool showsBox: active && ((tool === "subset" && boxValid) || (tool === "check" && hasBounds))
+    // Whether the markers are its box: hidden, it clears only its own, as the Meshing
+    // panel draws the location with the same markers (a box fitted to an STL read as a
+    // project opened cleared the location's point)
+    property bool boxDrawn: false
     function updateBox() {
         if (!viewport)
             return
-        if (!showsBox)
-            viewport.setSnappyMarkers({})
-        else if (tool === "check")
+        if (!showsBox) {
+            if (boxDrawn)
+                viewport.setSnappyMarkers({})
+            boxDrawn = false
+            return
+        }
+        boxDrawn = true
+        if (tool === "check")
             viewport.setSnappyMarkers({ regionMin: [stlBounds[0], stlBounds[2], stlBounds[4]],
                                         regionMax: [stlBounds[1], stlBounds[3], stlBounds[5]] })
         else

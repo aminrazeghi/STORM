@@ -239,4 +239,7 @@ TEST(MeshRegionTest, APointInsideAThinSolidIsFound) {
   EXPECT_TRUE(stlContains(path, point));
   // Halfway through its thickness
   EXPECT_NEAR(point[2], z / 2, 1e-6);
+  // How thin it is: across its large faces, not its sides
+  EXPECT_NEAR(stlThickness(path), z, 1e-9);
+  EXPECT_EQ(stlThickness(dir.filePath("missing.stl")), 0);
 }

@@ -1,4 +1,5 @@
 #include "FakeFoamInstall.h"
+#include "SolverCases.h"
 #include "ProjectManager.h"
 #include "cfdengine/CaseWriter.h"
 #include "cfdengine/DictRenderer.h"
@@ -388,4 +389,31 @@ TEST_F(SimulationRunnerTest, AStepThatRewrites0StartsFromACopyOf0Orig) {
   ASSERT_GE(restore, 0) << allrun.toStdString();
   EXPECT_LT(restore, allrun.indexOf("run potentialFoam")) << allrun.toStdString();
   EXPECT_FALSE(allrun.contains("run restore0Dir")) << allrun.toStdString();
+}
+
+// A mesh meshing split into its regions is not split again, and that step counts as done:
+// left undone, it made every step after it stale, the solver too, after a run that ended well
+TEST_F(SimulationRunnerTest, ARegionMeshAlreadySplitLeavesNoStepStale) {
+  m_install.addProgram("chtMultiRegionSimpleFoam", "test -f system/controlDict || exit 3\nmkdir -p 4/fluid 4/solid\n");
+  m_install.addProgram("splitMeshRegions", "echo splitMeshRegions >> ran\n");
+  ASSERT_TRUE(m_physics.setSolver("chtMultiRegionSimpleFoam"));
+  m_project.setSetup(cases::heatedPipe());
+  for (const char *region : {"fluid", "solid"}) {
+    QDir(m_project.caseDirectory()).mkpath(QStringLiteral("constant/%1/polyMesh").arg(region));
+    QFile owner(casePath(QStringLiteral("constant/%1/polyMesh/owner").arg(region)));
+    ASSERT_TRUE(owner.open(QIODevice::WriteOnly));
+    QFile boundary(casePath(QStringLiteral("constant/%1/polyMesh/boundary").arg(region)));
+    ASSERT_TRUE(boundary.open(QIODevice::WriteOnly));
+  }
+  addMesh();
+  m_simulation.run();
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  ASSERT_TRUE(waitForRun());
+  EXPECT_EQ(m_simulation.state(), QStringLiteral("completed")) << m_simulation.message().toStdString();
+  EXPECT_FALSE(QFile::exists(casePath("ran")));
+  for (const QVariant &step : m_simulation.steps()) {
+    const QVariantMap map = step.toMap();
+    if (map.value("stage").toString() != "mesh")
+      EXPECT_EQ(map.value("state").toString(), QStringLiteral("done")) << map.value("id").toString().toStdString();
+  }
 }

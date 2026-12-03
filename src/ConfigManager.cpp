@@ -160,6 +160,16 @@ bool ConfigManager::useShippedOpenFoam() const
     return !m_shippedOpenFoamPath.isEmpty() && (m_useShippedOpenFoam || !installedOpenFoamAllowed());
 }
 
+void ConfigManager::setShowFrameRate(bool show)
+{
+    if (m_showFrameRate == show)
+        return;
+    m_showFrameRate = show;
+    m_frameRateChosen = true;
+    emit showFrameRateChanged();
+    save();
+}
+
 void ConfigManager::setUseShippedOpenFoam(bool useShipped)
 {
     if (m_useShippedOpenFoam == useShipped)
@@ -284,6 +294,9 @@ void ConfigManager::save()
     jsonObj["theme"] = m_theme;
     jsonObj["openFoamPath"] = m_openFoamPath;
     jsonObj["useShippedOpenFoam"] = m_useShippedOpenFoam;
+    // Saved only once chosen, so the build's default holds until then
+    if (m_showFrameRate != kFrameRateByDefault || m_frameRateChosen)
+        jsonObj["showFrameRate"] = m_showFrameRate;
     jsonObj["paraviewPath"] = m_paraviewPath;
     jsonObj["projectsDirectory"] = m_projectsDirectory;
     jsonObj["recentProjects"] = QJsonArray::fromStringList(m_recentProjects);
@@ -321,6 +334,9 @@ void ConfigManager::load()
             emit openFoamPathChanged();
         }
         m_useShippedOpenFoam = jsonObj["useShippedOpenFoam"].toBool(true);
+        m_frameRateChosen = jsonObj.contains("showFrameRate");
+        m_showFrameRate = jsonObj["showFrameRate"].toBool(kFrameRateByDefault);
+        emit showFrameRateChanged();
         emit activeOpenFoamPathChanged();
         if (jsonObj.contains("paraviewPath")) {
             m_paraviewPath = jsonObj["paraviewPath"].toString().trimmed();

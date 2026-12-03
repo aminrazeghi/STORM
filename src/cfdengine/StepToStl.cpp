@@ -20,6 +20,13 @@
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <TopTools_ListOfShape.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Pln.hxx>
+#include <limits>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <Poly_Triangulation.hxx>
@@ -134,6 +141,10 @@ bool readStepBodies(const QString &source, std::vector<Body> &found, QString &er
   return true;
 }
 
+// A flat face with more loops than this (a plate under pins) is cut up to be meshed: below
+// it, cutting gains nothing (the heat exchangers in data/cad, with or without it)
+constexpr int kCrowdedFaceWires = 64;
+
 using Triangle = std::array<std::array<double, 3>, 3>;
 
 // The triangles of a meshed face, turned outward
@@ -161,6 +172,94 @@ std::vector<Triangle> faceTriangles(const TopoDS_Face &face, bool *meshed) {
     triangles.push_back(triangle);
   }
   return triangles;
+}
+
+// A body to mesh: as it is, or with its faces cut by a grid of planes across each flat face
+// of many loops. OCCT's mesher meshes faces in parallel, but a face on one thread, and it
+// recovers a face's boundary in time that grows with its loops, the more so where their
+// edges have loose tolerances: a water block's plate under 337 pins took 48 s, and its
+// fluid's 92 s, for 17,000 triangles, so its 32 cores were idle. Cut into pieces of a few
+// loops each, they take a second together. The cut is a General Fuse
+// (BRepAlgoAPI_Splitter) of every face of the body, so an edge the cut splits is split in
+// both faces that share it, and a closed surface stays closed (ShapeUpgrade_ShapeDivideArea
+// split a hole's edge in the plate but not in the pin's wall, which left gaps). Flaws
+// already in the CAD (that plate's two pins whose edges do not meet) can come out as other
+// flaws, open edges as non-manifold ones. The STL does not keep faces apart.
+TopoDS_Shape dividedForMeshing(const TopoDS_Shape &shape) {
+  struct Crowded {
+    gp_Dir normal;
+    Bnd_Box box;
+    int wires = 0;
+  };
+  std::vector<Crowded> crowded;
+  for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next()) {
+    const TopoDS_Face &face = TopoDS::Face(faces.Current());
+    int wires = 0;
+    for (TopExp_Explorer wire(face, TopAbs_WIRE); wire.More(); wire.Next())
+      ++wires;
+    if (wires <= kCrowdedFaceWires)
+      continue;
+    const BRepAdaptor_Surface surface(face);
+    if (surface.GetType() != GeomAbs_Plane)
+      continue;
+    const gp_Dir normal = surface.Plane().Axis().Direction();
+    auto same = std::find_if(crowded.begin(), crowded.end(),
+                             [&normal](const Crowded &other) { return other.normal.IsParallel(normal, 1e-6); });
+    if (same == crowded.end())
+      same = crowded.insert(crowded.end(), Crowded{normal, {}, 0});
+    BRepBndLib::Add(face, same->box);
+    same->wires = std::max(same->wires, wires);
+  }
+  if (crowded.empty())
+    return shape;
+  try {
+    Bnd_Box all;
+    BRepBndLib::Add(shape, all);
+    const double reach = std::sqrt(all.SquareExtent());
+    const gp_Pnt centre = (all.CornerMin().XYZ() + all.CornerMax().XYZ()) / 2;
+    TopTools_ListOfShape tools;
+    for (const Crowded &face : crowded) {
+      // About four holes a piece: lines each way, at most eight
+      const int lines = std::clamp(int(std::ceil(std::sqrt(face.wires / 4.0))), 2, 8);
+      const gp_Ax3 frame(centre, face.normal);
+      const gp_Dir across[2] = {frame.XDirection(), frame.YDirection()};
+      for (const gp_Dir &direction : across) {
+        // The crowded faces' extent along this direction
+        double low = std::numeric_limits<double>::max(), high = -low;
+        double x0, y0, z0, x1, y1, z1;
+        face.box.Get(x0, y0, z0, x1, y1, z1);
+        for (int corner = 0; corner < 8; ++corner) {
+          const gp_Pnt p(corner & 1 ? x1 : x0, corner & 2 ? y1 : y0, corner & 4 ? z1 : z0);
+          const double along = gp_Vec(direction).Dot(gp_Vec(gp_Pnt(0, 0, 0), p));
+          low = std::min(low, along);
+          high = std::max(high, along);
+        }
+        for (int i = 1; i < lines; ++i) {
+          // Off round fractions, so a cut does not run along an edge already there
+          const double at = low + (high - low) * (i + 0.0371) / lines;
+          const gp_Pnt origin = gp_Pnt(0, 0, 0).Translated(gp_Vec(direction) * at);
+          tools.Append(BRepBuilderAPI_MakeFace(gp_Pln(origin, direction), -2 * reach, 2 * reach, -2 * reach, 2 * reach).Face());
+        }
+      }
+    }
+    TopoDS_Compound faces;
+    BRep_Builder builder;
+    builder.MakeCompound(faces);
+    for (TopExp_Explorer face(shape, TopAbs_FACE); face.More(); face.Next())
+      builder.Add(faces, face.Current());
+    TopTools_ListOfShape arguments;
+    arguments.Append(faces);
+    BRepAlgoAPI_Splitter splitter;
+    splitter.SetArguments(arguments);
+    splitter.SetTools(tools);
+    splitter.SetRunParallel(true);
+    splitter.Build();
+    if (!splitter.IsDone() || splitter.HasErrors() || splitter.Shape().IsNull())
+      return shape;
+    return splitter.Shape();
+  } catch (const Standard_Failure &) {
+    return shape;
+  }
 }
 
 double linearDeflection(const std::vector<Body> &found, const StepOptions &options, Bnd_Box *box) {
@@ -220,8 +319,9 @@ Result fluidToStl(const QString &source, const QStringList &ports, const QString
     std::vector<std::vector<Triangle>> parts(portShapes.size() + 1);
     int unmeshed = 0;
     for (const Body &body : found) {
-      BRepMesh_IncrementalMesh mesher(body.shape, linear, false, options.angularDeflection, true);
-      for (TopExp_Explorer faces(body.shape, TopAbs_FACE); faces.More(); faces.Next()) {
+      const TopoDS_Shape shape = dividedForMeshing(body.shape);
+      BRepMesh_IncrementalMesh mesher(shape, linear, false, options.angularDeflection, true);
+      for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next()) {
         const TopoDS_Face &face = TopoDS::Face(faces.Current());
         bool meshed = false;
         std::vector<Triangle> triangles = faceTriangles(face, &meshed);
@@ -297,9 +397,10 @@ Result stepToStl(const QString &source, const QString &stl, const StepOptions &o
     std::vector<std::vector<Triangle>> parts;
     int unmeshed = 0;
     for (const Body &body : found) {
-      BRepMesh_IncrementalMesh mesher(body.shape, linear, false, options.angularDeflection, true);
+      const TopoDS_Shape shape = dividedForMeshing(body.shape);
+      BRepMesh_IncrementalMesh mesher(shape, linear, false, options.angularDeflection, true);
       std::vector<Triangle> triangles;
-      for (TopExp_Explorer faces(body.shape, TopAbs_FACE); faces.More(); faces.Next()) {
+      for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next()) {
         bool meshed = false;
         const std::vector<Triangle> face = faceTriangles(TopoDS::Face(faces.Current()), &meshed);
         if (!meshed)

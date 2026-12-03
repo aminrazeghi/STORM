@@ -28,6 +28,9 @@
 #include <QFileInfo>
 #include <QMetaObject>
 #include <QRegularExpression>
+
+#include <atomic>
+#include <thread>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QThread>
@@ -266,6 +269,9 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   for (auto changed : {&MeshWorkflow::snappySurfacesChanged, &MeshWorkflow::snappyPatchesChanged,
                        &MeshWorkflow::snappyChanged, &MeshWorkflow::cfMeshChanged, &MeshWorkflow::readinessChanged})
     connect(m_project, &ProjectManager::suppressionChanged, this, changed);
+  for (auto changed : {&ProjectManager::geometryChanged, &ProjectManager::cadChanged})
+    connect(m_project, changed, this, &MeshWorkflow::geometryColorsChanged);
+  connect(this, &MeshWorkflow::snappyChanged, this, &MeshWorkflow::geometryColorsChanged);
   // Queued, so an import has finished (and the units question opened) first
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
   connect(m_project, &ProjectManager::projectOpened, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
@@ -1454,9 +1460,27 @@ QVariantMap MeshWorkflow::snappyMarkers() const {
   double diagonal = 0;
   for (int axis = 0; axis < 3; ++axis)
     diagonal += std::pow(domain.max[axis] - domain.min[axis], 2);
+  diagonal = std::sqrt(diagonal);
+  // The ball fits in the thinnest part of what it is placed in: the active region's
+  // geometry, or else every geometry meshed, so the point can be seen against the
+  // surfaces; never more than a hundredth of the domain, nor too small to find
+  const QString active = m_activeRegion >= 0 && m_activeRegion < model.snappy.regions.size()
+                             ? model.snappy.regions[m_activeRegion].geometry : QString();
+  double thinnest = 0;
+  for (const QString &file : m_project->meshedGeometryFiles()) {
+    if (!active.isEmpty() && QFileInfo(file).completeBaseName() != active)
+      continue;
+    if (const std::optional<double> thickness = knownThickness(file); thickness && *thickness > 0)
+      thinnest = thinnest > 0 ? std::min(thinnest, *thickness) : *thickness;
+  }
+  double radius = 0.01 * diagonal;
+  if (thinnest > 0)
+    radius = std::clamp(0.3 * thinnest, 0.0005 * diagonal, radius);
   QVariantMap markers{{QStringLiteral("location"), toList(activePoint())},
-                      {QStringLiteral("radius"), 0.01 * std::sqrt(diagonal)},
-                      {QStringLiteral("arrowLength"), 0.12 * std::sqrt(diagonal)}};
+                      {QStringLiteral("radius"), radius},
+                      {QStringLiteral("arrowLength"), std::clamp(10 * radius, 0.005 * diagonal, 0.12 * diagonal)},
+                      // The geometry whose point is placed, the others faded further
+                      {QStringLiteral("focus"), active}};
   // Each region's point in its colour, with its name; the active one has the arrows
   if (model.snappy.multiRegion()) {
     QVariantList others;
@@ -1705,6 +1729,19 @@ void MeshWorkflow::applySelectedBounds() {
   std::array<double, 6> bounds;
   for (int i = 0; i < 6; ++i)
     bounds[i] = values[i].toDouble();
+  // A multi-region mesh needs every region inside the block, not only the STL selected:
+  // fit every meshed geometry together
+  if (meshingSnappy().multiRegion()) {
+    for (const QString &file : m_project->meshedGeometryFiles()) {
+      const QVariantList other = m_stlBounds.value(QFileInfo(file).completeBaseName()).toList();
+      if (other.size() != 6)
+        continue;
+      for (int axis = 0; axis < 3; ++axis) {
+        bounds[2 * axis] = std::min(bounds[2 * axis], other[2 * axis].toDouble());
+        bounds[2 * axis + 1] = std::max(bounds[2 * axis + 1], other[2 * axis + 1].toDouble());
+      }
+    }
+  }
 
   BlockMeshSettings settings = m_project->caseModel().blockMesh;
   settings.fitToBounds(bounds);
@@ -2688,9 +2725,22 @@ void MeshWorkflow::convertCad(const QStringList &ids, const QVariantMap &options
   emit availabilityChanged();
   beginOperation(std::make_unique<ConvertCadOperation>(QJsonObject{{QStringLiteral("ids"), convertedIds}}));
   m_cadThread = QThread::create([conversion] {
-    for (CadConversion::Item &item : conversion->items)
-      item.result = item.fluid ? GeometryConverter::fluidToStl(item.step, item.ports, item.stl, conversion->options)
-                               : GeometryConverter::stepToStl(item.step, item.stl, conversion->options);
+    // Up to four items at once: their reading and writing take turns
+    // (stepExchangeMutex), their meshing, most of the time, does not
+    std::atomic<size_t> next{0};
+    const auto work = [&conversion, &next] {
+      for (size_t i = next++; i < conversion->items.size(); i = next++) {
+        CadConversion::Item &item = conversion->items[i];
+        item.result = item.fluid ? GeometryConverter::fluidToStl(item.step, item.ports, item.stl, conversion->options)
+                                 : GeometryConverter::stepToStl(item.step, item.stl, conversion->options);
+      }
+    };
+    std::vector<std::thread> workers;
+    for (size_t i = 1; i < std::min<size_t>(conversion->items.size(), 4); ++i)
+      workers.emplace_back(work);
+    work();
+    for (std::thread &worker : workers)
+      worker.join();
   });
   connect(m_cadThread, &QThread::finished, this, [this, conversion] {
     m_cadThread->deleteLater();
@@ -3391,6 +3441,28 @@ StlClosure MeshWorkflow::closureOf(const QString &file) const {
   return entry.closure;
 }
 
+std::optional<double> MeshWorkflow::knownThickness(const QString &file) const {
+  const QFileInfo info(file);
+  const auto found = m_thicknessCache.constFind(file);
+  if (found != m_thicknessCache.constEnd() && found->size == info.size() && found->modified == info.lastModified())
+    return found->thickness;
+  if (!m_thicknessChecks.contains(file) && info.exists()) {
+    m_thicknessChecks.insert(file);
+    auto *self = const_cast<MeshWorkflow *>(this);
+    const qint64 size = info.size();
+    const QDateTime modified = info.lastModified();
+    m_closurePool.start([self, file, size, modified] {
+      const ThicknessEntry entry{size, modified, stlThickness(file)};
+      QMetaObject::invokeMethod(self, [self, file, entry] {
+        self->m_thicknessChecks.remove(file);
+        self->m_thicknessCache.insert(file, entry);
+        emit self->snappyChanged();
+      }, Qt::QueuedConnection);
+    });
+  }
+  return std::nullopt;
+}
+
 // The check reads the whole file and every edge, most of a second for a 13 MB STL,
 // so the properties QML binds to leave it to a worker
 std::optional<StlClosure> MeshWorkflow::knownClosure(const QString &file) const {
@@ -4051,12 +4123,73 @@ QString regionNameFor(const QString &id) {
   return name;
 }
 
+// "#rrggbb" of a hue, saturation, and value, each from 0 to 1 (Qt Core has no QColor)
+QString hsvColor(double hue, double saturation, double value) {
+  const double h = hue * 6;
+  const int sector = int(h) % 6;
+  const double f = h - std::floor(h);
+  const double p = value * (1 - saturation), q = value * (1 - saturation * f), t = value * (1 - saturation * (1 - f));
+  const double rgb[6][3] = {{value, t, p}, {q, value, p}, {p, value, t}, {p, q, value}, {t, p, value}, {value, p, q}};
+  QString name = QStringLiteral("#");
+  for (double channel : rgb[sector])
+    name += QStringLiteral("%1").arg(int(std::lround(channel * 255)), 2, 16, QLatin1Char('0'));
+  return name;
+}
+
 } // namespace
 
 QString MeshWorkflow::regionColor(int position) {
   // Apart from the patch types' colours, and from each other in both themes
   static const char *const kColors[] = {"#4fa3ff", "#ff8a3d", "#5ed17a", "#e05ac9", "#f2d04b", "#46d5d0", "#b38bff", "#ff5f6d"};
   return QString::fromLatin1(kColors[qMax(0, position) % 8]);
+}
+
+QVariantMap MeshWorkflow::geometryColors() const {
+  QStringList ids;
+  for (const QString &file : m_project->geometryFiles())
+    ids << QFileInfo(file).completeBaseName();
+  for (const QVariant &entry : m_project->cadItems()) {
+    const QString id = entry.toMap().value(QStringLiteral("id")).toString();
+    if (!ids.contains(id))
+      ids << id;
+  }
+  if (ids.size() < 2)
+    return {};
+  // A geometry's region's colour, as Location draws its point; the rest take colours
+  // no region has, in turn
+  const SnappySettings &settings = m_project->caseModel().snappy;
+  QHash<QString, QString> ofRegion;
+  QSet<QString> taken{regionColor(0)};
+  for (int i = 0; i < settings.regions.size(); ++i) {
+    taken.insert(regionColor(i + 1));
+    if (!settings.regions[i].geometry.isEmpty())
+      ofRegion.insert(settings.regions[i].geometry, regionColor(i + 1));
+  }
+  // Regions' colours first, then more apart from the patch types' (lime, rose, indigo,
+  // tan, teal, lavender, olive, salmon), then hues spread by the golden angle: no two
+  // geometries share one however many there are
+  static const char *const kMore[] = {"#a6e05a", "#ff7eb6", "#6b7cff", "#d9a066", "#2fb59a", "#d6c2ff", "#a89f3c", "#ff9e85"};
+  QStringList palette;
+  for (int i = 0; i < 8; ++i)
+    palette << regionColor(i);
+  for (const char *color : kMore)
+    palette << QString::fromLatin1(color);
+  for (int i = 0; palette.size() < ids.size() + taken.size() + 1; ++i)
+    palette << hsvColor(std::fmod(0.11 + i * 0.618034, 1.0), 0.55 + 0.25 * (i % 2), 0.95);
+  QVariantMap colors;
+  for (const QString &id : ids)
+    if (ofRegion.contains(id))
+      colors.insert(id, ofRegion.value(id));
+  int next = 0;
+  for (const QString &id : ids) {
+    if (ofRegion.contains(id))
+      continue;
+    while (taken.contains(palette[next]))
+      ++next;
+    taken.insert(palette[next]);
+    colors.insert(id, palette[next]);
+  }
+  return colors;
 }
 
 SnappySettings MeshWorkflow::meshingSnappy() const {
@@ -4345,6 +4478,17 @@ void MeshWorkflow::finishSplitRegions(const QString &casePath, const QString &sp
       root.rmdir(QStringLiteral("0/%1").arg(region.name));
     }
   }
+  // splitMeshRegions also writes each region's fvSchemes and fvSolution with nothing in
+  // them, which the solver's case would then have to ask before replacing, as files
+  // changed outside STORM: an empty one goes, one with entries (the user's) stays
+  for (const MeshRegionReport::Region &region : report.regions) {
+    for (const char *name : {"fvSchemes", "fvSolution"}) {
+      const QString path = caseDirectory.filePath(QStringLiteral("system/%1/%2").arg(region.name, QLatin1String(name)));
+      if (isEmptyDictionary(path))
+        QFile::remove(path);
+    }
+    caseDirectory.rmdir(QStringLiteral("system/") + region.name);
+  }
 
   m_regionReport = report.toVariantMap();
   emit regionReportChanged();
@@ -4361,6 +4505,21 @@ void MeshWorkflow::finishSplitRegions(const QString &casePath, const QString &sp
     else
       Logger::warning(issue.message);
   }
+}
+
+bool MeshWorkflow::isEmptyDictionary(const QString &path) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly))
+    return false;
+  QString text = QString::fromUtf8(file.readAll());
+  // Comments, then the header, then empty sub-dictionaries
+  text.remove(QRegularExpression(QStringLiteral(R"(/\*.*?\*/)"), QRegularExpression::DotMatchesEverythingOption));
+  text.remove(QRegularExpression(QStringLiteral(R"(//[^\n]*)")));
+  text.remove(QRegularExpression(QStringLiteral(R"(\bFoamFile\s*\{[^}]*\})")));
+  const QRegularExpression emptyBlock(QStringLiteral(R"(\b[A-Za-z]\w*\s*\{\s*\})"));
+  while (text.contains(emptyBlock))
+    text.remove(emptyBlock);
+  return text.trimmed().isEmpty();
 }
 
 void MeshWorkflow::removeRegionMeshes() {

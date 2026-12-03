@@ -133,7 +133,7 @@
       "label": "Heat conduction",
       "scope": "region",
       "regionTypes": ["solid"],
-      "fields": ["T_solid", "p_solid"],
+      "fields": ["T_solidThermo", "p_solid"],
       "options": [],
       "_source": "A solid region of a conjugate heat transfer case: heSolidThermo, constIso, hConst, rhoConst, sensibleEnthalpy (v2606 heatTransfer/chtMultiRegionSimpleFoam/multiRegionHeaterRadiation and snappyMultiRegionHeater), and the p its thermophysical model reads"
     },

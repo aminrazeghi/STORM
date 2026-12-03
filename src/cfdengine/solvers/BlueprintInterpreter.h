@@ -31,6 +31,10 @@ public:
                            const QString &preset, const QJsonObject &inputs = {}) const;
   // A preset's inputs' defaults for a region: its own, or its inputDefaults where the
   // region has that field (an absolute pressure where p_rgh is absolute)
+  // Whether a preset can be applied to a patch of the region: its region type, and each
+  // field it needs present and taking one of its conditions (a heat flux only where T
+  // takes one)
+  bool presetFits(const QString &preset, const EffectiveRegion *region) const;
   QJsonObject presetInputDefaults(const QString &preset, const EffectiveRegion *region) const;
 
   // The patch roles a user can give, and those that are a constraint type

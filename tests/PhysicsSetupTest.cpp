@@ -293,7 +293,12 @@ TEST_F(PhysicsSetupTest, TheRegionViewHasEverySettingWithItsPath) {
   ASSERT_TRUE(m_setup.setValue(velocity.value("typePath").toString(), "flowRateInletVelocity"));
   const QVariantMap changed = find(find(m_setup.regionView().value("patches").toList(), "name", "inlet").value("conditions").toList(), "field", "U");
   EXPECT_EQ(changed.value("type").toString(), QStringLiteral("flowRateInletVelocity"));
-  EXPECT_FALSE(find(changed.value("params").toList(), "key", "volumetricFlowRate").isEmpty());
+  const QVariantMap flowRate = find(changed.value("params").toList(), "key", "volumetricFlowRate");
+  EXPECT_FALSE(flowRate.isEmpty());
+  // A number, not a vector of U: its unit is its own
+  EXPECT_TRUE(flowRate.value("scalar").toBool());
+  EXPECT_EQ(flowRate.value("unit").toString(), QStringLiteral("m³/s"));
+  EXPECT_FALSE(find(velocity.value("params").toList(), "key", "speed").value("scalar").toBool());
 
   // Monitors: added as items, each with its settings
   const QVariantMap probes = view.value("addons").toMap().value("probes").toMap();

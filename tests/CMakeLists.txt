@@ -55,6 +55,7 @@ qt_add_executable(stormTests
     SimulationRunnerTest.cpp
     ResultsViewTest.cpp
     MonitorsTest.cpp
+    AxisLabelsTest.cpp
     ProjectExportTest.cpp
     TerminalLauncherTest.cpp
     ExampleProjectsTest.cpp

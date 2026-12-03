@@ -73,6 +73,13 @@ ApplicationWindow {
     Connections {
         target: MeshWorkflow
         function onSnappyChanged() { mainWindow.updateRegionColors() }
+        function onGeometryColorsChanged() { mainWindow.updateGeometryColors() }
+    }
+    // With several geometries, each in a colour of its own (its region's if it has one),
+    // in the view, the CAD, and the project tree
+    function updateGeometryColors() {
+        workspaceArea.vtkViewport.setGeometryColors(MeshWorkflow.geometryColors)
+        CadGeometry.setColors(MeshWorkflow.geometryColors)
     }
     function showPatchGroups() {
         var groups = {}
@@ -83,6 +90,7 @@ ApplicationWindow {
         workspaceArea.vtkViewport.setPartGroups(groups)
         updatePatchTypes()
         updateRegionColors()
+        updateGeometryColors()
     }
 
     // Each tab comes back to the section last shown in it

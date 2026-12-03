@@ -71,7 +71,7 @@
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
         "outlet": { "allowed": ["inletOutlet", "zeroGradient"], "default": "inletOutlet" },
         "opening": { "allowed": ["inletOutlet"], "default": "inletOutlet" },
-        "wall": { "allowed": ["zeroGradient", "fixedValue", "fixedGradient"], "default": "zeroGradient" }
+        "wall": { "allowed": ["zeroGradient", "fixedValue", "fixedGradient", "externalWallHeatFlux", "externalWallHeatPower", "externalWallConvection"], "default": "zeroGradient" }
       }
     },
     "T_solid": {
@@ -80,6 +80,14 @@
       "bcByRole": {
         "wall": { "allowed": ["zeroGradient", "fixedValue", "fixedGradient"], "default": "zeroGradient" }
       }
+    },
+    "T_solidThermo": {
+      "group": "energy", "name": "T", "label": "Temperature", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 1 0 0 0]",
+      "unit": "K", "scope": "region", "internalDefault": 300, "positive": true,
+      "bcByRole": {
+        "wall": { "allowed": ["zeroGradient", "fixedValue", "fixedGradient", "externalWallHeatFlux", "externalWallHeatPower", "externalWallConvection"], "default": "zeroGradient" }
+      },
+      "_source": "A conjugate heat transfer solid's T, whose thermophysical model gives the heat flux conditions κ (laplacianFoam's T_solid has no κ field to give them)"
     },
     "p_solid": {
       "group": "energy", "name": "p", "derived": true, "label": "Pressure", "kind": "scalar", "class": "volScalarField", "dimensions": "[1 -1 -2 0 0 0 0]",

@@ -26,6 +26,8 @@ class ConfigManager : public QObject
     Q_PROPERTY(QString shippedOpenFoamVersion READ shippedOpenFoamVersion CONSTANT)
     // False on Windows, which only runs the shipped OpenFOAM for now
     Q_PROPERTY(bool installedOpenFoamAllowed READ installedOpenFoamAllowed CONSTANT)
+    // A frame counter in the view's corner, for debugging; on by default in a debug build
+    Q_PROPERTY(bool showFrameRate READ showFrameRate WRITE setShowFrameRate NOTIFY showFrameRateChanged)
     Q_PROPERTY(bool useShippedOpenFoam READ useShippedOpenFoam WRITE setUseShippedOpenFoam NOTIFY activeOpenFoamPathChanged)
     // The one in use: the shipped one if chosen and present, else openFoamPath
     Q_PROPERTY(QString activeOpenFoamPath READ activeOpenFoamPath NOTIFY activeOpenFoamPathChanged)
@@ -50,6 +52,8 @@ public:
     QString shippedOpenFoamVersion() const;
     bool installedOpenFoamAllowed() const;
     // Whether the shipped OpenFOAM is in use
+    bool showFrameRate() const { return m_showFrameRate; }
+    void setShowFrameRate(bool show);
     bool useShippedOpenFoam() const;
     void setUseShippedOpenFoam(bool useShipped);
     QString activeOpenFoamPath() const;
@@ -84,6 +88,7 @@ public:
 
 signals:
     void themeChanged();
+    void showFrameRateChanged();
     void openFoamPathChanged();
     void activeOpenFoamPathChanged();
     void openFoamPathsChanged();
@@ -96,6 +101,13 @@ private:
     QString m_openFoamPath;
     QString m_shippedOpenFoamPath;
     bool m_useShippedOpenFoam = true;
+#ifdef QT_DEBUG
+    static constexpr bool kFrameRateByDefault = true;
+#else
+    static constexpr bool kFrameRateByDefault = false;
+#endif
+    bool m_showFrameRate = kFrameRateByDefault;
+    bool m_frameRateChosen = false;
     QStringList m_openFoamPaths;
     QString m_paraviewPath;
     QString m_projectsDirectory;

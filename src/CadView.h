@@ -49,6 +49,9 @@ public:
   Q_INVOKABLE void setItemVisible(const QString &id, bool visible);
   // An item's bounds in metres, [xmin, xmax, ymin, ymax, zmin, zmax], once read; else empty
   Q_INVOKABLE QVariantList bounds(const QString &id) const;
+  // Each item's colour by its id (MeshWorkflow::geometryColors); none keeps a part grey and
+  // a fluid blue
+  Q_INVOKABLE void setColors(const QVariantMap &colors);
   // The model of a file read already and unchanged since, or null
   std::shared_ptr<const CadModel> cached(const QString &path) const;
   // A model read elsewhere (the Fluid Domain section), kept for the view
@@ -74,6 +77,7 @@ private:
   QHash<QString, bool> m_shown;
   // Each item's suppression when last seen, so a change drops the eye's choice
   QHash<QString, bool> m_suppressed;
+  QVariantMap m_colors;
   bool shown(const QString &id, bool suppressed) const { return m_shown.value(id, !suppressed); }
 };
 

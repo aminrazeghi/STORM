@@ -14,6 +14,7 @@
 #include <vtkActor.h>
 #include <vtkSmartPointer.h>
 
+#include <atomic>
 #include <memory>
 
 struct LoadedStl;
@@ -38,6 +39,10 @@ class VtkViewport : public QQuickVTKItem {
   Q_PROPERTY(double seeThroughOpacity READ seeThroughOpacity NOTIFY displayChanged)
   Q_PROPERTY(QString mouseMode READ mouseMode NOTIFY displayChanged)
   Q_PROPERTY(bool gridVisible READ gridVisible NOTIFY displayChanged)
+  // A debugging line in the view's corner: frames drawn in the last half second, each
+  // frame's render time, and the triangles and lines of what is shown
+  Q_PROPERTY(bool statsVisible READ statsVisible NOTIFY displayChanged)
+  Q_PROPERTY(QString statsText READ statsText NOTIFY statsChanged)
   Q_PROPERTY(bool orthographic READ orthographic NOTIFY displayChanged)
   Q_PROPERTY(QString selectedStl READ selectedStl NOTIFY partSelectionChanged)
   Q_PROPERTY(QStringList selectedParts READ selectedParts NOTIFY partSelectionChanged)
@@ -77,6 +82,9 @@ public:
   Q_INVOKABLE void setOrthographic(bool orthographic);
   QString mouseMode() const { return m_mouseMode; }
   bool gridVisible() const { return m_gridVisible; }
+  bool statsVisible() const { return m_statsVisible; }
+  QString statsText() const { return m_statsText; }
+  Q_INVOKABLE void setStatsVisible(bool visible);
   bool orthographic() const { return m_orthographic; }
   bool geometryVisible() const { return m_geometryVisible; }
   bool meshVisible() const { return m_meshVisible; }
@@ -114,6 +122,9 @@ public:
   // A multi-region mesh's patches (<region>/<patch>) each in its region's colour: the regions
   // as {name, color}, in order (an interface is drawn from the later region's side)
   Q_INVOKABLE void setRegionColors(const QVariantList &regions);
+  // Each geometry's colour by its id (MeshWorkflow::geometryColors); none keeps the look
+  // by patch type
+  Q_INVOKABLE void setGeometryColors(const QVariantMap &colors);
 
   void addActor(const QString &id, vtkSmartPointer<vtkActor> actor);
   Q_INVOKABLE void removeActor(const QString &id);
@@ -187,9 +198,16 @@ public:
   // results; an empty map removes it.
   Q_INVOKABLE void setSeedLine(const QVariantMap &line);
 
+protected:
+  // Leaves out hover moves to where the pointer already was, which Qt Quick sends on every
+  // frame anything in the window changes under a still pointer: QQuickVTKItem passes each
+  // event to VTK as a dispatch, which renders the whole scene again
+  bool event(QEvent *event) override;
+
 signals:
   void cameraChanged();
   void displayChanged();
+  void statsChanged();
   void partSelectionChanged();
   void actorListChanged(QStringList ids);
   void stlImported(QString path);
@@ -289,6 +307,29 @@ private:
   QString m_geometryStyle = QStringLiteral("shaded");
   QString m_mouseMode = QStringLiteral("rotate");
   bool m_gridVisible = true;
+  // As last sent to the render thread
+  QVariantMap m_geometryColors;
+  QVariantList m_regionColors;
+  QPointF m_lastHover{-1e9, -1e9};
+  bool m_statsVisible = false;
+  QString m_statsText;
+  QTimer *m_statsTimer = nullptr;
+  qint64 m_statsSince = 0;
+  void updateStats();
+
+public:
+  // Counted on the render thread, read by updateStats on the GUI thread
+  struct FrameStats {
+    std::atomic<int> frames{0};
+    std::atomic<qint64> renderNs{0};
+    std::atomic<qint64> slowestNs{0};
+    std::atomic<qint64> triangles{-1};
+    std::atomic<qint64> lines{0};
+    std::atomic<bool> countPrimitives{true};
+  };
+
+private:
+  std::shared_ptr<FrameStats> m_frameStats = std::make_shared<FrameStats>();
   bool m_lightTheme = false;
   bool m_orthographic = true;
   QString m_meshStyle = QStringLiteral("transparent");

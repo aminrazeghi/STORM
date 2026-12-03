@@ -1,5 +1,7 @@
 
 #include "VtkViewport.h"
+
+#include "cfdengine/AxisLabels.h"
 #include "CadScene.h"
 #include "Logger.h"
 #include "ReadCounter.h"
@@ -10,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -78,6 +81,8 @@
 #include <QDateTime>
 #include <QColor>
 #include <QDir>
+#include <QHoverEvent>
+#include <QLocale>
 #include <QMap>
 #include <QHash>
 #include <QMutexLocker>
@@ -357,6 +362,10 @@ struct MyVtkData : vtkObject {
   // Behind the scene, with a camera of its own that follows the scene's, so the grid
   // neither counts towards fitting the view nor is clipped to what the scene spans
   vtkSmartPointer<vtkRenderer> backdrop;
+  // In front of the scene: the location in mesh's ball, arrows, and labels, drawn after the
+  // scene with its depth cleared, so no geometry or mesh hides them. Its camera follows the
+  // scene's, with a clipping range of its own.
+  vtkSmartPointer<vtkRenderer> overlay;
   vtkSmartPointer<vtkActor> grid;
   vtkSmartPointer<vtkActor> axes;
   double gridStep = 0;
@@ -381,6 +390,13 @@ struct MyVtkData : vtkObject {
   QVariantMap patchTypes;
   // By region name, the colour of its mesh's patches
   QVariantMap regionColors;
+  // Each geometry's colour by its id (MeshWorkflow::geometryColors), and the one whose
+  // location is placed, which fades less than the others
+  QVariantMap geometryColors;
+  QString geometryFocus;
+  // The frame counter's (VtkViewport::statsText)
+  std::shared_ptr<VtkViewport::FrameStats> frameStats;
+  std::chrono::steady_clock::time_point renderStarted;
   QStringList regionOrder;
 
   QMap<QString, ActorEntry> actors;
@@ -579,33 +595,58 @@ const unsigned char kSelectedColor[3] = {204, 255, 0};
 
 // A patch's parts in its type's colour, parts in no patch in colours of their own, and
 // the selected parts picked out. One part alone stays the actor's colour until selected.
+// With geometries apart by colour, a geometry's walls and parts in no patch take shades of
+// its colour, and all of it while faded (placing a location, where only which is which
+// matters)
 void paintParts(MyVtkData *vtk, const QString &id, const ActorEntry &entry) {
   if (!entry.colors)
     return;
+  using Rgb = std::array<unsigned char, 3>;
+  const auto rgb = [](const unsigned char *c) { return Rgb{c[0], c[1], c[2]}; };
   // None of them red, green, or grey, which are patch types
-  static const unsigned char kColors[][3] = {{97, 175, 239}, {229, 192, 123}, {198, 120, 221}, {86, 182, 194}, {209, 154, 102}};
-  QHash<QString, const unsigned char *> colorOfPart;
+  static const Rgb kColors[] = {{97, 175, 239}, {229, 192, 123}, {198, 120, 221}, {86, 182, 194}, {209, 154, 102}};
+  const QColor geometry(vtk->geometryColors.value(id).toString());
+  const bool tinted = geometry.isValid();
+  const bool tintAll = tinted && vtk->geometryFaded;
+  std::vector<Rgb> shades;
+  if (tinted) {
+    for (const double factor : {1.0, 0.78, 1.18, 0.62, 0.9}) {
+      const auto scaled = [factor](int c) { return static_cast<unsigned char>(std::clamp(c * factor, 0.0, 255.0)); };
+      shades.push_back({scaled(geometry.red()), scaled(geometry.green()), scaled(geometry.blue())});
+    }
+  }
+  QHash<QString, Rgb> colorOfPart;
   for (const QVariant &group : vtk->partGroups.value(id).toList()) {
     const QVariantMap patch = group.toMap();
-    const unsigned char *color = patchTypeColor(patch.value(QStringLiteral("type")).toString());
+    const QString type = patch.value(QStringLiteral("type")).toString();
+    const unsigned char *color = patchTypeColor(type);
+    Rgb chosen = color ? rgb(color) : kColors[0];
+    if (tinted && (tintAll || !color || type == QLatin1String("wall")))
+      chosen = shades[0];
     for (const QVariant &part : patch.value(QStringLiteral("parts")).toList())
-      colorOfPart[part.toString()] = color ? color : kColors[0];
+      colorOfPart[part.toString()] = chosen;
   }
-  std::vector<const unsigned char *> colorOf(entry.partNames.size());
+  std::vector<Rgb> colorOf(entry.partNames.size());
   const bool anySelected = vtk->selectedStl == id && !vtk->selectedParts.isEmpty();
   int nextColor = 0;
   for (int part = 0; part < entry.partNames.size(); ++part) {
     const QString &name = entry.partNames[part];
-    const unsigned char *color = colorOfPart.contains(name) ? colorOfPart[name] : kColors[nextColor++ % 5];
-    colorOf[part] = anySelected && vtk->selectedParts.contains(name) ? kSelectedColor : color;
+    Rgb color;
+    if (colorOfPart.contains(name))
+      color = colorOfPart[name];
+    else if (tinted)
+      color = shades[tintAll ? 0 : nextColor++ % 5];
+    else
+      color = kColors[nextColor++ % 5];
+    colorOf[part] = anySelected && vtk->selectedParts.contains(name) ? rgb(kSelectedColor) : color;
   }
   for (size_t cell = 0; cell < entry.cellPart.size(); ++cell) {
     for (int corner = 0; corner < 3; ++corner)
-      entry.colors->SetTypedTuple(cell * 3 + corner, colorOf[entry.cellPart[cell]]);
+      entry.colors->SetTypedTuple(cell * 3 + corner, colorOf[entry.cellPart[cell]].data());
   }
   entry.colors->Modified();
   entry.surface->Modified();
-  entry.actor->GetMapper()->SetScalarVisibility(entry.partNames.size() > 1 || anySelected || !colorOfPart.isEmpty());
+  entry.actor->GetMapper()->SetScalarVisibility(tinted || entry.partNames.size() > 1 || anySelected || !colorOfPart.isEmpty());
 }
 
 // Highlights the actor under a left click, and drags the preview's arrows. Runs on
@@ -624,7 +665,9 @@ public:
     int *clickPos = this->GetInteractor()->GetEventPosition();
 
     vtkNew<vtkPropPicker> picker;
-    picker->Pick(clickPos[0], clickPos[1], 0, this->GetDefaultRenderer());
+    // The location's arrows are in front of everything
+    if (!Data || !Data->overlay || !picker->Pick(clickPos[0], clickPos[1], 0, Data->overlay) || !picker->GetActor())
+      picker->Pick(clickPos[0], clickPos[1], 0, this->GetDefaultRenderer());
 
     if (this->LastPickedActor) {
       // The display style may have changed since it was picked
@@ -1242,7 +1285,11 @@ void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
   double opacity = entry.opacity;
   if (vtk->geometryStyle == QLatin1String("transparent"))
     opacity = std::min(opacity, vtk->seeThroughOpacity);
-  entry.actor->GetProperty()->SetOpacity(vtk->geometryFaded ? std::min(opacity, 0.25) : opacity);
+  // Placing a location: the geometry it is placed in stands out, the others nearly gone
+  double faded = 0.25;
+  if (!vtk->geometryFocus.isEmpty())
+    faded = vtk->actors.value(vtk->geometryFocus).actor == entry.actor ? 0.45 : 0.06;
+  entry.actor->GetProperty()->SetOpacity(vtk->geometryFaded ? std::min(opacity, faded) : opacity);
   entry.actor->SetPickable(!vtk->geometryFaded);
   if (entry.edges)
     entry.edges->SetVisibility(shown && !wireframe && !vtk->geometryFaded);
@@ -1499,7 +1546,6 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   auto vtk = vtkNew<MyVtkData>();
 
   vtkNew<vtkRenderer> renderer;
-  renderWindow->SetNumberOfLayers(2);
   renderer->SetLayer(1);
   renderWindow->AddRenderer(renderer);
   vtk->renderer = renderer;
@@ -1511,6 +1557,14 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   backdrop->SetBackgroundAlpha(1.0);
   renderWindow->AddRenderer(backdrop);
   vtk->backdrop = backdrop;
+
+  vtkNew<vtkRenderer> overlay;
+  renderWindow->SetNumberOfLayers(3);
+  overlay->SetLayer(2);
+  overlay->SetInteractive(false);
+  overlay->SetPreserveDepthBuffer(false);
+  renderWindow->AddRenderer(overlay);
+  vtk->overlay = overlay;
   vtk->grid = backdropActor(vtk, 1);
   vtk->axes = backdropActor(vtk, 1.5);
   vtk->lightTheme = m_lightTheme;
@@ -1533,6 +1587,15 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   });
   backdrop->AddObserver(vtkCommand::StartEvent, backdropWatch);
 
+  vtkNew<vtkCallbackCommand> overlayWatch;
+  overlayWatch->SetClientData(vtk.GetPointer());
+  overlayWatch->SetCallback([](vtkObject *, unsigned long, void *clientData, void *) {
+    auto *data = static_cast<MyVtkData *>(clientData);
+    data->overlay->GetActiveCamera()->DeepCopy(data->renderer->GetActiveCamera());
+    data->overlay->ResetCameraClippingRange();
+  });
+  overlay->AddObserver(vtkCommand::StartEvent, overlayWatch);
+
   // Report the camera after every render, however it was moved
   vtkNew<vtkCallbackCommand> cameraWatch;
   cameraWatch->SetClientData(this);
@@ -1550,6 +1613,47 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
     }, Qt::QueuedConnection);
   });
   renderer->AddObserver(vtkCommand::EndEvent, cameraWatch);
+
+  // The frame counter: each render's time, and now and then what the scene holds
+  vtk->frameStats = m_frameStats;
+  vtkNew<vtkCallbackCommand> frameStart;
+  frameStart->SetClientData(vtk.GetPointer());
+  frameStart->SetCallback([](vtkObject *, unsigned long, void *clientData, void *) {
+    static_cast<MyVtkData *>(clientData)->renderStarted = std::chrono::steady_clock::now();
+  });
+  renderWindow->AddObserver(vtkCommand::StartEvent, frameStart);
+  vtkNew<vtkCallbackCommand> frameEnd;
+  frameEnd->SetClientData(vtk.GetPointer());
+  frameEnd->SetCallback([](vtkObject *, unsigned long, void *clientData, void *) {
+    auto *data = static_cast<MyVtkData *>(clientData);
+    VtkViewport::FrameStats &stats = *data->frameStats;
+    const qint64 ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - data->renderStarted).count();
+    stats.frames.fetch_add(1);
+    stats.renderNs.fetch_add(ns);
+    qint64 slowest = stats.slowestNs.load();
+    while (ns > slowest && !stats.slowestNs.compare_exchange_weak(slowest, ns)) {
+    }
+    if (!stats.countPrimitives.exchange(false))
+      return;
+    qint64 triangles = 0, lines = 0;
+    for (vtkRenderer *renderer : {data->renderer.Get(), data->overlay.Get()}) {
+      vtkActorCollection *actors = renderer->GetActors();
+      actors->InitTraversal();
+      while (vtkActor *actor = actors->GetNextActor()) {
+        if (!actor->GetVisibility() || !actor->GetMapper())
+          continue;
+        actor->GetMapper()->Update();
+        auto *polys = vtkPolyData::SafeDownCast(actor->GetMapper()->GetInputDataObject(0, 0));
+        if (!polys)
+          continue;
+        triangles += polys->GetNumberOfPolys() + polys->GetNumberOfStrips();
+        lines += polys->GetNumberOfLines();
+      }
+    }
+    stats.triangles = triangles;
+    stats.lines = lines;
+  });
+  renderWindow->AddObserver(vtkCommand::EndEvent, frameEnd);
 
   vtkNew<MouseInteractorHighLightActor> style;
   style->SetDefaultRenderer(renderer);
@@ -1599,6 +1703,71 @@ VtkViewport::VtkViewport(QQuickItem *parent) : QQuickVTKItem(parent) {
   m_progressTimer = new QTimer(this);
   m_progressTimer->setInterval(200);
   connect(m_progressTimer, &QTimer::timeout, this, &VtkViewport::updateLoadProgress);
+  m_statsTimer = new QTimer(this);
+  m_statsTimer->setInterval(500);
+  connect(m_statsTimer, &QTimer::timeout, this, &VtkViewport::updateStats);
+  m_statsSince = QDateTime::currentMSecsSinceEpoch();
+}
+
+bool VtkViewport::event(QEvent *event) {
+  switch (event->type()) {
+  case QEvent::HoverMove: {
+    const QPointF position = static_cast<QHoverEvent *>(event)->position();
+    if (position == m_lastHover) {
+      event->accept();
+      return true;
+    }
+    m_lastHover = position;
+    break;
+  }
+  case QEvent::HoverEnter:
+  case QEvent::HoverLeave:
+  case QEvent::MouseButtonPress:
+  case QEvent::MouseButtonRelease:
+  case QEvent::MouseMove:
+  case QEvent::Wheel:
+    m_lastHover = QPointF(-1e9, -1e9);
+    break;
+  default:
+    break;
+  }
+  return QQuickVTKItem::event(event);
+}
+
+void VtkViewport::setStatsVisible(bool visible) {
+  if (visible == m_statsVisible)
+    return;
+  m_statsVisible = visible;
+  emit displayChanged();
+  if (visible) {
+    m_statsTimer->start();
+    update();
+  } else {
+    m_statsTimer->stop();
+  }
+}
+
+void VtkViewport::updateStats() {
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  const double seconds = std::max<qint64>(1, now - m_statsSince) / 1000.0;
+  m_statsSince = now;
+  FrameStats &stats = *m_frameStats;
+  const int frames = stats.frames.exchange(0);
+  const qint64 renderNs = stats.renderNs.exchange(0);
+  const qint64 slowestNs = stats.slowestNs.exchange(0);
+  stats.countPrimitives = true;
+  QString text = frames > 0 ? QStringLiteral("%1 fps · %2 ms/frame (slowest %3)")
+                                  .arg(frames / seconds, 0, 'f', 1)
+                                  .arg(renderNs / 1e6 / frames, 0, 'f', 1)
+                                  .arg(slowestNs / 1e6, 0, 'f', 1)
+                            : QStringLiteral("idle (nothing to draw)");
+  if (stats.triangles >= 0)
+    text += QStringLiteral("\n%1 triangles · %2 lines").arg(QLocale().toString(qlonglong(stats.triangles.load())),
+                                                            QLocale().toString(qlonglong(stats.lines.load())));
+  if (text != m_statsText) {
+    m_statsText = text;
+    emit statsChanged();
+  }
 }
 
 std::shared_ptr<LoadTask> VtkViewport::startTask(quint64 ticket, const QString &title, qint64 bytes) {
@@ -1740,7 +1909,25 @@ void VtkViewport::setPartGroups(const QVariantMap &groups) {
   });
 }
 
+void VtkViewport::setGeometryColors(const QVariantMap &colors) {
+  // QML asks again on every change of the project; each dispatch is a frame
+  if (colors == m_geometryColors)
+    return;
+  m_geometryColors = colors;
+  dispatch_async([colors](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || vtk->geometryColors == colors)
+      return;
+    vtk->geometryColors = colors;
+    for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it)
+      paintParts(vtk, it.key(), it.value());
+  });
+}
+
 void VtkViewport::setRegionColors(const QVariantList &regions) {
+  if (regions == m_regionColors)
+    return;
+  m_regionColors = regions;
   QVariantMap colors;
   QStringList order;
   for (const QVariant &entry : regions) {
@@ -2230,6 +2417,11 @@ void VtkViewport::finishResults(quint64 ticket, const std::shared_ptr<ResultsSce
                                 : QStringLiteral("%1 %2").arg(colour.field).arg(QStringLiteral("xyz")[qMin(colour.component, 2)]);
       legend->SetTitle(title.toUtf8().constData());
       legend->SetNumberOfLabels(5);
+      // Digits enough for its five labels to differ, and no "303." of VTK's %-#6.3g
+      legend->SetLabelFormat(AxisLabels::format(std::max(std::abs(colour.range[0]), std::abs(colour.range[1])),
+                                                (colour.range[1] - colour.range[0]) / 4)
+                                 .toLatin1()
+                                 .constData());
       legend->SetOrientationToHorizontal();
       legend->SetPosition(0.30, 0.13 + 0.11 * double(maps.size()));
       legend->SetWidth(0.40);
@@ -2406,20 +2598,29 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
       return;
-    for (const auto &marker : vtk->snappyMarkers)
+    for (const auto &marker : vtk->snappyMarkers) {
       vtk->renderer->RemoveViewProp(marker);
+      vtk->overlay->RemoveViewProp(marker);
+    }
     vtk->snappyMarkers.clear();
     vtk->locationHandles = {};
     vtk->locationSphere = nullptr;
+    const QString focus = markers.value(QStringLiteral("focus")).toString();
+    if (focus != vtk->geometryFocus) {
+      vtk->geometryFocus = focus;
+      for (const auto &entry : vtk->actors)
+        applyGeometryDisplay(vtk, entry);
+    }
 
-    const auto addMarker = [vtk](vtkAlgorithmOutput *port, double red, double green, double blue) {
+    // The points, their arrows, and their names in front of the scene; a refinement box in it
+    const auto addMarker = [vtk](vtkAlgorithmOutput *port, double red, double green, double blue, bool inFront = true) {
       vtkNew<vtkPolyDataMapper> mapper;
       mapper->SetInputConnection(port);
       vtkNew<vtkActor> actor;
       actor->SetMapper(mapper);
       actor->SetPickable(false);
       actor->GetProperty()->SetColor(red, green, blue);
-      vtk->renderer->AddActor(actor);
+      (inFront ? vtk->overlay : vtk->renderer)->AddActor(actor);
       vtk->snappyMarkers.emplace_back(actor.GetPointer());
       return actor.GetPointer();
     };
@@ -2467,7 +2668,7 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
       label->GetTextProperty()->SetJustificationToCentered();
       label->GetTextProperty()->SetColor(tint.redF(), tint.greenF(), tint.blueF());
       label->SetPickable(false);
-      vtk->renderer->AddActor(label);
+      vtk->overlay->AddActor(label);
       vtk->snappyMarkers.emplace_back(label.GetPointer());
     };
     if (location.size() == 3 && markers.contains(QStringLiteral("locationName")))
@@ -2494,7 +2695,7 @@ void VtkViewport::setSnappyMarkers(const QVariantMap &markers) {
       vtkNew<vtkOutlineSource> box;
       box->SetBounds(low[0], high[0], low[1], high[1], low[2], high[2]);
       box->Update();
-      addMarker(box->GetOutputPort(), 0.9, 0.75, 0.2)->GetProperty()->SetLineWidth(2);
+      addMarker(box->GetOutputPort(), 0.9, 0.75, 0.2, false)->GetProperty()->SetLineWidth(2);
     }
     vtk->renderer->ResetCameraClippingRange();
     // Dispatching schedules the next frame, which renders it
@@ -2945,8 +3146,10 @@ void VtkViewport::setGeometryFaded(bool faded) {
     if (!vtk || !vtk->renderer)
       return;
     vtk->geometryFaded = faded;
-    for (const auto &entry : vtk->actors)
-      applyGeometryDisplay(vtk, entry);
+    for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it) {
+      paintParts(vtk, it.key(), it.value());
+      applyGeometryDisplay(vtk, it.value());
+    }
     renderWindow->Render();
   });
 }

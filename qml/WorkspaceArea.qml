@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import STORM 1.0
 import FluidDomain
+import AppConfig
 import "."
 
 Rectangle {
@@ -21,7 +22,12 @@ Rectangle {
         anchors.fill: parent
         readonly property bool lightTheme: !Style.isDark
         onLightThemeChanged: setLightTheme(lightTheme)
-        Component.onCompleted: setLightTheme(lightTheme)
+        Component.onCompleted: {
+            setLightTheme(lightTheme)
+            setStatsVisible(showStats)
+        }
+        readonly property bool showStats: ConfigManager.showFrameRate
+        onShowStatsChanged: setStatsVisible(showStats)
 
         // Passive, so VTK still gets a right drag, which zooms
         TapHandler {
@@ -97,6 +103,21 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: 14 + root.rightInset
         visible: FluidDomain.active && FluidDomain.hasModel
+    }
+
+    // Debugging: frames per second and what the scene holds (Preferences → Theme → Show the frame rate)
+    Text {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: 14 + root.rightInset
+        anchors.bottomMargin: 10
+        visible: vtkView.statsVisible
+        horizontalAlignment: Text.AlignRight
+        text: vtkView.statsText
+        color: Style.viewText
+        opacity: 0.8
+        font.family: "monospace"
+        font.pixelSize: 11
     }
 
     LoadProgress {

@@ -23,6 +23,11 @@ Rectangle {
             return "M"
         if (preset.indexOf("ressure") >= 0 || preset === "opening" || patch.role === "outlet" || patch.role === "opening")
             return "P"
+        if (preset === "heatFluxWall" || preset === "heatPowerWall" || preset === "convectiveWall")
+            return "H"
+        // The faces between two regions of a conjugate case: coupled, by the mesh
+        if (patch.role === "interface")
+            return "I"
         return ({ wall: "W", empty: "E", symmetry: "S", symmetryPlane: "S", wedge: "Wg", cyclic: "C" })[patch.role] || "?"
     }
 
@@ -41,7 +46,7 @@ Rectangle {
             implicitWidth: 6
             implicitHeight: 16
             radius: 1
-            color: Style.patchColor(root.patch.role === "opening" ? "outlet" : root.patch.role) || Style.handleColor
+            color: Style.patchColor(root.patch.role === "opening" ? "outlet" : root.patch.role === "interface" ? "wall" : root.patch.role) || Style.handleColor
         }
         Text {
             Layout.fillWidth: true
@@ -58,14 +63,16 @@ Rectangle {
             radius: 3
             color: badgeHover.hovered ? Style.accentBackground : "transparent"
             border.color: root.badge === "?" ? Style.errorColor : Style.highlightColor
-            ToolTip.text: qsTr("Boundary type")
+            readonly property bool fixed: root.patch.role === "interface"
+            ToolTip.text: fixed ? qsTr("Coupled to the region on its other side: its conditions follow the two regions") : qsTr("Boundary type")
             ToolTip.visible: badgeHover.hovered
             ToolTip.delay: 500
-            HoverHandler { id: badgeHover; cursorShape: Qt.PointingHandCursor }
+            HoverHandler { id: badgeHover; cursorShape: badgeBox.fixed ? Qt.ArrowCursor : Qt.PointingHandCursor }
             TapHandler {
                 onTapped: {
                     root.chosen()
-                    typeMenu.popup(badgeBox, 0, badgeBox.height)
+                    if (!badgeBox.fixed)
+                        typeMenu.popup(badgeBox, 0, badgeBox.height)
                 }
             }
             BoundaryTypeMenu { id: typeMenu; patch: root.patch; presets: root.presets; roles: root.roles }

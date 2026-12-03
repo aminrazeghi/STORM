@@ -20,6 +20,7 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/DictRenderer.h
     ${CMAKE_CURRENT_SOURCE_DIR}/DictRenderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/FieldSymbols.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/AxisLabels.h
     ${CMAKE_CURRENT_SOURCE_DIR}/FluidDomain.h
     ${CMAKE_CURRENT_SOURCE_DIR}/FluidDomain.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/FoamEnvironment.h

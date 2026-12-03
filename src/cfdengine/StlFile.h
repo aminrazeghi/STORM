@@ -52,6 +52,11 @@ bool stlContains(const QString &path, const std::array<double, 3> &point);
 // from its 64 largest triangles (for thin shapes: a tube's wall, a plate); false when none
 // is inside (the file cannot be read)
 bool stlInteriorPoint(const QString &path, std::array<double, 3> &point);
+// How thin the shape is: the distance across it, along each sampled triangle's normal
+// (its 64 largest and 64 more spread over the file), to the nearest surface either way, a
+// tenth of the way up from the smallest; 0 when nothing could be measured. A tube bundle's
+// wall, or the gap between two plates
+double stlThickness(const QString &path);
 // The corners of a file's bounding box; false for a file with no triangles or that
 // cannot be read
 bool stlBounds(const QString &path, std::array<double, 3> &min, std::array<double, 3> &max);

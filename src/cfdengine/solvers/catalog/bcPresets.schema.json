@@ -23,6 +23,10 @@
           "items": { "enum": ["fluid", "solid"] },
           "description": "The regions it is offered for: a fluid's inlets and walls, a solid's fixed temperature"
         },
+        "needs": {
+          "$ref": "common.schema.json#/$defs/stringList",
+          "description": "Fields, by name, the patch's region must have, each taking one of the preset's conditions for it: a heat flux only where T takes one (not laplacianFoam's)"
+        },
         "inputs": { "type": "array", "minItems": 0, "maxItems": 3, "items": { "$ref": "common.schema.json#/$defs/parameter" } },
         "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/fieldChoice" } },
         "inputDefaults": {

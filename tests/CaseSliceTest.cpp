@@ -658,6 +658,18 @@ CaseSetup boussinesqWater(CaseSetup setup) {
   return setup;
 }
 
+// buoyantCavity with its hot wall given a heat flux and its cold one convection to the
+// outside, as presets set them
+CaseSetup heatedCavity() {
+  SolverRegistry registry;
+  const BlueprintInterpreter interpreter(registry.catalog());
+  CaseSetup setup = shortBuoyantCavity();
+  const SolverDefinition *definition = registry.definition("buoyantSimpleFoam");
+  interpreter.applyPreset(*definition, setup, "fluid", "hot", "heatFluxWall", {{"q", 200}});
+  interpreter.applyPreset(*definition, setup, "fluid", "cold", "convectiveWall", {{"h", 25}, {"Ta", 288.15}});
+  return setup;
+}
+
 void runBuoyantCases(const QString &bashrc, FoamEnvironment::Variant variant) {
   const bool esi = variant == FoamEnvironment::Variant::Esi;
   const QString cavityTutorial = esi ? "heatTransfer/buoyantSimpleFoam/buoyantCavity" : "fluid/buoyantCavity";
@@ -665,6 +677,7 @@ void runBuoyantCases(const QString &bashrc, FoamEnvironment::Variant variant) {
   runCase(bashrc, variant, "buoyantSimpleFoam", shortBuoyantCavity(), cavityTutorial, "5/T");
   runCase(bashrc, variant, "buoyantSimpleFoam", shortBuoyantCavity("laminar"), cavityTutorial, "5/T");
   runCase(bashrc, variant, "buoyantSimpleFoam", boussinesqWater(shortBuoyantCavity("laminar")), cavityTutorial, "5/T");
+  runCase(bashrc, variant, "buoyantSimpleFoam", heatedCavity(), cavityTutorial, "5/T");
   runCase(bashrc, variant, "buoyantPimpleFoam", hotRoom(), roomTutorial, "4/T");
   runCase(bashrc, variant, "buoyantPimpleFoam", boussinesqWater(hotRoom("laminar")), roomTutorial, "4/T");
 }
@@ -947,6 +960,81 @@ TEST(CaseSliceTest, BuoyantPatchesTakeOnlyConditionsTheSolverCanUse) {
   const SolverDefinition *simple = registry.definition("simpleFoam");
   const EffectiveCase incompressible = interpreter.interpret(*simple, pitzDaily("kEpsilon"));
   EXPECT_EQ(interpreter.presetInputDefaults("pressureOutlet", &incompressible.regions.first()).value("pressure").toDouble(), 0);
+}
+
+// A wall's heat flux, power, or convection to the outside: ESI's
+// externalWallHeatFluxTemperature with its mode and κ from the region's thermo, Foundation's
+// externalTemperature; offered for a fluid's and a CHT solid's T, not laplacianFoam's,
+// whose T has no κ to give them
+TEST(CaseSliceTest, WallsTakeAHeatFluxAPowerOrConvection) {
+  SolverRegistry registry;
+  const BlueprintInterpreter interpreter(registry.catalog());
+  const SolverDefinition *buoyant = registry.definition("buoyantSimpleFoam");
+  CaseSetup setup = buoyantCavity();
+  ASSERT_FALSE(hasErrors(interpreter.applyPreset(*buoyant, setup, "fluid", "hot", "heatFluxWall", {{"q", 250}})));
+  ASSERT_FALSE(hasErrors(interpreter.applyPreset(*buoyant, setup, "fluid", "cold", "convectiveWall", {{"h", 5}, {"Ta", 298.15}})));
+  ASSERT_FALSE(hasErrors(interpreter.applyPreset(*buoyant, setup, "fluid", "topAndBottom", "heatPowerWall", {{"Q", 12}})));
+  const auto check = [&](const IForkAdapter &adapter, bool esi) {
+    const auto solver = registry.createSolver("buoyantSimpleFoam", adapter);
+    const EffectiveCase effective = solver->interpret(setup);
+    DictBuilder written;
+    const QList<Issue> issues = solver->generate(effective, written);
+    ASSERT_TRUE(errorsOf(issues).isEmpty()) << errorsOf(issues).join('\n').toStdString();
+    const QStringList hot{"boundaryField", "hot"}, cold{"boundaryField", "cold"}, sides{"boundaryField", "topAndBottom"};
+    EXPECT_EQ(entry(written, "0/U", hot, "type"), "noSlip");
+    EXPECT_EQ(entry(written, "0/T", hot, "q"), "250");
+    EXPECT_EQ(entry(written, "0/T", hot, "value"), "uniform 293");
+    EXPECT_EQ(entry(written, "0/T", cold, "h"), "5");
+    EXPECT_EQ(entry(written, "0/T", cold, "Ta"), "298.15");
+    EXPECT_EQ(entry(written, "0/T", sides, "Q"), "12");
+    if (esi) {
+      for (const QStringList &patch : {hot, cold, sides}) {
+        EXPECT_EQ(entry(written, "0/T", patch, "type"), "externalWallHeatFluxTemperature");
+        EXPECT_EQ(entry(written, "0/T", patch, "kappaMethod"), "fluidThermo");
+      }
+      EXPECT_EQ(entry(written, "0/T", hot, "mode"), "flux");
+      EXPECT_EQ(entry(written, "0/T", cold, "mode"), "coefficient");
+      EXPECT_EQ(entry(written, "0/T", sides, "mode"), "power");
+    } else {
+      for (const QStringList &patch : {hot, cold, sides}) {
+        EXPECT_EQ(entry(written, "0/T", patch, "type"), "externalTemperature");
+        EXPECT_TRUE(entry(written, "0/T", patch, "mode").isEmpty());
+        EXPECT_TRUE(entry(written, "0/T", patch, "kappaMethod").isEmpty());
+      }
+    }
+  };
+  const auto onEsi = esi();
+  const auto onFoundation = foundation();
+  check(*onEsi, true);
+  check(*onFoundation, false);
+
+  // A CHT solid's wall, κ from the solid's thermo
+  const SolverDefinition *cht = registry.definition("chtMultiRegionSimpleFoam");
+  CaseSetup pipe = heatedPipe();
+  const EffectiveCase before = interpreter.interpret(*cht, pipe);
+  EXPECT_TRUE(interpreter.presetFits("convectiveWall", before.region("solid")));
+  EXPECT_FALSE(interpreter.presetFits("velocityInlet", before.region("solid")));
+  ASSERT_FALSE(hasErrors(interpreter.applyPreset(*cht, pipe, "solid", "outerWall", "heatFluxWall", {{"q", 5000}})));
+  const auto chtSolver = registry.createSolver("chtMultiRegionSimpleFoam", *onEsi);
+  DictBuilder chtWritten;
+  const QList<Issue> chtIssues = chtSolver->generate(chtSolver->interpret(pipe), chtWritten);
+  ASSERT_TRUE(errorsOf(chtIssues).isEmpty()) << errorsOf(chtIssues).join('\n').toStdString();
+  EXPECT_EQ(entry(chtWritten, "0/solid/T", {"boundaryField", "outerWall"}, "type"), "externalWallHeatFluxTemperature");
+  EXPECT_EQ(entry(chtWritten, "0/solid/T", {"boundaryField", "outerWall"}, "kappaMethod"), "solidThermo");
+  EXPECT_EQ(entry(chtWritten, "0/solid/T", {"boundaryField", "outerWall"}, "q"), "5000");
+
+  // laplacianFoam's T has no κ: not offered, and refused
+  const SolverDefinition *laplacian = registry.definition("laplacianFoam");
+  CaseSetup flange = example("flange");
+  const EffectiveCase conduction = interpreter.interpret(*laplacian, flange);
+  for (const char *preset : {"heatFluxWall", "heatPowerWall", "convectiveWall"})
+    EXPECT_FALSE(interpreter.presetFits(preset, &conduction.regions.first())) << preset;
+  EXPECT_TRUE(interpreter.presetFits("fixedTemperature", &conduction.regions.first()));
+  EXPECT_TRUE(hasErrors(interpreter.applyPreset(*laplacian, flange, conduction.regions.first().name,
+                                                conduction.regions.first().patches.first().name, "heatFluxWall", {})));
+  EXPECT_FALSE(conduction.regions.first().patches.first().bcs.value("T").allowed.contains("externalWallHeatFlux"));
+  // and the fluid presets are a fluid's alone
+  EXPECT_FALSE(interpreter.presetFits("fixedTemperature", &before.regions.first()));
 }
 
 // The starting temperature and absolute pressure are set; p_rgh starts from p, and the

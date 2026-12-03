@@ -98,13 +98,52 @@
         "*": { "bc": "@roleDefault" }
       }
     },
+    "heatFluxWall": {
+      "label": "Heat Flux",
+      "role": "wall",
+      "needs": ["T"],
+      "inputs": [ { "key": "q", "type": "number", "label": "Heat flux", "unit": "W/m²", "default": 1000, "level": "basic",
+                    "description": "Heat per area into the region through the patch; negative takes heat out" } ],
+      "fields": {
+        "U": { "bc": "noSlip" },
+        "T": { "bc": "externalWallHeatFlux", "params": { "q": "${q}" } },
+        "*": { "bc": "@roleDefault" }
+      }
+    },
+    "heatPowerWall": {
+      "label": "Heat Power",
+      "role": "wall",
+      "needs": ["T"],
+      "inputs": [ { "key": "Q", "type": "number", "label": "Power", "unit": "W", "default": 100, "level": "basic",
+                    "description": "Heat into the region through the whole patch, such as a chip's power; negative takes heat out" } ],
+      "fields": {
+        "U": { "bc": "noSlip" },
+        "T": { "bc": "externalWallHeatPower", "params": { "Q": "${Q}" } },
+        "*": { "bc": "@roleDefault" }
+      }
+    },
+    "convectiveWall": {
+      "label": "Convection",
+      "role": "wall",
+      "needs": ["T"],
+      "inputs": [
+        { "key": "h", "type": "number", "label": "Heat transfer coefficient", "unit": "W/m²/K", "default": 10, "min": 0, "level": "basic",
+          "description": "Of the outside: about 5 to 25 W/m²/K for still air, 10 to 200 for moving air, 500 to 10,000 for water" },
+        { "key": "Ta", "type": "number", "label": "Ambient temperature", "unit": "K", "default": 293.15, "min": 0, "level": "basic" }
+      ],
+      "fields": {
+        "U": { "bc": "noSlip" },
+        "T": { "bc": "externalWallConvection", "params": { "h": "${h}", "Ta": "${Ta}" } },
+        "*": { "bc": "@roleDefault" }
+      }
+    },
     "fixedTemperature": {
       "label": "Fixed Temperature",
       "role": "wall",
       "regionTypes": ["solid"],
       "inputs": [ { "key": "temperature", "type": "number", "label": "Temperature", "unit": "K", "default": 300, "min": 0, "level": "basic" } ],
       "fields": {
-        "T_solid": { "bc": "fixedValue", "params": { "value": "${temperature}" } },
+        "T": { "bc": "fixedValue", "params": { "value": "${temperature}" } },
         "*": { "bc": "@roleDefault" }
       }
     },
@@ -114,7 +153,7 @@
       "regionTypes": ["solid"],
       "inputs": [],
       "fields": {
-        "T_solid": { "bc": "zeroGradient" },
+        "T": { "bc": "zeroGradient" },
         "*": { "bc": "@roleDefault" }
       }
     },
@@ -125,7 +164,7 @@
       "inputs": [ { "key": "gradient", "type": "number", "label": "Gradient", "unit": "K/m", "default": 0, "level": "basic",
                     "description": "How fast the temperature rises outward across the patch: the heat flux into the solid divided by its conductivity" } ],
       "fields": {
-        "T_solid": { "bc": "fixedGradient", "params": { "gradient": "${gradient}" } },
+        "T": { "bc": "fixedGradient", "params": { "gradient": "${gradient}" } },
         "*": { "bc": "@roleDefault" }
       }
     }

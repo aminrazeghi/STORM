@@ -1,5 +1,7 @@
 #include "CadView.h"
 
+#include <QColor>
+
 #include "CadModel.h"
 #include "CadScene.h"
 #include "Logger.h"
@@ -178,6 +180,13 @@ void CadView::read(const QString &path) {
 #endif
 }
 
+void CadView::setColors(const QVariantMap &colors) {
+  if (colors == m_colors)
+    return;
+  m_colors = colors;
+  pushScene();
+}
+
 void CadView::pushScene(bool fit) {
   if (!m_viewport || !m_project)
     return;
@@ -195,12 +204,15 @@ void CadView::pushScene(bool fit) {
     if (!model)
       continue;
     const bool fluid = item.value(QStringLiteral("kind")).toString() == QLatin1String("fluid");
-    for (const CadModel::Body &body : model->bodies) {
+    {
+      // Its bodies as one shape: one draw call for the surface and one for the edges
       CadScene::Item shape;
       shape.key = QStringLiteral("cad:") + id;
-      shape.surface = body.surface;
-      shape.edges = body.edges;
+      shape.surface = model->surface;
+      shape.edges = model->edges;
       shape.color = fluid ? std::array<double, 3>{0.30, 0.58, 0.95} : std::array<double, 3>{0.74, 0.75, 0.79};
+      if (const QColor tint(m_colors.value(id).toString()); tint.isValid())
+        shape.color = {tint.redF(), tint.greenF(), tint.blueF()};
       // Suppressed, and shown by the eye: faint
       shape.opacity = meshed ? 1.0 : 0.18;
       shape.pickable = false;

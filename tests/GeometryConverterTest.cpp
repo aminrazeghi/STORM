@@ -9,7 +9,11 @@
 #include "cfdengine/StlFile.h"
 
 #ifdef STORM_HAS_OCCT
+#include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <QElapsedTimer>
+#include <STEPControl_Writer.hxx>
+#include <TopTools_ListOfShape.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <TDataStd_Name.hxx>
@@ -170,6 +174,44 @@ TEST(GeometryConverterTest, StepBodiesBecomeNamedSolidsInMetresAndClosed) {
 
   const auto closure = stlClosure(stlPath);
   EXPECT_TRUE(closure.closed()) << "open " << closure.openEdges << " non-manifold " << closure.nonManifoldEdges;
+}
+
+// A pin-fin plate, as a water block's cold plate: the plate's top is one flat face with a
+// loop round each of its 400 pins, which is cut into pieces to be meshed (here 1.6 s whole,
+// 0.8 s cut; a real cold plate, whose loops have loose tolerances, 48 s whole and 1 s cut).
+// It stays closed.
+TEST(GeometryConverterTest, AFlatFaceOfManyLoopsIsMeshedQuicklyAndStaysClosed) {
+  QTemporaryDir dir;
+  const QString step = dir.filePath(QStringLiteral("pins.step"));
+  {
+    TopTools_ListOfShape plate, pins;
+    plate.Append(BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 60, 60, 2).Shape());
+    for (int i = 0; i < 20; ++i)
+      for (int j = 0; j < 20; ++j)
+        pins.Append(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(1.5 + 3 * i, 1.5 + 3 * j, 2), gp_Dir(0, 0, 1)), 0.6, 4).Shape());
+    BRepAlgoAPI_Fuse fuse;
+    fuse.SetArguments(plate);
+    fuse.SetTools(pins);
+    fuse.SetRunParallel(true);
+    fuse.Build();
+    ASSERT_TRUE(fuse.IsDone());
+    STEPControl_Writer writer;
+    ASSERT_EQ(writer.Transfer(fuse.Shape(), STEPControl_AsIs), IFSelect_RetDone);
+    ASSERT_EQ(writer.Write(step.toLocal8Bit().constData()), IFSelect_RetDone);
+  }
+  const QString stlPath = dir.filePath(QStringLiteral("pins.stl"));
+  QElapsedTimer timer;
+  timer.start();
+  const Result result = toStl(step, stlPath);
+  const qint64 elapsed = timer.elapsed();
+  ASSERT_TRUE(result.error.isEmpty()) << result.error.toStdString();
+  EXPECT_LT(elapsed, 8000);
+  const auto closure = stlClosure(stlPath);
+  EXPECT_TRUE(closure.closed()) << "open " << closure.openEdges << " non-manifold " << closure.nonManifoldEdges
+                                << " misoriented " << closure.misorientedEdges;
+  const Stl stl = readStl(stlPath);
+  EXPECT_NEAR(stl.max[2], 0.006, 1e-9);
+  EXPECT_NEAR(stl.max[0], 0.06, 1e-9);
 }
 
 TEST(GeometryConverterTest, AFileThatIsNotStepIsRefused) {

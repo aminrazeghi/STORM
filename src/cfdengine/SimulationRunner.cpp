@@ -377,8 +377,14 @@ void SimulationRunner::run(bool fromLatest) {
     if (step.stage == QLatin1String("mesh") ||
         (m_continuing && step.stage != QLatin1String("solve") && step.stage != QLatin1String("post")))
       continue;
-    if (alreadySplit && step.command.program == QLatin1String("splitMeshRegions"))
+    // Done already, by meshing: recorded so, as a step never done would leave every step
+    // after it stale
+    if (alreadySplit && step.command.program == QLatin1String("splitMeshRegions")) {
+      CaseSetup setup = m_project->caseModel().setup;
+      steps.markDone(step.id, setup.pipeline);
+      m_project->setSetup(setup);
       continue;
+    }
     m_queue.append(step);
   }
   if (m_continuing) {
