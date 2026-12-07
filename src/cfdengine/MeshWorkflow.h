@@ -74,6 +74,7 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(int activeRegion READ activeRegion WRITE setActiveRegion NOTIFY activeRegionChanged)
   // What the last multi-region mesh came out as (MeshRegionReport), empty without one
   Q_PROPERTY(QVariantMap regionReport READ regionReport NOTIFY regionReportChanged)
+  Q_PROPERTY(QVariantMap patchMerging READ patchMerging NOTIFY patchMergingChanged)
   Q_PROPERTY(QStringList meshWarnings READ meshWarnings NOTIFY snappySurfacesChanged)
   Q_PROPERTY(QVariantList snappySteps READ snappySteps NOTIFY availabilityChanged)
   Q_PROPERTY(QVariantList meshViews READ meshViews NOTIFY availabilityChanged)
@@ -337,6 +338,22 @@ public:
   QVariantList meshRegionPatches() const;
   // splitMeshRegions on the mesh there is, and the report (after step by step)
   Q_INVOKABLE void splitRegions();
+  // Merging patches of a split mesh's regions (createPatch), as snappyHexMesh leaves a few
+  // faces under other geometries' patch names where surfaces nearly touch:
+  // {enabled, faces (mergeSmallWalls' limit), saved: [{region, into, patches}],
+  //  regions: [{name, patches: [{name, type, faces, interface, conditions, small}]}],
+  //  due: [{region, into, patches}] (what Merge Now would do), split (a split mesh is there)}
+  QVariantMap patchMerging() const;
+  // Every wall patch below faces (and with no condition of its own) into its region's
+  // walls, after each split; saved with the project
+  Q_INVOKABLE void setMergeSmallWalls(bool enabled, int faces);
+  // The merges due on the mesh there is, now: the saved ones and the small walls
+  Q_INVOKABLE void mergePatchesNow();
+  // Patches of one region into one (into: an existing patch of theirs, or a new name),
+  // now and after each split; an operation of the undo history
+  Q_INVOKABLE bool mergeMeshPatches(const QString &region, const QStringList &patches, const QString &into);
+  // A saved merge is no longer repeated after a split (the mesh stays as it is)
+  Q_INVOKABLE void forgetPatchMerge(int index);
   // The colour regions are drawn in, by their index among meshRegions
   static QString regionColor(int position);
   QVariantMap geometryColors() const;
@@ -469,6 +486,7 @@ signals:
   void checkReportChanged();
   void activeRegionChanged();
   void regionReportChanged();
+  void patchMergingChanged();
   void cadBodiesListed(const QString &id, const QVariantList &bodies);
   void cadBodiesAdded(const QString &name);
   void cadBodiesAddedApart(const QStringList &names);
@@ -515,7 +533,7 @@ signals:
   void cfMeshPatchPicked(const QString &target, const QString &patch);
 
 private:
-  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, SplitRegions, CadBodies, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert, GeometrySplit };
+  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, SplitRegions, MergePatches, CadBodies, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert, GeometrySplit };
   // What cfMesh reads from one STL: its file, the name of its surface, and its patches
   struct CfMeshInput {
     QString file;
@@ -572,12 +590,38 @@ private:
   void updateGeometryRegions();
   // splitMeshRegions -cellZones -overwrite after the jobs queued so far, for a multi-region mesh
   void appendSplitRegionsJob(int processors);
+  struct BoundaryPatch {
+    QString name;
+    QString type;
+    qint64 faces = 0;
+  };
+  // Each split region's patches, from its boundary file (summed over processor*)
+  QMap<QString, QVector<BoundaryPatch>> regionBoundaries(const QString &casePath) const;
+  // The merges due on that mesh: the saved ones whose patches it still has, and its small
+  // walls while mergeSmallWalls is on
+  QVector<PatchMerge> mergesDue(const QString &casePath) const;
+  // A patch's role in the setup, or its type in the mesh without one; and whether it is a
+  // wall by that (a split's patches have the whole mesh's types until the case is written)
+  QString patchKind(const QString &region, const BoundaryPatch &patch) const;
+  bool isWallPatch(const QString &region, const BoundaryPatch &patch) const;
+  // Whether the setup gives this patch anything but its role (a condition of its own)
+  bool patchHasConditions(const QString &region, const QString &patch) const;
+  // createPatch for each region of these merges, at the front of the queue; false if
+  // a dictionary could not be written
+  bool queueMergeJobs(const QVector<PatchMerge> &merges, int processors);
+  // The merges due, as an operation of the undo history begun before beforeMerging
+  // (which saves a new merge), so undoing takes back both
+  bool startPatchMerges(const std::function<void()> &beforeMerging);
+  // The fvSchemes and fvSolution createPatch needed in system/<region>/, written for it
+  QStringList m_mergeScaffolds;
   // The report from splitMeshRegions' log and the latest snappyHexMesh run's, and
   // splitMeshRegions' cellToRegion fields removed
   void finishSplitRegions(const QString &casePath, const QString &splitLogPath, bool reload = true);
   // Removes the regions' meshes splitMeshRegions wrote (constant/<region>/polyMesh) and
   // its cellToRegion fields
   void removeRegionMeshes();
+  // The report of the regions split there, read again from the latest logs
+  void reloadRegionReport();
   // A dictionary with no entries: its header, comments, and empty sub-dictionaries only
   static bool isEmptyDictionary(const QString &path);
   // The active region's point, and setting it

@@ -317,6 +317,30 @@ QStringList DeleteMeshOperation::movedPaths(const ProjectManager &project) const
   return paths;
 }
 
+QString MergePatchesOperation::label() const { return tr("Merge mesh patches"); }
+
+QStringList MergePatchesOperation::documentPaths(const ProjectManager &project) const {
+  return MeshOperation::documentPaths(project) << QStringLiteral("snappyHexMesh/patchMerges") << QStringLiteral("snappyHexMesh/mergeSmallWalls");
+}
+
+// Every region's mesh, as which regions a merge changes is known only once begun
+QStringList MergePatchesOperation::copiedPaths(const ProjectManager &project) const {
+  QStringList paths = MeshOperation::copiedPaths(project);
+  const QDir projectDirectory(project.projectDirectory());
+  QStringList places = processorDirectories(project); // relative to the project
+  if (places.isEmpty())
+    places << caseRelative(project);
+  for (const QString &place : std::as_const(places)) {
+    const QString constant = place + QStringLiteral("/constant");
+    for (const QString &name : QDir(projectDirectory.filePath(constant)).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      const QString mesh = constant + QLatin1Char('/') + name + QStringLiteral("/polyMesh");
+      if (projectDirectory.exists(mesh + QStringLiteral("/cellRegionAddressing")))
+        paths << mesh;
+    }
+  }
+  return paths;
+}
+
 QString RenameMeshPatchOperation::label() const {
   return tr("Rename mesh patch %1 to %2").arg(param(QStringLiteral("name")), param(QStringLiteral("newName")));
 }

@@ -60,6 +60,21 @@ struct PatchMeshSettings {
 };
 
 /**
+ * PatchMerge — patches of one region of a split mesh merged into one (createPatch), as
+ * snappyHexMesh leaves a few faces under another geometry's patch names where surfaces
+ * nearly touch. Kept with the project, so each new split merges them again.
+ */
+struct PatchMerge {
+	QString region;
+	QString into = QStringLiteral("walls");
+	QStringList patches;
+
+	bool operator==(const PatchMerge &other) const {
+		return region == other.region && into == other.into && patches == other.patches;
+	}
+};
+
+/**
  * MeshRegion — one region of a multi-region mesh (conjugate heat transfer): the cells
  * snappyHexMesh reaches from its point, a cellZone of its name, split off into a region
  * of its own by splitMeshRegions. A geometry's region (geometry: an STL's or CAD item's
@@ -126,6 +141,11 @@ struct SnappySettings {
 	QString defaultRegion = QStringLiteral("fluid");
 	QString defaultRegionType = QStringLiteral("fluid");
 	bool defaultRegionKept = true;
+	// After each split: merges chosen by hand, and every wall patch of fewer faces than
+	// smallWallFaces (and no condition of its own) merged into its region's walls
+	QVector<PatchMerge> patchMerges;
+	bool mergeSmallWalls = false;
+	int smallWallFaces = 100;
 
 	bool multiRegion() const { return !regions.isEmpty(); }
 	// Every region meshed, the default first while kept, each with its point; a region

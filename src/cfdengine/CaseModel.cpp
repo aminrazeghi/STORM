@@ -725,6 +725,15 @@ QJsonObject SnappySettings::toJson() const {
 		                                                   {QStringLiteral("type"), defaultRegionType},
 		                                                   {QStringLiteral("kept"), defaultRegionKept}};
 	}
+	QJsonArray merges;
+	for (const PatchMerge &merge : patchMerges)
+		merges.append(QJsonObject{{QStringLiteral("region"), merge.region},
+		                          {QStringLiteral("into"), merge.into},
+		                          {QStringLiteral("patches"), QJsonArray::fromStringList(merge.patches)}});
+	if (!merges.isEmpty())
+		obj[QStringLiteral("patchMerges")] = merges;
+	if (mergeSmallWalls)
+		obj[QStringLiteral("mergeSmallWalls")] = QJsonObject{{QStringLiteral("faces"), smallWallFaces}};
 	return obj;
 }
 
@@ -789,6 +798,20 @@ SnappySettings SnappySettings::fromJson(const QJsonObject &obj) {
 	settings.defaultRegion = first[QStringLiteral("name")].toString(settings.defaultRegion);
 	settings.defaultRegionType = first[QStringLiteral("type")].toString(settings.defaultRegionType);
 	settings.defaultRegionKept = first[QStringLiteral("kept")].toBool(settings.defaultRegionKept);
+	for (const QJsonValue &value : obj[QStringLiteral("patchMerges")].toArray()) {
+		const QJsonObject entry = value.toObject();
+		PatchMerge merge;
+		merge.region = entry[QStringLiteral("region")].toString();
+		merge.into = entry[QStringLiteral("into")].toString(merge.into);
+		for (const QJsonValue &patch : entry[QStringLiteral("patches")].toArray())
+			merge.patches << patch.toString();
+		if (!merge.region.isEmpty() && !merge.into.isEmpty() && !merge.patches.isEmpty())
+			settings.patchMerges << merge;
+	}
+	if (obj.contains(QStringLiteral("mergeSmallWalls"))) {
+		settings.mergeSmallWalls = true;
+		settings.smallWallFaces = qMax(1, obj[QStringLiteral("mergeSmallWalls")].toObject()[QStringLiteral("faces")].toInt(100));
+	}
 	return settings;
 }
 

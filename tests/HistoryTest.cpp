@@ -297,6 +297,45 @@ TEST_F(HistoryTest, UndoingARenumberingBringsBackTheMeshInItsOldOrder) {
   EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Generate the background mesh"));
 }
 
+// Merging patches of a split region changes its mesh in place and saves the merge: undone,
+// the region's mesh and the project's merges are as they were
+TEST_F(HistoryTest, UndoingAPatchMergeBringsBackTheRegionsMeshAndForgetsTheMerge) {
+  // Drops the merged patches from the region's boundary, as the real one does
+  m_install.addProgram("createPatch", "echo \"createPatch $*\" >> ran\n"
+                                      "grep -v stray constant/$2/polyMesh/boundary > b && mv b constant/$2/polyMesh/boundary\n");
+  createProject();
+  importStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  // A mesh split into two regions
+  SnappySettings settings = m_project.caseModel().snappy;
+  MeshRegion heater;
+  heater.name = "heater";
+  heater.type = "solid";
+  heater.hasLocation = true;
+  settings.regions.append(heater);
+  m_project.setSnappy(settings);
+  const QByteArray boundary = "2\n(\n    walls { type wall; nFaces 40; startFace 1; }\n    stray { type wall; nFaces 3; startFace 41; }\n)\n";
+  for (const char *region : {"fluid", "heater"}) {
+    QDir().mkpath(casePath(QStringLiteral("constant/%1/polyMesh").arg(region)));
+    writeFile(casePath(QStringLiteral("constant/%1/polyMesh/boundary").arg(region)), boundary);
+    writeFile(casePath(QStringLiteral("constant/%1/polyMesh/cellRegionAddressing").arg(region)), "x");
+  }
+
+  ASSERT_TRUE(m_workflow.mergeMeshPatches("heater", {"stray"}, "walls"));
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(ran().last(), "createPatch -region heater -overwrite");
+  EXPECT_FALSE(readFile(casePath("constant/heater/polyMesh/boundary")).contains("stray"));
+  EXPECT_EQ(m_project.caseModel().snappy.patchMerges.size(), 1);
+  EXPECT_EQ(m_history.undoLabel(), QStringLiteral("Merge mesh patches"));
+
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_EQ(readFile(casePath("constant/heater/polyMesh/boundary")), boundary);
+  EXPECT_TRUE(m_project.caseModel().snappy.patchMerges.isEmpty());
+  EXPECT_EQ(m_project.caseModel().snappy.regions.size(), 1);
+}
+
 TEST_F(HistoryTest, MergedStepsAreRenumberedAsAnOperationOfTheirOwnWhenAsked) {
   m_install.addProgram("renumberMesh", kFakeRenumberMesh);
   createProject();

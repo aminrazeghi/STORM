@@ -1,0 +1,161 @@
+import QtQuick
+import QtQuick.Controls
+
+import AppConfig
+import MeshWorkflow
+
+// The mesh's patches under the Mesh row of the project tree. A split mesh (patches named
+// <region>/<patch>) lists each region with its eye, colour, and faces, its patches under it
+Column {
+    id: root
+
+    required property var patches        // [{name, faces}] as the view loaded them
+    property var patchTypes: ({})
+    property var hiddenPatches: ({})
+    property var coveredPatches: ({})    // interfaces drawn as their other side
+    property var viewport: null
+    signal visibilityChanged(var names, bool shown)
+    signal chosen()
+
+    // Regions in the order meshed, then any other, each with its patches
+    readonly property var groups: {
+        const byRegion = {}
+        const order = []
+        for (const region of MeshWorkflow.meshRegions)
+            order.push(region.name)
+        let plain = []
+        for (const patch of patches) {
+            const slash = patch.name.indexOf("/")
+            if (slash <= 0) {
+                plain.push(patch)
+                continue
+            }
+            const region = patch.name.slice(0, slash)
+            if (!byRegion[region]) {
+                byRegion[region] = []
+                if (order.indexOf(region) < 0)
+                    order.push(region)
+            }
+            byRegion[region].push({ name: patch.name, short: patch.name.slice(slash + 1), faces: patch.faces })
+        }
+        const list = []
+        for (const region of order)
+            if (byRegion[region])
+                list.push({ region: region, patches: byRegion[region] })
+        return { regions: list, plain: plain }
+    }
+    property var folded: ({})
+
+    function regionColor(name) {
+        for (const region of MeshWorkflow.meshRegions)
+            if (region.name === name)
+                return region.color
+        return Style.mutedText
+    }
+    function faceText(count) {
+        return Number(count).toLocaleString(Qt.locale(), "f", 0)
+    }
+
+    // A mesh of one region: its patches as before
+    Repeater {
+        model: root.groups.plain
+        PatchTableRow {
+            id: plainRow
+            required property var modelData
+            width: root.width
+            indent: 30
+            badge: "FOAM"
+            swatch: Style.patchColor(root.patchTypes[modelData.name])
+            // In the case's mesh only: generating again brings back the names it is made with
+            editable: !MeshWorkflow.busy
+            onRenamed: function(newName) { MeshWorkflow.renameMeshPatch(plainRow.modelData.name, newName) }
+            name: modelData.name
+            onTapped: root.chosen()
+
+            Text { text: root.faceText(plainRow.modelData.faces); color: Style.mutedText; font.pixelSize: 9 }
+            EyeToggle {
+                shown: !root.hiddenPatches[plainRow.modelData.name]
+                what: qsTr("this patch")
+                onSwitched: function(shown) { root.visibilityChanged([plainRow.modelData.name], shown) }
+            }
+        }
+    }
+
+    // A split mesh: each region, then its patches
+    Repeater {
+        model: root.groups.regions
+        Column {
+            id: regionGroup
+            required property var modelData
+            width: root.width
+            readonly property bool open: !root.folded[modelData.region]
+            readonly property var names: modelData.patches.map(function(patch) { return patch.name })
+
+            PatchTableRow {
+                width: parent.width
+                indent: 30
+                badge: "REGION"
+                name: regionGroup.modelData.region
+                editable: false
+                swatch: root.regionColor(regionGroup.modelData.region)
+                onTapped: {
+                    const copy = Object.assign({}, root.folded)
+                    copy[regionGroup.modelData.region] = regionGroup.open
+                    root.folded = copy
+                }
+
+                Text {
+                    text: {
+                        let total = 0
+                        for (const patch of regionGroup.modelData.patches)
+                            total += patch.faces
+                        return root.faceText(total)
+                    }
+                    color: Style.mutedText
+                    font.pixelSize: 9
+                }
+                Text {
+                    text: regionGroup.open ? "▾" : "▸"
+                    color: Style.mutedText
+                    font.pixelSize: 10
+                }
+                EyeToggle {
+                    shown: {
+                        for (const name of regionGroup.names)
+                            if (!root.hiddenPatches[name])
+                                return true
+                        return false
+                    }
+                    what: qsTr("the region %1").arg(regionGroup.modelData.region)
+                    onSwitched: function(shown) { root.visibilityChanged(regionGroup.names, shown) }
+                }
+            }
+            Repeater {
+                model: regionGroup.open ? regionGroup.modelData.patches : []
+                PatchTableRow {
+                    id: patchRow
+                    required property var modelData
+                    width: regionGroup.width
+                    indent: 50
+                    badge: "FOAM"
+                    name: modelData.short
+                    // Renaming edits the whole mesh's boundary file, not a region's
+                    editable: false
+                    swatch: Style.patchColor(root.patchTypes[modelData.name])
+                    onTapped: root.chosen()
+                    ToolTip.visible: hovered && root.coveredPatches[modelData.name] === true
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("The same faces as the other region's side, which is drawn instead. Turn this eye on to draw this side.")
+
+                    Text { text: root.faceText(patchRow.modelData.faces); color: Style.mutedText; font.pixelSize: 9 }
+                    EyeToggle {
+                        // An interface drawn as its other side shows crossed: its eye draws this side
+                        shown: !root.hiddenPatches[patchRow.modelData.name] && !root.coveredPatches[patchRow.modelData.name]
+                        what: qsTr("this patch")
+                        onSwitched: function(shown) { root.visibilityChanged([patchRow.modelData.name], shown) }
+                    }
+                }
+            }
+        }
+    }
+}

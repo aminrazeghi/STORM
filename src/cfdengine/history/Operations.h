@@ -251,6 +251,17 @@ public:
 };
 
 // {name, newName}: the boundary files are edited by STORM, which no command repeats
+// {merges: [{region, into, patches}], regions}: createPatch on split regions' meshes, which
+// it changes in place, so each region's mesh is copied; the merges are saved settings too
+class MergePatchesOperation : public MeshOperation {
+public:
+  using MeshOperation::MeshOperation;
+  QString kind() const override { return QStringLiteral("mergePatches"); }
+  QString label() const override;
+  QStringList documentPaths(const ProjectManager &) const override;
+  QStringList copiedPaths(const ProjectManager &project) const override;
+};
+
 class RenameMeshPatchOperation : public MeshOperation {
 public:
   using MeshOperation::MeshOperation;

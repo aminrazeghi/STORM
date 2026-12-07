@@ -68,6 +68,8 @@ set(APP_QML_SOURCES
     qml/SnappyPatchRow.qml
     qml/PatchNameCell.qml
     qml/PatchTableRow.qml
+    qml/MeshPatchRows.qml
+    qml/MeshPatchMerge.qml
     qml/StepField.qml
     qml/ViewportMenu.qml
     qml/ViewMenu.qml

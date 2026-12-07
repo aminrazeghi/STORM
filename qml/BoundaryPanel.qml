@@ -40,6 +40,19 @@ ColumnLayout {
         return patches.length > 0 ? patches[0] : null
     }
 
+    // The patch edited, highlighted in the view while Patches shows, so it is clear which
+    readonly property string highlighted: active && tool === "patches" && current ? current.name : ""
+    function updateHighlight() {
+        if (viewport)
+            viewport.setHighlightedPatch(PhysicsSetup.currentRegion, highlighted)
+    }
+    onHighlightedChanged: updateHighlight()
+    onViewportChanged: updateHighlight()
+    Connections {
+        target: PhysicsSetup
+        function onRegionChanged() { root.updateHighlight() }
+    }
+
     spacing: 0
 
     ScrollView {

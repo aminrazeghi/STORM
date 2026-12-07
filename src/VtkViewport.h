@@ -144,7 +144,8 @@ public:
   // files relative to caseDirectory; replaces any shown
   Q_INVOKABLE void showFeatureEdges(const QString &caseDirectory, const QStringList &vtmFiles);
   Q_INVOKABLE void clearFeatureEdges();
-  Q_INVOKABLE void setMeshPatchVisible(const QString &patch, bool visible);
+  // Shown with prefer, an interface is drawn instead of its other side (the same faces)
+  Q_INVOKABLE void setMeshPatchVisible(const QString &patch, bool visible, bool prefer = true);
   // Draws a block before it is meshed, replacing the mesh on display: its six
   // named boundaries and cell divisions, from {x: [...], y: [...], z: [...]}. An
   // empty map draws nothing. A loaded mesh replaces the preview.
@@ -187,6 +188,10 @@ public:
   // The mesh faint and not pickable, so regions inside it show and their arrows can be
   // reached; display only, on top of its style
   Q_INVOKABLE void setMeshFaded(bool faded);
+  // The patch the Boundary Conditions tab edits, in the selection's green and opaque, every
+  // other patch faint, so it is clear which one it is; region names the region of a split
+  // mesh, whose patches the view names <region>/<patch>. An empty patch ends it
+  Q_INVOKABLE void setHighlightedPatch(const QString &region, const QString &patch);
   // A run's results, in place of the mesh: the patches coloured by a field, and any
   // contours, slice, and streamlines (see ResultsRequest). Read on a worker; the newest
   // request wins. resultsShown or resultsFailed follows.
@@ -215,6 +220,8 @@ signals:
   void actorBoundsChanged(QVariantMap bounds);
   // {cells, bounds, patches: [{name, faces}]}
   void meshLoaded(QVariantMap mesh);
+  // The interfaces not drawn as their other side is (the same faces), by their names
+  void coveredPatchesChanged(QStringList patches);
   void loadProgressChanged();
   void meshUnloaded();
   void meshLoadFailed(QString message);

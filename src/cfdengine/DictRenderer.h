@@ -35,6 +35,9 @@ QByteArray renderSurfaceSubsetDict(const std::array<double, 3> &min, const std::
 QByteArray renderCfMeshDict(const CfMeshSettings &settings, const QString &surfaceFile, double maxCellSize,
                             double boundaryCellSize);
 QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domain);
+// createPatch's dictionary for one region (system/<region>/createPatchDict): each merge's
+// patches moved into its patch, of the type given for it (an existing patch keeps its own)
+QByteArray renderCreatePatchDict(const QString &region, const QVector<PatchMerge> &merges, const QMap<QString, QString> &types);
 
 // The minimum blockMesh and checkMesh need in order to start. Phase 3 replaces
 // these with dictionaries configured for the solver.

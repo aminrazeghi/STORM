@@ -245,6 +245,9 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   connect(m_runner, &FoamJobRunner::stateChanged, this, &MeshWorkflow::onJobStateChanged);
   // The automatic location and the checks of the location follow the domain
   connect(this, &MeshWorkflow::domainChanged, this, &MeshWorkflow::snappyChanged);
+  connect(this, &MeshWorkflow::meshReady, this, &MeshWorkflow::patchMergingChanged);
+  connect(this, &MeshWorkflow::meshCleared, this, &MeshWorkflow::patchMergingChanged);
+  connect(this, &MeshWorkflow::regionReportChanged, this, &MeshWorkflow::patchMergingChanged);
   connect(this, &MeshWorkflow::availabilityChanged, this, &MeshWorkflow::snappyChanged);
   connect(this, &MeshWorkflow::stlChanged, this, &MeshWorkflow::snappyChanged);
   connect(this, &MeshWorkflow::stlChanged, this, &MeshWorkflow::snappySurfacesChanged);
@@ -1179,6 +1182,8 @@ QString MeshWorkflow::stepLabel() const {
     return tr("Checking mesh…");
   case Step::SplitRegions:
     return tr("Splitting regions…");
+  case Step::MergePatches:
+    return tr("Merging patches…");
   case Step::CadBodies:
     return tr("Adding bodies…");
   case Step::ImportMesh:
@@ -3230,23 +3235,27 @@ bool MeshWorkflow::applyCleanMesh() {
   return true;
 }
 
+// A split mesh's report again, from the latest logs, while its regions are there
+void MeshWorkflow::reloadRegionReport() {
+  if (!m_project->hasCase() || !m_project->caseModel().snappy.multiRegion())
+    return;
+  const QDir caseDirectory(m_project->caseDirectory());
+  const QStringList logs = QDir(caseDirectory.filePath(QStringLiteral("logs")))
+                               .entryList({QStringLiteral("splitMeshRegions-*.log")}, QDir::Files, QDir::Name);
+  bool split = false;
+  for (const QString &name : QDir(caseDirectory.filePath(QStringLiteral("constant"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+    split = split || caseDirectory.exists(QStringLiteral("constant/%1/polyMesh/cellRegionAddressing").arg(name));
+  if (split && !logs.isEmpty())
+    finishSplitRegions(caseDirectory.path(), caseDirectory.filePath(QStringLiteral("logs/") + logs.last()), false);
+}
+
 void MeshWorkflow::onProjectOpened() {
   setReport({});
   clearSnappyResults();
   m_activeRegion = -1;
   m_snappyLog.clear();
   emit activeRegionChanged();
-  // A split mesh's report again, from the latest logs, while its regions are there
-  if (m_project->hasCase() && m_project->caseModel().snappy.multiRegion()) {
-    const QDir caseDirectory(m_project->caseDirectory());
-    const QStringList logs = QDir(caseDirectory.filePath(QStringLiteral("logs")))
-                                 .entryList({QStringLiteral("splitMeshRegions-*.log")}, QDir::Files, QDir::Name);
-    bool split = false;
-    for (const QString &name : QDir(caseDirectory.filePath(QStringLiteral("constant"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
-      split = split || caseDirectory.exists(QStringLiteral("constant/%1/polyMesh/cellRegionAddressing").arg(name));
-    if (split && !logs.isEmpty())
-      finishSplitRegions(caseDirectory.path(), caseDirectory.filePath(QStringLiteral("logs/") + logs.last()), false);
-  }
+  reloadRegionReport();
   // The viewport is about to load this project's own STLs and report their bounds
   m_stlBounds.clear();
   m_selectedStl.clear();
@@ -3277,8 +3286,26 @@ bool MeshWorkflow::finishJob(const Job &job) {
   // Where each region's point was, which only snappyHexMesh's log says
   if (job.step == Step::SnappyHexMesh)
     m_snappyLog = m_runner->logFilePath();
-  if (job.step == Step::SplitRegions)
-    finishSplitRegions(m_jobCase, m_runner->logFilePath());
+  if (job.step == Step::SplitRegions) {
+    // Small and chosen patches merged before the view shows the regions
+    const QVector<PatchMerge> merges = mergesDue(m_jobCase);
+    finishSplitRegions(m_jobCase, m_runner->logFilePath(), merges.isEmpty());
+    if (!merges.isEmpty() && !queueMergeJobs(merges, job.processors))
+      return false;
+  }
+  if (job.step == Step::MergePatches) {
+    bool more = false;
+    for (const Job &next : std::as_const(m_jobs))
+      more = more || next.step == Step::MergePatches;
+    if (!more) {
+      for (const QString &path : std::as_const(m_mergeScaffolds)) {
+        if (isEmptyDictionary(path))
+          QFile::remove(path);
+      }
+      m_mergeScaffolds.clear();
+      emit meshReady(m_jobCase);
+    }
+  }
   if (job.step == Step::CfMesh) {
     // Not counted here: cfMesh's owner file has no nCells note, which the other
     // meshers' files have, so the checkMesh that follows is what says how many cells
@@ -4108,6 +4135,8 @@ void MeshWorkflow::mergeSnappySteps() {
 void MeshWorkflow::reloadAfterUndo(const QVariantMap &operation) {
   setReport({});
   clearSnappyResults();
+  // Undoing a merge or a renumbering leaves the regions split
+  reloadRegionReport();
   m_pendingSelection.clear();
   m_shownMeshView = kViewCurrent;
   // The STLs' bounds come again as the view reloads them
@@ -4561,6 +4590,354 @@ void MeshWorkflow::finishSplitRegions(const QString &casePath, const QString &sp
     else
       Logger::warning(issue.message);
   }
+}
+
+// ── Merging patches of a split mesh ──
+
+QMap<QString, QVector<MeshWorkflow::BoundaryPatch>> MeshWorkflow::regionBoundaries(const QString &casePath) const {
+  QMap<QString, QVector<BoundaryPatch>> regions;
+  const QDir caseDirectory(casePath);
+  // A decomposed mesh has each region in every processor directory; the faces add up
+  QStringList places;
+  if (caseDirectory.exists(kPolyMesh) || !caseDirectory.exists(QStringLiteral("processor0/constant")))
+    places << QStringLiteral("constant");
+  else
+    for (const QString &processor : processorDirectories(casePath))
+      places << processor + QStringLiteral("/constant");
+  static const QRegularExpression entry(QStringLiteral(R"(^\s*(\w+)\s*\{([^{}]*)\})"), QRegularExpression::MultilineOption);
+  static const QRegularExpression type(QStringLiteral(R"(\btype\s+(\w+)\s*;)"));
+  static const QRegularExpression faces(QStringLiteral(R"(\bnFaces\s+(\d+)\s*;)"));
+  for (const QString &place : std::as_const(places)) {
+    for (const QString &name : QDir(caseDirectory.filePath(place)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+      const QString polyMesh = place + QLatin1Char('/') + name + QStringLiteral("/polyMesh/");
+      if (!caseDirectory.exists(polyMesh + QStringLiteral("cellRegionAddressing")))
+        continue;
+      QFile file(caseDirectory.filePath(polyMesh + QStringLiteral("boundary")));
+      if (!file.open(QIODevice::ReadOnly))
+        continue;
+      QVector<BoundaryPatch> &patches = regions[name];
+      const QString text = QString::fromLatin1(file.readAll());
+      for (auto it = entry.globalMatch(text); it.hasNext();) {
+        const QRegularExpressionMatch match = it.next();
+        const QString patchType = type.match(match.captured(2)).captured(1);
+        // The header, FoamFile, is a dictionary too
+        if (!faces.match(match.captured(2)).hasMatch() || patchType.isEmpty())
+          continue;
+        if (patchType == QLatin1String("processor") || patchType == QLatin1String("processorCyclic"))
+          continue;
+        const qint64 count = faces.match(match.captured(2)).captured(1).toLongLong();
+        auto found = std::find_if(patches.begin(), patches.end(), [&](const BoundaryPatch &p) { return p.name == match.captured(1); });
+        if (found != patches.end())
+          found->faces += count;
+        else
+          patches.append({match.captured(1), patchType, count});
+      }
+    }
+  }
+  return regions;
+}
+
+bool MeshWorkflow::patchHasConditions(const QString &region, const QString &patch) const {
+  const QString scope = QStringLiteral("regions/%1/patches/%2").arg(region, patch);
+  const QStringList paths = m_project->caseModel().setup.values.paths(scope);
+  return std::any_of(paths.cbegin(), paths.cend(), [&](const QString &path) { return path != scope + QStringLiteral("/role"); });
+}
+
+namespace {
+bool isInterfacePatch(const QString &type) { return type.startsWith(QLatin1String("mapped")); }
+} // namespace
+
+// A wall for merging: its role in the setup says so, or, without one, its type in the
+// mesh. A split's patches have the whole mesh's types (an STL's outlet is a patch even
+// in a solid), which only writing the case sets from their roles
+// Its role in the setup, or its type in the mesh without one
+QString MeshWorkflow::patchKind(const QString &region, const BoundaryPatch &patch) const {
+  const QJsonValue role = m_project->caseModel().setup.values.value(QStringLiteral("regions/%1/patches/%2/role").arg(region, patch.name));
+  return role.isString() && !role.toString().isEmpty() ? role.toString() : patch.type;
+}
+
+bool MeshWorkflow::isWallPatch(const QString &region, const BoundaryPatch &patch) const {
+  if (isInterfacePatch(patch.type))
+    return false;
+  const QJsonValue role = m_project->caseModel().setup.values.value(QStringLiteral("regions/%1/patches/%2/role").arg(region, patch.name));
+  if (role.isString())
+    return role.toString() == QLatin1String("wall");
+  return patch.type == QLatin1String("wall");
+}
+
+QVector<PatchMerge> MeshWorkflow::mergesDue(const QString &casePath) const {
+  const SnappySettings &settings = m_project->caseModel().snappy;
+  QVector<PatchMerge> due;
+  if (!settings.multiRegion())
+    return due;
+  const auto regions = regionBoundaries(casePath);
+  QMap<QString, QSet<QString>> taken;
+  const auto add = [&](const QString &region, const QString &into, const QStringList &patches) {
+    for (PatchMerge &merge : due) {
+      if (merge.region == region && merge.into == into) {
+        merge.patches << patches;
+        return;
+      }
+    }
+    due.append({region, into, patches});
+  };
+  for (const PatchMerge &merge : settings.patchMerges) {
+    const QVector<BoundaryPatch> patches = regions.value(merge.region);
+    QStringList sources;
+    for (const BoundaryPatch &patch : patches) {
+      if (patch.name != merge.into && merge.patches.contains(patch.name) && !isInterfacePatch(patch.type) &&
+          !taken[merge.region].contains(patch.name))
+        sources << patch.name;
+    }
+    if (sources.isEmpty())
+      continue;
+    for (const QString &name : std::as_const(sources))
+      taken[merge.region].insert(name);
+    add(merge.region, merge.into, sources);
+  }
+  if (settings.mergeSmallWalls) {
+    const QString walls = QStringLiteral("walls");
+    for (auto it = regions.cbegin(); it != regions.cend(); ++it) {
+      QStringList sources;
+      bool hasWalls = false;
+      for (const BoundaryPatch &patch : it.value()) {
+        hasWalls = hasWalls || patch.name == walls;
+        if (patch.name != walls && isWallPatch(it.key(), patch) && patch.faces < settings.smallWallFaces &&
+            !taken[it.key()].contains(patch.name) && !patchHasConditions(it.key(), patch.name))
+          sources << patch.name;
+      }
+      // A lone small wall would only be renamed
+      if (sources.size() > 1 || (hasWalls && !sources.isEmpty()))
+        add(it.key(), walls, sources);
+    }
+  }
+  return due;
+}
+
+bool MeshWorkflow::queueMergeJobs(const QVector<PatchMerge> &merges, int processors) {
+  const QDir caseDirectory(m_jobCase);
+  const auto regions = regionBoundaries(m_jobCase);
+  QStringList order;
+  for (const PatchMerge &merge : merges)
+    if (!order.contains(merge.region))
+      order << merge.region;
+  QVector<Job> jobs;
+  for (const QString &region : std::as_const(order)) {
+    QVector<PatchMerge> own;
+    QMap<QString, QString> types;
+    for (const PatchMerge &merge : merges) {
+      if (merge.region != region)
+        continue;
+      own << merge;
+      // Walls stay walls; otherwise an existing patch keeps its type, a new one takes its
+      // first patch's
+      bool walls = true;
+      QString type;
+      for (const BoundaryPatch &patch : regions.value(region)) {
+        if (patch.name == merge.into || merge.patches.contains(patch.name))
+          walls = walls && isWallPatch(region, patch);
+        if (patch.name == merge.into)
+          type = patch.type;
+      }
+      for (const BoundaryPatch &patch : regions.value(region))
+        if (type.isEmpty() && patch.name == merge.patches.value(0))
+          type = patch.type;
+      types.insert(merge.into, walls || type.isEmpty() ? QStringLiteral("wall") : type);
+    }
+    QString error;
+    const QString system = QStringLiteral("system/") + region;
+    if (!writeCaseFile(m_jobCase, system + QStringLiteral("/createPatchDict"), renderCreatePatchDict(region, own, types), &error)) {
+      emit errorOccurred(error);
+      return false;
+    }
+    // createPatch reads the region's schemes and solution, which a new split has not
+    const QPair<QString, QByteArray> scaffolds[] = {
+        {QStringLiteral("fvSchemes"),
+         QByteArrayLiteral("FoamFile { version 2.0; format ascii; class dictionary; object fvSchemes; }\n"
+                           "ddtSchemes {}\ngradSchemes {}\ndivSchemes {}\nlaplacianSchemes {}\ninterpolationSchemes {}\nsnGradSchemes {}\n")},
+        {QStringLiteral("fvSolution"), QByteArrayLiteral("FoamFile { version 2.0; format ascii; class dictionary; object fvSolution; }\n")}};
+    for (const auto &[name, contents] : scaffolds) {
+      const QString path = caseDirectory.filePath(system + QLatin1Char('/') + name);
+      if (QFile::exists(path))
+        continue;
+      QFile file(path);
+      if (file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size())
+        m_mergeScaffolds << path;
+    }
+    QStringList names;
+    for (const PatchMerge &merge : std::as_const(own))
+      names << tr("%1 into %2").arg(shortList(merge.patches), merge.into);
+    Logger::info(tr("Merging patches of %1: %2").arg(region, names.join(QStringLiteral("; "))));
+    Job job;
+    job.step = Step::MergePatches;
+    job.program = QStringLiteral("createPatch");
+    job.arguments = {QStringLiteral("-region"), region, QStringLiteral("-overwrite")};
+    if (processors > 1) {
+      job.arguments << QStringLiteral("-parallel");
+      job.processors = processors;
+    }
+    jobs << job;
+  }
+  m_jobs = jobs + m_jobs;
+  return true;
+}
+
+QVariantMap MeshWorkflow::patchMerging() const {
+  const SnappySettings &settings = m_project->caseModel().snappy;
+  QVariantMap map{{QStringLiteral("enabled"), settings.mergeSmallWalls}, {QStringLiteral("faces"), settings.smallWallFaces}};
+  QVariantList saved;
+  for (const PatchMerge &merge : settings.patchMerges)
+    saved.append(QVariantMap{{QStringLiteral("region"), merge.region},
+                             {QStringLiteral("into"), merge.into},
+                             {QStringLiteral("patches"), merge.patches}});
+  map[QStringLiteral("saved")] = saved;
+  if (!m_project->hasCase() || !settings.multiRegion())
+    return map;
+  const QString casePath = m_project->caseDirectory();
+  const auto boundaries = regionBoundaries(casePath);
+  QVariantList regions;
+  for (auto it = boundaries.cbegin(); it != boundaries.cend(); ++it) {
+    QVariantList patches;
+    for (const BoundaryPatch &patch : it.value())
+      patches.append(QVariantMap{{QStringLiteral("name"), patch.name},
+                                 {QStringLiteral("type"), patch.type},
+                                 {QStringLiteral("faces"), patch.faces},
+                                 {QStringLiteral("interface"), isInterfacePatch(patch.type)},
+                                 {QStringLiteral("conditions"), patchHasConditions(it.key(), patch.name)},
+                                 {QStringLiteral("wall"), isWallPatch(it.key(), patch)},
+                                 {QStringLiteral("small"), isWallPatch(it.key(), patch) && patch.faces < settings.smallWallFaces}});
+    regions.append(QVariantMap{{QStringLiteral("name"), it.key()}, {QStringLiteral("patches"), patches}});
+  }
+  map[QStringLiteral("regions")] = regions;
+  map[QStringLiteral("split")] = !boundaries.isEmpty();
+  QVariantList due;
+  for (const PatchMerge &merge : mergesDue(casePath))
+    due.append(QVariantMap{{QStringLiteral("region"), merge.region},
+                           {QStringLiteral("into"), merge.into},
+                           {QStringLiteral("patches"), merge.patches}});
+  map[QStringLiteral("due")] = due;
+  return map;
+}
+
+void MeshWorkflow::setMergeSmallWalls(bool enabled, int faces) {
+  SnappySettings settings = m_project->caseModel().snappy;
+  faces = qBound(1, faces, 1000000);
+  if (settings.mergeSmallWalls == enabled && settings.smallWallFaces == faces)
+    return;
+  settings.mergeSmallWalls = enabled;
+  settings.smallWallFaces = faces;
+  m_project->setSnappy(settings);
+  m_project->saveProject();
+  emit patchMergingChanged();
+}
+
+void MeshWorkflow::forgetPatchMerge(int index) {
+  SnappySettings settings = m_project->caseModel().snappy;
+  if (index < 0 || index >= settings.patchMerges.size())
+    return;
+  settings.patchMerges.removeAt(index);
+  m_project->setSnappy(settings);
+  m_project->saveProject();
+  emit patchMergingChanged();
+}
+
+void MeshWorkflow::mergePatchesNow() { startPatchMerges({}); }
+
+bool MeshWorkflow::startPatchMerges(const std::function<void()> &beforeMerging) {
+  if (isBusy() || m_runner->isRunning()) {
+    emit errorOccurred(tr("Another job is running. Wait for it to end before merging patches."));
+    return false;
+  }
+  // The solution's fields would keep the patches that go
+  if (hasResults()) {
+    emit errorOccurred(tr("The case holds a solution, whose fields have the patches as they are. Delete it (Run from the start) "
+                          "before merging patches."));
+    return false;
+  }
+  m_jobCase = m_project->caseDirectory();
+  QVector<PatchMerge> merges = mergesDue(m_jobCase);
+  if (merges.isEmpty() && !beforeMerging) {
+    Logger::info(tr("No patches to merge."));
+    return false;
+  }
+  // The snapshot comes first, so undoing also takes back the merge saved with the project
+  m_jobs.clear();
+  beginOperation(std::make_unique<MergePatchesOperation>());
+  if (beforeMerging) {
+    beforeMerging();
+    merges = mergesDue(m_jobCase);
+  }
+  QJsonArray list, regions;
+  for (const PatchMerge &merge : std::as_const(merges)) {
+    list.append(QJsonObject{{QStringLiteral("region"), merge.region},
+                            {QStringLiteral("into"), merge.into},
+                            {QStringLiteral("patches"), QJsonArray::fromStringList(merge.patches)}});
+    if (!regions.contains(merge.region))
+      regions.append(merge.region);
+  }
+  const int processors = meshDecomposed() ? int(processorDirectories(m_jobCase).size()) : 1;
+  if (merges.isEmpty() || !queueMergeJobs(merges, processors)) {
+    m_jobs.clear();
+    endOperation(false);
+    return false;
+  }
+  startNextJob();
+  emit availabilityChanged();
+  return true;
+}
+
+bool MeshWorkflow::mergeMeshPatches(const QString &region, const QStringList &patches, const QString &into) {
+  static const QRegularExpression valid(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+  const QString target = into.trimmed();
+  if (!valid.match(target).hasMatch()) {
+    emit errorOccurred(tr("%1 is not a name OpenFOAM can read: letters, digits, and _, not starting with a digit.").arg(target));
+    return false;
+  }
+  const QVector<BoundaryPatch> existing = regionBoundaries(m_project->caseDirectory()).value(region);
+  QStringList sources;
+  QSet<QString> types;
+  for (const BoundaryPatch &patch : existing) {
+    if (patch.name == target && isInterfacePatch(patch.type)) {
+      emit errorOccurred(tr("%1 is an interface between regions, which cannot take other patches.").arg(target));
+      return false;
+    }
+    if (!patches.contains(patch.name) || patch.name == target)
+      continue;
+    if (isInterfacePatch(patch.type)) {
+      emit errorOccurred(tr("%1 is an interface between regions, which cannot be merged.").arg(patch.name));
+      return false;
+    }
+    sources << patch.name;
+    types.insert(patchKind(region, patch));
+  }
+  for (const BoundaryPatch &patch : existing)
+    if (patch.name == target)
+      types.insert(patchKind(region, patch));
+  if (sources.isEmpty()) {
+    emit errorOccurred(tr("Choose the patches of %1 to merge into %2.").arg(region, target));
+    return false;
+  }
+  if (types.size() > 1) {
+    emit errorOccurred(tr("These patches are of different kinds (%1): merge patches of one kind.").arg(QStringList(types.values()).join(QStringLiteral(", "))));
+    return false;
+  }
+  return startPatchMerges([&] {
+    SnappySettings settings = m_project->caseModel().snappy;
+    bool joined = false;
+    for (PatchMerge &merge : settings.patchMerges) {
+      if (merge.region == region && merge.into == target) {
+        for (const QString &name : std::as_const(sources))
+          if (!merge.patches.contains(name))
+            merge.patches << name;
+        joined = true;
+      }
+    }
+    if (!joined)
+      settings.patchMerges.append({region, target, sources});
+    m_project->setSnappy(settings);
+    m_project->saveProject();
+    emit patchMergingChanged();
+  });
 }
 
 bool MeshWorkflow::isEmptyDictionary(const QString &path) {

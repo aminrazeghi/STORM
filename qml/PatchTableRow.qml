@@ -21,6 +21,7 @@ Rectangle {
     default property alias trailing: endRow.data
     signal renamed(string newName)
     signal tapped()
+    readonly property alias hovered: hover.hovered
 
     implicitHeight: 28
     color: hover.hovered ? Style.hoverColor : active ? Style.accentBackground : "transparent"

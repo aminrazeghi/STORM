@@ -382,6 +382,8 @@ struct MyVtkData : vtkObject {
   QString meshStyle = QStringLiteral("transparent");
   double seeThroughOpacity = 0.25;
   QSet<QString> hiddenPatches;
+  // Interfaces whose eye was turned on: drawn instead of their twin, the other region's side
+  QSet<QString> preferredInterfaces;
 
   bool partSelection = false;
   QString selectedStl;
@@ -445,6 +447,9 @@ struct MyVtkData : vtkObject {
   QHash<QString, vtkSmartPointer<vtkPolyData>> regionStls;
   // The mesh faint while regions show (setMeshFaded)
   bool meshFaded = false;
+  // setHighlightedPatch's: the region and patch the Boundary Conditions tab edits
+  QString highlightRegion;
+  QString highlightPatch;
 
   // CAD layers (setCadScene), each a controller's: their actors, by the key clicks report
   struct CadLayer {
@@ -1163,8 +1168,23 @@ void setUpParts(MyVtkData *vtk, const QString &id, ActorEntry &entry, const Load
 
 const double kGeometryColor[3] = {0.60, 0.62, 0.65};
 
+// The view's name of the highlighted patch: <region>/<patch> in a split mesh, else the patch;
+// empty when none is, or the mesh has no such patch
+QString highlightedPatch(const MyVtkData *vtk) {
+  if (vtk->highlightPatch.isEmpty())
+    return {};
+  const QString inRegion = vtk->highlightRegion + QLatin1Char('/') + vtk->highlightPatch;
+  if (!vtk->highlightRegion.isEmpty() && vtk->meshPatches.contains(inRegion))
+    return inRegion;
+  return vtk->meshPatches.contains(vtk->highlightPatch) ? vtk->highlightPatch : QString();
+}
+
 // A patch of unknown type, such as one of an older mesh, looks like a wall
 void setMeshPatchColor(MyVtkData *vtk, const QString &name, vtkActor *actor) {
+  if (name == highlightedPatch(vtk)) {
+    actor->GetProperty()->SetColor(kSelectedColor[0] / 255.0, kSelectedColor[1] / 255.0, kSelectedColor[2] / 255.0);
+    return;
+  }
   // A region's patch, <region>/<patch>, in its region's colour
   const int slash = name.indexOf(QLatin1Char('/'));
   if (slash > 0) {
@@ -1295,22 +1315,42 @@ void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
     entry.edges->SetVisibility(shown && !wireframe && !vtk->geometryFaded);
 }
 
-// An interface a_to_b of region a whose other side, b_to_a, is shown instead: the same
-// faces, drawn once, from the side of the region listed later (inside the default region,
-// listed first), so an inner region's colour shows through its neighbour
-bool coveredInterface(const MyVtkData *vtk, const QString &name) {
+// The other side of an interface a/a_to_b, b/b_to_a, if the mesh has it; else empty
+QString interfaceTwin(const MyVtkData *vtk, const QString &name) {
   const int slash = name.indexOf(QLatin1Char('/'));
   if (slash <= 0)
-    return false;
+    return {};
   const QString region = name.left(slash);
   const QString patch = name.mid(slash + 1);
   if (!patch.startsWith(region + QStringLiteral("_to_")))
-    return false;
+    return {};
   const QString other = patch.mid(region.size() + 4);
-  if (!vtk->meshPatches.contains(other + QLatin1Char('/') + other + QStringLiteral("_to_") + region))
+  const QString twin = other + QLatin1Char('/') + other + QStringLiteral("_to_") + region;
+  return vtk->meshPatches.contains(twin) ? twin : QString();
+}
+
+// An interface whose other side is drawn instead: the same faces, drawn once. Its twin
+// hidden, it shows; with its eye turned on last it shows instead of its twin; otherwise
+// the side of the region listed later is drawn (inside the default region, listed
+// first), so an inner region's colour shows through its neighbour
+bool coveredInterface(const MyVtkData *vtk, const QString &name) {
+  const QString twin = interfaceTwin(vtk, name);
+  if (twin.isEmpty() || vtk->hiddenPatches.contains(twin) || vtk->preferredInterfaces.contains(name))
     return false;
+  if (vtk->preferredInterfaces.contains(twin))
+    return true;
+  const QString region = name.left(name.indexOf(QLatin1Char('/')));
+  const QString other = twin.left(twin.indexOf(QLatin1Char('/')));
   const qsizetype here = vtk->regionOrder.indexOf(region), there = vtk->regionOrder.indexOf(other);
   return here >= 0 && there >= 0 ? here < there : region < other;
+}
+
+QStringList coveredInterfaces(const MyVtkData *vtk) {
+  QStringList covered;
+  for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+    if (coveredInterface(vtk, it.key()))
+      covered << it.key();
+  return covered;
 }
 
 bool meshPatchShown(const MyVtkData *vtk, const QString &name) {
@@ -1318,14 +1358,38 @@ bool meshPatchShown(const MyVtkData *vtk, const QString &name) {
 }
 
 void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
+  // The patch being edited stands out whatever the style, even one hidden or inside
+  // another region; the rest fade so it can be seen through them
+  const QString highlighted = highlightedPatch(vtk);
+  if (!highlighted.isEmpty() && name == highlighted) {
+    patch->SetVisibility(vtk->meshVisible);
+    patch->GetProperty()->SetRepresentation(VTK_SURFACE);
+    patch->GetProperty()->SetLighting(true);
+    patch->GetProperty()->SetOpacity(1.0);
+    // A fine mesh's edge lines would make it look black rather than green
+    patch->GetProperty()->SetEdgeVisibility(false);
+    // Bright from every side, not olive where the light is low
+    patch->GetProperty()->SetAmbient(0.45);
+    patch->GetProperty()->SetDiffuse(0.7);
+    setMeshPatchColor(vtk, name, patch);
+    return;
+  }
+  patch->GetProperty()->SetEdgeVisibility(true);
+  patch->GetProperty()->SetAmbient(0.0);
+  patch->GetProperty()->SetDiffuse(1.0);
+  setMeshPatchColor(vtk, name, patch);
   patch->SetVisibility(meshPatchShown(vtk, name));
   const bool wireframe = vtk->meshStyle == QLatin1String("wireframe");
   patch->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
   patch->GetProperty()->SetLighting(vtk->meshStyle != QLatin1String("solid"));
   // See-through keeps whatever is inside the outer patches in sight
-  const double opacity = vtk->meshStyle == QLatin1String("transparent") ? vtk->seeThroughOpacity : 1.0;
+  double opacity = vtk->meshStyle == QLatin1String("transparent") ? vtk->seeThroughOpacity : 1.0;
   // Faded, regions inside it show through even a solid style
-  patch->GetProperty()->SetOpacity(vtk->meshFaded ? std::min(opacity, 0.12) : opacity);
+  if (vtk->meshFaded)
+    opacity = std::min(opacity, 0.12);
+  if (!highlighted.isEmpty())
+    opacity = std::min(opacity, 0.08);
+  patch->GetProperty()->SetOpacity(opacity);
 }
 
 // A CAD item's surface in the geometry style, if it is the model's own: a marker (a plug,
@@ -1935,7 +1999,7 @@ void VtkViewport::setRegionColors(const QVariantList &regions) {
     colors.insert(region.value(QStringLiteral("name")).toString(), region.value(QStringLiteral("color")));
     order << region.value(QStringLiteral("name")).toString();
   }
-  dispatch_async([colors, order](vtkRenderWindow *, vtkUserData userData) {
+  dispatch_async([this, colors, order](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || (vtk->regionColors == colors && vtk->regionOrder == order))
       return;
@@ -1945,6 +2009,7 @@ void VtkViewport::setRegionColors(const QVariantList &regions) {
       setMeshPatchColor(vtk, it.key(), it.value());
       applyMeshDisplay(vtk, it.key(), it.value());
     }
+    emit coveredPatchesChanged(coveredInterfaces(vtk));
   });
 }
 
@@ -2266,6 +2331,7 @@ void VtkViewport::finishMeshLoad(quint64 ticket, const std::shared_ptr<LoadedMes
     removeBlockPreview(vtk);
     vtk->meshVisible = true;
     vtk->hiddenPatches.clear();
+    vtk->preferredInterfaces.clear();
 
     QVariantList patches;
     for (const LoadedMesh::Patch &patch : loaded->patches) {
@@ -2293,6 +2359,13 @@ void VtkViewport::finishMeshLoad(quint64 ticket, const std::shared_ptr<LoadedMes
 
     const double *b = loaded->bounds;
     Logger::info(QStringLiteral("Mesh loaded: %1 cells, %2 patches").arg(loaded->cells).arg(patches.size()));
+    // Which interfaces are covered, and the patch the Boundary Conditions tab edits, are
+    // known only once every patch is in; results showing keep them hidden
+    if (!vtk->showingResults) {
+      for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+        applyMeshDisplay(vtk, it.key(), it.value());
+    }
+    emit coveredPatchesChanged(coveredInterfaces(vtk));
     emit meshLoaded({{QStringLiteral("cells"), loaded->cells},
                      {QStringLiteral("bounds"), QVariantList{b[0], b[1], b[2], b[3], b[4], b[5]}},
                      {QStringLiteral("patches"), patches}});
@@ -3080,6 +3153,18 @@ void VtkViewport::setCadPicking(const QString &layer) {
   });
 }
 
+void VtkViewport::setHighlightedPatch(const QString &region, const QString &patch) {
+  dispatch_async([region, patch](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || (vtk->highlightRegion == region && vtk->highlightPatch == patch))
+      return;
+    vtk->highlightRegion = region;
+    vtk->highlightPatch = patch;
+    for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+      applyMeshDisplay(vtk, it.key(), it.value());
+  });
+}
+
 void VtkViewport::setMeshFaded(bool faded) {
   dispatch_async([faded](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
@@ -3191,17 +3276,27 @@ void VtkViewport::setLocationSphereVisible(bool visible) {
   });
 }
 
-void VtkViewport::setMeshPatchVisible(const QString &patch, bool visible) {
-  dispatch_async([patch, visible](vtkRenderWindow *renderWindow, vtkUserData userData) {
+void VtkViewport::setMeshPatchVisible(const QString &patch, bool visible, bool prefer) {
+  dispatch_async([this, patch, visible, prefer](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->meshPatches.contains(patch))
       return;
-    if (visible)
+    if (visible) {
       vtk->hiddenPatches.remove(patch);
-    else
+      // An interface shown by its eye is drawn instead of the other side
+      if (prefer) {
+        vtk->preferredInterfaces.insert(patch);
+        vtk->preferredInterfaces.remove(interfaceTwin(vtk, patch));
+      }
+    } else {
       vtk->hiddenPatches.insert(patch);
+      vtk->preferredInterfaces.remove(patch);
+    }
     applyMeshDisplay(vtk, patch, vtk->meshPatches[patch]);
+    if (const QString twin = interfaceTwin(vtk, patch); !twin.isEmpty())
+      applyMeshDisplay(vtk, twin, vtk->meshPatches[twin]);
     renderWindow->Render();
+    emit coveredPatchesChanged(coveredInterfaces(vtk));
   });
 }
 

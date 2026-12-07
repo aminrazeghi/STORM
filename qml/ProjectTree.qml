@@ -33,6 +33,29 @@ FloatingPanel {
     // Which of the shown mesh's patches are hidden
     property var hiddenPatches: ({})
     onMeshInfoChanged: hiddenPatches = ({})
+    // Interfaces the view draws as their other side (the same faces), by name
+    property var coveredPatches: ({})
+    Connections {
+        target: root.viewport
+        function onCoveredPatchesChanged(patches) {
+            const covered = {}
+            for (const name of patches)
+                covered[name] = true
+            root.coveredPatches = covered
+        }
+    }
+    // One patch's eye draws an interface's side instead of the other's; many at once
+    // (a region, the whole mesh) keep the usual side
+    function setPatchesShown(names, shown) {
+        const prefer = names.length === 1
+        const copy = Object.assign({}, root.hiddenPatches)
+        for (const name of names) {
+            copy[name] = !shown
+            if (root.viewport)
+                root.viewport.setMeshPatchVisible(name, shown, prefer)
+        }
+        root.hiddenPatches = copy
+    }
 
     StlMenu {
         id: stlMenu
@@ -245,52 +268,19 @@ FloatingPanel {
                         }
                         what: qsTr("the mesh's patches")
                         onSwitched: function(shown) {
-                            const copy = Object.assign({}, root.hiddenPatches)
-                            for (const patch of root.meshInfo.patches) {
-                                copy[patch.name] = !shown
-                                if (root.viewport)
-                                    root.viewport.setMeshPatchVisible(patch.name, shown)
-                            }
-                            root.hiddenPatches = copy
+                            root.setPatchesShown(root.meshInfo.patches.map(function(patch) { return patch.name }), shown)
                         }
                     }
                 }
-                Column {
+                MeshPatchRows {
                     Layout.fillWidth: true
                     visible: root.meshOpen
-                    Repeater {
-                        model: root.meshInfo ? root.meshInfo.patches : []
-                        PatchTableRow {
-                            id: meshRow
-                            required property var modelData
-                            width: parent.width
-                            indent: 30
-                            badge: "FOAM"
-                            swatch: Style.patchColor(root.patchTypes[modelData.name])
-                            // In the case's mesh only: generating again brings back the names it is made with
-                            editable: !MeshWorkflow.busy
-                            onRenamed: function(newName) { MeshWorkflow.renameMeshPatch(meshRow.modelData.name, newName) }
-                            name: modelData.name
-                            onTapped: root.itemChosen({ kind: "mesh" })
-
-                            Text {
-                                text: meshRow.modelData.faces
-                                color: Style.mutedText
-                                font.pixelSize: 9
-                            }
-                            EyeToggle {
-                                shown: !root.hiddenPatches[meshRow.modelData.name]
-                                what: qsTr("this patch")
-                                onSwitched: function(shown) {
-                                    const copy = Object.assign({}, root.hiddenPatches)
-                                    copy[meshRow.modelData.name] = !shown
-                                    root.hiddenPatches = copy
-                                    if (root.viewport)
-                                        root.viewport.setMeshPatchVisible(meshRow.modelData.name, shown)
-                                }
-                            }
-                        }
-                    }
+                    patches: root.meshInfo ? root.meshInfo.patches : []
+                    patchTypes: root.patchTypes
+                    hiddenPatches: root.hiddenPatches
+                    coveredPatches: root.coveredPatches
+                    onChosen: root.itemChosen({ kind: "mesh" })
+                    onVisibilityChanged: function(names, shown) { root.setPatchesShown(names, shown) }
                 }
 
                 PhysicsTreeRows {

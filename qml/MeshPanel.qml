@@ -265,6 +265,10 @@ ColumnLayout {
                         text: MeshWorkflow.regionReport.complete === true ? qsTr("Split Regions Again") : qsTr("Split Regions")
                         onClicked: MeshWorkflow.splitRegions()
                     }
+                    MeshPatchMerge {
+                        Layout.fillWidth: true
+                        visible: MeshWorkflow.meshRegions.length > 0 && MeshWorkflow.patchMerging.split === true
+                    }
 
                     // renumberMesh, optional for every method
                     SectionTitle { Layout.topMargin: 6; title: qsTr("Cell order") }

@@ -645,6 +645,22 @@ QByteArray renderDecomposeParDict(int processors, const BlockMeshSettings &domai
   return render("decomposeParDict", kDecomposeParDict, data);
 }
 
+QByteArray renderCreatePatchDict(const QString &region, const QVector<PatchMerge> &merges, const QMap<QString, QString> &types) {
+  DictBuilder builder;
+  DictNode &root = builder.file(QStringLiteral("system/%1/createPatchDict").arg(region), QStringLiteral("dictionary"),
+                                QStringLiteral("system/") + region)
+                       .root;
+  root.set(QStringLiteral("pointSync"), QStringLiteral("false"));
+  for (const PatchMerge &merge : merges) {
+    DictNode &item = root.listItem(QStringLiteral("patches"), QString());
+    item.set(QStringLiteral("name"), merge.into);
+    item.sub(QStringLiteral("patchInfo")).set(QStringLiteral("type"), types.value(merge.into, QStringLiteral("wall")));
+    item.set(QStringLiteral("constructFrom"), QStringLiteral("patches"));
+    item.set(QStringLiteral("patches"), QStringLiteral("(") + merge.patches.join(QLatin1Char(' ')) + QStringLiteral(")"));
+  }
+  return renderFoamDictionary(*builder.find(QStringLiteral("system/%1/createPatchDict").arg(region)));
+}
+
 QByteArray renderDefaultControlDict(const QString &solver, const QString &writeEntries) {
   inja::json data;
   // Before a solver is chosen: meshing's tools read controlDict but not this entry

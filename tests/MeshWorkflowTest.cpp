@@ -3542,6 +3542,92 @@ TEST_F(MeshWorkflowTest, AGeometrysRegionIsMeshedAndSplitIntoRegions) {
   EXPECT_TRUE(m_workflow.regionReport().isEmpty());
 }
 
+// snappyHexMesh leaves a few faces under other geometries' names where surfaces nearly
+// touch: after each split, small walls join their region's walls and merges chosen by hand
+// are done again (createPatch), interfaces never
+TEST_F(MeshWorkflowTest, SmallAndChosenPatchesOfTheRegionsAreMerged) {
+  // Each region's boundary: walls, a stray STL patch of the whole mesh's type, a tiny
+  // wall, and its interface
+  m_install.addProgram("splitMeshRegions", QByteArray(kFakeSplitMeshRegions) + R"SH(
+for n in $names; do
+cat > constant/$n/polyMesh/boundary <<END
+FoamFile { version 2.0; format ascii; class polyBoundaryMesh; object boundary; }
+4
+(
+    walls { type wall; inGroups 1(wall); nFaces 40; startFace 10; }
+    stray { type patch; nFaces 3; startFace 50; }
+    tiny { type wall; nFaces 2; startFace 53; }
+    ${n}_to_other { type mappedWall; nFaces 6; startFace 55; sampleMode nearestPatchFace; }
+)
+END
+done
+)SH");
+  // Records the region and its dictionary; needs the region's schemes, as the real one does
+  m_install.addProgram("createPatch", R"SH(test "$1" = "-region" || exit 2
+test -f system/$2/fvSchemes && test -f system/$2/fvSolution || exit 3
+echo "createPatch $*" >> ran
+cp system/$2/createPatchDict created.$2
+)SH");
+  createProject();
+  addStl(octahedron(0.5), "heater.stl", boundsList(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5));
+  m_workflow.setGeometryRegion("heater", "solid");
+  m_workflow.setMergeSmallWalls(true, 10);
+  // The stray patch is a wall by its role, whatever the whole mesh's type
+  CaseSetup setup = m_project.caseModel().setup;
+  if (setup.tree.regions.isEmpty())
+    setup.tree.regions.append(RegionScope());
+  setup.values.set("regions/heater/patches/stray/role", "wall");
+  // A fluid's tiny wall with a condition of its own stays
+  setup.values.set("regions/fluid/patches/tiny/T/type", "fixedValue");
+  m_project.setSetup(setup);
+
+  m_workflow.generateSnappyMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  QStringList jobs = ran();
+  ASSERT_GE(jobs.size(), 2);
+  EXPECT_EQ(jobs.mid(jobs.size() - 2), (QStringList{"splitMeshRegions -cellZones -overwrite", "createPatch -region heater -overwrite"}));
+  const QDir caseDirectory(m_project.caseDirectory());
+  const QString heater = QString::fromUtf8(readFile(caseDirectory.filePath("created.heater")));
+  EXPECT_TRUE(heater.contains("name            walls;")) << heater.toStdString();
+  EXPECT_TRUE(heater.contains("patches         (stray tiny);")) << heater.toStdString();
+  EXPECT_TRUE(heater.contains("type            wall;"));
+  EXPECT_FALSE(heater.contains("_to_"));
+  // The schemes written for createPatch, with nothing in them, are gone again
+  EXPECT_FALSE(caseDirectory.exists("system/heater/fvSchemes"));
+  EXPECT_FALSE(caseDirectory.exists("created.fluid")) << readFile(caseDirectory.filePath("created.fluid")).toStdString();
+
+  // What is due, and the patches offered by hand
+  const QVariantMap merging = m_workflow.patchMerging();
+  EXPECT_TRUE(merging["split"].toBool());
+  EXPECT_TRUE(merging["enabled"].toBool());
+  ASSERT_EQ(merging["regions"].toList().size(), 2);
+
+  // By hand: refused for an interface, then the fluid's stray into a new patch; saved, so
+  // the next split does it again
+  EXPECT_FALSE(m_workflow.mergeMeshPatches("fluid", {"fluid_to_other"}, "walls"));
+  EXPECT_FALSE(m_errors.isEmpty());
+  m_errors.clear();
+  ASSERT_TRUE(m_workflow.mergeMeshPatches("fluid", {"stray"}, "ports"));
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_TRUE(ran().contains("createPatch -region fluid -overwrite"));
+  const QString fluid = QString::fromUtf8(readFile(caseDirectory.filePath("created.fluid")));
+  EXPECT_TRUE(fluid.contains("name            ports;")) << fluid.toStdString();
+  EXPECT_TRUE(fluid.contains("patches         (stray);"));
+  EXPECT_TRUE(fluid.contains("type            patch;")) << fluid.toStdString();
+  ASSERT_EQ(m_project.caseModel().snappy.patchMerges.size(), 1);
+  EXPECT_EQ(m_project.caseModel().snappy.patchMerges[0].into, "ports");
+
+  // Saved with the project
+  const SnappySettings settings = m_project.caseModel().snappy;
+  const SnappySettings read = SnappySettings::fromJson(settings.toJson());
+  ASSERT_EQ(read.patchMerges.size(), 1);
+  EXPECT_TRUE(read.patchMerges[0] == settings.patchMerges[0]);
+  EXPECT_TRUE(read.mergeSmallWalls);
+  EXPECT_EQ(read.smallWallFaces, 10);
+}
+
 // A multi-region mesh's block holds every region, not only the STL selected (a water
 // block's fluid was selected, and its copper base's point fell outside the block)
 TEST_F(MeshWorkflowTest, AMultiRegionDomainFitsEveryGeometry) {
