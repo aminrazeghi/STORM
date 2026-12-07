@@ -114,6 +114,24 @@ TEST(GeometryConverterTest, ObjFacesBeforeAnyGroupTakeTheFilesName) {
   EXPECT_EQ(result.parts, QStringList{QStringLiteral("my_part")});
 }
 
+// A CAD tessellation leaves noise such as -2.1e-46 where a coordinate is 0 (a Windows
+// user's STEP part): below the smallest float, it made VTK refuse the whole STL
+TEST(GeometryConverterTest, NumbersTooSmallForAFloatAreWrittenAsZero) {
+  QTemporaryDir dir;
+  const QString obj = write(dir.filePath(QStringLiteral("tiny.obj")),
+                            QStringLiteral("v -2.13479063e-46 0.169418919 6.16297582e-32\nv 1 0 1e-20\nv 0 1 0\nf 1 2 3\n"));
+  const QString stlPath = dir.filePath(QStringLiteral("tiny.stl"));
+  ASSERT_TRUE(objToStl(obj, stlPath).error.isEmpty());
+  QFile file(stlPath);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  const QByteArray text = file.readAll();
+  EXPECT_FALSE(text.contains("e-46")) << text.toStdString();
+  EXPECT_FALSE(text.contains("e-32")) << text.toStdString();
+  EXPECT_TRUE(text.contains("vertex 0 0.169418919 0\n")) << text.toStdString();
+  // Small numbers a float holds stay
+  EXPECT_TRUE(text.contains("1e-20")) << text.toStdString();
+}
+
 TEST(GeometryConverterTest, ABrokenObjSaysWhereAndWritesNothing) {
   QTemporaryDir dir;
   const QString stl = dir.filePath(QStringLiteral("out.stl"));

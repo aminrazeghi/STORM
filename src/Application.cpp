@@ -8,6 +8,9 @@
 #include <QStandardItemModel>
 
 #include <QVTKRenderWindowAdapter.h>
+#include <vtkNew.h>
+#include <vtkObjectFactory.h>
+#include <vtkOutputWindow.h>
 
 #include "CommandLine.h"
 #include "ConfigManager.h"
@@ -89,7 +92,25 @@ int Application::run() {
   return m_app->exec();
 }
 
+namespace {
+
+// VTK's own messages to stderr only. Its default on Windows is a window of its own,
+// which opens on the first error (an STL VTK cannot read) and waits there, Not Responding;
+// what went wrong is reported in the Console by STORM
+class StdErrOutputWindow : public vtkOutputWindow {
+public:
+  static StdErrOutputWindow *New();
+  vtkTypeMacro(StdErrOutputWindow, vtkOutputWindow);
+};
+vtkStandardNewMacro(StdErrOutputWindow);
+
+} // namespace
+
 void Application::setupGraphicsApi() {
+  vtkNew<StdErrOutputWindow> output;
+  output->SetDisplayModeToAlwaysStdErr();
+  vtkOutputWindow::SetInstance(output);
+
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
   QQuickWindow::setSceneGraphBackend(QSGRendererInterface::OpenGLRhi);
 #else

@@ -469,7 +469,7 @@ QByteArray placedStl(const QString &path, const std::array<double, 3> &centre, d
 			corner[i] = centre[i] + scale * (corner[i] - centre[i]) + translate[i];
 	}
 	QByteArray out = "solid " + solid.toUtf8() + '\n';
-	const auto number = [](double value) { return QByteArray::number(value, 'g', 10); };
+	const auto number = [](double value) { return QByteArray::number(std::abs(value) < 1e-30 ? 0.0 : value, 'g', 10); };
 	for (size_t at = 0; at + 2 < corners.size(); at += 3) {
 		const auto &a = corners[at];
 		const auto &b = corners[at + 1];

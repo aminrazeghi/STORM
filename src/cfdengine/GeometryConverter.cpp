@@ -74,6 +74,9 @@ bool writeStl(const QString &path, const QStringList &names, const std::vector<s
   }
   QTextStream out(&file);
   out.setRealNumberPrecision(9);
+  // OpenCASCADE's tessellation leaves noise such as -2.1e-46 where a coordinate is 0:
+  // below the smallest float, which VTK's STL reader rejects, refusing the whole file
+  const auto clean = [](double x) { return std::abs(x) < 1e-30 ? 0.0 : x; };
   for (size_t p = 0; p < parts.size(); ++p) {
     out << "solid " << names[int(p)] << '\n';
     for (const auto &tri : parts[p]) {
@@ -84,9 +87,9 @@ bool writeStl(const QString &path, const QStringList &names, const std::vector<s
       if (length > 0)
         for (double &x : n)
           x /= length;
-      out << "  facet normal " << n[0] << ' ' << n[1] << ' ' << n[2] << "\n    outer loop\n";
+      out << "  facet normal " << clean(n[0]) << ' ' << clean(n[1]) << ' ' << clean(n[2]) << "\n    outer loop\n";
       for (const Point &corner : tri)
-        out << "      vertex " << corner[0] << ' ' << corner[1] << ' ' << corner[2] << '\n';
+        out << "      vertex " << clean(corner[0]) << ' ' << clean(corner[1]) << ' ' << clean(corner[2]) << '\n';
       out << "    endloop\n  endfacet\n";
     }
     out << "endsolid " << names[int(p)] << '\n';
