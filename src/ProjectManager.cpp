@@ -686,16 +686,29 @@ void ProjectManager::setCadMeshed(const QString &id, bool meshed) {
 }
 
 QString ProjectManager::cadHash(const CadItem &item) const {
-    QCryptographicHash hash(QCryptographicHash::Sha256);
     QStringList files{item.file};
     files += item.ports;
+    // Kept while its files' sizes and times are the same: QML asks for the CAD items, and so
+    // for these hashes, on every change, and 42 parts' files hashed each time froze the window
+    QString key;
+    for (const QString &relative : files) {
+        const QFileInfo info(geometryPath(relative));
+        key += QStringLiteral("%1|%2|%3;").arg(info.absoluteFilePath()).arg(info.exists() ? info.size() : -1)
+                   .arg(info.exists() ? info.lastModified().toMSecsSinceEpoch() : 0);
+    }
+    const auto cached = m_cadHashes.constFind(key);
+    if (cached != m_cadHashes.cend())
+        return *cached;
+    QCryptographicHash hash(QCryptographicHash::Sha256);
     for (const QString &relative : files) {
         QFile file(geometryPath(relative));
         hash.addData(relative.toUtf8());
         if (file.open(QIODevice::ReadOnly))
             hash.addData(&file);
     }
-    return QString::fromLatin1(hash.result().toHex());
+    const QString result = QString::fromLatin1(hash.result().toHex());
+    m_cadHashes.insert(key, result);
+    return result;
 }
 
 QStringList ProjectManager::cadPendingConversion() const {
@@ -806,6 +819,23 @@ bool ProjectManager::addSplitCad(const QString &sourceId, const CadItem &item, c
     return saved;
 }
 
+bool ProjectManager::addSplitCads(const QString &sourceId, const QVector<CadItem> &items, const QString &directory, QString *error) {
+    if (m_filePath.isEmpty()) {
+        *error = QStringLiteral("Create or open a project first.");
+        return false;
+    }
+    for (const CadItem &item : items) {
+        if (!storeCadFiles(item, directory, error))
+            return false;
+    }
+    m_case.suppressed.removeAll(sourceId);
+    if (CadItem *source = findCad(sourceId))
+        source->meshed = false;
+    const bool saved = saveProject();
+    emit cadChanged();
+    return saved;
+}
+
 bool ProjectManager::addFluidDomain(const CadItem &fluid, const QString &directory, QString *error) {
     if (m_filePath.isEmpty()) {
         *error = QStringLiteral("Create or open a project first.");
@@ -838,16 +868,28 @@ bool ProjectManager::addFluidDomain(const CadItem &fluid, const QString &directo
 }
 
 bool ProjectManager::adoptCadStl(const QString &id, const QString &stlPath, const QVector<StlPatch> &patches) {
-    if (!cadItem(id) || !storeGeometry(stlPath))
-        return false;
-    CadItem *item = findCad(id);
-    item->stl = kGeometryDirectoryName + QLatin1Char('/') + QFileInfo(stlPath).fileName();
-    item->convertedHash = cadHash(*item);
-    // Patches of the parts storeGeometry has just written
-    setStlPatches(QFileInfo(stlPath).completeBaseName(), patches);
-    const bool saved = saveProject();
+    return adoptCadStls({CadStl{id, stlPath, patches}}).size() == 1;
+}
+
+QStringList ProjectManager::adoptCadStls(const QVector<CadStl> &stls) {
+    QStringList adopted;
+    for (const CadStl &stl : stls) {
+        if (!cadItem(stl.id) || !storeGeometry(stl.stlPath, false))
+            continue;
+        CadItem *item = findCad(stl.id);
+        item->stl = kGeometryDirectoryName + QLatin1Char('/') + QFileInfo(stl.stlPath).fileName();
+        item->convertedHash = cadHash(*item);
+        // Patches of the parts storeGeometry has just written
+        setStlPatches(QFileInfo(stl.stlPath).completeBaseName(), stl.patches);
+        adopted << stl.id;
+    }
+    if (adopted.isEmpty())
+        return adopted;
+    if (!saveProject())
+        adopted.clear();
+    emit geometryChanged();
     emit cadChanged();
-    return saved;
+    return adopted;
 }
 
 bool ProjectManager::isDebugBuild() const {
@@ -864,7 +906,7 @@ QString ProjectManager::geometryPath(const QString &relativePath) const {
     return QDir::cleanPath(QFileInfo(m_filePath).absoluteDir().filePath(relativePath));
 }
 
-bool ProjectManager::storeGeometry(const QString &sourcePath) {
+bool ProjectManager::storeGeometry(const QString &sourcePath, bool commit) {
     const QFileInfo source(sourcePath);
     const QDir projectDir = QFileInfo(m_filePath).absoluteDir();
     const QString relative = kGeometryDirectoryName + QLatin1Char('/') + source.fileName();
@@ -887,6 +929,8 @@ bool ProjectManager::storeGeometry(const QString &sourcePath) {
     }
 
     if (m_case.geometry.contains(relative)) {
+        if (!commit)
+            return true;
         const bool saved = saveProject();
         emit geometryChanged();
         return saved;
@@ -895,6 +939,8 @@ bool ProjectManager::storeGeometry(const QString &sourcePath) {
     const QString id = source.completeBaseName();
     m_case.geometry.removeIf([&](const QString &file) { return QFileInfo(file).completeBaseName() == id; });
     m_case.geometry.append(relative);
+    if (!commit)
+        return true;
     // The copy is on disk already, so the reference must be too
     const bool saved = saveProject();
     emit geometryChanged();

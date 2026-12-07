@@ -59,14 +59,14 @@ class MeshWorkflow : public QObject {
   Q_PROPERTY(QVariantMap checkReport READ checkReport NOTIFY checkReportChanged)
   Q_PROPERTY(QString meshMethod READ meshMethod NOTIFY availabilityChanged)
   Q_PROPERTY(QVariantMap snappy READ snappy NOTIFY snappyChanged)
-  Q_PROPERTY(QVariantList snappyPatches READ snappyPatches NOTIFY snappyPatchesChanged)
+  Q_PROPERTY(QVariantList snappyPatches READ shownSnappyPatches NOTIFY snappyPatchesChanged)
   Q_PROPERTY(QVariantList snappySurfaces READ snappySurfaces NOTIFY snappySurfacesChanged)
   Q_PROPERTY(QString snappyBlockedReason READ snappyBlockedReason NOTIFY snappyChanged)
   Q_PROPERTY(QString locationWarning READ locationWarning NOTIFY snappyChanged)
   Q_PROPERTY(QVariantMap snappyMarkers READ snappyMarkers NOTIFY snappyChanged)
   // Each geometry's colour by its id (an STL's, a CAD item's), with two or more: its
   // region's, or one no region has; empty with one geometry
-  Q_PROPERTY(QVariantMap geometryColors READ geometryColors NOTIFY geometryColorsChanged)
+  Q_PROPERTY(QVariantMap geometryColors READ shownGeometryColors NOTIFY geometryColorsChanged)
   // Multi-region meshing: every region (the default first, index -1) as {index, name,
   // type, location, hasLocation, geometry, color, kept}; empty for one region
   Q_PROPERTY(QVariantList meshRegions READ meshRegions NOTIFY snappyChanged)
@@ -131,6 +131,9 @@ public:
   // the whole STL if it has none ("stl"), then the domain's sides ("side") that the
   // user has named, as ones still at their default are not meant as anything
   QVariantList snappyPatches() const;
+  // What QML reads: kept until snappyPatchesChanged, as each row of the tables and of the
+  // project tree reads it again on every change (18,000 times opening 42 parts)
+  QVariantList shownSnappyPatches() const;
   QString snappyBlockedReason() const;
   /** Set when the location is within an STL's bounding box, where it may be inside
    *  the STL. snappyHexMesh would then mesh the inside, and report success. */
@@ -312,6 +315,8 @@ public:
   // A geometry's region: "fluid" or "solid", named after it, its point found inside its
   // STL; empty removes it
   Q_INVOKABLE void setGeometryRegion(const QString &id, const QString &type);
+  // The same for several at once, saved once
+  void setGeometryRegions(const QStringList &ids, const QString &type);
   Q_INVOKABLE QString geometryRegion(const QString &id) const;
   // A CAD item's bodies, read on a worker, then cadBodiesListed(id, [{index, name, volume}])
   Q_INVOKABLE void listCadBodies(const QString &id);
@@ -321,6 +326,11 @@ public:
   // merge: one body of their union, without the faces between them
   Q_INVOKABLE void addCadBodies(const QString &id, const QVariantList &indices, const QString &name, const QString &region,
                                 bool merge = false);
+  // Each of these bodies a part of its own, named as in the CAD (made an OpenFOAM word, unique
+  // in the project: "Fin 3" is Fin_3), all in the region given: for an assembly of 50 parts,
+  // without naming each. One read of the file and one operation of the undo history; then
+  // cadBodiesAddedApart with their names, empty on failure
+  Q_INVOKABLE void addCadBodiesApart(const QString &id, const QVariantList &indices, const QString &region);
   // The regions of a split mesh (constant/<region>/polyMesh that splitMeshRegions wrote), as
   // {name, type (fluid or solid, as meshed), patches, patchTypes (by name, the mesh's)};
   // empty for a mesh of one region
@@ -330,6 +340,10 @@ public:
   // The colour regions are drawn in, by their index among meshRegions
   static QString regionColor(int position);
   QVariantMap geometryColors() const;
+  // What QML reads: worked out again when a geometry, a CAD item, or a region changes, and
+  // geometryColorsChanged only when they differ (42 STLs reporting their bounds as they load
+  // asked for them 33,000 times, each reading every CAD item)
+  QVariantMap shownGeometryColors() const;
   /** kind is "min" or "max". */
   Q_INVOKABLE void setRefinementBox(const QString &kind, int axis, double value);
 
@@ -457,6 +471,7 @@ signals:
   void regionReportChanged();
   void cadBodiesListed(const QString &id, const QVariantList &bodies);
   void cadBodiesAdded(const QString &name);
+  void cadBodiesAddedApart(const QStringList &names);
   void overwriteConfirmationRequired(const QString &file, const QString &change);
   void errorOccurred(const QString &message);
   void meshReady(const QString &caseDirectory);
@@ -691,6 +706,9 @@ private:
   // A converted fluid's location in mesh, to keep off the cell faces of the domain
   // fitted to it
   QVariantList m_pendingLocation;
+  void refreshGeometryColors();
+  mutable std::optional<QVariantMap> m_shownGeometryColors;
+  mutable std::optional<QVariantList> m_shownSnappyPatches;
 };
 
 #endif // !MESHWORKFLOW_H

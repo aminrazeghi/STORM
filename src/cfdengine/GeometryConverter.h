@@ -95,6 +95,10 @@ StepBodies listStepBodies(const QString &source);
 // rods, as one conductor: no faces inside it);
 // empty, or why it could not
 QString extractStepBodies(const QString &source, const QString &target, const QList<int> &indices, const QString &merged = {});
+// Each body with these indices to a STEP file of its own, in metres: targets pairs a body's
+// index with its file and the name its body takes there. One read of source, so 50 bodies of a
+// large assembly take one read, not 50; empty, or why it could not
+QString extractStepBodiesApart(const QString &source, const QList<QPair<int, QPair<QString, QString>>> &targets);
 
 // A part's name as an STL solid and an OpenFOAM word: letters, digits, and _, not starting with
 // a digit; unique among `taken`, which it joins

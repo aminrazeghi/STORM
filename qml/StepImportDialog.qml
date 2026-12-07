@@ -84,7 +84,8 @@ Dialog {
             font.pixelSize: 12
             text: (root.reason !== "" ? root.reason + "\n\n" : "")
                   + qsTr("%1 will be converted to STL: a part's bodies become its parts, and a fluid domain's walls and ports its patches. The CAD stays in the project, to extract its fluid again.")
-                  .arg(root.convertIds.join(", "))
+                  .arg(root.convertIds.length <= 6 ? root.convertIds.join(", ")
+                       : qsTr("%1, and %2 more").arg(root.convertIds.slice(0, 5).join(", ")).arg(root.convertIds.length - 5))
         }
 
         GridLayout {

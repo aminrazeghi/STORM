@@ -63,9 +63,18 @@ ColumnLayout {
         if (showsPlane && (chosen.kind === "cad" || chosen.kind === "stl"))
             planePanel.choose(chosen.id, chosen.kind)
     }
+    // An STL reloaded after an edit leaves the list for a moment: it stays chosen when it
+    // comes back, rather than the first in the list
+    property string reloadingStl: ""
     onStlIdsChanged: {
-        if (stlIds.indexOf(splitStl) < 0)
+        if (reloadingStl !== "" && stlIds.indexOf(reloadingStl) >= 0) {
+            splitStl = reloadingStl
+            reloadingStl = ""
+        } else if (stlIds.indexOf(splitStl) < 0) {
+            if (splitStl !== "")
+                reloadingStl = splitStl
             splitStl = stlIds.length > 0 ? stlIds[0] : ""
+        }
     }
     Connections {
         target: root.viewport

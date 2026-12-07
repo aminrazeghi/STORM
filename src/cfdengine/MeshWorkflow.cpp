@@ -43,6 +43,15 @@
 
 namespace {
 
+// Names in a sentence, at most `shown` of them and how many more: 42 parts by name crowd a
+// checklist or a dialog, and the project tree lists them all
+QString shortList(const QStringList &names, int shown = 5) {
+  if (names.size() <= shown + 1)
+    return names.join(QStringLiteral(", "));
+  return QCoreApplication::translate("MeshWorkflow", "%1, and %2 more").arg(names.mid(0, shown).join(QStringLiteral(", "))).arg(names.size() - shown);
+}
+
+
 const QString kBlockMeshDict = QStringLiteral("system/blockMeshDict");
 const QString kSnappyHexMeshDict = QStringLiteral("system/snappyHexMeshDict");
 const QString kTriSurface = QStringLiteral("constant/triSurface");
@@ -270,8 +279,11 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
                        &MeshWorkflow::snappyChanged, &MeshWorkflow::cfMeshChanged, &MeshWorkflow::readinessChanged})
     connect(m_project, &ProjectManager::suppressionChanged, this, changed);
   for (auto changed : {&ProjectManager::geometryChanged, &ProjectManager::cadChanged})
-    connect(m_project, changed, this, &MeshWorkflow::geometryColorsChanged);
-  connect(this, &MeshWorkflow::snappyChanged, this, &MeshWorkflow::geometryColorsChanged);
+    connect(m_project, changed, this, &MeshWorkflow::refreshGeometryColors);
+  connect(this, &MeshWorkflow::snappyChanged, this, &MeshWorkflow::refreshGeometryColors);
+  connect(m_project, &ProjectManager::projectOpened, this, &MeshWorkflow::refreshGeometryColors);
+  // Before QML's bindings, which connect later, read it again
+  connect(this, &MeshWorkflow::snappyPatchesChanged, this, [this] { m_shownSnappyPatches.reset(); });
   // Queued, so an import has finished (and the units question opened) first
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
   connect(m_project, &ProjectManager::projectOpened, this, &MeshWorkflow::convertBinaryStls, Qt::QueuedConnection);
@@ -1261,11 +1273,11 @@ QVariantList MeshWorkflow::meshingReadiness() const {
     const QStringList pending = m_project->cadPendingConversion();
     if (!pending.isEmpty())
       items << item("geometry", tr("Geometry"), files.isEmpty() ? "blocked" : "warning",
-                    tr("%1 must be converted to STL first.").arg(pending.join(QStringLiteral(", "))), "mesh",
+                    tr("%1 must be converted to STL first.").arg(shortList(pending)), "mesh",
                     "convert-cad", true);
     else
       items << item("geometry", tr("Geometry"), files.isEmpty() ? "blocked" : "ok",
-                    !files.isEmpty()                         ? names.join(QStringLiteral(", "))
+                    !files.isEmpty()                         ? shortList(names)
                     : !m_project->geometryFiles().isEmpty() ? tr("Every STL is suppressed. Unsuppress one in the project tree.")
                                                              : tr("Import an STL, OBJ, or STEP file."),
                     "geometry", "import-stl", true);
@@ -2721,7 +2733,7 @@ void MeshWorkflow::convertCad(const QStringList &ids, const QVariantMap &options
     return;
   m_cadProject = m_project->filePath();
   m_step = Step::CadConvert;
-  Logger::info(tr("Converting %1 to STL for meshing…").arg(ids.join(QStringLiteral(", "))));
+  Logger::info(tr("Converting %1 to STL for meshing…").arg(shortList(ids)));
   emit availabilityChanged();
   beginOperation(std::make_unique<ConvertCadOperation>(QJsonObject{{QStringLiteral("ids"), convertedIds}}));
   m_cadThread = QThread::create([conversion] {
@@ -2762,6 +2774,7 @@ void MeshWorkflow::finishCadConversion(const std::shared_ptr<CadConversion> &con
   QStringList paths;
   // The patch names this conversion gives, for the next fluid's to differ from
   QStringList givenNames;
+  QVector<ProjectManager::CadStl> toAdopt;
   for (const CadConversion::Item &item : conversion->items) {
     for (const QString &warning : item.result.warnings)
       Logger::warning(QStringLiteral("%1: %2").arg(item.id, warning));
@@ -2792,12 +2805,19 @@ void MeshWorkflow::finishCadConversion(const std::shared_ptr<CadConversion> &con
         givenNames << name;
       }
     }
-    if (!m_project->adoptCadStl(item.id, item.stl, patches)) {
+    toAdopt.append({item.id, item.stl, patches});
+  }
+  // All at once: one save, and the view reloads once
+  const QStringList adopted = m_project->adoptCadStls(toAdopt);
+  for (const CadConversion::Item &item : conversion->items) {
+    if (!item.result.error.isEmpty())
+      continue;
+    if (!adopted.contains(item.id)) {
       errors << tr("Cannot add the STL of %1 to the project.").arg(item.id);
       continue;
     }
     Logger::info(tr("%1 converted: %n triangle(s), solids %2", "", int(item.result.triangles))
-                     .arg(item.id, item.result.parts.join(QStringLiteral(", "))));
+                     .arg(item.id, shortList(item.result.parts)));
     paths << stlFile(item.id);
     if (item.fluid && item.hasLocation && !m_project->caseModel().importedMesh.exists()) {
       SnappySettings settings = m_project->caseModel().snappy;
@@ -3123,8 +3143,14 @@ void MeshWorkflow::finishStlJob(Step step) {
         emit stlPatchesChanged();
       }
     }
-    if (error.isEmpty())
+    if (error.isEmpty()) {
+      // In the Console only: the parts are listed under the STL in the project tree
+      if (solids.isEmpty())
+        Logger::info(tr("%1 is unchanged: no faces meet at more than that angle. Try a smaller one.").arg(m_stlJobId));
+      else
+        Logger::info(tr("%1 is split into %n part(s).", "", int(solids.size())).arg(m_stlJobId));
       emit stlSplit(m_stlJobId, solids);
+    }
   }
   for (const QString &leftover : {kStlEditInput, kStlEditOutput, kStlBinaryInput, kStlSplitInput, kStlSplitOutput, kStlSplitDict, kStlSubsetDict})
     QDir(caseDirectory).remove(leftover);
@@ -4139,9 +4165,36 @@ QString hsvColor(double hue, double saturation, double value) {
 } // namespace
 
 QString MeshWorkflow::regionColor(int position) {
-  // Apart from the patch types' colours, and from each other in both themes
-  static const char *const kColors[] = {"#4fa3ff", "#ff8a3d", "#5ed17a", "#e05ac9", "#f2d04b", "#46d5d0", "#b38bff", "#ff5f6d"};
-  return QString::fromLatin1(kColors[qMax(0, position) % 8]);
+  // Apart from the patch types' colours, and from each other in both themes; then more apart
+  // from the patch types' (lime, rose, indigo, tan, teal, lavender, olive, salmon); then hues
+  // spread by the golden angle, so 42 solid parts of an enclosure have 42 colours
+  static const char *const kColors[] = {"#4fa3ff", "#ff8a3d", "#5ed17a", "#e05ac9", "#f2d04b", "#46d5d0", "#b38bff", "#ff5f6d",
+                                        "#a6e05a", "#ff7eb6", "#6b7cff", "#d9a066", "#2fb59a", "#d6c2ff", "#a89f3c", "#ff9e85"};
+  position = qMax(0, position);
+  if (position < 16)
+    return QString::fromLatin1(kColors[position]);
+  const int i = position - 16;
+  return hsvColor(std::fmod(0.11 + i * 0.618034, 1.0), 0.55 + 0.25 * (i % 2), 0.95);
+}
+
+QVariantMap MeshWorkflow::shownGeometryColors() const {
+  if (!m_shownGeometryColors)
+    m_shownGeometryColors = geometryColors();
+  return *m_shownGeometryColors;
+}
+
+void MeshWorkflow::refreshGeometryColors() {
+  const QVariantMap colors = geometryColors();
+  if (m_shownGeometryColors && *m_shownGeometryColors == colors)
+    return;
+  m_shownGeometryColors = colors;
+  emit geometryColorsChanged();
+}
+
+QVariantList MeshWorkflow::shownSnappyPatches() const {
+  if (!m_shownSnappyPatches)
+    m_shownSnappyPatches = snappyPatches();
+  return *m_shownSnappyPatches;
 }
 
 QVariantMap MeshWorkflow::geometryColors() const {
@@ -4165,17 +4218,11 @@ QVariantMap MeshWorkflow::geometryColors() const {
     if (!settings.regions[i].geometry.isEmpty())
       ofRegion.insert(settings.regions[i].geometry, regionColor(i + 1));
   }
-  // Regions' colours first, then more apart from the patch types' (lime, rose, indigo,
-  // tan, teal, lavender, olive, salmon), then hues spread by the golden angle: no two
-  // geometries share one however many there are
-  static const char *const kMore[] = {"#a6e05a", "#ff7eb6", "#6b7cff", "#d9a066", "#2fb59a", "#d6c2ff", "#a89f3c", "#ff9e85"};
+  // Regions' colours first, then the ones after them: no two geometries share one however
+  // many there are
   QStringList palette;
-  for (int i = 0; i < 8; ++i)
-    palette << regionColor(i);
-  for (const char *color : kMore)
-    palette << QString::fromLatin1(color);
   for (int i = 0; palette.size() < ids.size() + taken.size() + 1; ++i)
-    palette << hsvColor(std::fmod(0.11 + i * 0.618034, 1.0), 0.55 + 0.25 * (i % 2), 0.95);
+    palette << regionColor(i);
   QVariantMap colors;
   for (const QString &id : ids)
     if (ofRegion.contains(id))
@@ -4314,37 +4361,46 @@ QString MeshWorkflow::geometryRegion(const QString &id) const {
   return region ? region->type : QString();
 }
 
-void MeshWorkflow::setGeometryRegion(const QString &id, const QString &type) {
-  SnappySettings settings = m_project->caseModel().snappy;
-  const auto found = std::find_if(settings.regions.begin(), settings.regions.end(),
-                                  [&id](const MeshRegion &region) { return region.geometry == id; });
-  if (type.isEmpty()) {
-    if (found == settings.regions.end())
-      return;
-    const int index = int(found - settings.regions.begin());
-    settings.regions.erase(found);
-    if (m_activeRegion == index)
-      m_activeRegion = -1;
-    else if (m_activeRegion > index)
-      --m_activeRegion;
-    emit activeRegionChanged();
-  } else if (!MeshRegion::types().contains(type)) {
+void MeshWorkflow::setGeometryRegion(const QString &id, const QString &type) { setGeometryRegions({id}, type); }
+
+void MeshWorkflow::setGeometryRegions(const QStringList &ids, const QString &type) {
+  if (!type.isEmpty() && !MeshRegion::types().contains(type))
     return;
-  } else if (found != settings.regions.end()) {
-    found->type = type;
-  } else {
-    MeshRegion region;
-    region.geometry = id;
-    region.type = type;
-    QStringList names{settings.defaultRegion};
-    for (const MeshRegion &other : settings.regions)
-      names << other.name;
-    const QString base = regionNameFor(id);
-    region.name = base;
-    for (int n = 2; names.contains(region.name); ++n)
-      region.name = base + QString::number(n);
-    settings.regions.append(region);
+  SnappySettings settings = m_project->caseModel().snappy;
+  bool changed = false;
+  for (const QString &id : ids) {
+    const auto found = std::find_if(settings.regions.begin(), settings.regions.end(),
+                                    [&id](const MeshRegion &region) { return region.geometry == id; });
+    if (type.isEmpty()) {
+      if (found == settings.regions.end())
+        continue;
+      const int index = int(found - settings.regions.begin());
+      settings.regions.erase(found);
+      if (m_activeRegion == index)
+        m_activeRegion = -1;
+      else if (m_activeRegion > index)
+        --m_activeRegion;
+      emit activeRegionChanged();
+    } else if (found != settings.regions.end()) {
+      found->type = type;
+    } else {
+      MeshRegion region;
+      region.geometry = id;
+      region.type = type;
+      QStringList names{settings.defaultRegion};
+      for (const MeshRegion &other : settings.regions)
+        names << other.name;
+      const QString base = regionNameFor(id);
+      region.name = base;
+      for (int n = 2; names.contains(region.name); ++n)
+        region.name = base + QString::number(n);
+      settings.regions.append(region);
+    }
+    changed = true;
   }
+  if (!changed)
+    return;
+  // Once for all of them: each save and update reloads what the view shows
   setSnappySettings(settings);
   updateGeometryRegions();
   m_project->saveProject();
@@ -4647,6 +4703,92 @@ void MeshWorkflow::addCadBodies(const QString &id, const QVariantList &indices, 
       Logger::info(tr("%1: %n body(ies) of %2%3; %2 is no longer meshed", "", int(count))
                        .arg(trimmed, id, MeshRegion::types().contains(region) ? tr(", a %1 region").arg(region) : QString()));
     emit cadBodiesAdded(added ? trimmed : QString());
+  });
+  m_cadThread->start();
+}
+
+void MeshWorkflow::addCadBodiesApart(const QString &id, const QVariantList &indices, const QString &region) {
+  if (isBusy())
+    return;
+  const CadItem *item = m_project->cadItem(id);
+  if (!item) {
+    emit errorOccurred(tr("The project has no CAD item named %1.").arg(id));
+    return;
+  }
+  const QString source = m_project->projectPath(item->file);
+  const QVariantList listed = m_cadBodies.value(cadBodiesKey(source));
+  if (listed.isEmpty()) {
+    emit errorOccurred(tr("The bodies of %1 have not been read yet.").arg(id));
+    return;
+  }
+  auto directory = std::make_shared<QTemporaryDir>();
+  if (!directory->isValid()) {
+    emit errorOccurred(tr("Cannot create a temporary directory: %1").arg(directory->errorString()));
+    return;
+  }
+  // Each body's name from the CAD, as an OpenFOAM word unique among them and in the project
+  QList<QPair<int, QPair<QString, QString>>> targets;
+  QStringList names;
+  QStringList taken;
+  for (const QVariant &value : indices) {
+    const int index = value.toInt();
+    if (index < 0 || index >= listed.size())
+      continue;
+    const QString wanted = GeometryConverter::partName(listed[index].toMap().value(QStringLiteral("name")).toString(), taken,
+                                                       QStringLiteral("body"));
+    QString name = m_project->uniqueGeometryId(wanted);
+    for (int n = 2; names.contains(name); ++n)
+      name = m_project->uniqueGeometryId(QStringLiteral("%1_%2").arg(wanted).arg(n));
+    names << name;
+    taken << name;
+    targets.append({index, {QDir(directory->path()).filePath(name + QStringLiteral(".step")), name}});
+  }
+  if (targets.isEmpty()) {
+    emit errorOccurred(tr("Choose at least one body."));
+    return;
+  }
+  auto error = std::make_shared<QString>();
+  m_cadProject = m_project->filePath();
+  m_step = Step::CadBodies;
+  emit availabilityChanged();
+  Logger::info(tr("Adding %n body(ies) of %1 as parts of their own…", "", int(names.size())).arg(id));
+  m_cadThread = QThread::create([source, targets, error] { *error = GeometryConverter::extractStepBodiesApart(source, targets); });
+  connect(m_cadThread, &QThread::finished, this, [this, directory, error, id, names, region] {
+    m_cadThread->deleteLater();
+    m_cadThread = nullptr;
+    m_step = Step::None;
+    emit availabilityChanged();
+    if (m_project->filePath() != m_cadProject)
+      return;
+    if (!error->isEmpty()) {
+      emit errorOccurred(tr("Cannot add the bodies of %1: %2").arg(id, *error));
+      emit cadBodiesAddedApart({});
+      return;
+    }
+    bool added = false;
+    m_project->runOperation(std::make_unique<ExtractBodiesOperation>(QJsonObject{{QStringLiteral("id"), id},
+                                                                                 {QStringLiteral("names"), QJsonArray::fromStringList(names)}}),
+                            [&] {
+                              QVector<CadItem> parts;
+                              for (const QString &name : names) {
+                                CadItem part;
+                                part.id = name;
+                                part.kind = QStringLiteral("part");
+                                parts << part;
+                              }
+                              QString failure;
+                              added = m_project->addSplitCads(id, parts, directory->path(), &failure);
+                              if (!added)
+                                emit errorOccurred(failure);
+                              if (added && MeshRegion::types().contains(region))
+                                setGeometryRegions(names, region);
+                              return added;
+                            });
+    if (added)
+      Logger::info(tr("%n part(s) from the bodies of %1%2: %3; %1 is no longer meshed", "", int(names.size()))
+                       .arg(id, MeshRegion::types().contains(region) ? tr(", each a %1 region").arg(region) : QString(),
+                            shortList(names)));
+    emit cadBodiesAddedApart(added ? names : QStringList());
   });
   m_cadThread->start();
 }

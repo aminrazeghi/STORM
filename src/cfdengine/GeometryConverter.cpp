@@ -230,6 +230,9 @@ StepBodies listStepBodies(const QString &source) {
 QString extractStepBodies(const QString &source, const QString &, const QList<int> &, const QString &) {
   return QObject::tr("This build of STORM cannot read STEP files (%1): it was built without OpenCASCADE.").arg(QFileInfo(source).fileName());
 }
+QString extractStepBodiesApart(const QString &source, const QList<QPair<int, QPair<QString, QString>>> &) {
+  return QObject::tr("This build of STORM cannot read STEP files (%1): it was built without OpenCASCADE.").arg(QFileInfo(source).fileName());
+}
 StepSplit splitStep(const QString &source, const QString &, const PlaneSplit::Plane &, const QString &,
                     const std::array<double, 3> *) {
   StepSplit result;

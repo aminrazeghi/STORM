@@ -103,38 +103,4 @@ Item {
         }
     }
 
-    Dialog {
-        id: splitDialog
-        property string stl: ""
-        property var solids: []
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        width: 360
-        title: qsTr("Split of %1").arg(stl)
-        standardButtons: Dialog.Ok
-        background: Rectangle { color: Style.backgroundColor; border.color: Style.headerColor; radius: 8 }
-        // A few names: a CAD surface can split into hundreds, which ran off the window
-        readonly property int shown: 12
-        contentItem: Label {
-            wrapMode: Text.Wrap
-            color: Style.textColor
-            font.pixelSize: 12
-            text: splitDialog.solids.length === 0
-                  ? qsTr("Unchanged: no faces meet at more than that angle. Try a smaller one.")
-                  : splitDialog.solids.length <= splitDialog.shown
-                    ? qsTr("Now %1 parts: %2").arg(splitDialog.solids.length).arg(splitDialog.solids.join(", "))
-                    : qsTr("Now %1 parts: %2, and %3 more, each listed under %4 in the project tree.")
-                          .arg(splitDialog.solids.length).arg(splitDialog.solids.slice(0, splitDialog.shown).join(", "))
-                          .arg(splitDialog.solids.length - splitDialog.shown).arg(splitDialog.stl)
-        }
-    }
-
-    Connections {
-        target: MeshWorkflow
-        function onStlSplit(id, solids) {
-            splitDialog.stl = id
-            splitDialog.solids = solids
-            splitDialog.open()
-        }
-    }
 }

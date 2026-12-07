@@ -668,4 +668,24 @@ QString extractStepBodies(const QString &source, const QString &target, const QL
   return {};
 }
 
+QString extractStepBodiesApart(const QString &source, const QList<QPair<int, QPair<QString, QString>>> &targets) {
+  QString error;
+  try {
+    std::vector<Body> found;
+    if (!readStepBodies(source, found, error))
+      return error;
+    if (targets.isEmpty())
+      return QObject::tr("Choose at least one body.");
+    for (const auto &[index, target] : targets) {
+      if (index < 0 || size_t(index) >= found.size())
+        return QObject::tr("%1 has no body %2.").arg(QFileInfo(source).fileName()).arg(index);
+      if (!writeStepShapes(target.first, {Body{target.second, found[size_t(index)].shape}}, error))
+        return error;
+    }
+  } catch (const Standard_Failure &failure) {
+    return QObject::tr("OpenCASCADE failed on %1: %2").arg(QFileInfo(source).fileName(), QString::fromUtf8(failure.GetMessageString()));
+  }
+  return {};
+}
+
 } // namespace GeometryConverter

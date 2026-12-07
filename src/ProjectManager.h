@@ -126,6 +126,8 @@ public:
     // in as addFluidDomain's are (item.kind kept); the source is suppressed
     bool addSplitStl(const QString &sourceId, const QString &stlPath, const QVector<StlPatch> &patches);
     bool addSplitCad(const QString &sourceId, const CadItem &item, const QString &directory, QString *error);
+    // Several parts of sourceId's at once (its bodies apart), one save
+    bool addSplitCads(const QString &sourceId, const QVector<CadItem> &items, const QString &directory, QString *error);
     // A hash of the item's STEP file and ports, to tell whether its STL is up to date
     QString cadHash(const CadItem &item) const;
     // A fluid domain extracted from the part `fluid.source`, from files in directory
@@ -137,6 +139,15 @@ public:
     // copied as addGeometry does) and recorded as up to date. Not an operation by itself:
     // MeshWorkflow's conversion is.
     bool adoptCadStl(const QString &id, const QString &stlPath, const QVector<StlPatch> &patches);
+    // Several at once, saved and signalled once: 42 parts adopted one by one saved the
+    // project 84 times, and each geometryChanged reloaded every STL listed so far
+    struct CadStl {
+        QString id;
+        QString stlPath;
+        QVector<StlPatch> patches;
+    };
+    // The ids adopted; those that could not be are left out
+    QStringList adoptCadStls(const QVector<CadStl> &stls);
 
     // Called from QML
     // Creates <parentDir>/<name>/<name>.storm and the case in <parentDir>/<name>/case.
@@ -202,7 +213,10 @@ private:
     bool        fromJson(const QJsonObject &obj);
     bool        writeToFile(const QString &path);
     void        markModified();
-    bool        storeGeometry(const QString &sourcePath);
+    // commit: save the project and emit geometryChanged; a batch does that once after
+    // cadHash's, by its files' paths, sizes, and times
+    mutable QHash<QString, QString> m_cadHashes;
+    bool        storeGeometry(const QString &sourcePath, bool commit = true);
     QString     geometryPath(const QString &relativePath) const;
 
     QString   m_projectName;

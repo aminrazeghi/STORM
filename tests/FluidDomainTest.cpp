@@ -16,6 +16,17 @@
 
 #include <QDir>
 #include <QJsonDocument>
+
+#ifdef STORM_HAS_FLUIDX
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <STEPCAFControl_Writer.hxx>
+#include <TDataStd_Name.hxx>
+#include <TDocStd_Document.hxx>
+#include <UnitsMethods_LengthUnit.hxx>
+#include <XCAFApp_Application.hxx>
+#include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_ShapeTool.hxx>
+#endif
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -335,6 +346,83 @@ TEST_F(FluidDomainProjectTest, AFluidCannotTakeAPartsName) {
   QString error;
   EXPECT_FALSE(m_project.addFluidDomain(fluid, staging.path(), &error));
   EXPECT_FALSE(error.isEmpty());
+}
+
+// Bodies as a Part, a part each: every ticked body a part of its own under its CAD name made
+// an OpenFOAM word and unique, from one read, one operation, the assembly no longer meshed
+TEST_F(FluidDomainProjectTest, EachBodyBecomesAPartNamedAsInTheCad) {
+  const QString step = m_dir.filePath("fins.step");
+  {
+    Handle(TDocStd_Document) document;
+    XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", document);
+    XCAFDoc_DocumentTool::SetLengthUnit(document, 1.0, UnitsMethods_LengthUnit_Millimeter);
+    Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    const TDF_Label assembly = tool->NewShape();
+    TDataStd_Name::Set(assembly, "heatsink");
+    const TDF_Label base = tool->AddShape(BRepPrimAPI_MakeBox(40, 40, 3).Shape(), false);
+    TDataStd_Name::Set(base, "Base plate");
+    const TDF_Label fin = tool->AddShape(BRepPrimAPI_MakeBox(2, 40, 20).Shape(), false);
+    TDataStd_Name::Set(fin, "Fin");
+    tool->AddComponent(assembly, base, TopLoc_Location());
+    for (int i = 0; i < 3; ++i) {
+      gp_Trsf at;
+      at.SetTranslation(gp_Vec(5 + 12 * i, 0, 3));
+      tool->AddComponent(assembly, fin, TopLoc_Location(at));
+    }
+    tool->UpdateAssemblies();
+    STEPCAFControl_Writer writer;
+    ASSERT_TRUE(writer.Transfer(document));
+    ASSERT_EQ(writer.Write(step.toLocal8Bit().constData()), IFSelect_RetDone);
+    XCAFApp_Application::GetApplication()->Close(document);
+  }
+  ASSERT_TRUE(m_project.importCad(step));
+  QVariantList listed;
+  QObject::connect(&m_workflow, &MeshWorkflow::cadBodiesListed, [&](const QString &, const QVariantList &bodies) { listed = bodies; });
+  m_workflow.listCadBodies("fins");
+  ASSERT_TRUE(pumpUntil([&] { return !listed.isEmpty(); }, 60000));
+  ASSERT_EQ(listed.size(), 4);
+  // The base and two of the fins
+  QVariantList chosen;
+  QStringList fins;
+  for (const QVariant &body : listed) {
+    const QString name = body.toMap()["name"].toString();
+    if (name.startsWith("Base") || (name.startsWith("Fin") && fins.size() < 2)) {
+      chosen << body.toMap()["index"];
+      if (name.startsWith("Fin"))
+        fins << name;
+    }
+  }
+  ASSERT_EQ(chosen.size(), 3);
+  QStringList added;
+  bool done = false;
+  QObject::connect(&m_workflow, &MeshWorkflow::cadBodiesAddedApart, [&](const QStringList &names) { added = names; done = true; });
+  m_workflow.addCadBodiesApart("fins", chosen, "solid");
+  ASSERT_TRUE(pumpUntil([&] { return done; }, 60000));
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  ASSERT_EQ(added.size(), 3);
+  EXPECT_TRUE(added.contains("Base_plate")) << added.join(' ').toStdString();
+  // OpenFOAM words, each its own
+  for (const QString &name : added) {
+    EXPECT_FALSE(name.contains(' ')) << name.toStdString();
+    EXPECT_EQ(added.count(name), 1) << name.toStdString();
+    const CadItem *part = m_project.cadItem(name);
+    ASSERT_NE(part, nullptr) << name.toStdString();
+    EXPECT_TRUE(part->meshed);
+    EXPECT_TRUE(QFile::exists(m_project.projectPath(part->file)));
+    EXPECT_EQ(m_workflow.geometryRegion(name), "solid");
+  }
+  EXPECT_FALSE(m_project.cadItem("fins")->meshed);
+  // Each file has its body alone: a fin is 2 x 40 x 20 mm
+  const QString finName = added.filter("Fin").first();
+  const GeometryConverter::StepBodies finBodies = GeometryConverter::listStepBodies(m_project.projectPath(m_project.cadItem(finName)->file));
+  ASSERT_EQ(finBodies.bodies.size(), 1);
+  EXPECT_NEAR(finBodies.bodies.first().volume, 2e-3 * 40e-3 * 20e-3, 1e-9);
+
+  // One undo takes them all away and meshes the assembly again
+  ASSERT_TRUE(m_history.undo(false));
+  for (const QString &name : added)
+    EXPECT_EQ(m_project.cadItem(name), nullptr) << name.toStdString();
+  EXPECT_TRUE(m_project.cadItem("fins")->meshed);
 }
 
 namespace {

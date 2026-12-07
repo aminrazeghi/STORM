@@ -6,7 +6,8 @@ import "."
 
 // Some of a CAD item's bodies as a part of its own: a heat exchanger's tube bundle as a
 // solid region, without its shell, bolts, and nuts. Ticked from the list (filtered by
-// name), named, given a region, and merged into one body if they touch
+// name), named, given a region, and merged into one body if they touch; or each body a part
+// of its own under its name in the CAD, for an assembly of many parts
 ColumnLayout {
     id: root
 
@@ -18,6 +19,8 @@ ColumnLayout {
     property string partName: ""
     property string region: "solid"
     property bool merge: true
+    // Each body a part of its own, named as in the CAD, rather than one part named here
+    property bool apart: false
     property string status: ""
 
     readonly property var shown: bodies.filter(function(body) {
@@ -51,6 +54,12 @@ ColumnLayout {
     Connections {
         target: MeshWorkflow
         function onCadBodiesListed(id, list) { if (id === root.cadId) root.bodies = list }
+        function onCadBodiesAddedApart(names) {
+            root.status = names.length === 0 ? ""
+                        : qsTr("%1 parts in the project, named as in the CAD; %2 is no longer meshed.").arg(names.length).arg(root.cadId)
+            if (names.length > 0)
+                root.chosen = ({})
+        }
         function onCadBodiesAdded(name) {
             root.status = name === "" ? "" : qsTr("%1 is in the project; %2 is no longer meshed.").arg(name).arg(root.cadId)
             if (name !== "")
@@ -111,8 +120,24 @@ ColumnLayout {
             }
             ScrollBar.vertical: ScrollBar {}
         }
+        Label { text: qsTr("Add as"); font.pixelSize: 11; color: Style.textColor }
+        UnitButtonRow {
+            Layout.fillWidth: true
+            units: [{ id: "one", label: qsTr("One part") }, { id: "apart", label: qsTr("A part each") }]
+            current: root.apart ? "apart" : "one"
+            onChosen: function(id) { root.apart = id === "apart" }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: root.apart
+            wrapMode: Text.Wrap
+            font.pixelSize: 11
+            color: Style.mutedText
+            text: qsTr("Each ticked body becomes a part of its own, named as in the CAD (spaces and other characters OpenFOAM cannot read become _, and a name the project has already gets a number).")
+        }
         TextSettingRow {
             Layout.fillWidth: true
+            visible: !root.apart
             label: qsTr("Name")
             hint: qsTr("The new part's name, and its region's")
             value: root.partName
@@ -126,6 +151,7 @@ ColumnLayout {
             onChosen: function(id) { root.region = id }
         }
         AppCheckBox {
+            visible: !root.apart
             text: qsTr("Merge into one body")
             checked: root.merge
             onToggled: root.merge = checked
@@ -136,10 +162,17 @@ ColumnLayout {
         AppButton {
             Layout.fillWidth: true
             primary: true
-            enabled: root.chosenCount > 0 && root.partName !== "" && !MeshWorkflow.busy
-            text: qsTr("Add %n Body(ies) as %1", "", root.chosenCount).arg(root.partName)
-            onClicked: MeshWorkflow.addCadBodies(root.cadId, Object.keys(root.chosen).map(Number), root.partName, root.region,
-                                                 root.merge)
+            enabled: root.chosenCount > 0 && (root.apart || root.partName !== "") && !MeshWorkflow.busy
+            text: root.apart ? (root.chosenCount === 1 ? qsTr("Add 1 Body as a Part") : qsTr("Add %1 Bodies as Parts").arg(root.chosenCount))
+                             : root.chosenCount === 1 ? qsTr("Add 1 Body as %1").arg(root.partName)
+                                                      : qsTr("Add %1 Bodies as %2").arg(root.chosenCount).arg(root.partName)
+            onClicked: {
+                const indices = Object.keys(root.chosen).map(Number).sort(function(a, b) { return a - b })
+                if (root.apart)
+                    MeshWorkflow.addCadBodiesApart(root.cadId, indices, root.region)
+                else
+                    MeshWorkflow.addCadBodies(root.cadId, indices, root.partName, root.region, root.merge)
+            }
         }
     }
     Label {

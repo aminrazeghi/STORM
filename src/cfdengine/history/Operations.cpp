@@ -174,6 +174,9 @@ QStringList SplitGeometryOperation::copiedPaths(const ProjectManager &) const {
 }
 
 QString ExtractBodiesOperation::label() const {
+  const QJsonArray names = params().value(QStringLiteral("names")).toArray();
+  if (!names.isEmpty())
+    return tr("Add %1 bodies of %2 as parts").arg(names.size()).arg(param(QStringLiteral("id")));
   return tr("Add bodies of %1 as %2").arg(param(QStringLiteral("id")), param(QStringLiteral("name")));
 }
 
@@ -182,7 +185,13 @@ QStringList ExtractBodiesOperation::documentPaths(const ProjectManager &) const 
 }
 
 QStringList ExtractBodiesOperation::copiedPaths(const ProjectManager &) const {
-  return {QStringLiteral("geometry/") + param(QStringLiteral("name")) + QStringLiteral(".step")};
+  // Each body apart, or one part of them
+  QStringList paths;
+  for (const QJsonValue &name : params().value(QStringLiteral("names")).toArray())
+    paths << QStringLiteral("geometry/") + name.toString() + QStringLiteral(".step");
+  if (paths.isEmpty())
+    paths << QStringLiteral("geometry/") + param(QStringLiteral("name")) + QStringLiteral(".step");
+  return paths;
 }
 
 QString StlPatchOperation::label() const {
