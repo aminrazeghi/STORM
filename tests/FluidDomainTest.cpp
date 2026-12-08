@@ -183,6 +183,8 @@ TEST_F(FluidDomainProjectTest, AStepPartIsKeptAsCadUntilItIsConverted) {
   EXPECT_EQ(item.value("kind").toString(), "part");
   EXPECT_TRUE(item.value("meshed").toBool());
   EXPECT_FALSE(item.value("converted").toBool());
+  // No STL yet, for the tree to list under it
+  EXPECT_TRUE(item.value("stl").toString().isEmpty());
   EXPECT_TRUE(m_project.geometryFiles().isEmpty());
   EXPECT_EQ(m_project.cadPendingConversion(), QStringList({"rect_slot"}));
 
@@ -206,6 +208,11 @@ TEST_F(FluidDomainProjectTest, ConvertingAPartGivesItsStlOfItsBodiesInMetres) {
   EXPECT_EQ(QFileInfo(paths.first()).fileName(), "rect_slot.stl");
   EXPECT_EQ(m_project.geometryFiles(), paths);
   EXPECT_TRUE(m_project.cadPendingConversion().isEmpty());
+  // The STL it became, by the id recorded at conversion, which the project tree lists
+  // under it and draws in its place
+  const QVariantMap item = m_project.cadItems().first().toMap();
+  EXPECT_EQ(item.value("stl").toString(), "rect_slot");
+  EXPECT_TRUE(item.value("converted").toBool());
   // A part's bodies stay parts, as an imported STEP's
   EXPECT_FALSE(m_project.caseModel().stlPatches.contains("rect_slot"));
   std::array<double, 3> low{}, high{};

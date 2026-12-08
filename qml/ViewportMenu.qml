@@ -14,6 +14,7 @@ ViewMenu {
     signal undoRequested()
 
     readonly property bool hasSelection: root.viewport.selectedParts.length > 0
+    readonly property bool hasObjects: hasSelection || root.viewport.selectedObjects.length > 0
 
     ViewMenuItem {
         text: qsTr("Create Patch…")
@@ -25,8 +26,32 @@ ViewMenu {
     ViewMenuItem {
         text: qsTr("Remove Selection")
         iconSource: "../icons/select-clear.svg"
-        enabled: root.hasSelection
-        onTriggered: root.viewport.clearPartSelection()
+        enabled: root.hasObjects
+        onTriggered: {
+            root.viewport.clearPartSelection()
+            root.viewport.clearObjectSelection()
+        }
+    }
+    ViewMenuItem {
+        text: qsTr("Focus Selection")
+        iconSource: "../icons/view-focus.svg"
+        hint: "F"
+        enabled: root.hasObjects
+        onTriggered: root.viewport.focusObjects([])
+    }
+    ViewMenuItem {
+        text: root.viewport.isolatedObjects.length > 0 ? qsTr("End Isolation") : qsTr("Isolate Selection")
+        iconSource: "../icons/view-isolate.svg"
+        hint: root.viewport.isolatedObjects.length > 0 ? "Shift+H" : "H"
+        enabled: root.hasObjects || root.viewport.isolatedObjects.length > 0
+        onTriggered: root.viewport.isolatedObjects.length > 0 ? root.viewport.endIsolation() : root.viewport.isolateObjects([])
+    }
+    ViewMenuItem {
+        text: qsTr("X-ray")
+        iconSource: "../icons/view-xray.svg"
+        hint: "X"
+        checked: root.viewport.xray
+        onTriggered: root.viewport.setXray(!root.viewport.xray)
     }
     ViewMenuSeparator {}
 

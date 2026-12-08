@@ -31,6 +31,7 @@ void CadView::setProject(ProjectManager *project) {
   connect(project, &ProjectManager::geometryChanged, this, &CadView::refresh);
   connect(project, &ProjectManager::projectOpened, this, [this] {
     m_shown.clear();
+    m_hiddenBodies.clear();
     m_suppressed.clear();
     emit hiddenChanged();
     refresh();
@@ -64,6 +65,52 @@ void CadView::setItemVisible(const QString &id, bool visible) {
   m_shown.insert(id, visible);
   emit hiddenChanged();
   pushScene();
+}
+
+void CadView::setBodyVisible(const QString &id, int index, bool visible) {
+  const QString key = QStringLiteral("%1/%2").arg(id).arg(index);
+  if (visible == !m_hiddenBodies.contains(key))
+    return;
+  if (visible)
+    m_hiddenBodies.remove(key);
+  else
+    m_hiddenBodies.insert(key);
+  emit hiddenChanged();
+  pushScene();
+}
+
+QVariantMap CadView::hiddenBodies() const {
+  QVariantMap map;
+  for (const QString &key : m_hiddenBodies)
+    map.insert(key, true);
+  return map;
+}
+
+QVariantList CadView::components(const QString &id) const {
+  QVariantList list;
+#ifdef STORM_HAS_FLUIDX
+  if (!m_project)
+    return list;
+  const CadItem *item = m_project->cadItem(id);
+  if (!item)
+    return list;
+  const auto model = cached(QFileInfo(m_project->projectPath(item->file)).absoluteFilePath());
+  if (!model || !model->model)
+    return list;
+  // CadModel's bodies are in the file's order, as these are
+  const auto &bodies = model->model->bodies();
+  for (size_t index = 0; index < bodies.size(); ++index) {
+    const fluidx::Body &body = bodies[index];
+    const vtkIdType triangles = index < model->bodies.size() && model->bodies[index].surface
+                                    ? model->bodies[index].surface->GetNumberOfCells() : 0;
+    list.append(QVariantMap{{QStringLiteral("index"), int(index)},
+                            {QStringLiteral("name"), QString::fromStdString(body.name)},
+                            {QStringLiteral("triangles"), qint64(triangles)}});
+  }
+#else
+  Q_UNUSED(id)
+#endif
+  return list;
 }
 
 QVariantList CadView::bounds(const QString &id) const {
@@ -113,6 +160,8 @@ void CadView::store(const std::shared_ptr<const CadModel> &model) {
   if (!model || !model->model)
     return;
   m_models.insert(QFileInfo(QString::fromStdString(model->model->path())).absoluteFilePath(), model);
+  ++m_modelsRead;
+  emit modelsReadChanged();
   pushScene();
 #else
   Q_UNUSED(model)
@@ -171,6 +220,8 @@ void CadView::read(const QString &path) {
         return;
       }
       self->m_models.insert(path, model);
+      ++self->m_modelsRead;
+      emit self->modelsReadChanged();
       // A part just imported, or the project opened: the view goes to it
       self->pushScene(true);
     });
@@ -217,6 +268,11 @@ void CadView::pushScene(bool fit) {
       shape.opacity = meshed ? 1.0 : 0.18;
       shape.pickable = false;
       shape.styled = true;
+      shape.object = id;
+      for (size_t index = 0; index < model->bodies.size(); ++index) {
+        shape.bodies.push_back(model->bodies[index].surface);
+        shape.bodyHidden.push_back(m_hiddenBodies.contains(QStringLiteral("%1/%2").arg(id).arg(index)));
+      }
       scene->items.push_back(shape);
     }
   }

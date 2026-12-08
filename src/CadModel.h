@@ -33,6 +33,9 @@ struct CadModel {
   vtkSmartPointer<vtkPolyData> edges;
 };
 
+// The cell array of a model's surface and edges that gives each cell's body
+inline constexpr const char *kCadBodyArray = "storm_body";
+
 // The key a file is cached under
 QString cadModelKey(const QString &path);
 // Reads and tessellates; throws fluidx::Error, fluidx::Cancelled, or Standard_Failure.

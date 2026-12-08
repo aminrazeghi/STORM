@@ -63,6 +63,10 @@ set(APP_QML_SOURCES
     qml/StlPatchDialog.qml
     qml/StlPatchMenu.qml
     qml/StlPatchRows.qml
+    qml/StlTreeEntry.qml
+    qml/CadTreeEntry.qml
+    qml/SceneObjectMenu.qml
+    qml/SelectionBar.qml
     qml/SnappyPanel.qml
     qml/SnappyOption.qml
     qml/SnappyPatchRow.qml

@@ -52,6 +52,10 @@ QtObject {
         symmetry: "#9575cd", patch: "#6c9bd2", empty: "#5a606a"
     })
     readonly property color selectionColor: "#ccff00"
+    // What the view's selection is drawn in (an outline and a glaze), and its rows in the
+    // tree: apart from the patch Boundary Conditions edits (selectionColor), the regions',
+    // and the geometries' colours
+    readonly property color objectSelectionColor: "#00e5ff"
     function patchColor(type) { return patchColors[type] || "transparent" }
 
     // The welcome screen's sidebar

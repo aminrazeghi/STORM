@@ -124,6 +124,9 @@ qt_add_qml_module(appSTORM
         icons/view-shaded.svg
         icons/view-wireframe.svg
         icons/view-transparent.svg
+        icons/view-xray.svg
+        icons/view-isolate.svg
+        icons/view-focus.svg
         icons/view-display.svg
         icons/view-grid.svg
         icons/select-clear.svg

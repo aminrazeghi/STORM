@@ -9,6 +9,8 @@
 #include <BRepBuilderAPI_Copy.hxx>
 
 #include <vtkAppendPolyData.h>
+#include <vtkCellData.h>
+#include <vtkIntArray.h>
 #include <vtkNew.h>
 
 #include <QDateTime>
@@ -43,6 +45,17 @@ std::shared_ptr<CadModel> loadCadModel(const QString &path, const fluidx::Progre
     CadModel::Body mesh;
     mesh.surface = fluidx::vtk::surface(copy, {deflection, 0.35, true});
     mesh.edges = fluidx::vtk::edges(copy, {deflection, 0.35, false});
+    // Which body each triangle and edge is of, kept through the merge below, so the view
+    // colours, hides, and picks bodies in the one shape it draws
+    for (vtkPolyData *data : {mesh.surface.Get(), mesh.edges.Get()}) {
+      if (!data)
+        continue;
+      vtkNew<vtkIntArray> index;
+      index->SetName(kCadBodyArray);
+      index->SetNumberOfTuples(data->GetNumberOfCells());
+      index->FillValue(int(loaded->bodies.size()));
+      data->GetCellData()->AddArray(index);
+    }
     loaded->bodies.push_back(mesh);
   }
   vtkNew<vtkAppendPolyData> surfaces, edges;

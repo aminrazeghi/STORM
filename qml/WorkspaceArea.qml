@@ -77,11 +77,41 @@ Rectangle {
     Item { id: focusHolder }
 
     TimeControls {
+        id: timeControls
         anchors.top: parent.top
         anchors.topMargin: 14
         anchors.horizontalCenter: parent.horizontalCenter
         visible: root.timeControlsShown
         viewport: vtkView
+    }
+
+    // What is selected, isolated, or X-rayed, and what to do with it
+    SelectionBar {
+        anchors.top: root.timeControlsShown ? timeControls.bottom : parent.top
+        anchors.topMargin: root.timeControlsShown ? 8 : 14
+        anchors.horizontalCenter: parent.horizontalCenter
+        viewport: vtkView
+    }
+
+    // Single keys, which a text field takes for itself while it has focus
+    Shortcut {
+        sequence: "F"
+        enabled: vtkView.selectedObjects.length > 0 || vtkView.selectedParts.length > 0
+        onActivated: vtkView.focusObjects([])
+    }
+    Shortcut {
+        sequence: "H"
+        enabled: vtkView.selectedObjects.length > 0 || vtkView.selectedParts.length > 0
+        onActivated: vtkView.isolateObjects([])
+    }
+    Shortcut {
+        sequence: "Shift+H"
+        enabled: vtkView.isolatedObjects.length > 0
+        onActivated: vtkView.endIsolation()
+    }
+    Shortcut {
+        sequence: "X"
+        onActivated: vtkView.setXray(!vtkView.xray)
     }
 
     ViewGizmo {

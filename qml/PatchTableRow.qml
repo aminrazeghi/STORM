@@ -11,6 +11,10 @@ Rectangle {
     property string badge: "STL"
     property bool italic: false
     property bool active: false
+    // Selected in the view (VtkViewport.selectedObjects): a cyan mark at its start
+    property bool picked: false
+    // -1 for no fold arrow, else whether what it holds shows; the arrow emits foldToggled
+    property int foldState: -1
     property int indent: 8
     // In the project tree: a group's items start under its label (30), an item's own
     // under its name (50), with a line down from their parent
@@ -21,13 +25,43 @@ Rectangle {
     default property alias trailing: endRow.data
     signal renamed(string newName)
     signal tapped()
+    // Ctrl+click: adds it to the view's selection, or takes it out
+    signal ctrlTapped()
+    // Right-click, at a point in the row
+    signal contextRequested(real x, real y)
+    signal foldToggled()
     readonly property alias hovered: hover.hovered
 
     implicitHeight: 28
-    color: hover.hovered ? Style.hoverColor : active ? Style.accentBackground : "transparent"
+    color: hover.hovered ? Style.hoverColor : active ? Style.accentBackground
+         : picked ? Qt.rgba(Style.objectSelectionColor.r, Style.objectSelectionColor.g, Style.objectSelectionColor.b, 0.12) : "transparent"
 
     HoverHandler { id: hover }
-    TapHandler { onTapped: root.tapped() }
+    TapHandler {
+        id: tap
+        onTapped: function(eventPoint) {
+            // The fold arrow's own spot folds, and selects nothing
+            if (root.foldState >= 0 && eventPoint.position.x < root.indent + 14)
+                root.foldToggled()
+            else if (tap.point.modifiers & Qt.ControlModifier)
+                root.ctrlTapped()
+            else
+                root.tapped()
+        }
+    }
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: function(eventPoint) { root.contextRequested(eventPoint.position.x, eventPoint.position.y) }
+    }
+    Rectangle {
+        visible: root.picked
+        x: Math.max(0, root.indent - 9)
+        anchors.verticalCenter: parent.verticalCenter
+        width: 3
+        height: parent.height - 8
+        radius: 1.5
+        color: Style.objectSelectionColor
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -35,6 +69,14 @@ Rectangle {
         anchors.rightMargin: 4
         spacing: 6
 
+        Text {
+            visible: root.foldState >= 0
+            Layout.preferredWidth: 10
+            text: root.foldState > 0 ? "▾" : "▸"
+            color: Style.mutedText
+            font.pixelSize: 10
+            horizontalAlignment: Text.AlignHCenter
+        }
         Rectangle {
             visible: root.swatch.a > 0
             implicitWidth: 8

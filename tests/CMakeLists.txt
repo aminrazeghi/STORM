@@ -31,6 +31,7 @@ qt_add_executable(stormTests
     ReadCounterTest.cpp
     WriteSettingsTest.cpp
     CommandLineTest.cpp
+    SceneObjectsTest.cpp
     PolyMeshFilesTest.cpp
     ConfigManagerTest.cpp
     FoamEnvironmentTest.cpp

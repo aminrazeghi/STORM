@@ -2,7 +2,9 @@
 #include "VtkViewport.h"
 
 #include "cfdengine/AxisLabels.h"
+#include "CadModel.h"
 #include "CadScene.h"
+#include "SceneObjects.h"
 #include "Logger.h"
 #include "ReadCounter.h"
 #include "cfdengine/PolyMeshFiles.h"
@@ -32,6 +34,7 @@
 #include <vtkCamera.h>
 #include <vtkCellArray.h>
 #include <vtkCellLocator.h>
+#include <vtkIntArray.h>
 #include <vtkCellPicker.h>
 #include <vtkIdList.h>
 #include <vtkCellData.h>
@@ -215,7 +218,8 @@ std::shared_ptr<LoadedStl> readStlForScene(const QString &filePath, LoadTask &ta
       triangles->InsertCellPoint(points->InsertNextPoint(polyData->GetPoint(corners->GetId(corner))));
   }
   loaded->colors = vtkSmartPointer<vtkUnsignedCharArray>::New();
-  loaded->colors->SetNumberOfComponents(3);
+  // With alpha, so a part can be ghosted or hidden alone (X-ray, isolation)
+  loaded->colors->SetNumberOfComponents(4);
   loaded->colors->SetNumberOfTuples(points->GetNumberOfPoints());
   loaded->surface = vtkSmartPointer<vtkPolyData>::New();
   loaded->surface->SetPoints(points);
@@ -461,6 +465,18 @@ struct MyVtkData : vtkObject {
       vtkSmartPointer<vtkActor> edges;
       double opacity = 1;
       bool styled = false;
+      // A project CAD item (CadScene::Item::object): its id, its bodies' surfaces, those
+      // their eyes hide, and its colour; what is drawn is a copy of its surface and edges
+      // with a colour per triangle and line, the bodies hidden or ghosted see-through
+      QString object;
+      std::vector<vtkSmartPointer<vtkPolyData>> bodies;
+      std::vector<bool> bodyHidden;
+      std::array<double, 3> color{0.74, 0.75, 0.79};
+      double scale = 1;
+      vtkSmartPointer<vtkPolyData> drawn;
+      vtkSmartPointer<vtkPolyData> drawnEdges;
+      // Over drawn, in the CAD's units, built on the first click
+      vtkSmartPointer<vtkCellLocator> locator;
     };
     std::vector<Surface> surfaces;
     bool visible = true;
@@ -480,6 +496,19 @@ struct MyVtkData : vtkObject {
   std::vector<CadHandle> cadHandles;
   int draggedCadHandle = -1;
 
+  // Inspection (VtkViewport::selectedObjects, xray, isolatedObjects): what is selected, how
+  // things are drawn for a while, the objects under the last click, and what is drawn on top
+  // of the scene for the selection
+  QStringList selectedObjects;
+  SceneObjects::Inspection inspection;
+  // Parts of each STL their eyes hide, by the STL's id; kept while it is read again
+  QHash<QString, QSet<QString>> hiddenParts;
+  SceneObjects::PickCycle pickCycle;
+  // Over each mesh patch, for clicks, built on the first one that reaches it
+  QHash<QString, vtkSmartPointer<vtkCellLocator>> patchLocators;
+  // Tells the GUI thread of the selection, the click's candidates, and what is isolated
+  std::function<void(const QStringList &, int, int, const QStringList &)> reportObjects;
+
   // The light theme's view: light background, dark grid, text, and preview lines
   bool lightTheme = false;
   // What of the block preview follows the theme
@@ -489,6 +518,56 @@ struct MyVtkData : vtkObject {
 };
 
 vtkStandardNewMacro(MyVtkData);
+
+// The selection's colour, apart from every other the view uses (Style.objectSelectionColor):
+// what is selected is painted solid in it. The patch Boundary Conditions edits is lime, and
+// regions and geometries have colours of their own.
+const double kSelectionColor[3] = {0.0, 229 / 255.0, 1.0};
+const unsigned char kSelectionTint[3] = {0, 229, 255};
+
+// The selection, and the parts the Geometry tab has selected
+QStringList effectiveSelection(const MyVtkData *vtk) {
+  QStringList keys = vtk->selectedObjects;
+  for (const QString &part : vtk->selectedParts)
+    keys << SceneObjects::partKey(vtk->selectedStl, part);
+  return keys;
+}
+
+// Whether an STL's part is shown by the eyes: the STL's, the geometry's, and its own
+bool partShown(const MyVtkData *vtk, const QString &id, const ActorEntry &entry, const QString &part) {
+  return entry.visible && vtk->geometryVisible && !vtk->geometryHidden && !vtk->hiddenParts.value(id).contains(part);
+}
+
+SceneObjects::Look lookOf(const MyVtkData *vtk, const QString &leaf, bool ownVisible) {
+  return vtk->inspection.look(leaf, ownVisible, effectiveSelection(vtk));
+}
+
+unsigned char alphaOf(const MyVtkData *vtk, SceneObjects::Look look) {
+  switch (look) {
+  case SceneObjects::Look::Hidden:
+    return 0;
+  case SceneObjects::Look::Ghost:
+    return static_cast<unsigned char>(std::clamp(vtk->inspection.ghostOpacity, 0.0, 1.0) * 255);
+  case SceneObjects::Look::Normal:
+    break;
+  }
+  return 255;
+}
+
+// Defined further down; the interactor uses them
+void applyInspection(MyVtkData *vtk);
+void updateEmphasis(MyVtkData *vtk);
+// Drops what the scene no longer has from the selection and isolation, and reports it
+void pruneObjects(MyVtkData *vtk);
+// Tells the GUI thread of the selection and isolation
+void tellObjects(MyVtkData *vtk);
+struct ObjectHit {
+  QString key;
+  double distance;
+};
+// The objects under a click, nearest first, each once; an STL's parts apart when partsApart,
+// else an STL of one part as itself
+std::vector<ObjectHit> objectsUnder(MyVtkData *vtk, vtkRenderer *renderer, const int *position, bool partsApart);
 
 // The view's colours in each theme, as Style.qml's view colours are
 struct ViewPalette {
@@ -632,7 +711,11 @@ void paintParts(MyVtkData *vtk, const QString &id, const ActorEntry &entry) {
       colorOfPart[part.toString()] = chosen;
   }
   std::vector<Rgb> colorOf(entry.partNames.size());
-  const bool anySelected = vtk->selectedStl == id && !vtk->selectedParts.isEmpty();
+  std::vector<unsigned char> alphaOfPart(entry.partNames.size(), 255);
+  const QStringList selection = effectiveSelection(vtk);
+  bool anySelected = false;
+  const bool ownVisible = entry.visible && vtk->geometryVisible && !vtk->geometryHidden;
+  bool seeThrough = false;
   int nextColor = 0;
   for (int part = 0; part < entry.partNames.size(); ++part) {
     const QString &name = entry.partNames[part];
@@ -643,15 +726,28 @@ void paintParts(MyVtkData *vtk, const QString &id, const ActorEntry &entry) {
       color = shades[tintAll ? 0 : nextColor++ % 5];
     else
       color = kColors[nextColor++ % 5];
-    colorOf[part] = anySelected && vtk->selectedParts.contains(name) ? rgb(kSelectedColor) : color;
+    const bool selected = SceneObjects::coveredBy(selection, SceneObjects::partKey(id, name));
+    anySelected = anySelected || selected;
+    colorOf[part] = selected ? Rgb{kSelectionTint[0], kSelectionTint[1], kSelectionTint[2]} : color;
+    alphaOfPart[size_t(part)] = alphaOf(vtk, lookOf(vtk, SceneObjects::partKey(id, name), ownVisible && partShown(vtk, id, entry, name)));
+    seeThrough = seeThrough || alphaOfPart[size_t(part)] < 255;
   }
+  // A lone part in the actor's own colour, with colours per point only to ghost or hide it
+  const bool lone = entry.partNames.size() <= 1 && !tinted && !anySelected && colorOfPart.isEmpty();
+  const bool scalars = !lone || seeThrough;
+  const double *own = entry.actor->GetProperty()->GetColor();
+  const Rgb ownColor{static_cast<unsigned char>(own[0] * 255), static_cast<unsigned char>(own[1] * 255),
+                     static_cast<unsigned char>(own[2] * 255)};
   for (size_t cell = 0; cell < entry.cellPart.size(); ++cell) {
+    const int part = entry.cellPart[cell];
+    const Rgb &color = lone ? ownColor : colorOf[size_t(part)];
+    const unsigned char rgba[4] = {color[0], color[1], color[2], alphaOfPart[size_t(part)]};
     for (int corner = 0; corner < 3; ++corner)
-      entry.colors->SetTypedTuple(cell * 3 + corner, colorOf[entry.cellPart[cell]].data());
+      entry.colors->SetTypedTuple(cell * 3 + corner, rgba);
   }
   entry.colors->Modified();
   entry.surface->Modified();
-  entry.actor->GetMapper()->SetScalarVisibility(tinted || entry.partNames.size() > 1 || anySelected || !colorOfPart.isEmpty());
+  entry.actor->GetMapper()->SetScalarVisibility(scalars);
 }
 
 // Highlights the actor under a left click, and drags the preview's arrows. Runs on
@@ -662,10 +758,6 @@ public:
   vtkTypeMacro(MouseInteractorHighLightActor,
                vtkInteractorStyleTrackballCamera);
 
-  MouseInteractorHighLightActor() {
-    LastPickedProperty = vtkProperty::New();
-  }
-  virtual ~MouseInteractorHighLightActor() { LastPickedProperty->Delete(); }
   virtual void OnLeftButtonDown() override {
     int *clickPos = this->GetInteractor()->GetEventPosition();
 
@@ -674,39 +766,14 @@ public:
     if (!Data || !Data->overlay || !picker->Pick(clickPos[0], clickPos[1], 0, Data->overlay) || !picker->GetActor())
       picker->Pick(clickPos[0], clickPos[1], 0, this->GetDefaultRenderer());
 
-    if (this->LastPickedActor) {
-      // The display style may have changed since it was picked
-      const int representation = this->LastPickedActor->GetProperty()->GetRepresentation();
-      const double opacity = this->LastPickedActor->GetProperty()->GetOpacity();
-      const bool lighting = this->LastPickedActor->GetProperty()->GetLighting();
-      this->LastPickedActor->GetProperty()->DeepCopy(this->LastPickedProperty);
-      this->LastPickedActor->GetProperty()->SetLighting(lighting);
-      this->LastPickedActor->GetProperty()->SetRepresentation(representation);
-      this->LastPickedActor->GetProperty()->SetOpacity(opacity);
-    }
-    this->LastPickedActor = nullptr;
-
     if (startFaceDrag(picker->GetActor(), clickPos) || startLocationDrag(picker->GetActor(), clickPos) ||
         startRegionDrag(picker->GetActor(), clickPos) || startCadDrag(picker->GetActor(), clickPos))
       return;
 
-    if (Data && (Data->partSelection || !Data->pointPickStl.isEmpty() || !Data->cadPickLayer.isEmpty())) {
-      SelectionPress[0] = clickPos[0];
-      SelectionPress[1] = clickPos[1];
-      SelectionPressed = true;
-      startLeftDrag();
-      return;
-    }
-
-    this->LastPickedActor = picker->GetActor();
-    if (this->LastPickedActor) {
-      this->LastPickedProperty->DeepCopy(this->LastPickedActor->GetProperty());
-      this->LastPickedActor->GetProperty()->SetColor(74 / 255.0, 127 / 255.0, 212 / 255.0);
-      this->LastPickedActor->GetProperty()->SetDiffuse(1.0);
-      this->LastPickedActor->GetProperty()->SetSpecular(0.0);
-      this->LastPickedActor->GetProperty()->EdgeVisibilityOn();
-    }
-
+    // A click, not a drag, selects once released
+    SelectionPress[0] = clickPos[0];
+    SelectionPress[1] = clickPos[1];
+    SelectionPressed = Data != nullptr;
     startLeftDrag();
   }
 
@@ -753,7 +820,7 @@ public:
           pickCadAt(position);
         else if (!Data->pointPickStl.isEmpty())
           pickPointAt(position);
-        else if (Data->partSelection)
+        else
           selectAt(position);
       }
       SelectionPressed = false;
@@ -949,26 +1016,60 @@ private:
       this->StartDolly();
   }
 
+  // A click: the object under it, or behind the one selected when it is the same spot again.
+  // The Geometry tab (partSelection) selects an STL's parts, as patches are made of them,
+  // and anything else as an object; elsewhere everything is an object, an STL's parts too.
   void selectAt(const int *position) {
-    const QString previous = Data->selectedStl;
     const bool adding = this->GetInteractor()->GetControlKey();
+    const std::vector<ObjectHit> hits = objectsUnder(Data, this->GetDefaultRenderer(), position, Data->partSelection);
+    QStringList candidates;
+    for (const ObjectHit &hit : hits)
+      candidates << hit.key;
+    // Ctrl adds or removes the nearest; going behind is for a plain click
+    QString chosen;
+    if (adding) {
+      Data->pickCycle.reset();
+      chosen = candidates.value(0);
+    } else {
+      chosen = Data->pickCycle.pick(QPoint(position[0], position[1]), candidates);
+    }
+    const SceneObjects::Key key = SceneObjects::parse(chosen);
+    if (Data->partSelection && key.kind == SceneObjects::Kind::Part) {
+      selectPart(key.owner, key.piece, adding);
+      reportObjectsOf();
+      return;
+    }
+    // An object: the parts the Geometry tab selected give way to it, and the other way round
+    if (!adding && !Data->selectedParts.isEmpty())
+      selectPart({}, {}, false);
+    if (chosen.isEmpty()) {
+      if (adding)
+        return;
+      Data->selectedObjects.clear();
+    } else if (adding) {
+      if (!Data->selectedObjects.removeOne(chosen))
+        Data->selectedObjects << chosen;
+    } else {
+      Data->selectedObjects = {chosen};
+    }
+    if (Data->inspection.xray)
+      applyInspection(Data);
+    else
+      updateEmphasis(Data);
+    this->GetInteractor()->Render();
+    reportObjectsOf();
+  }
 
-    vtkNew<vtkCellPicker> picker;
-    picker->SetTolerance(0.0005);
-    // Without these it tests every triangle of every STL
-    for (const ActorEntry &entry : Data->actors) {
-      if (entry.locator)
-        picker->AddLocator(entry.locator);
-    }
-    picker->Pick(position[0], position[1], 0, this->GetDefaultRenderer());
-    const QString id = Data->actorToId.value(picker->GetActor());
-    QString name;
-    if (Data->actors.contains(id)) {
-      const ActorEntry &entry = Data->actors[id];
-      const vtkIdType cell = picker->GetCellId();
-      if (cell >= 0 && cell < vtkIdType(entry.cellPart.size()))
-        name = entry.partNames[entry.cellPart[cell]];
-    }
+  void reportObjectsOf() {
+    if (Data->reportObjects)
+      Data->reportObjects(Data->selectedObjects, Data->pickCycle.count(), Data->pickCycle.index(), Data->inspection.isolated);
+  }
+
+  // The Geometry tab's part selection: a part of an STL, Ctrl adding or removing one
+  void selectPart(const QString &id, const QString &name, bool adding) {
+    // Parts and objects are one selection to look at
+    if (!name.isEmpty() && !adding)
+      Data->selectedObjects.clear();
     if (name.isEmpty()) {
       // Ctrl is for adding, so a slip past the surface keeps what took a while to pick
       if (adding)
@@ -985,10 +1086,10 @@ private:
     }
     if (Data->selectedParts.isEmpty())
       Data->selectedStl.clear();
-    for (const QString &changed : {previous, id}) {
-      if (Data->actors.contains(changed))
-        paintParts(Data, changed, Data->actors[changed]);
-    }
+    if (Data->inspection.xray)
+      applyInspection(Data);
+    else
+      updateEmphasis(Data);
     this->GetInteractor()->Render();
     if (PartsSelected) {
       QStringList parts;
@@ -1087,9 +1188,6 @@ private:
     this->GetInteractor()->Render();
   }
 
-  // Keeps the actor alive: it may be removed from the scene while highlighted
-  vtkSmartPointer<vtkActor> LastPickedActor;
-  vtkProperty *LastPickedProperty;
   int DragStart[2] = {0, 0};
   double DragValue = 0;
   double DragPixels[2] = {0, 0};
@@ -1297,7 +1395,21 @@ vtkSmartPointer<vtkActor> backdropActor(MyVtkData *vtk, double lineWidth) {
 }
 
 void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
-  const bool shown = entry.visible && vtk->geometryVisible && !vtk->geometryHidden;
+  bool shown = entry.visible && vtk->geometryVisible && !vtk->geometryHidden;
+  // Isolation or X-ray: drawn while any part is, its edges while any is solid
+  bool anySolid = shown;
+  const QString id = vtk->actorToId.value(entry.actor.Get());
+  if (shown && (vtk->inspection.xray || vtk->inspection.isolating() || !vtk->hiddenParts.value(id).isEmpty())) {
+    bool anyDrawn = false;
+    anySolid = false;
+    const QStringList parts = entry.partNames.isEmpty() ? QStringList{QString()} : entry.partNames;
+    for (const QString &part : parts) {
+      const SceneObjects::Look look = lookOf(vtk, SceneObjects::partKey(id, part), partShown(vtk, id, entry, part));
+      anyDrawn = anyDrawn || look != SceneObjects::Look::Hidden;
+      anySolid = anySolid || look == SceneObjects::Look::Normal;
+    }
+    shown = anyDrawn;
+  }
   entry.actor->SetVisibility(shown);
   const bool wireframe = vtk->geometryStyle == QLatin1String("wireframe");
   entry.actor->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
@@ -1309,10 +1421,13 @@ void applyGeometryDisplay(MyVtkData *vtk, const ActorEntry &entry) {
   double faded = 0.25;
   if (!vtk->geometryFocus.isEmpty())
     faded = vtk->actors.value(vtk->geometryFocus).actor == entry.actor ? 0.45 : 0.06;
+  // The patch Boundary Conditions edits stands out from the geometry as from the mesh
+  if (!highlightedPatch(vtk).isEmpty())
+    opacity = std::min(opacity, 0.08);
   entry.actor->GetProperty()->SetOpacity(vtk->geometryFaded ? std::min(opacity, faded) : opacity);
   entry.actor->SetPickable(!vtk->geometryFaded);
   if (entry.edges)
-    entry.edges->SetVisibility(shown && !wireframe && !vtk->geometryFaded);
+    entry.edges->SetVisibility(shown && anySolid && !wireframe && !vtk->geometryFaded);
 }
 
 // The other side of an interface a/a_to_b, b/b_to_a, if the mesh has it; else empty
@@ -1362,7 +1477,7 @@ void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
   // another region; the rest fade so it can be seen through them
   const QString highlighted = highlightedPatch(vtk);
   if (!highlighted.isEmpty() && name == highlighted) {
-    patch->SetVisibility(vtk->meshVisible);
+    patch->SetVisibility(vtk->meshVisible && !vtk->showingResults);
     patch->GetProperty()->SetRepresentation(VTK_SURFACE);
     patch->GetProperty()->SetLighting(true);
     patch->GetProperty()->SetOpacity(1.0);
@@ -1378,7 +1493,9 @@ void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
   patch->GetProperty()->SetAmbient(0.0);
   patch->GetProperty()->SetDiffuse(1.0);
   setMeshPatchColor(vtk, name, patch);
-  patch->SetVisibility(meshPatchShown(vtk, name));
+  const SceneObjects::Look look = lookOf(vtk, SceneObjects::patchKey(name), meshPatchShown(vtk, name));
+  // Results showing keep the mesh hidden until they are cleared
+  patch->SetVisibility(look != SceneObjects::Look::Hidden && !vtk->showingResults);
   const bool wireframe = vtk->meshStyle == QLatin1String("wireframe");
   patch->GetProperty()->SetRepresentation(wireframe ? VTK_WIREFRAME : VTK_SURFACE);
   patch->GetProperty()->SetLighting(vtk->meshStyle != QLatin1String("solid"));
@@ -1389,11 +1506,97 @@ void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
     opacity = std::min(opacity, 0.12);
   if (!highlighted.isEmpty())
     opacity = std::min(opacity, 0.08);
+  if (look == SceneObjects::Look::Ghost) {
+    opacity = std::min(opacity, vtk->inspection.ghostOpacity);
+    // A ghost's edge lines would draw it dark again
+    patch->GetProperty()->SetEdgeVisibility(false);
+  } else if (SceneObjects::coveredBy(effectiveSelection(vtk), SceneObjects::patchKey(name))) {
+    // Selected: solid in the selection's colour, whatever the style, without edge lines,
+    // which would make a fine mesh look dark
+    patch->GetProperty()->SetColor(kSelectionColor[0], kSelectionColor[1], kSelectionColor[2]);
+    patch->GetProperty()->SetEdgeVisibility(false);
+    patch->GetProperty()->SetRepresentation(VTK_SURFACE);
+    patch->GetProperty()->SetAmbient(0.3);
+    patch->GetProperty()->SetDiffuse(0.8);
+    opacity = highlighted.isEmpty() ? 1.0 : opacity;
+  }
   patch->GetProperty()->SetOpacity(opacity);
 }
 
 // A CAD item's surface in the geometry style, if it is the model's own: a marker (a plug,
 // a region) keeps its colour and opacity whatever the style
+// A project CAD item's bodies, each in the item's colour with its look's alpha: hidden by
+// its eye or isolation, ghosted by X-ray. Drawn wholly when none is either.
+void paintCadBodies(MyVtkData *vtk, const MyVtkData::CadLayer::Surface &surface, bool layerVisible) {
+  if (surface.object.isEmpty() || !surface.drawn)
+    return;
+  // The project's CAD is geometry, which the Geometry row's eye shows or hides as a whole
+  layerVisible = layerVisible && vtk->geometryVisible;
+  const size_t count = surface.bodies.size();
+  std::vector<unsigned char> alpha(count, 255);
+  std::vector<bool> selected(count, false);
+  const QStringList selection = effectiveSelection(vtk);
+  bool partial = false, anyDrawn = false, anySelected = false;
+  for (size_t index = 0; index < count; ++index) {
+    const QString key = SceneObjects::bodyKey(surface.object, int(index));
+    const bool own = layerVisible && !(index < surface.bodyHidden.size() && surface.bodyHidden[index]);
+    alpha[index] = alphaOf(vtk, lookOf(vtk, key, own));
+    selected[index] = SceneObjects::coveredBy(selection, key);
+    partial = partial || alpha[index] < 255;
+    anyDrawn = anyDrawn || alpha[index] > 0;
+    anySelected = anySelected || selected[index];
+  }
+  // tint: the selected bodies in the selection's colour (the surface, not its edge lines)
+  const auto paint = [&](vtkPolyData *data, const std::array<double, 3> &color, vtkActor *actor, bool tint) {
+    if (!data || !actor)
+      return;
+    auto *bodyOf = vtkIntArray::SafeDownCast(data->GetCellData()->GetArray(kCadBodyArray));
+    auto *mapper = vtkPolyDataMapper::SafeDownCast(actor->GetMapper());
+    if (!bodyOf || !(partial || (tint && anySelected))) {
+      mapper->ScalarVisibilityOff();
+      return;
+    }
+    // By point, each point taking its triangle's body's colour (a body's points are its own):
+    // colours by cell left the opaque surface undrawn, as they did an STL's
+    auto colors = vtkUnsignedCharArray::SafeDownCast(data->GetPointData()->GetArray("storm_colors"));
+    if (!colors) {
+      colors = vtkUnsignedCharArray::New();
+      colors->SetName("storm_colors");
+      colors->SetNumberOfComponents(4);
+      data->GetPointData()->AddArray(colors);
+      colors->Delete();
+    }
+    colors->SetNumberOfTuples(data->GetNumberOfPoints());
+    const unsigned char rgb[3] = {static_cast<unsigned char>(color[0] * 255), static_cast<unsigned char>(color[1] * 255),
+                                  static_cast<unsigned char>(color[2] * 255)};
+    const unsigned char plain[4] = {rgb[0], rgb[1], rgb[2], 255};
+    for (vtkIdType point = 0; point < data->GetNumberOfPoints(); ++point)
+      colors->SetTypedTuple(point, plain);
+    vtkNew<vtkIdList> corners;
+    for (vtkIdType cell = 0; cell < data->GetNumberOfCells(); ++cell) {
+      const int body = bodyOf->GetValue(cell);
+      if (body < 0 || size_t(body) >= count)
+        continue;
+      const unsigned char *c = tint && selected[size_t(body)] ? kSelectionTint : rgb;
+      const unsigned char rgba[4] = {c[0], c[1], c[2], alpha[size_t(body)]};
+      data->GetCellPoints(cell, corners);
+      for (vtkIdType corner = 0; corner < corners->GetNumberOfIds(); ++corner)
+        colors->SetTypedTuple(corners->GetId(corner), rgba);
+    }
+    colors->Modified();
+    data->Modified();
+    mapper->SetScalarModeToUsePointFieldData();
+    mapper->SelectColorArray("storm_colors");
+    mapper->SetColorModeToDirectScalars();
+    mapper->ScalarVisibilityOn();
+  };
+  paint(surface.drawn, surface.color, surface.actor, true);
+  paint(surface.drawnEdges, {0.12, 0.13, 0.15}, surface.edges, false);
+  surface.actor->SetVisibility(layerVisible && anyDrawn);
+  if (surface.edges)
+    surface.edges->SetVisibility(layerVisible && anyDrawn);
+}
+
 void applyCadDisplay(MyVtkData *vtk, const MyVtkData::CadLayer::Surface &surface) {
   double opacity = surface.opacity;
   if (surface.styled) {
@@ -1403,6 +1606,9 @@ void applyCadDisplay(MyVtkData *vtk, const MyVtkData::CadLayer::Surface &surface
     // See-through sets how opaque it is; one faint already (left out, suppressed) stays so
     if (style == QLatin1String("transparent"))
       opacity = opacity < 0.3 ? std::min(opacity, vtk->seeThroughOpacity) : vtk->seeThroughOpacity;
+    // The patch Boundary Conditions edits stands out from the CAD as from the mesh
+    if (!highlightedPatch(vtk).isEmpty())
+      opacity = std::min(opacity, 0.08);
   }
   surface.actor->GetProperty()->SetOpacity(opacity);
   if (surface.edges)
@@ -1411,15 +1617,256 @@ void applyCadDisplay(MyVtkData *vtk, const MyVtkData::CadLayer::Surface &surface
 
 void applyCadDisplay(MyVtkData *vtk) {
   for (const auto &layer : vtk->cadLayers) {
-    for (const auto &surface : layer.surfaces)
+    for (const auto &surface : layer.surfaces) {
       applyCadDisplay(vtk, surface);
+      paintCadBodies(vtk, surface, layer.visible);
+    }
   }
+}
+
+// Every object the scene has, containers and leaves, by SceneObjects key
+QStringList existingObjects(const MyVtkData *vtk) {
+  QStringList keys;
+  for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it) {
+    keys << SceneObjects::stlKey(it.key());
+    for (const QString &part : it.value().partNames)
+      keys << SceneObjects::partKey(it.key(), part);
+  }
+  for (const auto &layer : vtk->cadLayers) {
+    for (const auto &surface : layer.surfaces) {
+      if (surface.object.isEmpty())
+        continue;
+      keys << SceneObjects::cadKey(surface.object);
+      for (size_t index = 0; index < surface.bodies.size(); ++index)
+        keys << SceneObjects::bodyKey(surface.object, int(index));
+    }
+  }
+  QSet<QString> regions;
+  for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it) {
+    keys << SceneObjects::patchKey(it.key());
+    const qsizetype slash = it.key().indexOf(QLatin1Char('/'));
+    if (slash > 0)
+      regions.insert(it.key().left(slash));
+  }
+  for (const QString &region : regions)
+    keys << SceneObjects::regionKey(region);
+  return keys;
+}
+
+void tellObjects(MyVtkData *vtk) {
+  if (vtk->reportObjects)
+    vtk->reportObjects(vtk->selectedObjects, vtk->pickCycle.count(), vtk->pickCycle.index(), vtk->inspection.isolated);
+}
+
+void pruneObjects(MyVtkData *vtk) {
+  const QStringList existing = existingObjects(vtk);
+  QStringList kept;
+  for (const QString &key : std::as_const(vtk->selectedObjects)) {
+    if (existing.contains(key))
+      kept << key;
+  }
+  const QStringList isolated = vtk->inspection.isolated;
+  vtk->inspection.keepIsolated(existing);
+  if (kept == vtk->selectedObjects && isolated == vtk->inspection.isolated)
+    return;
+  vtk->selectedObjects = kept;
+  vtk->pickCycle.reset();
+  if (isolated != vtk->inspection.isolated || vtk->inspection.xray)
+    applyInspection(vtk);
+  else
+    updateEmphasis(vtk);
+  tellObjects(vtk);
+}
+
+// The triangles of some of an STL's parts
+vtkSmartPointer<vtkPolyData> partsOf(const ActorEntry &entry, const QSet<int> &parts) {
+  auto subset = vtkSmartPointer<vtkPolyData>::New();
+  if (!entry.surface)
+    return subset;
+  vtkNew<vtkPoints> points;
+  vtkNew<vtkCellArray> triangles;
+  vtkPoints *all = entry.surface->GetPoints();
+  for (size_t cell = 0; cell < entry.cellPart.size(); ++cell) {
+    if (!parts.contains(entry.cellPart[cell]))
+      continue;
+    triangles->InsertNextCell(3);
+    for (int corner = 0; corner < 3; ++corner)
+      triangles->InsertCellPoint(points->InsertNextPoint(all->GetPoint(vtkIdType(cell * 3 + corner))));
+  }
+  subset->SetPoints(points);
+  subset->SetPolys(triangles);
+  return subset;
+}
+
+const MyVtkData::CadLayer::Surface *cadSurface(const MyVtkData *vtk, const QString &object) {
+  for (const auto &layer : vtk->cadLayers) {
+    for (const auto &surface : layer.surfaces) {
+      if (surface.object == object)
+        return &surface;
+    }
+  }
+  return nullptr;
+}
+
+// The selection painted solid in its own colour, in place, where the rest is drawn: an STL's
+// parts by their point colours, a CAD item's bodies by their cell colours, a mesh patch by
+// its colour. Nothing is drawn on top, so only what faces the camera costs anything.
+void updateEmphasis(MyVtkData *vtk) {
+  for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it)
+    paintParts(vtk, it.key(), it.value());
+  applyCadDisplay(vtk);
+  for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+    applyMeshDisplay(vtk, it.key(), it.value());
+}
+
+void applyInspection(MyVtkData *vtk) {
+  for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it) {
+    paintParts(vtk, it.key(), it.value());
+    applyGeometryDisplay(vtk, it.value());
+  }
+  applyCadDisplay(vtk);
+  for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+    applyMeshDisplay(vtk, it.key(), it.value());
+  if (vtk->renderer)
+    vtk->renderer->ResetCameraClippingRange();
+}
+
+// Where a locator's surface meets the segment from a to b: the cells, and how far along the
+// ray, scaled to the view's metres, each is from a
+void crossings(vtkCellLocator *locator, const double a[3], const double b[3], double scale, const double direction[3],
+               const std::function<void(vtkIdType cell, double distance)> &hit) {
+  vtkNew<vtkPoints> points;
+  vtkNew<vtkIdList> cells;
+  locator->IntersectWithLine(a, b, 0.0, points, cells);
+  for (vtkIdType i = 0; i < points->GetNumberOfPoints(); ++i) {
+    double p[3];
+    points->GetPoint(i, p);
+    const double along[3] = {(p[0] - a[0]) * scale, (p[1] - a[1]) * scale, (p[2] - a[2]) * scale};
+    hit(cells->GetId(i), vtkMath::Dot(along, direction));
+  }
+}
+
+std::vector<ObjectHit> objectsUnder(MyVtkData *vtk, vtkRenderer *renderer, const int *position, bool partsApart) {
+  std::vector<ObjectHit> hits;
+  if (!renderer)
+    return hits;
+  // The click's ray from in front of everything the view shows to beyond it
+  double bounds[6];
+  renderer->ComputeVisiblePropBounds(bounds);
+  if (bounds[0] > bounds[1])
+    return hits;
+  vtkCamera *camera = renderer->GetActiveCamera();
+  double focal[3], eye[3];
+  camera->GetFocalPoint(focal);
+  camera->GetPosition(eye);
+  renderer->SetWorldPoint(focal[0], focal[1], focal[2], 1.0);
+  renderer->WorldToDisplay();
+  const double focalDepth = renderer->GetDisplayPoint()[2];
+  renderer->SetDisplayPoint(position[0], position[1], focalDepth);
+  renderer->DisplayToWorld();
+  const double *world = renderer->GetWorldPoint();
+  const double w = world[3] != 0 ? world[3] : 1;
+  const double under[3] = {world[0] / w, world[1] / w, world[2] / w};
+  double direction[3];
+  if (camera->GetParallelProjection()) {
+    camera->GetDirectionOfProjection(direction);
+  } else {
+    for (int axis = 0; axis < 3; ++axis)
+      direction[axis] = under[axis] - eye[axis];
+    if (vtkMath::Normalize(direction) == 0)
+      return hits;
+  }
+  const double center[3] = {(bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2, (bounds[4] + bounds[5]) / 2};
+  const double diagonal = std::sqrt(std::pow(bounds[1] - bounds[0], 2) + std::pow(bounds[3] - bounds[2], 2) + std::pow(bounds[5] - bounds[4], 2));
+  const double reach = diagonal + std::sqrt(vtkMath::Distance2BetweenPoints(under, center));
+  double nearPoint[3], farPoint[3];
+  for (int axis = 0; axis < 3; ++axis) {
+    nearPoint[axis] = under[axis] - direction[axis] * reach;
+    farPoint[axis] = under[axis] + direction[axis] * reach;
+  }
+  QHash<QString, double> nearest;
+  const auto record = [&](const QString &key, double distance) {
+    if (!nearest.contains(key) || distance < nearest[key])
+      nearest[key] = distance;
+  };
+  const QStringList selection = effectiveSelection(vtk);
+
+  for (auto it = vtk->actors.begin(); it != vtk->actors.end(); ++it) {
+    ActorEntry &entry = it.value();
+    if (!entry.actor->GetVisibility() || !entry.locator || vtk->geometryFaded)
+      continue;
+    const QString id = it.key();
+    const bool whole = !partsApart && entry.partNames.size() <= 1;
+    crossings(entry.locator, nearPoint, farPoint, 1.0, direction, [&](vtkIdType cell, double distance) {
+      if (cell < 0 || cell >= vtkIdType(entry.cellPart.size()))
+        return;
+      const QString part = entry.partNames.value(entry.cellPart[size_t(cell)]);
+      const QString leaf = SceneObjects::partKey(id, part);
+      if (!vtk->inspection.pickable(leaf, partShown(vtk, id, entry, part), selection))
+        return;
+      record(whole ? SceneObjects::stlKey(id) : leaf, distance);
+    });
+  }
+  for (auto &layer : vtk->cadLayers) {
+    for (auto &surface : layer.surfaces) {
+      if (surface.object.isEmpty() || !surface.drawn || !surface.actor->GetVisibility())
+        continue;
+      if (!surface.locator) {
+        surface.locator = vtkSmartPointer<vtkCellLocator>::New();
+        surface.locator->SetDataSet(surface.drawn);
+        surface.locator->BuildLocator();
+      }
+      auto *bodyOf = vtkIntArray::SafeDownCast(surface.drawn->GetCellData()->GetArray(kCadBodyArray));
+      if (!bodyOf)
+        continue;
+      const double scale = surface.scale > 0 ? surface.scale : 1;
+      const double a[3] = {nearPoint[0] / scale, nearPoint[1] / scale, nearPoint[2] / scale};
+      const double b[3] = {farPoint[0] / scale, farPoint[1] / scale, farPoint[2] / scale};
+      crossings(surface.locator, a, b, scale, direction, [&](vtkIdType cell, double distance) {
+        const int body = bodyOf->GetValue(cell);
+        const bool own = !(body >= 0 && size_t(body) < surface.bodyHidden.size() && surface.bodyHidden[size_t(body)]);
+        const QString leaf = SceneObjects::bodyKey(surface.object, body);
+        if (vtk->inspection.pickable(leaf, own, selection))
+          record(leaf, distance);
+      });
+    }
+  }
+  if (!vtk->showingResults) {
+    for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it) {
+      if (!it.value()->GetVisibility() || vtk->meshFaded)
+        continue;
+      const QString leaf = SceneObjects::patchKey(it.key());
+      if (!vtk->inspection.pickable(leaf, meshPatchShown(vtk, it.key()), selection))
+        continue;
+      vtkSmartPointer<vtkCellLocator> &locator = vtk->patchLocators[it.key()];
+      if (!locator) {
+        auto *data = vtkDataSet::SafeDownCast(it.value()->GetMapper()->GetInputDataObject(0, 0));
+        if (!data || data->GetNumberOfCells() == 0)
+          continue;
+        locator = vtkSmartPointer<vtkCellLocator>::New();
+        locator->SetDataSet(data);
+        locator->BuildLocator();
+      }
+      crossings(locator, nearPoint, farPoint, 1.0, direction, [&](vtkIdType, double distance) { record(leaf, distance); });
+    }
+  }
+  for (auto it = nearest.cbegin(); it != nearest.cend(); ++it)
+    hits.push_back({it.key(), it.value()});
+  // Nearest first; one surface drawn over another at the same place by name, so the order
+  // stays the same from one click to the next
+  std::sort(hits.begin(), hits.end(), [diagonal](const ObjectHit &a, const ObjectHit &b) {
+    if (std::abs(a.distance - b.distance) > 1e-9 * std::max(1.0, diagonal))
+      return a.distance < b.distance;
+    return a.key < b.key;
+  });
+  return hits;
 }
 
 void removeMeshPatches(MyVtkData *vtk) {
   for (const auto &patch : vtk->meshPatches)
     vtk->renderer->RemoveActor(patch);
   vtk->meshPatches.clear();
+  vtk->patchLocators.clear();
 }
 
 void removeFeatureEdges(MyVtkData *vtk) {
@@ -1731,6 +2178,11 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
     QMetaObject::invokeMethod(m_cameraTimer, [this] { emit regionHandleReleased(); }, Qt::QueuedConnection);
   };
   style->PartsSelected = [this](const QString &id, const QStringList &parts) { reportPartSelection(id, parts); };
+  vtk->inspection = m_inspection;
+  vtk->selectedObjects = m_selectedObjects;
+  vtk->reportObjects = [this](const QStringList &selected, int count, int index, const QStringList &isolated) {
+    reportObjects(selected, count, index, isolated);
+  };
   style->PointPicked = [this](const QString &id, const QVector3D &point, const QVector3D &normal, double diagonal) {
     // Through the timer: queued calls to a QQuickVTKItem are not delivered
     QMetaObject::invokeMethod(m_cameraTimer, [this, id, point, normal, diagonal] {
@@ -1945,13 +2397,12 @@ void VtkViewport::selectParts(const QString &id, const QStringList &parts) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk)
       return;
-    const QString previous = vtk->selectedStl;
     vtk->selectedStl = parts.isEmpty() ? QString() : id;
     vtk->selectedParts = QSet<QString>(parts.cbegin(), parts.cend());
-    for (const QString &changed : {previous, id}) {
-      if (vtk->actors.contains(changed))
-        paintParts(vtk, changed, vtk->actors[changed]);
-    }
+    if (vtk->inspection.xray)
+      applyInspection(vtk);
+    else
+      updateEmphasis(vtk);
     renderWindow->Render();
     reportPartSelection(vtk->selectedStl, parts);
   });
@@ -1959,6 +2410,232 @@ void VtkViewport::selectParts(const QString &id, const QStringList &parts) {
 
 void VtkViewport::clearPartSelection() {
   selectParts({}, {});
+}
+
+void VtkViewport::reportObjects(const QStringList &selected, int count, int index, const QStringList &isolated) {
+  // Through the timer: queued calls to a QQuickVTKItem are not delivered
+  QMetaObject::invokeMethod(m_cameraTimer, [this, selected, count, index, isolated] {
+    m_selectedObjects = selected;
+    m_pickCount = count;
+    m_pickIndex = index;
+    emit objectSelectionChanged();
+    if (m_inspection.isolated != isolated) {
+      m_inspection.isolated = isolated;
+      emit inspectionChanged();
+    }
+  }, Qt::QueuedConnection);
+}
+
+void VtkViewport::sendInspection() {
+  const SceneObjects::Inspection inspection = m_inspection;
+  dispatch_async([inspection](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk)
+      return;
+    vtk->inspection = inspection;
+    applyInspection(vtk);
+    // What was isolated may be gone already
+    pruneObjects(vtk);
+  });
+  emit inspectionChanged();
+}
+
+void VtkViewport::selectObjects(const QStringList &keys) {
+  QStringList unique;
+  for (const QString &key : keys) {
+    if (SceneObjects::parse(key).isValid() && !unique.contains(key))
+      unique << key;
+  }
+  m_selectedObjects = unique;
+  m_pickCount = 0;
+  m_pickIndex = -1;
+  emit objectSelectionChanged();
+  dispatch_async([unique](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk)
+      return;
+    vtk->selectedObjects = unique;
+    vtk->pickCycle.reset();
+    if (vtk->inspection.xray)
+      applyInspection(vtk);
+    else
+      updateEmphasis(vtk);
+    pruneObjects(vtk);
+  });
+}
+
+void VtkViewport::toggleObjectSelected(const QString &key) {
+  QStringList keys = m_selectedObjects;
+  if (!keys.removeOne(key))
+    keys << key;
+  selectObjects(keys);
+}
+
+void VtkViewport::clearObjectSelection() { selectObjects({}); }
+
+void VtkViewport::isolateObjects(const QStringList &keys) {
+  QStringList chosen = keys;
+  if (chosen.isEmpty()) {
+    chosen = m_selectedObjects;
+    for (const QString &part : std::as_const(m_selectedParts))
+      chosen << SceneObjects::partKey(m_selectedStl, part);
+  }
+  if (chosen.isEmpty())
+    return;
+  m_inspection.isolated = chosen;
+  sendInspection();
+}
+
+void VtkViewport::endIsolation() {
+  if (!m_inspection.isolating())
+    return;
+  m_inspection.isolated.clear();
+  sendInspection();
+}
+
+void VtkViewport::setXray(bool on) {
+  if (m_inspection.xray == on)
+    return;
+  m_inspection.xray = on;
+  sendInspection();
+}
+
+void VtkViewport::setXrayOpacity(double opacity) {
+  opacity = std::clamp(opacity, 0.02, 0.6);
+  if (m_inspection.ghostOpacity == opacity)
+    return;
+  m_inspection.ghostOpacity = opacity;
+  sendInspection();
+}
+
+void VtkViewport::setXrayScope(const QString &scope) {
+  if (scope != QLatin1String("others") && scope != QLatin1String("geometry") && scope != QLatin1String("mesh"))
+    return;
+  if (m_inspection.scope == scope)
+    return;
+  m_inspection.scope = scope;
+  sendInspection();
+}
+
+void VtkViewport::setGhostsPickable(bool pickable) {
+  if (m_inspection.ghostsPickable == pickable)
+    return;
+  m_inspection.ghostsPickable = pickable;
+  sendInspection();
+}
+
+void VtkViewport::focusObjects(const QStringList &keys) {
+  QStringList chosen = keys;
+  if (chosen.isEmpty()) {
+    chosen = m_selectedObjects;
+    for (const QString &part : std::as_const(m_selectedParts))
+      chosen << SceneObjects::partKey(m_selectedStl, part);
+  }
+  if (chosen.isEmpty())
+    return;
+  dispatch_async([this, chosen](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer)
+      return;
+    vtkBoundingBox reach;
+    const auto add = [&reach](const double *bounds, double scale) {
+      if (bounds[0] > bounds[1])
+        return;
+      reach.AddBounds(std::array<double, 6>{bounds[0] * scale, bounds[1] * scale, bounds[2] * scale, bounds[3] * scale,
+                                            bounds[4] * scale, bounds[5] * scale}.data());
+    };
+    for (const QString &key : chosen) {
+      const SceneObjects::Key parsed = SceneObjects::parse(key);
+      switch (parsed.kind) {
+      case SceneObjects::Kind::Stl:
+      case SceneObjects::Kind::Part:
+        if (vtk->actors.contains(parsed.owner)) {
+          const ActorEntry &entry = vtk->actors[parsed.owner];
+          QSet<int> parts;
+          for (int part = 0; part < entry.partNames.size(); ++part) {
+            if (SceneObjects::contains(key, SceneObjects::partKey(parsed.owner, entry.partNames[part])))
+              parts.insert(part);
+          }
+          const vtkSmartPointer<vtkPolyData> data = parsed.kind == SceneObjects::Kind::Stl ? entry.surface : partsOf(entry, parts);
+          if (data && data->GetNumberOfPoints() > 0)
+            add(data->GetBounds(), 1.0);
+        }
+        break;
+      case SceneObjects::Kind::Cad:
+      case SceneObjects::Kind::Body:
+        if (const auto *surface = cadSurface(vtk, parsed.owner)) {
+          for (size_t index = 0; index < surface->bodies.size(); ++index) {
+            const auto &body = surface->bodies[index];
+            if (body && body->GetNumberOfPoints() > 0 && SceneObjects::contains(key, SceneObjects::bodyKey(parsed.owner, int(index))))
+              add(body->GetBounds(), surface->scale);
+          }
+        }
+        break;
+      case SceneObjects::Kind::Region:
+      case SceneObjects::Kind::Patch:
+        for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it) {
+          auto *data = vtkDataSet::SafeDownCast(it.value()->GetMapper()->GetInputDataObject(0, 0));
+          if (data && data->GetNumberOfPoints() > 0 && SceneObjects::contains(key, SceneObjects::patchKey(it.key())))
+            add(data->GetBounds(), 1.0);
+        }
+        break;
+      default:
+        break;
+      }
+    }
+    if (!reach.IsValid())
+      return;
+    double bounds[6];
+    reach.GetBounds(bounds);
+    // From where the camera looks now, as Fit does for the whole scene
+    vtkCamera *camera = vtk->renderer->GetActiveCamera();
+    camera->GetPosition(m_startPos);
+    camera->GetFocalPoint(m_startFocal);
+    camera->GetViewUp(m_startViewUp);
+    m_startScale = camera->GetParallelScale();
+    const double *direction = camera->GetDirectionOfProjection();
+    const double center[3] = {(bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2, (bounds[4] + bounds[5]) / 2};
+    // A flat or tiny thing still gets some room around it
+    const double diag = std::max(reach.GetDiagonalLength(), 1e-6);
+    const double distance = 3.0 * diag;
+    for (int i = 0; i < 3; ++i) {
+      m_targetFocal[i] = center[i];
+      m_targetPos[i] = center[i] - direction[i] * distance;
+      m_targetViewUp[i] = m_startViewUp[i];
+    }
+    m_targetScale = diag * 0.6;
+    m_currentStep = 0;
+    QMetaObject::invokeMethod(m_cameraTimer, "start", Qt::QueuedConnection);
+  });
+}
+
+void VtkViewport::setPartsVisible(const QString &id, const QStringList &parts, bool visible) {
+  for (const QString &part : parts) {
+    const QString key = id + QLatin1Char('/') + part;
+    if (visible)
+      m_hiddenParts.remove(key);
+    else
+      m_hiddenParts.insert(key, true);
+  }
+  emit hiddenPartsChanged();
+  dispatch_async([id, parts, visible](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk)
+      return;
+    QSet<QString> &hidden = vtk->hiddenParts[id];
+    for (const QString &part : parts) {
+      if (visible)
+        hidden.remove(part);
+      else
+        hidden.insert(part);
+    }
+    if (hidden.isEmpty())
+      vtk->hiddenParts.remove(id);
+    if (!vtk->actors.contains(id))
+      return;
+    paintParts(vtk, id, vtk->actors[id]);
+    applyGeometryDisplay(vtk, vtk->actors[id]);
+  });
 }
 
 void VtkViewport::setPartGroups(const QVariantMap &groups) {
@@ -2080,10 +2757,24 @@ void VtkViewport::showProjectStl(const QString &path) {
   loadStl(id, path, false);
 }
 
+// The keys "<id>/<part>" of an STL's hidden parts: moved to another id, or dropped
+void moveHiddenParts(QVariantMap &hidden, const QString &id, const QString &newId) {
+  QVariantMap moved;
+  for (auto it = hidden.cbegin(); it != hidden.cend(); ++it) {
+    if (!it.key().startsWith(id + QLatin1Char('/')))
+      moved.insert(it.key(), it.value());
+    else if (!newId.isEmpty())
+      moved.insert(newId + it.key().mid(id.size()), it.value());
+  }
+  hidden = moved;
+}
+
 void VtkViewport::clearActors() {
   for (const quint64 ticket : std::as_const(m_loading))
     endTask(ticket);
   m_loading.clear();
+  m_hiddenParts.clear();
+  emit hiddenPartsChanged();
   dispatch_async([this](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
@@ -2092,10 +2783,12 @@ void VtkViewport::clearActors() {
       removeGeometry(vtk, entry);
     vtk->actors.clear();
     vtk->laterDisplay.clear();
+    vtk->hiddenParts.clear();
     vtk->actorToId.clear();
     vtk->selectedStl.clear();
     vtk->selectedParts.clear();
     reportPartSelection({}, {});
+    pruneObjects(vtk);
     renderWindow->Render();
     emit actorListChanged(vtk->actors.keys());
     emit actorBoundsChanged(actorBounds(vtk));
@@ -2194,6 +2887,9 @@ void VtkViewport::finishStlLoad(quint64 ticket, const QString &filePath, bool ne
     vtk->renderer->AddActor(shown.edges);
     vtk->renderer->ResetCamera();
     vtk->actorToId[actor.GetPointer()] = id;
+    // Its parts may differ now; selected ones it no longer has leave the selection
+    applyGeometryDisplay(vtk, vtk->actors[id]);
+    pruneObjects(vtk);
     // No Render() here: the frame after this one draws it, without the GUI waiting
 
     const double *b = loaded->bounds;
@@ -2214,10 +2910,14 @@ void VtkViewport::finishStlLoad(quint64 ticket, const QString &filePath, bool ne
 void VtkViewport::removeActor(const QString &id) {
   if (m_loading.contains(id))
     endTask(m_loading.take(id));
+  moveHiddenParts(m_hiddenParts, id, {});
+  emit hiddenPartsChanged();
   dispatch_async([this, id](vtkRenderWindow *renderWindow, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
-    if (vtk)
+    if (vtk) {
       vtk->laterDisplay.remove(id);
+      vtk->hiddenParts.remove(id);
+    }
     if (!vtk || !vtk->renderer || !vtk->actors.contains(id))
       return;
     vtkActor *actor = vtk->actors[id].actor;
@@ -2229,6 +2929,7 @@ void VtkViewport::removeActor(const QString &id) {
       vtk->selectedParts.clear();
       reportPartSelection({}, {});
     }
+    pruneObjects(vtk);
     renderWindow->Render();
     emit actorListChanged(vtk->actors.keys());
     emit actorBoundsChanged(actorBounds(vtk));
@@ -2246,6 +2947,7 @@ void VtkViewport::setActorVisible(const QString &id, bool visible) {
       return;
     }
     vtk->actors[id].visible = visible;
+    paintParts(vtk, id, vtk->actors[id]);
     applyGeometryDisplay(vtk, vtk->actors[id]);
     renderWindow->Render();
   });
@@ -2271,6 +2973,8 @@ void VtkViewport::renameActor(const QString &id, const QString &newId) {
   // A load under way lands under the new name
   if (m_loading.contains(id))
     m_loading.insert(newId, m_loading.take(id));
+  moveHiddenParts(m_hiddenParts, id, newId);
+  emit hiddenPartsChanged();
   dispatch_async([this, id, newId](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (vtk && vtk->laterDisplay.contains(id))
@@ -2283,6 +2987,23 @@ void VtkViewport::renameActor(const QString &id, const QString &newId) {
       vtk->selectedStl = newId;
       reportPartSelection(newId, vtk->selectedParts.values());
     }
+    // Its keys in the selection and isolation follow the new name
+    const auto renamed = [&](QStringList &keys) {
+      for (QString &key : keys) {
+        const SceneObjects::Key parsed = SceneObjects::parse(key);
+        if (parsed.owner != id)
+          continue;
+        if (parsed.kind == SceneObjects::Kind::Stl)
+          key = SceneObjects::stlKey(newId);
+        else if (parsed.kind == SceneObjects::Kind::Part)
+          key = SceneObjects::partKey(newId, parsed.piece);
+      }
+    };
+    renamed(vtk->selectedObjects);
+    renamed(vtk->inspection.isolated);
+    if (vtk->hiddenParts.contains(id))
+      vtk->hiddenParts.insert(newId, vtk->hiddenParts.take(id));
+    tellObjects(vtk);
     emit actorListChanged(vtk->actors.keys());
     emit actorBoundsChanged(actorBounds(vtk));
   });
@@ -2365,6 +3086,7 @@ void VtkViewport::finishMeshLoad(quint64 ticket, const std::shared_ptr<LoadedMes
       for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
         applyMeshDisplay(vtk, it.key(), it.value());
     }
+    pruneObjects(vtk);
     emit coveredPatchesChanged(coveredInterfaces(vtk));
     emit meshLoaded({{QStringLiteral("cells"), loaded->cells},
                      {QStringLiteral("bounds"), QVariantList{b[0], b[1], b[2], b[3], b[4], b[5]}},
@@ -2552,8 +3274,8 @@ void VtkViewport::clearResults() {
     removeResultProps(vtk);
     vtk->showingResults = false;
     // The mesh as it was before
-    for (auto it = vtk->meshPatches.begin(); it != vtk->meshPatches.end(); ++it)
-      it.value()->SetVisibility(meshPatchShown(vtk, it.key()));
+    for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
+      applyMeshDisplay(vtk, it.key(), it.value());
   });
 }
 
@@ -2611,6 +3333,7 @@ void VtkViewport::clearMesh() {
     if (!vtk || !vtk->renderer)
       return;
     removeMeshPatches(vtk);
+    pruneObjects(vtk);
     renderWindow->Render();
     emit meshUnloaded();
   });
@@ -3050,8 +3773,19 @@ void VtkViewport::setCadScene(const QString &layer, const std::shared_ptr<const 
     for (const CadScene::Item &item : scene->items) {
       if (!item.surface)
         continue;
+      // A project item's own copy, to colour body by body; its arrays stay shared
+      vtkSmartPointer<vtkPolyData> drawn = item.surface;
+      vtkSmartPointer<vtkPolyData> drawnEdges = item.edges;
+      if (!item.object.isEmpty()) {
+        drawn = vtkSmartPointer<vtkPolyData>::New();
+        drawn->ShallowCopy(item.surface);
+        if (item.edges) {
+          drawnEdges = vtkSmartPointer<vtkPolyData>::New();
+          drawnEdges->ShallowCopy(item.edges);
+        }
+      }
       vtkNew<vtkPolyDataMapper> mapper;
-      mapper->SetInputData(item.surface);
+      mapper->SetInputData(drawn);
       mapper->ScalarVisibilityOff();
       vtkNew<vtkActor> actor;
       actor->SetMapper(mapper);
@@ -3069,9 +3803,9 @@ void VtkViewport::setCadScene(const QString &layer, const std::shared_ptr<const 
       surface.actor = actor.GetPointer();
       surface.opacity = item.opacity;
       surface.styled = item.styled;
-      if (item.edges && item.edges->GetNumberOfCells() > 0) {
+      if (drawnEdges && drawnEdges->GetNumberOfCells() > 0) {
         vtkNew<vtkPolyDataMapper> lines;
-        lines->SetInputData(item.edges);
+        lines->SetInputData(drawnEdges);
         lines->ScalarVisibilityOff();
         vtkNew<vtkActor> edges;
         edges->SetMapper(lines);
@@ -3084,7 +3818,17 @@ void VtkViewport::setCadScene(const QString &layer, const std::shared_ptr<const 
         cad.actors.emplace_back(edges.GetPointer());
         surface.edges = edges.GetPointer();
       }
+      if (!item.object.isEmpty()) {
+        surface.object = item.object;
+        surface.bodies = item.bodies;
+        surface.bodyHidden = item.bodyHidden;
+        surface.color = item.color;
+        surface.scale = scene->scale;
+        surface.drawn = drawn;
+        surface.drawnEdges = drawnEdges;
+      }
       applyCadDisplay(vtk, surface);
+      paintCadBodies(vtk, surface, cad.visible);
       cad.surfaces.push_back(surface);
     }
     if (!scene->handles.empty()) {
@@ -3122,6 +3866,7 @@ void VtkViewport::setCadScene(const QString &layer, const std::shared_ptr<const 
     }
     if (vtk->draggedCadHandle >= int(vtk->cadHandles.size()))
       vtk->draggedCadHandle = -1;
+    pruneObjects(vtk);
     vtk->renderer->ResetCameraClippingRange();
     if (scene->fit && cad.visible)
       QMetaObject::invokeMethod(m_cameraTimer, [this] { fitView(); }, Qt::QueuedConnection);
@@ -3137,6 +3882,8 @@ void VtkViewport::setCadLayerVisible(const QString &layer, bool visible) {
     cad.visible = visible;
     for (const auto &actor : cad.actors)
       actor->SetVisibility(visible);
+    for (const auto &surface : cad.surfaces)
+      paintCadBodies(vtk, surface, visible);
     for (const auto &handle : vtk->cadHandles) {
       if (handle.layer == layer)
         handle.actor->SetVisibility(visible);
@@ -3162,6 +3909,9 @@ void VtkViewport::setHighlightedPatch(const QString &region, const QString &patc
     vtk->highlightPatch = patch;
     for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
       applyMeshDisplay(vtk, it.key(), it.value());
+    for (const auto &entry : vtk->actors)
+      applyGeometryDisplay(vtk, entry);
+    applyCadDisplay(vtk);
   });
 }
 
@@ -3245,8 +3995,10 @@ void VtkViewport::setGeometryHidden(bool hidden) {
     if (!vtk || !vtk->renderer || vtk->geometryHidden == hidden)
       return;
     vtk->geometryHidden = hidden;
-    for (const auto &entry : vtk->actors)
-      applyGeometryDisplay(vtk, entry);
+    for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it) {
+      paintParts(vtk, it.key(), it.value());
+      applyGeometryDisplay(vtk, it.value());
+    }
     vtk->renderer->ResetCameraClippingRange();
   });
 }
@@ -3365,8 +4117,11 @@ void VtkViewport::setGeometryVisible(bool visible) {
     if (!vtk || !vtk->renderer)
       return;
     vtk->geometryVisible = visible;
-    for (const auto &entry : vtk->actors)
-      applyGeometryDisplay(vtk, entry);
+    for (auto it = vtk->actors.cbegin(); it != vtk->actors.cend(); ++it) {
+      paintParts(vtk, it.key(), it.value());
+      applyGeometryDisplay(vtk, it.value());
+    }
+    applyCadDisplay(vtk);
     vtk->renderer->ResetCameraClippingRange();
     renderWindow->Render();
   });

@@ -173,6 +173,79 @@ Rectangle {
             }
         }
         TrayButton {
+            id: xrayButton
+            icon.source: "../icons/view-xray.svg"
+            tip: xrayPopup.visible ? "" : qsTr("X-ray")
+            chevron: true
+            active: root.viewport.xray || xrayPopup.visible
+            onClicked: xrayPopup.visible ? xrayPopup.close() : xrayPopup.open()
+            TrayPopup {
+                id: xrayPopup
+                x: (parent.width - width) / 2
+                contentItem: ColumnLayout {
+                    spacing: 2
+                    Heading { text: qsTr("X-RAY") }
+                    TrayMenuRow {
+                        iconSource: "../icons/view-xray.svg"
+                        text: qsTr("X-ray")
+                        checked: root.viewport.xray
+                        onClicked: root.viewport.setXray(!root.viewport.xray)
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.topMargin: 4; Layout.bottomMargin: 2; implicitHeight: 1; color: Style.viewTrayBorder }
+                    Heading { text: qsTr("GHOST") }
+                    TrayMenuRow {
+                        text: qsTr("Everything but the selection")
+                        checked: root.viewport.xrayScope === "others"
+                        onClicked: root.viewport.setXrayScope("others")
+                    }
+                    TrayMenuRow {
+                        text: qsTr("Geometry and CAD only")
+                        checked: root.viewport.xrayScope === "geometry"
+                        onClicked: root.viewport.setXrayScope("geometry")
+                    }
+                    TrayMenuRow {
+                        text: qsTr("Mesh only")
+                        checked: root.viewport.xrayScope === "mesh"
+                        onClicked: root.viewport.setXrayScope("mesh")
+                    }
+                    RowLayout {
+                        Layout.leftMargin: 8
+                        Layout.rightMargin: 8
+                        Layout.topMargin: 4
+                        spacing: 8
+                        Text { text: qsTr("Opacity"); color: Style.viewIcon; font.pixelSize: 12 }
+                        Slider {
+                            id: ghostSlider
+                            Layout.preferredWidth: 130
+                            from: 0.02
+                            to: 0.6
+                            value: root.viewport.xrayOpacity
+                            onMoved: root.viewport.setXrayOpacity(value)
+                        }
+                        Text {
+                            text: Math.round(ghostSlider.value * 100) + " %"
+                            color: Style.viewIcon
+                            font.pixelSize: 12
+                            Layout.preferredWidth: 34
+                        }
+                    }
+                    TrayMenuRow {
+                        text: qsTr("Ghosts can be selected")
+                        checked: root.viewport.ghostsPickable
+                        onClicked: root.viewport.setGhostsPickable(!root.viewport.ghostsPickable)
+                    }
+                    Text {
+                        Layout.leftMargin: 8
+                        Layout.maximumWidth: 260
+                        wrapMode: Text.Wrap
+                        text: qsTr("Ghosts what is not selected, so the selection shows through what hides it. Without \"Ghosts can be selected\", a click goes through a ghost to what is inside. The tree's eyes are kept. Also X, and the selection bar.")
+                        color: "#8b93a3"
+                        font.pixelSize: 10
+                    }
+                }
+            }
+        }
+        TrayButton {
             id: displayButton
             icon.source: "../icons/view-display.svg"
             tip: qsTr("Display")

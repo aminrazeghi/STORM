@@ -30,6 +30,21 @@ FloatingPanel {
 
     property bool geometryOpen: true
     property bool meshOpen: true
+    // The search over the tree's names, lower case
+    readonly property string filter: searchField.text.trim().toLowerCase()
+    // STL ids a CAD item became, listed under that item instead
+    readonly property var cadStls: {
+        const claimed = {}
+        for (const item of ProjectManager.cadItems)
+            if (item.stl)
+                claimed[item.stl] = true
+        return claimed
+    }
+    function removeStl(id) {
+        ProjectManager.removeGeometry(id)
+        if (root.viewport)
+            root.viewport.removeActor(id)
+    }
     // Which of the shown mesh's patches are hidden
     property var hiddenPatches: ({})
     onMeshInfoChanged: hiddenPatches = ({})
@@ -66,6 +81,10 @@ FloatingPanel {
     CadMenu {
         id: cadMenu
         onSectionRequested: function(tool, id) { root.stlSectionRequested(tool, id) }
+    }
+    SceneObjectMenu {
+        id: objectMenu
+        viewport: root.viewport
     }
     StlPatchMenu {
         id: patchMenu
@@ -116,6 +135,29 @@ FloatingPanel {
             elide: Text.ElideRight
         }
 
+        TextField {
+            id: searchField
+            Layout.fillWidth: true
+            implicitHeight: 28
+            visible: ProjectManager.hasProject
+            placeholderText: qsTr("Filter by name…")
+            font.pixelSize: 11
+            selectByMouse: true
+            rightPadding: clearSearch.visible ? 24 : 6
+            Keys.onEscapePressed: text = ""
+            ToolButton {
+                id: clearSearch
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: searchField.text !== ""
+                implicitWidth: 22
+                implicitHeight: 22
+                onClicked: searchField.text = ""
+                contentItem: Text { text: "✕"; font.pixelSize: 10; color: Style.mutedText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                background: Rectangle { radius: 4; color: parent.hovered ? Style.hoverColor : "transparent" }
+            }
+        }
+
         ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -137,109 +179,64 @@ FloatingPanel {
                     selected: root.chosen.kind === "geometry"
                     onToggled: root.geometryOpen = !root.geometryOpen
                     onTapped: root.itemChosen({ kind: "geometry" })
+
+                    // All of it at once, each item's own eye kept for when it shows again
+                    EyeToggle {
+                        visible: root.viewport !== null && (root.actorModel.count > 0 || ProjectManager.cadItems.length > 0)
+                        shown: root.viewport !== null && root.viewport.geometryVisible
+                        what: qsTr("all the geometry")
+                        onSwitched: function(shown) { root.viewport.setGeometryVisible(shown) }
+                    }
                 }
-                // STEP parts and fluid domains, kept as CAD
+                // STEP parts and fluid domains, kept as CAD, each with the STL it became
                 Column {
                     Layout.fillWidth: true
-                    visible: root.geometryOpen
+                    visible: root.geometryOpen || root.filter !== ""
                     Repeater {
                         model: ProjectManager.cadItems
-                        PatchTableRow {
-                            id: cadRow
+                        CadTreeEntry {
                             required property var modelData
                             width: parent.width
-                            indent: 30
-                            name: modelData.id
-                            badge: modelData.kind === "fluid" ? "FLUID" : "STEP"
-                            swatch: MeshWorkflow.geometryColors[modelData.id] || "transparent"
-                            italic: !modelData.meshed
-                            editable: false
-                            active: root.chosen.kind === "cad" && root.chosen.id === modelData.id
-                            onTapped: root.itemChosen({ kind: "cad", id: cadRow.modelData.id })
-
-                            EyeToggle {
-                                shown: !CadGeometry.hidden[cadRow.modelData.id]
-                                what: qsTr("this CAD")
-                                onSwitched: function(shown) { CadGeometry.setItemVisible(cadRow.modelData.id, shown) }
-                            }
-                            ToolButton {
-                                id: cadMore
-                                implicitWidth: 22
-                                implicitHeight: 22
-                                ToolTip.text: qsTr("More")
-                                ToolTip.visible: hovered
-                                ToolTip.delay: 400
-                                onClicked: cadMenu.openFor(cadRow.modelData, cadMore)
-                                contentItem: Text { text: "⋮"; font.pixelSize: 14; color: Style.textColor; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                                background: Rectangle { radius: 4; color: parent.hovered ? Style.hoverColor : "transparent" }
-                            }
+                            item: modelData
+                            actorModel: root.actorModel
+                            viewport: root.viewport
+                            chosen: root.chosen
+                            filter: root.filter
+                            objectMenu: objectMenu
+                            onItemChosen: function(item) { root.itemChosen(item) }
+                            onMenuRequested: function(item, button) { cadMenu.openFor(item, button) }
+                            onStlVisibilitySet: function(id, shown) { root.setStlVisible(id, shown) }
+                            onStlMenuRequested: function(index, button) { stlMenu.openFor(index, button) }
+                            onStlRenameRequested: function(id, newId) { root.renameStlRequested(id, newId) }
+                            onStlRemoveRequested: function(id) { root.removeStl(id) }
+                            onPatchMenuRequested: function(patch, button) { patchMenu.openFor(patch, button) }
                         }
                     }
                 }
+                // STLs no CAD item became
                 Column {
                     Layout.fillWidth: true
-                    visible: root.geometryOpen
+                    visible: root.geometryOpen || root.filter !== ""
                     Repeater {
                         model: root.actorModel
-                        Column {
+                        StlTreeEntry {
                             id: stlEntry
                             required property int index
                             required property var model
                             width: parent.width
-
-                            PatchTableRow {
-                                width: parent.width
-                                indent: 30
-                                name: stlEntry.model.actorId
-                                swatch: MeshWorkflow.geometryColors[stlEntry.model.actorId] || "transparent"
-                                // Suppressed: left out of meshing
-                                italic: ProjectManager.suppressed.indexOf(stlEntry.model.actorId) >= 0
-                                active: root.chosen.kind === "stl" && root.chosen.id === stlEntry.model.actorId
-                                onTapped: root.itemChosen({ kind: "stl", id: stlEntry.model.actorId })
-                                onRenamed: function(newName) { root.renameStlRequested(stlEntry.model.actorId, newName) }
-
-                                EyeToggle {
-                                    shown: stlEntry.model.visible
-                                    what: qsTr("this STL")
-                                    onSwitched: function(shown) { root.setStlVisible(stlEntry.model.actorId, shown) }
-                                }
-                                ToolButton {
-                                    id: moreButton
-                                    implicitWidth: 22
-                                    implicitHeight: 22
-                                    enabled: !MeshWorkflow.busy
-                                    ToolTip.text: qsTr("More")
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    onClicked: stlMenu.openFor(stlEntry.index, moreButton)
-                                    contentItem: Text { text: "⋮"; font.pixelSize: 14; color: Style.textColor; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                                    background: Rectangle { radius: 4; color: parent.hovered ? Style.hoverColor : "transparent" }
-                                }
-                                ToolButton {
-                                    implicitWidth: 22
-                                    implicitHeight: 22
-                                    ToolTip.text: qsTr("Remove")
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    onClicked: {
-                                        const id = stlEntry.model.actorId
-                                        ProjectManager.removeGeometry(id)
-                                        if (root.viewport)
-                                            root.viewport.removeActor(id)
-                                    }
-                                    contentItem: Text { text: "✕"; font.pixelSize: 11; color: Style.errorColor; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                                    background: Rectangle { radius: 4; color: parent.hovered ? Style.hoverColor : "transparent" }
-                                }
-                            }
-                            StlPatchRows {
-                                width: parent.width
-                                stlId: stlEntry.model.actorId
-                                viewport: root.viewport
-                                chosen: root.chosen
-                                onChosenPatch: function(patch) { root.itemChosen({ kind: "patch", stl: patch.stl, name: patch.name }) }
-                                onChosenPart: function(part) { root.itemChosen({ kind: "part", stl: stlEntry.model.actorId, name: part }) }
-                                onMenuRequested: function(patch, button) { patchMenu.openFor(patch, button) }
-                            }
+                            stlId: model.actorId
+                            stlVisible: model.visible
+                            visible: wanted && !root.cadStls[model.actorId]
+                            viewport: root.viewport
+                            chosen: root.chosen
+                            filter: root.filter
+                            objectMenu: objectMenu
+                            onItemChosen: function(item) { root.itemChosen(item) }
+                            onRenameRequested: function(newId) { root.renameStlRequested(stlEntry.model.actorId, newId) }
+                            onVisibilitySet: function(shown) { root.setStlVisible(stlEntry.model.actorId, shown) }
+                            onMenuRequested: function(button) { stlMenu.openFor(stlEntry.index, button) }
+                            onRemoveRequested: root.removeStl(stlEntry.model.actorId)
+                            onPatchMenuRequested: function(patch, button) { patchMenu.openFor(patch, button) }
                         }
                     }
                 }
@@ -274,11 +271,14 @@ FloatingPanel {
                 }
                 MeshPatchRows {
                     Layout.fillWidth: true
-                    visible: root.meshOpen
+                    visible: root.meshOpen || root.filter !== ""
                     patches: root.meshInfo ? root.meshInfo.patches : []
                     patchTypes: root.patchTypes
                     hiddenPatches: root.hiddenPatches
                     coveredPatches: root.coveredPatches
+                    viewport: root.viewport
+                    filter: root.filter
+                    objectMenu: objectMenu
                     onChosen: root.itemChosen({ kind: "mesh" })
                     onVisibilityChanged: function(names, shown) { root.setPatchesShown(names, shown) }
                 }

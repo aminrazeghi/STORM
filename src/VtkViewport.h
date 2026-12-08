@@ -11,6 +11,8 @@
 #include <QVector3D>
 #include <QVariantMap>
 
+#include "SceneObjects.h"
+
 #include <vtkActor.h>
 #include <vtkSmartPointer.h>
 
@@ -46,6 +48,25 @@ class VtkViewport : public QQuickVTKItem {
   Q_PROPERTY(bool orthographic READ orthographic NOTIFY displayChanged)
   Q_PROPERTY(QString selectedStl READ selectedStl NOTIFY partSelectionChanged)
   Q_PROPERTY(QStringList selectedParts READ selectedParts NOTIFY partSelectionChanged)
+  // What is selected for inspection, as SceneObjects keys ("body:<id>/<index>", "patch:<name>",
+  // ...): by a click in the view (Ctrl+click adds or removes; outside the Geometry tab's part
+  // selection), or from the project tree. Drawn with an outline and a glaze on top of the
+  // scene, so it shows through what hides it.
+  Q_PROPERTY(QStringList selectedObjects READ selectedObjects NOTIFY objectSelectionChanged)
+  // How many objects were under the last click, and which of them it selected: clicking the
+  // same spot again selects the next one behind
+  Q_PROPERTY(int pickCount READ pickCount NOTIFY objectSelectionChanged)
+  Q_PROPERTY(int pickIndex READ pickIndex NOTIFY objectSelectionChanged)
+  // X-ray: some of the scene ghosted (see SceneObjects::Inspection); for the session
+  Q_PROPERTY(bool xray READ xray NOTIFY inspectionChanged)
+  Q_PROPERTY(double xrayOpacity READ xrayOpacity NOTIFY inspectionChanged)
+  // "others", "geometry", or "mesh"
+  Q_PROPERTY(QString xrayScope READ xrayScope NOTIFY inspectionChanged)
+  Q_PROPERTY(bool ghostsPickable READ ghostsPickable NOTIFY inspectionChanged)
+  // What is isolated, the rest hidden for a while without changing an eye; empty for none
+  Q_PROPERTY(QStringList isolatedObjects READ isolatedObjects NOTIFY inspectionChanged)
+  // {"<stl id>/<part>": true} for each part of an STL its eye in the tree hides; for the session
+  Q_PROPERTY(QVariantMap hiddenParts READ hiddenParts NOTIFY hiddenPartsChanged)
   // Files being read for the scene, STLs and meshes: whether any are, how far they are
   // together (0 to 1, or -1 where this system cannot tell), what is being loaded, and
   // the step under way
@@ -114,6 +135,33 @@ public:
   Q_INVOKABLE void setPartSelectionEnabled(bool enabled);
   Q_INVOKABLE void selectParts(const QString &id, const QStringList &parts);
   Q_INVOKABLE void clearPartSelection();
+
+  QStringList selectedObjects() const { return m_selectedObjects; }
+  int pickCount() const { return m_pickCount; }
+  int pickIndex() const { return m_pickIndex; }
+  bool xray() const { return m_inspection.xray; }
+  double xrayOpacity() const { return m_inspection.ghostOpacity; }
+  QString xrayScope() const { return m_inspection.scope; }
+  bool ghostsPickable() const { return m_inspection.ghostsPickable; }
+  QStringList isolatedObjects() const { return m_inspection.isolated; }
+  Q_INVOKABLE void selectObjects(const QStringList &keys);
+  // Adds it to the selection, or takes it out
+  Q_INVOKABLE void toggleObjectSelected(const QString &key);
+  Q_INVOKABLE void clearObjectSelection();
+  // The camera onto these, from where it looks now; none for the selection
+  Q_INVOKABLE void focusObjects(const QStringList &keys);
+  // Only these drawn, and what they hold, until endIsolation; none for the selection. The
+  // tree's eyes keep what they say, and are drawn so again after.
+  Q_INVOKABLE void isolateObjects(const QStringList &keys);
+  Q_INVOKABLE void endIsolation();
+  Q_INVOKABLE void setXray(bool on);
+  // How opaque a ghost is, 0.02 to 0.6
+  Q_INVOKABLE void setXrayOpacity(double opacity);
+  Q_INVOKABLE void setXrayScope(const QString &scope);
+  Q_INVOKABLE void setGhostsPickable(bool pickable);
+  QVariantMap hiddenParts() const { return m_hiddenParts; }
+  // Some parts of an STL shown or hidden, the rest of it as it is
+  Q_INVOKABLE void setPartsVisible(const QString &id, const QStringList &parts, bool visible);
   // Parts that are one patch share its type's colour: {id: [{type, parts: [part, ...]}, ...]}
   Q_INVOKABLE void setPartGroups(const QVariantMap &groups);
   // {patch name: "inlet" | "outlet" | "wall" | "symmetry" | "patch" | "empty"}, which
@@ -214,6 +262,9 @@ signals:
   void displayChanged();
   void statsChanged();
   void partSelectionChanged();
+  void objectSelectionChanged();
+  void inspectionChanged();
+  void hiddenPartsChanged();
   void actorListChanged(QStringList ids);
   void stlImported(QString path);
   // Every actor as {id: [xMin, xMax, yMin, yMax, zMin, zMax]}
@@ -309,6 +360,15 @@ private:
 
   QString m_selectedStl;
   QStringList m_selectedParts;
+  QStringList m_selectedObjects;
+  int m_pickCount = 0;
+  int m_pickIndex = -1;
+  SceneObjects::Inspection m_inspection;
+  QVariantMap m_hiddenParts;
+  // The inspection's state to the render thread, which draws it again
+  void sendInspection();
+  // From the render thread: the selection, the click's candidates, and what is still isolated
+  void reportObjects(const QStringList &selected, int count, int index, const QStringList &isolated);
   bool m_geometryVisible = true;
   bool m_meshVisible = true;
   QString m_geometryStyle = QStringLiteral("shaded");

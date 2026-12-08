@@ -591,6 +591,8 @@ QVariantList ProjectManager::cadItems() const {
                                  {QStringLiteral("source"), item.source},
                                  {QStringLiteral("meshed"), item.meshed},
                                  {QStringLiteral("converted"), item.meshed && !pending.contains(item.id)},
+                                 // The STL it became, as recorded when converted, by its id
+                                 {QStringLiteral("stl"), item.stl.isEmpty() ? QString() : QFileInfo(item.stl).completeBaseName()},
                                  {QStringLiteral("file"), geometryPath(item.file)},
                                  {QStringLiteral("exists"), QFile::exists(geometryPath(item.file))},
                                  {QStringLiteral("ports"), ports}});

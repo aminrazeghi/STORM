@@ -23,6 +23,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ReadCounter.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ReadCounter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/SceneObjects.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/SceneObjects.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ShellRunner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SystemMemory.h

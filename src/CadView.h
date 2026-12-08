@@ -32,6 +32,10 @@ class CadView : public QObject {
   Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
   // {id: true} for each item hidden: by the eye, or as it is suppressed
   Q_PROPERTY(QVariantMap hidden READ hidden NOTIFY hiddenChanged)
+  // {"<id>/<body index>": true} for each body its eye hides
+  Q_PROPERTY(QVariantMap hiddenBodies READ hiddenBodies NOTIFY hiddenChanged)
+  // Bumped when a model is read, as components() then has more to say
+  Q_PROPERTY(int modelsRead READ modelsRead NOTIFY modelsReadChanged)
   // Whether STEP files are kept as CAD (this build reads them with fluidx)
   Q_PROPERTY(bool keepsCad READ keepsCad CONSTANT)
 
@@ -47,6 +51,14 @@ public:
   bool keepsCad() const;
 
   Q_INVOKABLE void setItemVisible(const QString &id, bool visible);
+  // A body of an item, by its index in the file: hidden, it is left out of what is drawn
+  Q_INVOKABLE void setBodyVisible(const QString &id, int index, bool visible);
+  QVariantMap hiddenBodies() const;
+  int modelsRead() const { return m_modelsRead; }
+  // An item's bodies once read, [{index, name}] in the file's order (an assembly's
+  // structure flattened, its instances named apart); empty before, or for a file that
+  // names none
+  Q_INVOKABLE QVariantList components(const QString &id) const;
   // An item's bounds in metres, [xmin, xmax, ymin, ymax, zmin, zmax], once read; else empty
   Q_INVOKABLE QVariantList bounds(const QString &id) const;
   // Each item's colour by its id (MeshWorkflow::geometryColors); none keeps a part grey and
@@ -61,6 +73,7 @@ signals:
   void viewportChanged();
   void loadingChanged();
   void hiddenChanged();
+  void modelsReadChanged();
 
 private:
   void refresh();
@@ -78,6 +91,9 @@ private:
   // Each item's suppression when last seen, so a change drops the eye's choice
   QHash<QString, bool> m_suppressed;
   QVariantMap m_colors;
+  // Bodies hidden by their eyes: "<id>/<index>"
+  QSet<QString> m_hiddenBodies;
+  int m_modelsRead = 0;
   bool shown(const QString &id, bool suppressed) const { return m_shown.value(id, !suppressed); }
 };
 
