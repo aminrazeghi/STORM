@@ -838,6 +838,22 @@ bool ProjectManager::addSplitCads(const QString &sourceId, const QVector<CadItem
     return saved;
 }
 
+bool ProjectManager::replaceCadFile(const QString &id, const QString &file, QString *error) {
+    const CadItem *item = cadItem(id);
+    if (!item) {
+        *error = QStringLiteral("The project has no CAD item named %1.").arg(id);
+        return false;
+    }
+    const QString target = projectPath(item->file);
+    QFile::remove(target);
+    if (!QFile::copy(file, target)) {
+        *error = QStringLiteral("Cannot write %1.").arg(target);
+        return false;
+    }
+    emit cadChanged();
+    return true;
+}
+
 bool ProjectManager::addFluidDomain(const CadItem &fluid, const QString &directory, QString *error) {
     if (m_filePath.isEmpty()) {
         *error = QStringLiteral("Create or open a project first.");

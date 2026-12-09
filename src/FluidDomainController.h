@@ -216,6 +216,8 @@ private:
   bool m_showFluid = true;
   bool m_showOtherRegions = true;
   bool m_showFillers = true;
+  // A part is loaded but the view's options leave nothing of it drawn
+  bool m_sceneEmpty = false;
   // Set by the user, else the default for whether there are regions
   double m_bodyOpacity = -1;
   double bodyOpacity() const;

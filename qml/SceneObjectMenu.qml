@@ -22,7 +22,15 @@ ViewMenu {
     readonly property bool selected: root.viewport !== null && root.keys.length > 0
                                      && root.keys.every(function(key) { return root.viewport.selectedObjects.indexOf(key) >= 0 })
 
-    function openFor(item, x, y, keys, label, shown, setShown) {
+    // A STEP file's bodies the row stands for, {id, indices, editable}: Delete and Combine
+    // edit that file; null for other rows
+    property var bodies: null
+    readonly property int bodyCount: root.bodies ? root.bodies.indices.length : 0
+    signal deleteBodiesRequested(string id, var indices)
+    signal combineBodiesRequested(string id, var indices)
+
+    function openFor(item, x, y, keys, label, shown, setShown, bodies) {
+        root.bodies = bodies || null
         root.keys = keys
         root.label = label
         root.hasEye = setShown !== undefined && setShown !== null
@@ -76,8 +84,26 @@ ViewMenu {
     ViewMenuItem {
         visible: root.hasEye
         height: visible ? implicitHeight : 0
-        text: root.shown ? qsTr("Hide") : qsTr("Show")
+        text: root.keys.length > 1 ? (root.shown ? qsTr("Hide Selection") : qsTr("Show Selection"))
+                                   : root.shown ? qsTr("Hide") : qsTr("Show")
         iconSource: root.shown ? "../icons/view-eye-off.svg" : "../icons/view-eye.svg"
         onTriggered: if (root.setShown) root.setShown(!root.shown)
+    }
+    ViewMenuSeparator {
+        visible: root.bodies !== null && root.bodies.editable
+        height: visible ? implicitHeight : 0
+    }
+    ViewMenuItem {
+        visible: root.bodies !== null && root.bodies.editable && root.bodyCount >= 2
+        height: visible ? implicitHeight : 0
+        text: qsTr("Combine %1 Bodies into One").arg(root.bodyCount)
+        // Their union, in the STEP file: one solid without the faces between them
+        onTriggered: root.combineBodiesRequested(root.bodies.id, root.bodies.indices)
+    }
+    ViewMenuItem {
+        visible: root.bodies !== null && root.bodies.editable
+        height: visible ? implicitHeight : 0
+        text: root.bodyCount === 1 ? qsTr("Delete Body") : qsTr("Delete %1 Bodies").arg(root.bodyCount)
+        onTriggered: root.deleteBodiesRequested(root.bodies.id, root.bodies.indices)
     }
 }

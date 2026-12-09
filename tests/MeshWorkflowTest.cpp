@@ -3668,6 +3668,18 @@ TEST_F(MeshWorkflowTest, ManyGeometriesNeverShareAColour) {
     seen.insert(color.toString());
   }
   EXPECT_EQ(seen.size(), 24);
+  // None near the selection's cyan, #00e5ff, which a selected body is painted in within them
+  for (int position = 0; position < 200; ++position) {
+    const QString name = MeshWorkflow::regionColor(position);
+    const double r = name.mid(1, 2).toInt(nullptr, 16) / 255.0, g = name.mid(3, 2).toInt(nullptr, 16) / 255.0,
+                 b = name.mid(5, 2).toInt(nullptr, 16) / 255.0;
+    const double high = std::max({r, g, b}), low = std::min({r, g, b});
+    if (high <= 0 || (high - low) / high < 0.3)
+      continue; // greyish
+    // Cyan: red the lowest, green and blue close
+    const double hue = high == r ? 0 : high == g ? (2 + (b - r) / (high - low)) / 6 : (4 + (r - g) / (high - low)) / 6;
+    EXPECT_FALSE(hue > 0.47 && hue < 0.57) << position << " " << name.toStdString();
+  }
 }
 
 // With several geometries, each has a colour of its own, a region's geometry its region's;

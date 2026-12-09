@@ -1215,6 +1215,11 @@ void FluidDomainController::rebuildScene(bool fit) {
   }
   m_scene = scene;
   pushScene();
+  const bool empty = d->loaded && scene->items.empty();
+  if (empty != m_sceneEmpty) {
+    m_sceneEmpty = empty;
+    emit viewChanged();
+  }
 }
 
 void FluidDomainController::pushScene() {
@@ -1299,7 +1304,8 @@ QVariantMap FluidDomainController::view() const {
   return {{QStringLiteral("bodies"), m_showBodies},       {QStringLiteral("bodyOpacity"), bodyOpacity()},
           {QStringLiteral("edges"), m_showEdges},         {QStringLiteral("excluded"), m_showExcluded},
           {QStringLiteral("plugs"), m_showPlugs},         {QStringLiteral("fluid"), m_showFluid},
-          {QStringLiteral("otherRegions"), m_showOtherRegions}, {QStringLiteral("fillers"), m_showFillers}};
+          {QStringLiteral("otherRegions"), m_showOtherRegions}, {QStringLiteral("fillers"), m_showFillers},
+          {QStringLiteral("empty"), m_sceneEmpty}};
 }
 
 void FluidDomainController::setViewOption(const QString &key, const QVariant &value) {

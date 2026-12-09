@@ -432,6 +432,147 @@ TEST_F(FluidDomainProjectTest, EachBodyBecomesAPartNamedAsInTheCad) {
   EXPECT_TRUE(m_project.cadItem("fins")->meshed);
 }
 
+// The bodies listed for Bodies as a Part are the view's and the tree's (fluidx's), index for
+// index: a part of several solids is a body each
+TEST(CadBodiesTest, StormsBodiesAreFluidxsBodiesIndexForIndex) {
+  for (const QString &name : QDir(QStringLiteral(STORM_TEST_CAD_DIR)).entryList({"*.step", "*.stp"}, QDir::Files)) {
+    const QString path = QStringLiteral(STORM_TEST_CAD_DIR "/") + name;
+    if (QFileInfo(path).size() > 4 * 1024 * 1024)
+      continue; // the globe valve: same rule, slower
+    const GeometryConverter::StepBodies listed = GeometryConverter::listStepBodies(path);
+    ASSERT_TRUE(listed.error.isEmpty()) << listed.error.toStdString();
+    const fluidx::Model model = fluidx::Model::load(path.toStdString());
+    ASSERT_EQ(size_t(listed.bodies.size()), model.bodies().size()) << name.toStdString();
+    for (size_t i = 0; i < model.bodies().size(); ++i) {
+      const fluidx::Body &body = model.bodies()[i];
+      if (body.closed)
+        EXPECT_NEAR(listed.bodies[int(i)].volume, body.volume * 1e-9, 1e-6 * body.volume * 1e-9 + 1e-12)
+            << name.toStdString() << " body " << i << " " << body.name;
+    }
+  }
+  const GeometryConverter::StepBodies hx = GeometryConverter::listStepBodies(STORM_TEST_CAD_DIR "/Shell and Tube Heat exchanger.step");
+  QStringList bundle;
+  for (const GeometryConverter::StepBody &body : hx.bodies)
+    if (body.name.startsWith("Baffle and Tube"))
+      bundle << body.name;
+  EXPECT_EQ(bundle, (QStringList{"Baffle and Tube:1.1", "Baffle and Tube:1.2", "Baffle and Tube:1.3", "Baffle and Tube:1.4",
+                                 "Baffle and Tube:1.5"}));
+}
+
+// A part's bolts deleted from its STEP file, and the bundle's five solids combined into one
+TEST(CadBodiesTest, BodiesAreDeletedAndCombinedInTheStepFile) {
+  QTemporaryDir directory;
+  const QString source = STORM_TEST_CAD_DIR "/Shell and Tube Heat exchanger.step";
+  const GeometryConverter::StepBodies before = GeometryConverter::listStepBodies(source);
+  ASSERT_TRUE(before.error.isEmpty());
+  QList<int> bolts, bundle;
+  for (int i = 0; i < before.bodies.size(); ++i) {
+    if (before.bodies[i].name.contains("Bolt") || before.bodies[i].name.contains("HHN") || before.bodies[i].name.contains("PW "))
+      bolts << i;
+    if (before.bodies[i].name.startsWith("Baffle and Tube"))
+      bundle << i;
+  }
+  ASSERT_GT(bolts.size(), 10);
+  ASSERT_EQ(bundle.size(), 5);
+
+  const QString removed = directory.filePath("removed.step");
+  const GeometryConverter::StepBodiesEdit removal = GeometryConverter::editStepBodies(source, removed, bolts, {});
+  ASSERT_TRUE(removal.error.isEmpty()) << removal.error.toStdString();
+  const GeometryConverter::StepBodies afterRemoval = GeometryConverter::listStepBodies(removed);
+  EXPECT_EQ(afterRemoval.bodies.size(), before.bodies.size() - bolts.size());
+  EXPECT_EQ(removal.bodies, afterRemoval.bodies.size());
+  for (const GeometryConverter::StepBody &body : afterRemoval.bodies)
+    EXPECT_FALSE(body.name.contains("Bolt")) << body.name.toStdString();
+  // The others keep their names and their order
+  EXPECT_EQ(afterRemoval.bodies.first().name, before.bodies.first().name);
+  // fluidx reads the same bodies, under the same names: each written as a part of its own,
+  // not an assembly around an unnamed SOLID
+  const fluidx::Model reread = fluidx::Model::load(removed.toStdString());
+  ASSERT_EQ(reread.bodies().size(), size_t(afterRemoval.bodies.size()));
+  for (size_t i = 0; i < reread.bodies().size(); ++i)
+    EXPECT_EQ(QString::fromStdString(reread.bodies()[i].name), afterRemoval.bodies[int(i)].name) << i;
+
+  const QString combined = directory.filePath("combined.step");
+  double volume = 0;
+  for (const int index : bundle)
+    volume += before.bodies[index].volume;
+  const GeometryConverter::StepBodiesEdit union_ = GeometryConverter::editStepBodies(source, combined, {}, bundle, "Bundle");
+  ASSERT_TRUE(union_.error.isEmpty()) << union_.error.toStdString();
+  EXPECT_EQ(union_.pieces, 1);
+  const GeometryConverter::StepBodies afterUnion = GeometryConverter::listStepBodies(combined);
+  ASSERT_EQ(afterUnion.bodies.size(), before.bodies.size() - 4);
+  // Where the first of them was, its volume theirs less where the rods sit in the tubes
+  const GeometryConverter::StepBody &bundleBody = afterUnion.bodies[bundle.first()];
+  EXPECT_EQ(bundleBody.name, "Bundle");
+  EXPECT_LE(bundleBody.volume, volume * (1 + 1e-6));
+  EXPECT_GT(bundleBody.volume, 0.5 * volume);
+
+  // Unnamed, the solids of one part are named as the part
+  const GeometryConverter::StepBodiesEdit unnamed = GeometryConverter::editStepBodies(source, combined, {}, bundle);
+  ASSERT_TRUE(unnamed.error.isEmpty()) << unnamed.error.toStdString();
+  EXPECT_EQ(GeometryConverter::listStepBodies(combined).bodies[bundle.first()].name, "Baffle and Tube:1");
+
+  // One body is not a union, and nothing may be left
+  EXPECT_FALSE(GeometryConverter::editStepBodies(source, combined, {}, {bundle.first()}).error.isEmpty());
+  QList<int> all;
+  for (int i = 0; i < before.bodies.size(); ++i)
+    all << i;
+  EXPECT_FALSE(GeometryConverter::editStepBodies(source, removed, all, {}).error.isEmpty());
+}
+
+TEST_F(FluidDomainProjectTest, DeletingAndCombiningBodiesEditsThePartsStepAndIsUndone) {
+  const QString step = m_dir.filePath("plates.step");
+  {
+    Handle(TDocStd_Document) document;
+    XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", document);
+    XCAFDoc_DocumentTool::SetLengthUnit(document, 1.0, UnitsMethods_LengthUnit_Millimeter);
+    Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    // Three plates stacked, touching, and a bolt apart
+    for (int i = 0; i < 3; ++i) {
+      gp_Trsf at;
+      at.SetTranslation(gp_Vec(0, 0, 10 * i));
+      const TDF_Label plate = tool->AddShape(BRepPrimAPI_MakeBox(40, 40, 10).Shape().Moved(TopLoc_Location(at)), false);
+      TDataStd_Name::Set(plate, TCollection_ExtendedString(("Plate " + std::to_string(i + 1)).c_str()));
+    }
+    gp_Trsf away;
+    away.SetTranslation(gp_Vec(100, 0, 0));
+    const TDF_Label bolt = tool->AddShape(BRepPrimAPI_MakeBox(5, 5, 30).Shape().Moved(TopLoc_Location(away)), false);
+    TDataStd_Name::Set(bolt, "Bolt");
+    STEPCAFControl_Writer writer;
+    ASSERT_TRUE(writer.Transfer(document));
+    ASSERT_EQ(writer.Write(step.toLocal8Bit().constData()), IFSelect_RetDone);
+    XCAFApp_Application::GetApplication()->Close(document);
+  }
+  ASSERT_TRUE(m_project.importCad(step));
+  const QString file = m_project.projectPath(m_project.cadItem("plates")->file);
+  ASSERT_EQ(GeometryConverter::listStepBodies(file).bodies.size(), 4);
+  QString message;
+  bool done = false;
+  QObject::connect(&m_workflow, &MeshWorkflow::cadBodiesEdited, [&](const QString &, const QString &text) { message = text; done = true; });
+
+  m_workflow.removeCadBodies("plates", {3});
+  ASSERT_TRUE(pumpUntil([&] { return done; }, 60000));
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_FALSE(message.isEmpty());
+  GeometryConverter::StepBodies bodies = GeometryConverter::listStepBodies(file);
+  ASSERT_EQ(bodies.bodies.size(), 3);
+
+  done = false;
+  m_workflow.combineCadBodies("plates", {0, 1, 2});
+  ASSERT_TRUE(pumpUntil([&] { return done; }, 60000));
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  bodies = GeometryConverter::listStepBodies(file);
+  ASSERT_EQ(bodies.bodies.size(), 1);
+  EXPECT_NEAR(bodies.bodies.first().volume, 3 * 40e-3 * 40e-3 * 10e-3, 1e-9);
+  EXPECT_EQ(fluidx::Model::load(file.toStdString()).bodies().size(), 1u);
+
+  // Each undone in turn brings the file back as it was
+  ASSERT_TRUE(m_history.undo(false));
+  EXPECT_EQ(GeometryConverter::listStepBodies(file).bodies.size(), 3);
+  ASSERT_TRUE(m_history.undo(false));
+  EXPECT_EQ(GeometryConverter::listStepBodies(file).bodies.size(), 4);
+}
+
 namespace {
 
 // chtMultiRegionSimpleFoam set up as hx_case is, and run 20 iterations: what a user does in
@@ -620,9 +761,9 @@ TEST(ShellAndTubeTest, FromTheStepFileToAConjugateHeatTransferRun) {
   QStringList listedNames;
   for (const QVariant &body : listed)
     listedNames << body.toMap()["name"].toString();
-  // STORM's reader keeps it one body, a compound of the tubes (with tubesheets and baffles)
-  // and the four rods; fluidx's splits it into five
-  ASSERT_EQ(bundle.size(), 1) << listedNames.mid(0, 12).join(" | ").toStdString();
+  // One part of five solids, the tubes (with tubesheets and baffles) and the four rods: five
+  // bodies, as fluidx and CAD programs list them
+  ASSERT_EQ(bundle.size(), 5) << listedNames.mid(0, 12).join(" | ").toStdString();
   QString added;
   QObject::connect(&workflow, &MeshWorkflow::cadBodiesAdded, [&](const QString &name) { added = name; });
   workflow.addCadBodies(source, bundle, "Bundle", "solid", true);

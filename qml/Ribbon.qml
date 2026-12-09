@@ -75,7 +75,8 @@ FloatingPanel {
             ],
             "geometry": [
                 { id: "import-stl", label: qsTr("Import Geometry"), icon: icon("tool-import"), action: true, enabled: true },
-                { id: "surfaces", label: qsTr("Surfaces"), icon: icon("tool-list"), enabled: true },
+                { id: "surfaces", label: qsTr("Parts"), icon: icon("tool-list"), enabled: true,
+                  hint: qsTr("The project's geometry, STEP parts and STLs: each one's settings, its bodies, and its patches") },
                 { id: "fluid-domain", label: qsTr("Fluid Domain"), icon: icon("tool-extract"), enabled: true },
                 { id: "split", label: qsTr("Split by Angle"), icon: icon("tool-split"), enabled: true },
                 { id: "split-plane", label: qsTr("Split by Plane"), icon: icon("tool-plane"), enabled: true },

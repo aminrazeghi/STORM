@@ -1527,6 +1527,21 @@ void applyMeshDisplay(MyVtkData *vtk, const QString &name, vtkActor *patch) {
 // a region) keeps its colour and opacity whatever the style
 // A project CAD item's bodies, each in the item's colour with its look's alpha: hidden by
 // its eye or isolation, ghosted by X-ray. Drawn wholly when none is either.
+// How opaque a CAD surface is drawn: its own (faint when left out or suppressed), See-through's,
+// and faint while Boundary Conditions highlights a patch
+double cadOpacity(const MyVtkData *vtk, const MyVtkData::CadLayer::Surface &surface) {
+  double opacity = surface.opacity;
+  if (surface.styled) {
+    // See-through sets how opaque it is; one faint already (left out, suppressed) stays so
+    if (vtk->geometryStyle == QLatin1String("transparent"))
+      opacity = opacity < 0.3 ? std::min(opacity, vtk->seeThroughOpacity) : vtk->seeThroughOpacity;
+    // The patch Boundary Conditions edits stands out from the CAD as from the mesh
+    if (!highlightedPatch(vtk).isEmpty())
+      opacity = std::min(opacity, 0.08);
+  }
+  return opacity;
+}
+
 void paintCadBodies(MyVtkData *vtk, const MyVtkData::CadLayer::Surface &surface, bool layerVisible) {
   if (surface.object.isEmpty() || !surface.drawn)
     return;
@@ -1546,8 +1561,24 @@ void paintCadBodies(MyVtkData *vtk, const MyVtkData::CadLayer::Surface &surface,
     anyDrawn = anyDrawn || alpha[index] > 0;
     anySelected = anySelected || selected[index];
   }
+  // A faint surface (a suppressed part, See-through) with bodies selected: its faintness goes
+  // into the colours of the others, so those selected are drawn solid, as a selected STL part
+  // or mesh patch is; not while Boundary Conditions highlights a patch, which everything yields to
+  const double opacity = cadOpacity(vtk, surface);
+  const bool lifted = anySelected && opacity < 1 && highlightedPatch(vtk).isEmpty();
+  const std::vector<unsigned char> edgeAlpha = alpha;
+  const bool edgePartial = partial;
+  if (lifted) {
+    for (size_t index = 0; index < count; ++index) {
+      if (!selected[index])
+        alpha[index] = static_cast<unsigned char>(std::lround(alpha[index] * opacity));
+    }
+    partial = true;
+  }
+  surface.actor->GetProperty()->SetOpacity(lifted ? 1.0 : opacity);
   // tint: the selected bodies in the selection's colour (the surface, not its edge lines)
-  const auto paint = [&](vtkPolyData *data, const std::array<double, 3> &color, vtkActor *actor, bool tint) {
+  const auto paint = [&](vtkPolyData *data, const std::array<double, 3> &color, vtkActor *actor, bool tint,
+                         const std::vector<unsigned char> &alpha, bool partial) {
     if (!data || !actor)
       return;
     auto *bodyOf = vtkIntArray::SafeDownCast(data->GetCellData()->GetArray(kCadBodyArray));
@@ -1590,26 +1621,21 @@ void paintCadBodies(MyVtkData *vtk, const MyVtkData::CadLayer::Surface &surface,
     mapper->SetColorModeToDirectScalars();
     mapper->ScalarVisibilityOn();
   };
-  paint(surface.drawn, surface.color, surface.actor, true);
-  paint(surface.drawnEdges, {0.12, 0.13, 0.15}, surface.edges, false);
+  paint(surface.drawn, surface.color, surface.actor, true, alpha, partial);
+  paint(surface.drawnEdges, {0.12, 0.13, 0.15}, surface.edges, false, edgeAlpha, edgePartial);
   surface.actor->SetVisibility(layerVisible && anyDrawn);
   if (surface.edges)
     surface.edges->SetVisibility(layerVisible && anyDrawn);
 }
 
 void applyCadDisplay(MyVtkData *vtk, const MyVtkData::CadLayer::Surface &surface) {
-  double opacity = surface.opacity;
   if (surface.styled) {
     const QString &style = vtk->geometryStyle;
     surface.actor->GetProperty()->SetRepresentation(style == QLatin1String("wireframe") ? VTK_WIREFRAME : VTK_SURFACE);
     surface.actor->GetProperty()->SetLighting(style != QLatin1String("solid"));
-    // See-through sets how opaque it is; one faint already (left out, suppressed) stays so
-    if (style == QLatin1String("transparent"))
-      opacity = opacity < 0.3 ? std::min(opacity, vtk->seeThroughOpacity) : vtk->seeThroughOpacity;
-    // The patch Boundary Conditions edits stands out from the CAD as from the mesh
-    if (!highlightedPatch(vtk).isEmpty())
-      opacity = std::min(opacity, 0.08);
   }
+  // The surface's own opacity is paintCadBodies', which may lift it for a selection
+  const double opacity = cadOpacity(vtk, surface);
   surface.actor->GetProperty()->SetOpacity(opacity);
   if (surface.edges)
     surface.edges->GetProperty()->SetOpacity(std::min(1.0, opacity + 0.2));

@@ -1,19 +1,31 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import AppConfig
+import CadGeometry
 import MeshWorkflow
 import "."
 
 // Some of a CAD item's bodies as a part of its own: a heat exchanger's tube bundle as a
 // solid region, without its shell, bolts, and nuts. Ticked from the list (filtered by
 // name), named, given a region, and merged into one body if they touch; or each body a part
-// of its own under its name in the CAD, for an assembly of many parts
+// of its own under its name in the CAD, for an assembly of many parts. Or the ticked bodies
+// deleted from the part's STEP file (bolts), or combined into one there.
+//
+// The ticks are the view's selection of the part's bodies (body:<id>/<index>, the same
+// indices): ticking one paints it in the view, and bodies selected in the tree or the view
+// (Shift+click a range there) are ticked. While the list is open, a part its eye hid is
+// shown, and hidden again once it closes.
 ColumnLayout {
     id: root
 
     property string cadId: ""
+    property var viewport: null
+    // Whether the view draws its STL in its place, so bodies cannot be shown
+    property bool drawnAsStl: false
     property var bodies: []
-    property var chosen: ({})
+    // Ticks without a view
+    property var localChosen: ({})
     property bool open: false
     property string filter: ""
     property string partName: ""
@@ -22,19 +34,44 @@ ColumnLayout {
     // Each body a part of its own, named as in the CAD, rather than one part named here
     property bool apart: false
     property string status: ""
+    // The part was hidden, and the list showed it
+    property string shownByList: ""
 
+    readonly property string prefix: "body:" + cadId + "/"
+    // {index: true} of each body ticked
+    readonly property var chosen: {
+        if (!viewport)
+            return localChosen
+        const map = {}
+        for (const key of viewport.selectedObjects)
+            if (key.indexOf(prefix) === 0)
+                map[Number(key.substring(prefix.length))] = true
+        return map
+    }
     readonly property var shown: bodies.filter(function(body) {
         return filter === "" || body.name.toLowerCase().indexOf(filter.toLowerCase()) >= 0
     })
     readonly property int chosenCount: Object.keys(chosen).length
+    readonly property var chosenIndices: Object.keys(chosen).map(Number).sort(function(a, b) { return a - b })
 
+    // The ticks as they are to be: the view's selection, less this part's bodies, plus them
+    function setChosen(next) {
+        if (!viewport) {
+            localChosen = next
+            return
+        }
+        const keys = viewport.selectedObjects.filter(function(key) { return key.indexOf(prefix) !== 0 })
+        for (const index of Object.keys(next))
+            keys.push(prefix + index)
+        viewport.selectObjects(keys)
+    }
     function choose(index, on) {
         const next = Object.assign({}, chosen)
         if (on)
             next[index] = true
         else
             delete next[index]
-        chosen = next
+        setChosen(next)
     }
     function chooseShown(on) {
         const next = Object.assign({}, chosen)
@@ -44,13 +81,35 @@ ColumnLayout {
             else
                 delete next[body.index]
         }
-        chosen = next
+        setChosen(next)
+    }
+    // Shows the part while the list is open, if its eye hid it; hides it again after
+    function showWhileOpen(on) {
+        if (on && cadId !== "" && CadGeometry.hidden[cadId]) {
+            shownByList = cadId
+            CadGeometry.setItemVisible(cadId, true)
+        } else if (!on && shownByList !== "") {
+            CadGeometry.setItemVisible(shownByList, false)
+            shownByList = ""
+        }
+    }
+    // Read again where the file changed (edited, or that undone); an unchanged file's list
+    // comes back at once
+    function relist() {
+        if (open && cadId !== "")
+            MeshWorkflow.listCadBodies(cadId)
     }
 
-    onCadIdChanged: { bodies = []; chosen = ({}); open = false; filter = ""; status = ""; partName = cadId + "_bodies" }
+    onOpenChanged: showWhileOpen(open)
+    Component.onDestruction: showWhileOpen(false)
+    onCadIdChanged: { showWhileOpen(false); bodies = []; localChosen = ({}); open = false; filter = ""; status = ""; partName = cadId + "_bodies" }
     Layout.fillWidth: true
     spacing: 4
 
+    Connections {
+        target: ProjectManager
+        function onCadChanged() { root.relist() }
+    }
     Connections {
         target: MeshWorkflow
         function onCadBodiesListed(id, list) { if (id === root.cadId) root.bodies = list }
@@ -58,12 +117,17 @@ ColumnLayout {
             root.status = names.length === 0 ? ""
                         : qsTr("%1 parts in the project, named as in the CAD; %2 is no longer meshed.").arg(names.length).arg(root.cadId)
             if (names.length > 0)
-                root.chosen = ({})
+                root.setChosen({})
         }
         function onCadBodiesAdded(name) {
             root.status = name === "" ? "" : qsTr("%1 is in the project; %2 is no longer meshed.").arg(name).arg(root.cadId)
             if (name !== "")
-                root.chosen = ({})
+                root.setChosen({})
+        }
+        function onCadBodiesEdited(id, message) {
+            if (id !== root.cadId)
+                return
+            root.status = message
         }
     }
 
@@ -120,6 +184,38 @@ ColumnLayout {
             }
             ScrollBar.vertical: ScrollBar {}
         }
+        Label {
+            Layout.fillWidth: true
+            visible: root.bodies.length > 0
+            wrapMode: Text.Wrap
+            font.pixelSize: 11
+            color: Style.mutedText
+            text: root.drawnAsStl ? qsTr("The view draws the STL it became, so ticked bodies are not shown there. Shift+click in the project tree selects a range of its bodies, which ticks them here.")
+                                  : qsTr("Ticked bodies are selected in the view. Shift+click in the project tree selects a range of them, Ctrl+click one more.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: root.bodies.length > 0
+            spacing: 4
+            AppButton {
+                Layout.fillWidth: true
+                text: qsTr("Delete Ticked")
+                enabled: root.chosenCount > 0 && root.chosenCount < root.bodies.length && !MeshWorkflow.busy
+                onClicked: MeshWorkflow.removeCadBodies(root.cadId, root.chosenIndices)
+                ToolTip.text: qsTr("Removes them from %1's STEP file, such as bolts and nuts the simulation does not need. Undo brings them back.").arg(root.cadId)
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+            }
+            AppButton {
+                Layout.fillWidth: true
+                text: qsTr("Combine Ticked")
+                enabled: root.chosenCount >= 2 && !MeshWorkflow.busy
+                onClicked: MeshWorkflow.combineCadBodies(root.cadId, root.chosenIndices)
+                ToolTip.text: qsTr("Replaces them in %1's STEP file by one body, their union, without the faces between those that touch. Undo separates them again.").arg(root.cadId)
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+            }
+        }
         Label { text: qsTr("Add as"); font.pixelSize: 11; color: Style.textColor }
         UnitButtonRow {
             Layout.fillWidth: true
@@ -167,7 +263,7 @@ ColumnLayout {
                              : root.chosenCount === 1 ? qsTr("Add 1 Body as %1").arg(root.partName)
                                                       : qsTr("Add %1 Bodies as %2").arg(root.chosenCount).arg(root.partName)
             onClicked: {
-                const indices = Object.keys(root.chosen).map(Number).sort(function(a, b) { return a - b })
+                const indices = root.chosenIndices
                 if (root.apart)
                     MeshWorkflow.addCadBodiesApart(root.cadId, indices, root.region)
                 else

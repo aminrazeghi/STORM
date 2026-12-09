@@ -194,6 +194,14 @@ QStringList ExtractBodiesOperation::copiedPaths(const ProjectManager &) const {
   return paths;
 }
 
+QString EditCadBodiesOperation::label() const {
+  const int count = params().value(QStringLiteral("count")).toInt();
+  if (param(QStringLiteral("action")) == QLatin1String("combine"))
+    return tr("Combine %1 bodies of %2").arg(count).arg(param(QStringLiteral("id")));
+  const QString id = param(QStringLiteral("id"));
+  return count == 1 ? tr("Delete a body of %1").arg(id) : tr("Delete %1 bodies of %2").arg(count).arg(id);
+}
+
 QString StlPatchOperation::label() const {
   const QString action = param(QStringLiteral("action"));
   const QString name = param(QStringLiteral("name"));

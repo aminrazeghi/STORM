@@ -121,6 +121,19 @@ public:
   QStringList copiedPaths(const ProjectManager &project) const override;
 };
 
+// {id, file, action (remove or combine), count}: bodies of the CAD part id removed from its
+// STEP file, or combined into one; undoing brings back the file
+class EditCadBodiesOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("editCadBodies"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("surfaces"); }
+  QStringList documentPaths(const ProjectManager &) const override { return {QStringLiteral("cad")}; }
+  QStringList copiedPaths(const ProjectManager &) const override { return {param(QStringLiteral("file"))}; }
+};
+
 // {id, action (create, rename, type, remove), name}
 class StlPatchOperation : public Operation {
 public:

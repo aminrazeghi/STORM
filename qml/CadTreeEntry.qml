@@ -54,6 +54,36 @@ Column {
     function bodyKey(index) { return "body:" + root.item.id + "/" + index }
     function bodyShown(index) { return !CadGeometry.hiddenBodies[root.item.id + "/" + index] }
     function matches(name) { return root.filter === "" || name.toLowerCase().indexOf(root.filter) >= 0 }
+    // The body last clicked, where Shift+click's range starts
+    property int anchor: -1
+    // This file's bodies in the view's selection, by index
+    function selectedBodies() {
+        if (!root.viewport)
+            return []
+        const prefix = "body:" + root.item.id + "/"
+        return root.viewport.selectedObjects.filter(function(key) { return key.indexOf(prefix) === 0 })
+                   .map(function(key) { return Number(key.substring(prefix.length)) })
+                   .sort(function(a, b) { return a - b })
+    }
+    // The bodies listed from the anchor to index (those the filter shows), selected; adding
+    // keeps the selection there was
+    function selectRange(index, adding) {
+        if (!root.viewport)
+            return
+        const from = root.anchor >= 0 ? root.anchor : index
+        const low = Math.min(from, index), high = Math.max(from, index)
+        const keys = root.components.filter(function(body) {
+            return body.index >= low && body.index <= high && (root.filter === "" || root.ownMatch || root.matches(root.componentLabel(body)))
+        }).map(function(body) { return root.bodyKey(body.index) })
+        if (adding) {
+            const selected = root.viewport.selectedObjects.slice()
+            root.viewport.selectObjects(selected.concat(keys.filter(function(key) { return selected.indexOf(key) < 0 })))
+        } else {
+            root.viewport.selectObjects(keys)
+        }
+        if (root.anchor < 0)
+            root.anchor = index
+    }
 
     readonly property bool ownMatch: matches(item.id)
     readonly property bool componentMatch: {
@@ -143,14 +173,33 @@ Column {
                 badge: "BODY"
                 name: root.componentLabel(modelData)
                 editable: false
+                rangeSelectable: true
                 readonly property string key: root.bodyKey(modelData.index)
                 picked: root.viewport !== null && root.viewport.selectedObjects.indexOf(key) >= 0
-                onTapped: if (root.viewport) root.viewport.selectObjects([bodyRow.key])
-                onCtrlTapped: if (root.viewport) root.viewport.toggleObjectSelected(bodyRow.key)
+                onTapped: {
+                    root.anchor = modelData.index
+                    if (root.viewport) root.viewport.selectObjects([bodyRow.key])
+                }
+                onCtrlTapped: {
+                    root.anchor = modelData.index
+                    if (root.viewport) root.viewport.toggleObjectSelected(bodyRow.key)
+                }
+                onShiftTapped: function(adding) { root.selectRange(modelData.index, adding) }
                 onContextRequested: function(x, y) {
-                    if (root.objectMenu)
-                        root.objectMenu.openFor(bodyRow, x, y, [bodyRow.key], bodyRow.name, root.bodyShown(bodyRow.modelData.index),
-                                                function(shown) { CadGeometry.setBodyVisible(root.item.id, bodyRow.modelData.index, shown) })
+                    if (!root.objectMenu)
+                        return
+                    // On a selected body, the menu acts on this file's bodies selected
+                    const selected = root.selectedBodies()
+                    const indices = selected.indexOf(modelData.index) >= 0 ? selected : [modelData.index]
+                    const keys = indices.map(function(index) { return root.bodyKey(index) })
+                    const label = indices.length === 1 ? bodyRow.name : qsTr("%1 Bodies").arg(indices.length)
+                    const shown = indices.every(function(index) { return root.bodyShown(index) })
+                    root.objectMenu.openFor(bodyRow, x, y, keys, label, shown,
+                                            function(show) {
+                                                for (const index of indices)
+                                                    CadGeometry.setBodyVisible(root.item.id, index, show)
+                                            },
+                                            { id: root.item.id, indices: indices, editable: root.item.kind === "part" })
                 }
 
                 EyeToggle {

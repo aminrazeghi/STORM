@@ -4196,14 +4196,20 @@ QString hsvColor(double hue, double saturation, double value) {
 QString MeshWorkflow::regionColor(int position) {
   // Apart from the patch types' colours, and from each other in both themes; then more apart
   // from the patch types' (lime, rose, indigo, tan, teal, lavender, olive, salmon); then hues
-  // spread by the golden angle, so 42 solid parts of an enclosure have 42 colours
-  static const char *const kColors[] = {"#4fa3ff", "#ff8a3d", "#5ed17a", "#e05ac9", "#f2d04b", "#46d5d0", "#b38bff", "#ff5f6d",
+  // spread by the golden angle, so 42 solid parts of an enclosure have 42 colours. None is
+  // cyan, the selection's colour (Style.objectSelectionColor, #00e5ff): a selected body is
+  // painted in it within its geometry's colour
+  static const char *const kColors[] = {"#4fa3ff", "#ff8a3d", "#5ed17a", "#e05ac9", "#f2d04b", "#e8e3d0", "#b38bff", "#ff5f6d",
                                         "#a6e05a", "#ff7eb6", "#6b7cff", "#d9a066", "#2fb59a", "#d6c2ff", "#a89f3c", "#ff9e85"};
   position = qMax(0, position);
   if (position < 16)
     return QString::fromLatin1(kColors[position]);
   const int i = position - 16;
-  return hsvColor(std::fmod(0.11 + i * 0.618034, 1.0), 0.55 + 0.25 * (i % 2), 0.95);
+  double hue = std::fmod(0.11 + i * 0.618034, 1.0);
+  // Clear of the selection's cyan (hue 0.52)
+  if (std::abs(hue - 0.52) < 0.06)
+    hue = std::fmod(hue + 0.12, 1.0);
+  return hsvColor(hue, 0.55 + 0.25 * (i % 2), 0.95);
 }
 
 QVariantMap MeshWorkflow::shownGeometryColors() const {
@@ -5166,6 +5172,96 @@ void MeshWorkflow::addCadBodiesApart(const QString &id, const QVariantList &indi
                        .arg(id, MeshRegion::types().contains(region) ? tr(", each a %1 region").arg(region) : QString(),
                             shortList(names)));
     emit cadBodiesAddedApart(added ? names : QStringList());
+  });
+  m_cadThread->start();
+}
+
+void MeshWorkflow::removeCadBodies(const QString &id, const QVariantList &indices) { editCadBodies(id, indices, false); }
+
+void MeshWorkflow::combineCadBodies(const QString &id, const QVariantList &indices) { editCadBodies(id, indices, true); }
+
+void MeshWorkflow::editCadBodies(const QString &id, const QVariantList &indices, bool combine) {
+  if (isBusy())
+    return;
+  const CadItem *item = m_project->cadItem(id);
+  if (!item) {
+    emit errorOccurred(tr("The project has no CAD item named %1.").arg(id));
+    return;
+  }
+  if (item->kind != QLatin1String("part")) {
+    emit errorOccurred(tr("%1 is a fluid domain: its bodies are what fluidx extracted, and are not edited.").arg(id));
+    return;
+  }
+  QList<int> chosen;
+  for (const QVariant &index : indices) {
+    if (!chosen.contains(index.toInt()))
+      chosen << index.toInt();
+  }
+  std::sort(chosen.begin(), chosen.end());
+  if (chosen.isEmpty() || (combine && chosen.size() < 2)) {
+    emit errorOccurred(combine ? tr("Choose at least two bodies to combine.") : tr("Choose at least one body to delete."));
+    return;
+  }
+  auto directory = std::make_shared<QTemporaryDir>();
+  if (!directory->isValid()) {
+    emit errorOccurred(tr("Cannot create a temporary directory: %1").arg(directory->errorString()));
+    return;
+  }
+  const QString source = m_project->projectPath(item->file);
+  const QString target = QDir(directory->path()).filePath(QFileInfo(source).fileName());
+  const QString file = item->file;
+  auto edit = std::make_shared<GeometryConverter::StepBodiesEdit>();
+  m_cadProject = m_project->filePath();
+  m_step = Step::CadBodies;
+  emit availabilityChanged();
+  Logger::info(combine ? tr("Combining %1 bodies of %2…").arg(chosen.size()).arg(id)
+                       : chosen.size() == 1 ? tr("Deleting a body of %1…").arg(id)
+                                            : tr("Deleting %1 bodies of %2…").arg(chosen.size()).arg(id));
+  m_cadThread = QThread::create([source, target, chosen, combine, edit] {
+    *edit = combine ? GeometryConverter::editStepBodies(source, target, {}, chosen)
+                    : GeometryConverter::editStepBodies(source, target, chosen, {});
+  });
+  connect(m_cadThread, &QThread::finished, this, [this, directory, target, edit, id, file, combine, count = int(chosen.size())] {
+    m_cadThread->deleteLater();
+    m_cadThread = nullptr;
+    m_step = Step::None;
+    emit availabilityChanged();
+    if (m_project->filePath() != m_cadProject)
+      return;
+    if (!edit->error.isEmpty()) {
+      emit errorOccurred(tr("Cannot edit the bodies of %1: %2").arg(id, edit->error));
+      emit cadBodiesEdited(id, {});
+      return;
+    }
+    bool done = false;
+    m_project->runOperation(std::make_unique<EditCadBodiesOperation>(QJsonObject{{QStringLiteral("id"), id},
+                                                                                 {QStringLiteral("file"), file},
+                                                                                 {QStringLiteral("action"), combine ? QStringLiteral("combine") : QStringLiteral("remove")},
+                                                                                 {QStringLiteral("count"), count}}),
+                            [&] {
+                              QString failure;
+                              done = m_project->replaceCadFile(id, target, &failure);
+                              if (!done)
+                                emit errorOccurred(failure);
+                              return done;
+                            });
+    if (!done) {
+      emit cadBodiesEdited(id, {});
+      return;
+    }
+    QString message;
+    if (!combine)
+      message = (count == 1 ? tr("A body deleted from %1").arg(id) : tr("%1 bodies deleted from %2").arg(count).arg(id))
+                + tr(", which has %1 now.").arg(edit->bodies);
+    else if (edit->pieces > 1)
+      message = tr("%1 bodies of %2 combined, but not all of them touch: the union is %3 separate bodies, %4 has %5 now.")
+                    .arg(count).arg(id).arg(edit->pieces).arg(id).arg(edit->bodies);
+    else
+      message = tr("%1 bodies of %2 combined into one; %2 has %3 now.").arg(count).arg(id).arg(edit->bodies);
+    if (m_project->cadItem(id) && !m_project->cadItem(id)->stl.isEmpty())
+      message += QLatin1Char(' ') + tr("Its STL is older than it now: convert it again to mesh the change.");
+    Logger::info(message);
+    emit cadBodiesEdited(id, message);
   });
   m_cadThread->start();
 }

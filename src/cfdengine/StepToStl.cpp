@@ -2,6 +2,7 @@
 #include "GeometryConverter.h"
 
 #include <QFileInfo>
+#include <QRegularExpression>
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -18,6 +19,7 @@
 #include <gp_Ax2.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -72,9 +74,13 @@ struct Body {
   TopoDS_Shape shape;
 };
 
-// Every body of the document's assemblies, placed where the assemblies put it
-std::vector<Body> bodies(const Handle(XCAFDoc_ShapeTool) & tool) {
+// Every body of the document's assemblies, placed where the assemblies put it: each part
+// instance whole, or with split each of its solids apart (see below)
+std::vector<Body> bodies(const Handle(XCAFDoc_ShapeTool) & tool, bool split) {
   std::vector<Body> found;
+  // Faces of a split part in no shell, beside its solids or shells: fluidx leaves them out,
+  // so they come after every body it has, which keeps its indices
+  std::vector<Body> loose;
   std::function<void(const TDF_Label &, const TopLoc_Location &)> visit = [&](const TDF_Label &label,
                                                                            const TopLoc_Location &parent) {
     TDF_Label referred = label;
@@ -94,20 +100,52 @@ std::vector<Body> bodies(const Handle(XCAFDoc_ShapeTool) & tool) {
       return;
     }
     // An instance's shape already carries its own placement
-    const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(label);
-    if (!shape.IsNull())
-      found.push_back({name, shape.Moved(parent)});
+    TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(label);
+    if (shape.IsNull())
+      return;
+    shape = shape.Moved(parent);
+    if (!split) {
+      found.push_back({name, shape});
+      return;
+    }
+    // Each solid of a part is a body, as CAD programs list them and fluidx reads them (a
+    // tube bundle stored as one part of five solids is five bodies), then each shell in no
+    // solid, then, with neither, the part's faces as one: fluidx::Model::load's order, so a
+    // body's index here is its index in the view and the tree
+    std::vector<TopoDS_Shape> solids;
+    for (TopExp_Explorer explorer(shape, TopAbs_SOLID); explorer.More(); explorer.Next())
+      solids.push_back(explorer.Current());
+    for (size_t i = 0; i < solids.size(); ++i)
+      found.push_back({solids.size() == 1 ? name : QStringLiteral("%1.%2").arg(name).arg(i + 1), solids[i]});
+    int shells = 0;
+    for (TopExp_Explorer explorer(shape, TopAbs_SHELL, TopAbs_SOLID); explorer.More(); explorer.Next()) {
+      ++shells;
+      found.push_back({shells == 1 ? name : QStringLiteral("%1.%2").arg(name).arg(shells), explorer.Current()});
+    }
+    if (TopExp_Explorer(shape, TopAbs_FACE, TopAbs_SHELL).More()) {
+      if (solids.empty() && shells == 0) {
+        found.push_back({name, shape});
+      } else {
+        BRep_Builder builder;
+        TopoDS_Compound faces;
+        builder.MakeCompound(faces);
+        for (TopExp_Explorer explorer(shape, TopAbs_FACE, TopAbs_SHELL); explorer.More(); explorer.Next())
+          builder.Add(faces, explorer.Current());
+        loose.push_back({name + QStringLiteral(" (faces)"), faces});
+      }
+    }
   };
   TDF_LabelSequence roots;
   tool->GetFreeShapes(roots);
   for (const TDF_Label &root : roots)
     visit(root, TopLoc_Location());
+  found.insert(found.end(), loose.begin(), loose.end());
   return found;
 }
 
-// Every body of a STEP file in metres, placed by its assemblies; false with error, or
-// throws Standard_Failure
-bool readStepBodies(const QString &source, std::vector<Body> &found, QString &error) {
+// Every body of a STEP file in metres, placed by its assemblies (split: each solid apart, in
+// fluidx's order); false with error, or throws Standard_Failure
+bool readStepBodies(const QString &source, std::vector<Body> &found, QString &error, bool split = false) {
   const std::lock_guard<std::mutex> lock(stepExchangeMutex());
   const QString fileName = QFileInfo(source).fileName();
   Handle(TDocStd_Document) document;
@@ -137,7 +175,7 @@ bool readStepBodies(const QString &source, std::vector<Body> &found, QString &er
     error = QObject::tr("%1 was read, but none of its shapes could be translated.").arg(fileName);
     return false;
   }
-  found = bodies(XCAFDoc_DocumentTool::ShapeTool(document->Main()));
+  found = bodies(XCAFDoc_DocumentTool::ShapeTool(document->Main()), split);
   return true;
 }
 
@@ -433,6 +471,48 @@ Result stepToStl(const QString &source, const QString &stl, const StepOptions &o
 namespace {
 
 // A STEP file of shapes, each under its name, in metres as the reader gives them
+// The union of bodies' solids, with the faces between touching ones gone and the pieces of
+// each face joined; a single solid is left as it is. Throws Standard_Failure
+bool fuseBodies(const std::vector<Body> &bodies, TopoDS_Shape &fused, QString &error) {
+  std::vector<TopoDS_Shape> solids;
+  for (const Body &body : bodies) {
+    for (TopExp_Explorer explorer(body.shape, TopAbs_SOLID); explorer.More(); explorer.Next())
+      solids.push_back(explorer.Current());
+  }
+  if (solids.empty()) {
+    error = QObject::tr("They have no solids to combine.");
+    return false;
+  }
+  if (solids.size() == 1) {
+    fused = solids.front();
+    return true;
+  }
+  TopTools_ListOfShape arguments, tools;
+  arguments.Append(solids.front());
+  for (size_t i = 1; i < solids.size(); ++i)
+    tools.Append(solids[i]);
+  BRepAlgoAPI_Fuse fuse;
+  fuse.SetArguments(arguments);
+  fuse.SetTools(tools);
+  fuse.SetRunParallel(true);
+  fuse.Build();
+  if (!fuse.IsDone() || fuse.HasErrors()) {
+    error = QObject::tr("The bodies could not be combined into one.");
+    return false;
+  }
+  ShapeUpgrade_UnifySameDomain unify(fuse.Shape(), true, true, false);
+  unify.Build();
+  fused = unify.Shape();
+  return true;
+}
+
+int solidCount(const TopoDS_Shape &shape) {
+  int count = 0;
+  for (TopExp_Explorer explorer(shape, TopAbs_SOLID); explorer.More(); explorer.Next())
+    ++count;
+  return count;
+}
+
 bool writeStepShapes(const QString &path, const std::vector<Body> &shapes, QString &error) {
   const std::lock_guard<std::mutex> lock(stepExchangeMutex());
   Handle(TDocStd_Document) document;
@@ -448,10 +528,30 @@ bool writeStepShapes(const QString &path, const std::vector<Body> &shapes, QStri
   } closer{application, document};
   XCAFDoc_DocumentTool::SetLengthUnit(document, 1.0, UnitsMethods_LengthUnit_Meter);
   const Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+  const auto add = [&](const TopoDS_Shape &placed, const QString &name) {
+    // Its placement moved into its geometry: a placed shape is written as an assembly
+    // around an unnamed product (SOLID), shared by every instance of one part, which
+    // fluidx then names its bodies after
+    TopoDS_Shape shape = placed;
+    if (!placed.Location().IsIdentity()) {
+      BRepBuilderAPI_Transform moved(placed.Located(TopLoc_Location()), placed.Location().Transformation(), true);
+      shape = moved.Shape();
+    }
+    const TDF_Label label = tool->AddShape(shape, false);
+    const std::u16string text = name.toStdU16String();
+    TDataStd_Name::Set(label, TCollection_ExtendedString(reinterpret_cast<const Standard_ExtString>(text.c_str())));
+  };
   for (const Body &shape : shapes) {
-    const TDF_Label label = tool->AddShape(shape.shape, false);
-    const std::u16string name = shape.name.toStdU16String();
-    TDataStd_Name::Set(label, TCollection_ExtendedString(reinterpret_cast<const Standard_ExtString>(name.c_str())));
+    // A compound of several solids is written as a part each, <name>.1, <name>.2, ...: as one
+    // shape, the writer nests it in a product named COMPOUND, which readers then name its
+    // solids after
+    if (solidCount(shape.shape) > 1) {
+      int index = 0;
+      for (TopExp_Explorer explorer(shape.shape, TopAbs_SOLID); explorer.More(); explorer.Next())
+        add(explorer.Current(), QStringLiteral("%1.%2").arg(shape.name).arg(++index));
+      continue;
+    }
+    add(shape.shape, shape.name);
   }
   STEPCAFControl_Writer writer;
   if (!writer.Transfer(document, STEPControl_AsIs)) {
@@ -610,7 +710,7 @@ StepBodies listStepBodies(const QString &source) {
   StepBodies result;
   try {
     std::vector<Body> found;
-    if (!readStepBodies(source, found, result.error))
+    if (!readStepBodies(source, found, result.error, true))
       return result;
     for (const Body &body : found) {
       GProp_GProps properties;
@@ -627,7 +727,7 @@ QString extractStepBodies(const QString &source, const QString &target, const QL
   QString error;
   try {
     std::vector<Body> found;
-    if (!readStepBodies(source, found, error))
+    if (!readStepBodies(source, found, error, true))
       return error;
     std::vector<Body> chosen;
     for (const int index : indices) {
@@ -637,28 +737,11 @@ QString extractStepBodies(const QString &source, const QString &target, const QL
     }
     if (chosen.empty())
       return QObject::tr("Choose at least one body.");
-    // Their solids: a body stored as one compound (a tube bundle with its tie rods) has several
-    std::vector<TopoDS_Shape> solids;
-    for (const Body &body : chosen) {
-      for (TopExp_Explorer explorer(body.shape, TopAbs_SOLID); explorer.More(); explorer.Next())
-        solids.push_back(explorer.Current());
-    }
-    if (!merged.isEmpty() && solids.size() > 1) {
-      // Their union, with the faces between them gone and the pieces of each face joined
-      TopTools_ListOfShape arguments, tools;
-      arguments.Append(solids.front());
-      for (size_t i = 1; i < solids.size(); ++i)
-        tools.Append(solids[i]);
-      BRepAlgoAPI_Fuse fuse;
-      fuse.SetArguments(arguments);
-      fuse.SetTools(tools);
-      fuse.SetRunParallel(true);
-      fuse.Build();
-      if (!fuse.IsDone() || fuse.HasErrors())
-        return QObject::tr("The bodies could not be merged into one.");
-      ShapeUpgrade_UnifySameDomain unify(fuse.Shape(), true, true, false);
-      unify.Build();
-      chosen = {Body{merged, unify.Shape()}};
+    if (!merged.isEmpty()) {
+      TopoDS_Shape fused;
+      if (!fuseBodies(chosen, fused, error))
+        return error;
+      chosen = {Body{merged, fused}};
     }
     if (!writeStepShapes(target, chosen, error))
       return error;
@@ -672,7 +755,7 @@ QString extractStepBodiesApart(const QString &source, const QList<QPair<int, QPa
   QString error;
   try {
     std::vector<Body> found;
-    if (!readStepBodies(source, found, error))
+    if (!readStepBodies(source, found, error, true))
       return error;
     if (targets.isEmpty())
       return QObject::tr("Choose at least one body.");
@@ -686,6 +769,76 @@ QString extractStepBodiesApart(const QString &source, const QList<QPair<int, QPa
     return QObject::tr("OpenCASCADE failed on %1: %2").arg(QFileInfo(source).fileName(), QString::fromUtf8(failure.GetMessageString()));
   }
   return {};
+}
+
+// A union's name: the part's, where they are all solids of one part (<name>.1, <name>.2, ...),
+// else the first's
+static QString combinedBodyName(const std::vector<Body> &bodies) {
+  static const QRegularExpression solid(QStringLiteral(R"(^(.+)\.\d+$)"));
+  QString base;
+  for (const Body &body : bodies) {
+    const QRegularExpressionMatch match = solid.match(body.name);
+    if (!match.hasMatch() || (!base.isEmpty() && match.captured(1) != base))
+      return bodies.front().name;
+    base = match.captured(1);
+  }
+  return base;
+}
+
+StepBodiesEdit editStepBodies(const QString &source, const QString &target, const QList<int> &removed, const QList<int> &combined,
+                              const QString &combinedName) {
+  StepBodiesEdit result;
+  const QString fileName = QFileInfo(source).fileName();
+  try {
+    std::vector<Body> found;
+    if (!readStepBodies(source, found, result.error, true))
+      return result;
+    const auto valid = [&](const QList<int> &indices) {
+      for (const int index : indices) {
+        if (index < 0 || size_t(index) >= found.size()) {
+          result.error = QObject::tr("%1 has no body %2.").arg(fileName).arg(index);
+          return false;
+        }
+      }
+      return true;
+    };
+    if (!valid(removed) || !valid(combined))
+      return result;
+    if (!combined.isEmpty() && combined.size() < 2) {
+      result.error = QObject::tr("Choose at least two bodies to combine.");
+      return result;
+    }
+    // The combined body takes the place of the first of them
+    const int first = combined.isEmpty() ? -1 : *std::min_element(combined.begin(), combined.end());
+    std::vector<Body> kept;
+    for (int index = 0; index < int(found.size()); ++index) {
+      if (removed.contains(index) || (combined.contains(index) && index != first))
+        continue;
+      if (index != first) {
+        kept.push_back(found[size_t(index)]);
+        continue;
+      }
+      std::vector<Body> chosen;
+      for (const int other : combined)
+        chosen.push_back(found[size_t(other)]);
+      TopoDS_Shape fused;
+      if (!fuseBodies(chosen, fused, result.error))
+        return result;
+      result.pieces = std::max(1, solidCount(fused));
+      kept.push_back(Body{combinedName.isEmpty() ? combinedBodyName(chosen) : combinedName, fused});
+    }
+    if (kept.empty()) {
+      result.error = QObject::tr("That would leave %1 with no bodies: remove the item instead.").arg(fileName);
+      return result;
+    }
+    if (!writeStepShapes(target, kept, result.error))
+      return result;
+    for (const Body &body : kept)
+      result.bodies += std::max(1, solidCount(body.shape));
+  } catch (const Standard_Failure &failure) {
+    result.error = QObject::tr("OpenCASCADE failed on %1: %2").arg(fileName, QString::fromUtf8(failure.GetMessageString()));
+  }
+  return result;
 }
 
 } // namespace GeometryConverter

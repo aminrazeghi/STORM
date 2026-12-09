@@ -125,6 +125,29 @@ Rectangle {
                 checked: root.view.fillers
                 onToggled: FluidDomain.setViewOption("fillers", checked)
             }
+            // The options above can leave the view empty: say so, rather than a blank view
+            Text {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                Layout.leftMargin: 3
+                visible: root.view.empty === true
+                text: FluidDomain.hasResult
+                      ? qsTr("Nothing is drawn: bodies and plugs are hidden, and no fluid region was found.")
+                      : qsTr("Nothing is drawn: bodies and plugs are hidden.")
+                wrapMode: Text.WordWrap
+                color: Style.warningColor
+                font.pixelSize: 10
+            }
+            AppButton {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                visible: root.view.empty === true
+                text: qsTr("Show Bodies and Plugs")
+                onClicked: {
+                    FluidDomain.setViewOption("bodies", true)
+                    FluidDomain.setViewOption("plugs", true)
+                }
+            }
         }
     }
 }

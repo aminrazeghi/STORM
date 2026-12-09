@@ -219,6 +219,27 @@ void CadView::read(const QString &path) {
         Logger::error(QCoreApplication::translate("CadView", "Cannot read %1: %2").arg(QFileInfo(path).fileName(), error));
         return;
       }
+      // A file read again changed (its bodies edited): the bodies its eyes hid were by
+      // index, which now names others
+      if (self->m_models.contains(path) && self->m_project) {
+        bool dropped = false;
+        for (const QVariant &entry : self->m_project->cadItems()) {
+          const QVariantMap item = entry.toMap();
+          if (QFileInfo(item.value(QStringLiteral("file")).toString()).absoluteFilePath() != path)
+            continue;
+          const QString prefix = item.value(QStringLiteral("id")).toString() + QLatin1Char('/');
+          for (auto it = self->m_hiddenBodies.begin(); it != self->m_hiddenBodies.end();) {
+            if (it->startsWith(prefix)) {
+              it = self->m_hiddenBodies.erase(it);
+              dropped = true;
+            } else {
+              ++it;
+            }
+          }
+        }
+        if (dropped)
+          emit self->hiddenChanged();
+      }
       self->m_models.insert(path, model);
       ++self->m_modelsRead;
       emit self->modelsReadChanged();

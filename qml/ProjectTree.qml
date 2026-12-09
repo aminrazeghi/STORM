@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import AppConfig
 import CadGeometry
+import History
 import MeshWorkflow
 import "."
 
@@ -83,8 +84,27 @@ FloatingPanel {
         onSectionRequested: function(tool, id) { root.stlSectionRequested(tool, id) }
     }
     SceneObjectMenu {
-        id: objectMenu
+        id: sceneObjectMenu
         viewport: root.viewport
+        // Both edit the part's STEP file, and Undo brings it back
+        onDeleteBodiesRequested: function(id, indices) { MeshWorkflow.removeCadBodies(id, indices) }
+        onCombineBodiesRequested: function(id, indices) { MeshWorkflow.combineCadBodies(id, indices) }
+    }
+    // A part's bodies edited, or that undone, are numbered anew: what was selected of them is
+    // not what it was
+    function forgetBodiesOf(id) {
+        if (!root.viewport)
+            return
+        const prefix = "body:" + id + "/"
+        root.viewport.selectObjects(root.viewport.selectedObjects.filter(function(key) { return key.indexOf(prefix) !== 0 }))
+    }
+    Connections {
+        target: MeshWorkflow
+        function onCadBodiesEdited(id, message) { if (message !== "") root.forgetBodiesOf(id) }
+    }
+    Connections {
+        target: History
+        function onUndone(operation) { if (operation.kind === "editCadBodies") root.forgetBodiesOf(operation.params.id) }
     }
     StlPatchMenu {
         id: patchMenu
@@ -202,7 +222,7 @@ FloatingPanel {
                             viewport: root.viewport
                             chosen: root.chosen
                             filter: root.filter
-                            objectMenu: objectMenu
+                            objectMenu: sceneObjectMenu
                             onItemChosen: function(item) { root.itemChosen(item) }
                             onMenuRequested: function(item, button) { cadMenu.openFor(item, button) }
                             onStlVisibilitySet: function(id, shown) { root.setStlVisible(id, shown) }
@@ -230,7 +250,7 @@ FloatingPanel {
                             viewport: root.viewport
                             chosen: root.chosen
                             filter: root.filter
-                            objectMenu: objectMenu
+                            objectMenu: sceneObjectMenu
                             onItemChosen: function(item) { root.itemChosen(item) }
                             onRenameRequested: function(newId) { root.renameStlRequested(stlEntry.model.actorId, newId) }
                             onVisibilitySet: function(shown) { root.setStlVisible(stlEntry.model.actorId, shown) }
@@ -278,7 +298,7 @@ FloatingPanel {
                     coveredPatches: root.coveredPatches
                     viewport: root.viewport
                     filter: root.filter
-                    objectMenu: objectMenu
+                    objectMenu: sceneObjectMenu
                     onChosen: root.itemChosen({ kind: "mesh" })
                     onVisibilityChanged: function(names, shown) { root.setPatchesShown(names, shown) }
                 }

@@ -128,6 +128,9 @@ public:
     bool addSplitCad(const QString &sourceId, const CadItem &item, const QString &directory, QString *error);
     // Several parts of sourceId's at once (its bodies apart), one save
     bool addSplitCads(const QString &sourceId, const QVector<CadItem> &items, const QString &directory, QString *error);
+    // The item's STEP file replaced by file (its bodies edited): not an operation by itself,
+    // MeshWorkflow::editCadBodies' is. Its STL, if it has one, is then older than it
+    bool replaceCadFile(const QString &id, const QString &file, QString *error);
     // A hash of the item's STEP file and ports, to tell whether its STL is up to date
     QString cadHash(const CadItem &item) const;
     // A fluid domain extracted from the part `fluid.source`, from files in directory

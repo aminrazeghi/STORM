@@ -209,7 +209,12 @@ ColumnLayout {
                     }
                     SuppressCheckBox { geometryId: root.cadItem !== undefined ? root.chosen.id : "" }
                     GeometryRegionChoice { geometryId: root.cadItem !== undefined ? root.chosen.id : "" }
-                    CadBodiesSection { cadId: root.cadItem !== undefined && root.cadItem.kind !== "fluid" ? root.chosen.id : "" ; visible: cadId !== "" }
+                    CadBodiesSection {
+                        cadId: root.cadItem !== undefined && root.cadItem.kind !== "fluid" ? root.chosen.id : ""
+                        visible: cadId !== ""
+                        viewport: root.viewport
+                        drawnAsStl: root.cadItem !== undefined && root.cadItem.converted === true
+                    }
                 }
 
                 // ── A patch ──

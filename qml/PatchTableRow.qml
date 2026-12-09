@@ -27,6 +27,10 @@ Rectangle {
     signal tapped()
     // Ctrl+click: adds it to the view's selection, or takes it out
     signal ctrlTapped()
+    // Shift+click (with Ctrl, adding): selects from the last row clicked to this one
+    signal shiftTapped(bool adding)
+    // Whether Shift+click selects a range here; elsewhere it is a click
+    property bool rangeSelectable: false
     // Right-click, at a point in the row
     signal contextRequested(real x, real y)
     signal foldToggled()
@@ -43,6 +47,8 @@ Rectangle {
             // The fold arrow's own spot folds, and selects nothing
             if (root.foldState >= 0 && eventPoint.position.x < root.indent + 14)
                 root.foldToggled()
+            else if (root.rangeSelectable && (tap.point.modifiers & Qt.ShiftModifier))
+                root.shiftTapped((tap.point.modifiers & Qt.ControlModifier) !== 0)
             else if (tap.point.modifiers & Qt.ControlModifier)
                 root.ctrlTapped()
             else

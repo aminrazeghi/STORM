@@ -79,7 +79,10 @@ StepSplit splitStep(const QString &source, const QString &target, const PlaneSpl
                     const QString &capFile = {}, const std::array<double, 3> *location = nullptr);
 
 // A STEP file's bodies, as the reader places them: each one's name and volume (m³), in the
-// order the reader finds them, which extractStepBodies takes. Needs OpenCASCADE.
+// order the reader finds them, which extractStepBodies takes. Each solid of a part is a body
+// of its own (a part of five solids is five, <name>.1 to <name>.5), then each shell in no
+// solid, as fluidx reads them: so an index here is the body's index in the view and the
+// project tree (body:<id>/<index>). Needs OpenCASCADE.
 struct StepBody {
   QString name;
   double volume = 0;
@@ -99,6 +102,20 @@ QString extractStepBodies(const QString &source, const QString &target, const QL
 // index with its file and the name its body takes there. One read of source, so 50 bodies of a
 // large assembly take one read, not 50; empty, or why it could not
 QString extractStepBodiesApart(const QString &source, const QList<QPair<int, QPair<QString, QString>>> &targets);
+
+// A STEP file's bodies edited (the project's copy of a part, MeshWorkflow::editCadBodies):
+// those removed left out, and those combined (two or more) replaced by the union of their
+// solids where the first of them was, named combinedName (else the first's name); every
+// other body kept in its order and with its name, written to target in metres. pieces is how
+// many solids the union made (more than one where they do not touch), bodies how many the
+// file has now; error says why nothing was written
+struct StepBodiesEdit {
+  QString error;
+  int pieces = 0;
+  int bodies = 0;
+};
+StepBodiesEdit editStepBodies(const QString &source, const QString &target, const QList<int> &removed, const QList<int> &combined,
+                              const QString &combinedName = {});
 
 // A part's name as an STL solid and an OpenFOAM word: letters, digits, and _, not starting with
 // a digit; unique among `taken`, which it joins

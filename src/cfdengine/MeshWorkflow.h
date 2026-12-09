@@ -332,6 +332,12 @@ public:
   // without naming each. One read of the file and one operation of the undo history; then
   // cadBodiesAddedApart with their names, empty on failure
   Q_INVOKABLE void addCadBodiesApart(const QString &id, const QVariantList &indices, const QString &region);
+  // Bodies of a CAD part (listCadBodies' indices, the view's and the tree's too) deleted from
+  // its STEP file, such as an assembly's bolts and nuts, or two or more combined into one
+  // body (their union), on a worker and as an operation of the undo history. Its STL, if it
+  // has one, is then older than it. cadBodiesEdited follows, with empty text on failure
+  Q_INVOKABLE void removeCadBodies(const QString &id, const QVariantList &indices);
+  Q_INVOKABLE void combineCadBodies(const QString &id, const QVariantList &indices);
   // The regions of a split mesh (constant/<region>/polyMesh that splitMeshRegions wrote), as
   // {name, type (fluid or solid, as meshed), patches, patchTypes (by name, the mesh's)};
   // empty for a mesh of one region
@@ -490,6 +496,8 @@ signals:
   void cadBodiesListed(const QString &id, const QVariantList &bodies);
   void cadBodiesAdded(const QString &name);
   void cadBodiesAddedApart(const QStringList &names);
+  // What removeCadBodies or combineCadBodies did, in a sentence; empty if it failed
+  void cadBodiesEdited(const QString &id, const QString &message);
   void overwriteConfirmationRequired(const QString &file, const QString &change);
   void errorOccurred(const QString &message);
   void meshReady(const QString &caseDirectory);
@@ -533,6 +541,8 @@ signals:
   void cfMeshPatchPicked(const QString &target, const QString &patch);
 
 private:
+  // removeCadBodies and combineCadBodies
+  void editCadBodies(const QString &id, const QVariantList &indices, bool combine);
   enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, SplitRegions, MergePatches, CadBodies, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert, GeometrySplit };
   // What cfMesh reads from one STL: its file, the name of its surface, and its patches
   struct CfMeshInput {
