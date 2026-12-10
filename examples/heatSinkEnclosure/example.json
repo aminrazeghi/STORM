@@ -1,0 +1,6 @@
+{
+  "title": "Heat Sink in an Enclosure",
+  "description": "Conjugate heat transfer: two fans blow air through an electronics box over a 100 W CPU and its finned aluminium heat sink, chtMultiRegionSimpleFoam",
+  "source": "A STEP assembly of 42 parts (data/cad/heatsink_enclosure.step): the air extracted with fluidx, the CPU and the heat sink solid regions",
+  "mesh": "snappyHexMesh"
+}

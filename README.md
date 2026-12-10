@@ -28,17 +28,18 @@
   <a href="https://github.com/aminrazeghi/STORM/stargazers"><img src="https://img.shields.io/github/stars/aminrazeghi/STORM?style=flat" alt="Stars" /></a>
 </p>
 
-![STORM showing OpenFOAM's motorbike tutorial after a simpleFoam run: the rider and bike in grey on the y = 0 plane coloured by velocity, the stagnation point red at the helmet and the slow wake blue behind, with the project tree of mesh patches, physics and boundary conditions on the left](docs/screenshots/motorbike-results.png)
+![STORM showing OpenFOAM's motorbike tutorial after a simpleFoam run, seen from the side: the rider and bike in see-through grey on the y = 0 plane coloured by velocity in sixteen bands, the stagnation point red at the helmet and the slow wake blue behind, a horizontal legend below, and the Colours & Legend section beside the project tree](docs/screenshots/motorbike-results.png)
 
-*OpenFOAM's motorbike tutorial, opened from STORM's examples: meshed by snappyHexMesh to 349,533
-cells in about a minute, then potentialFoam and 500 iterations of simpleFoam with k-ω SST on 4
-processes in about two and a half minutes. The view shows the y = 0 plane coloured by velocity
-(0 to 28 m/s): the stagnation point at the helmet and the wake behind the rider. The run's drag
-coefficient is 0.404; the tutorial's own run gives 0.418.*
+*OpenFOAM's motorbike tutorial, opened from STORM's examples: meshed by snappyHexMesh to 349,611
+cells in about three minutes, then potentialFoam and 500 iterations of simpleFoam with k-ω SST on 4
+processes (OpenFOAM v2606; both alongside another case's run on the same machine). The view shows
+the y = 0 plane coloured by velocity (0 to 28 m/s): the stagnation point at the helmet and the wake
+behind the rider. The run's drag coefficient is 0.397; the tutorial's own run gives 0.418.*
 
 > **Early release.** STORM is young and changing fast. The workflow below works end to end for
-> steady and transient incompressible flow, buoyant flow and VoF, but expect rough edges, and
-> check your results as you would any CFD: a run that finishes is not proof of a correct solution.
+> steady and transient incompressible flow, buoyant flow, VoF, and conjugate heat transfer, but
+> expect rough edges, and check your results as you would any CFD: a run that finishes is not
+> proof of a correct solution.
 
 ## Download
 
@@ -59,7 +60,7 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
 
 ## What it does
 
-![The Run tab after the motorbike run: every step done, the residuals falling over 500 iterations, and live graphs of the force coefficients (Cd 0.4037, Cl 0.075) and y+ beside the bike's surface mesh](docs/screenshots/motorbike-run.png)
+![The Run tab after the motorbike run: every step done, the residuals falling over 500 iterations, and live graphs of the force coefficients (Cd 0.397, Cl 0.077) and y+ beside the bike's surface mesh](docs/screenshots/motorbike-run.png)
 
 - **Geometry:** STL, OBJ and STEP import. Name patches by clicking surfaces in the view, split an
   STL by angle, check, clean, subset, scale, rotate and translate it with OpenFOAM's own tools.
@@ -75,7 +76,9 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
   TetGen, Netgen and more. `checkMesh` reports each quality measure against its limit.
 - **Physics:** a wizard that narrows the solvers by what you are simulating, or pick one by name.
   simpleFoam, pimpleFoam, pisoFoam, icoFoam, buoyantSimpleFoam, buoyantPimpleFoam, interFoam,
-  multiphaseInterFoam, and laplacianFoam (heat conduction in a solid) write complete cases.
+  multiphaseInterFoam, laplacianFoam (heat conduction in a solid), and chtMultiRegionSimpleFoam
+  and chtMultiRegionFoam (conjugate heat transfer between fluid and solid regions) write complete
+  cases.
   Turbulence (RANS and LES), materials, gravity, phases, and the reference pressure.
 - **Boundary and initial conditions:** each patch by its role (inlet, outlet, wall, ...) with
   presets, every field's condition editable, uniform initial values, potentialFoam
@@ -88,7 +91,8 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
   uniformity index, minima and maxima, Courant number, y+, time averages. Each is drawn live in a
   panel of graphs.
 - **Results:** fields on the patches with a legend, isosurfaces, a cutting plane and streamlines,
-  each coloured by its own field, played through the saved times; or open the case in ParaView.
+  each coloured by its own field or a solid colour, with a choice of colour map, bands, and
+  legend, played through the saved times; or open the case in ParaView.
 - **Undo and export:** every geometry and meshing step can be undone, and Export for HPC writes
   the case with an `Allrun` of the exact commands STORM ran, to rerun it (finer, or elsewhere) on
   a cluster.
@@ -97,15 +101,19 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
 
 ## Examples
 
-The start screen opens five examples as new projects, meshed and ready to run:
+The start screen opens eight examples as new projects, meshed and ready to run. Each is described
+in detail, with what it was checked against, in [examples/README.md](examples/README.md).
 
-| Example | What it is |
-|---|---|
-| **Gyroid Lattice** | Steady heat conduction through a gyroid lattice block: 50 W in at the bottom, the top held at 300 K, meshed inside with snappyHexMesh. |
-| **Motorbike** | OpenFOAM's `simpleFoam/motorBike` tutorial: air past a motorbike and rider at 20 m/s, k-ω SST, started from potential flow. |
-| **Globe Valve** | Water through half a globe valve, 4.5 L/s, steady k-ω SST, with flow-rate and pressure monitors. |
-| **Flange** | OpenFOAM's `laplacianFoam/flange`: heat conducted through a flange from its bore at 573 K, its mesh imported from an ANSYS file. |
-| **Vortex Shedding** | OpenFOAM's `pimpleFoam/LES/vortexShed`: a cylinder at Re 100 shedding vortices, Spalart-Allmaras DDES. |
+| | | |
+|:-:|---|---|
+| <img src="examples/simpleHeatSink/preview.png" width="200" alt="Simple Heat Sink" /> | **[Simple Heat Sink](examples/README.md#simple-heat-sink)** | Conjugate heat transfer from a STEP file: air through a channel cools a copper heat sink heated at its base. The air extracted with fluidx, two regions, chtMultiRegionSimpleFoam. |
+| <img src="examples/heatSinkEnclosure/preview.png" width="200" alt="Heat Sink in an Enclosure" /> | **[Heat Sink in an Enclosure](examples/README.md#heat-sink-in-an-enclosure)** | Two fans blow air through an electronics box of 42 parts over a 100 W CPU and its finned aluminium heat sink: three regions, k-ω SST, chtMultiRegionSimpleFoam. |
+| <img src="examples/shellAndTube/preview.png" width="200" alt="Shell and Tube" /> | **[Shell and Tube](examples/README.md#shell-and-tube)** | A shell and tube heat exchanger: hot water in the tubes, cold water around them, through a stainless steel bundle. Both fluids extracted from one STEP assembly, about 4 million cells in three regions. |
+| <img src="examples/gyroidLattice/preview.png" width="200" alt="Gyroid Lattice" /> | **[Gyroid Lattice](examples/README.md#gyroid-lattice)** | Steady heat conduction through a gyroid lattice block: 50 W in at the bottom, the top held at 300 K, meshed inside with snappyHexMesh. |
+| <img src="examples/motorBike/preview.png" width="200" alt="Motorbike" /> | **[Motorbike](examples/README.md#motorbike)** | OpenFOAM's `simpleFoam/motorBike` tutorial: air past a motorbike and rider at 20 m/s, k-ω SST, started from potential flow. |
+| <img src="examples/valve/preview.png" width="200" alt="Globe Valve" /> | **[Globe Valve](examples/README.md#globe-valve)** | Water through half a globe valve, 4.5 L/s, steady k-ω SST, with flow-rate and pressure monitors. |
+| <img src="examples/flange/preview.png" width="200" alt="Flange" /> | **[Flange](examples/README.md#flange)** | OpenFOAM's `laplacianFoam/flange`: heat conducted through a flange from its bore at 573 K, its mesh imported from an ANSYS file. |
+| <img src="examples/vortexShed/preview.png" width="200" alt="Vortex Shedding" /> | **[Vortex Shedding](examples/README.md#vortex-shedding)** | OpenFOAM's `pimpleFoam/LES/vortexShed`: a cylinder at Re 100 shedding vortices, Spalart-Allmaras DDES. |
 
 ![STORM's start screen: New Project, Open, the examples with their pictures, and recent projects](docs/screenshots/start.png)
 

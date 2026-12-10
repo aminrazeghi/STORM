@@ -132,6 +132,19 @@ TEST(GeometryConverterTest, NumbersTooSmallForAFloatAreWrittenAsZero) {
   EXPECT_TRUE(text.contains("1e-20")) << text.toStdString();
 }
 
+// A triangle with two corners at one point (OpenCASCADE leaves them at filleted corners)
+// would be counted as open and non-manifold edges, so it is not written
+TEST(GeometryConverterTest, ATriangleWithoutAreaIsNotWritten) {
+  QTemporaryDir dir;
+  const QString obj = write(dir.filePath(QStringLiteral("flat.obj")),
+                            QStringLiteral("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1.0000000001 0 0\nf 1 2 3\nf 2 4 3\n"));
+  const QString stlPath = dir.filePath(QStringLiteral("flat.stl"));
+  ASSERT_TRUE(objToStl(obj, stlPath).error.isEmpty());
+  QFile file(stlPath);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  EXPECT_EQ(file.readAll().count("facet normal"), 1);
+}
+
 TEST(GeometryConverterTest, ABrokenObjSaysWhereAndWritesNothing) {
   QTemporaryDir dir;
   const QString stl = dir.filePath(QStringLiteral("out.stl"));

@@ -1,0 +1,86 @@
+solid CPU
+  facet normal -1 0 0
+    outer loop
+      vertex 0.174 0.064 0.0146
+      vertex 0.174 0.096 0.0116
+      vertex 0.174 0.064 0.0116
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 0.174 0.064 0.0146
+      vertex 0.174 0.096 0.0146
+      vertex 0.174 0.096 0.0116
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 0.206 0.064 0.0146
+      vertex 0.206 0.064 0.0116
+      vertex 0.206 0.096 0.0116
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 0.206 0.064 0.0146
+      vertex 0.206 0.096 0.0116
+      vertex 0.206 0.096 0.0146
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0.206 0.064 0.0146
+      vertex 0.174 0.064 0.0116
+      vertex 0.206 0.064 0.0116
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0.206 0.064 0.0146
+      vertex 0.174 0.064 0.0146
+      vertex 0.174 0.064 0.0116
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 0.206 0.096 0.0146
+      vertex 0.206 0.096 0.0116
+      vertex 0.174 0.096 0.0116
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 0.206 0.096 0.0146
+      vertex 0.174 0.096 0.0116
+      vertex 0.174 0.096 0.0146
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 0.206 0.096 0.0116
+      vertex 0.174 0.064 0.0116
+      vertex 0.174 0.096 0.0116
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 0.206 0.096 0.0116
+      vertex 0.206 0.064 0.0116
+      vertex 0.174 0.064 0.0116
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 0.206 0.096 0.0146
+      vertex 0.174 0.096 0.0146
+      vertex 0.174 0.064 0.0146
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 0.206 0.096 0.0146
+      vertex 0.174 0.064 0.0146
+      vertex 0.206 0.064 0.0146
+    endloop
+  endfacet
+endsolid CPU

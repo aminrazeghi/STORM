@@ -1,0 +1,532 @@
+{
+  "solver": "chtMultiRegionSimpleFoam",
+  "geometry": [
+    "geometry/air.stl",
+    "geometry/CPU.stl",
+    "geometry/HeatSink.stl"
+  ],
+  "stlPatches": {
+    "air": [
+      {
+        "name": "walls",
+        "parts": [
+          "walls"
+        ],
+        "type": "wall"
+      },
+      {
+        "name": "inlet",
+        "parts": [
+          "port_0",
+          "port_1"
+        ],
+        "type": "inlet"
+      },
+      {
+        "name": "outlet",
+        "parts": [
+          "port_2",
+          "port_3",
+          "port_4",
+          "port_5",
+          "port_6",
+          "port_7",
+          "port_8",
+          "port_9",
+          "port_10"
+        ],
+        "type": "outlet"
+      }
+    ]
+  },
+  "cad": [
+    {
+      "file": "geometry/heatsink_enclosure.step",
+      "id": "heatsink_enclosure",
+      "kind": "part",
+      "meshed": false
+    },
+    {
+      "convertedHash": "cf023efa9a059cd1af9009feda1547a1b6d9af2fd79a73520a7a2b68c81d39a3",
+      "file": "geometry/air.step",
+      "id": "air",
+      "job": {
+        "auto_openings": true,
+        "cad": "geometry/heatsink_enclosure.step",
+        "exclude_bodies": [],
+        "exclude_match": "exact",
+        "extra_plugs": [
+          {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "base": [
+              299.5,
+              114,
+              50
+            ],
+            "height": 8,
+            "length": 5.5,
+            "radius": 26.30589287593181,
+            "shape": "box",
+            "width": 52,
+            "xdir": [
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "base": [
+              299.5,
+              44,
+              50
+            ],
+            "height": 8,
+            "length": 5.5,
+            "radius": 26.30589287593181,
+            "shape": "box",
+            "width": 52,
+            "xdir": [
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "base": [
+              299.5,
+              58,
+              50
+            ],
+            "height": 8,
+            "length": 5.5,
+            "radius": 26.30589287593181,
+            "shape": "box",
+            "width": 52,
+            "xdir": [
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "base": [
+              299.5,
+              72,
+              50
+            ],
+            "height": 8,
+            "length": 5.5,
+            "radius": 26.30589287593181,
+            "shape": "box",
+            "width": 52,
+            "xdir": [
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "base": [
+              299.5,
+              86,
+              50
+            ],
+            "height": 8,
+            "length": 5.5,
+            "radius": 26.30589287593181,
+            "shape": "box",
+            "width": 52,
+            "xdir": [
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "base": [
+              299.5,
+              100,
+              50
+            ],
+            "height": 8,
+            "length": 5.5,
+            "radius": 26.30589287593181,
+            "shape": "box",
+            "width": 52,
+            "xdir": [
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "base": [
+              299.5,
+              142,
+              50
+            ],
+            "height": 8,
+            "length": 5.5,
+            "radius": 26.30589287593181,
+            "shape": "box",
+            "width": 52,
+            "xdir": [
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "base": [
+              299.5,
+              128,
+              50
+            ],
+            "height": 8,
+            "length": 5.5,
+            "radius": 26.30589287593181,
+            "shape": "box",
+            "width": 52,
+            "xdir": [
+              0,
+              0,
+              1
+            ]
+          },
+          {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "base": [
+              299.5,
+              156,
+              49.99999999999999
+            ],
+            "height": 8,
+            "length": 8,
+            "radius": 26.30589287593181,
+            "shape": "box",
+            "width": 52,
+            "xdir": [
+              0.7071067811865475,
+              0,
+              0.7071067811865475
+            ]
+          }
+        ],
+        "fluid_name": "fluid",
+        "keep": "largest",
+        "keep_regions": [],
+        "out_dir": "",
+        "settings": {
+          "close_gaps": 0,
+          "envelope_margin": 10,
+          "fuzzy": 0,
+          "max_radius": 0,
+          "min_radius": 0.5,
+          "min_region_volume": 1,
+          "parallel": true,
+          "plug_depth": 0.5,
+          "plug_extension": 5,
+          "plug_margin": 1,
+          "ray_fraction": 0.6,
+          "samples": 8,
+          "stl": true,
+          "stl_angle": 0.35,
+          "stl_deflection": 0.05,
+          "write_ports": true,
+          "write_regions": true
+        },
+        "skip_openings": []
+      },
+      "kind": "fluid",
+      "location": [
+        0.0125,
+        0.14,
+        0.05
+      ],
+      "ports": [
+        "geometry/air_ports/port_0.step",
+        "geometry/air_ports/port_1.step",
+        "geometry/air_ports/port_2.step",
+        "geometry/air_ports/port_3.step",
+        "geometry/air_ports/port_4.step",
+        "geometry/air_ports/port_5.step",
+        "geometry/air_ports/port_6.step",
+        "geometry/air_ports/port_7.step",
+        "geometry/air_ports/port_8.step",
+        "geometry/air_ports/port_9.step",
+        "geometry/air_ports/port_10.step"
+      ],
+      "source": "heatsink_enclosure",
+      "stl": "geometry/air.stl"
+    },
+    {
+      "convertedHash": "3fc01951e353c1679bfa41c813b6f14f6df7a3fa17395ec6fb20a101dfff183d",
+      "file": "geometry/CPU.step",
+      "id": "CPU",
+      "kind": "part",
+      "stl": "geometry/CPU.stl"
+    },
+    {
+      "convertedHash": "7d47248285f6b6dc1a63b15012093634a1457951168d80dee796c56f6467cd72",
+      "file": "geometry/HeatSink.step",
+      "id": "HeatSink",
+      "kind": "part",
+      "stl": "geometry/HeatSink.stl"
+    }
+  ],
+  "meshingMethod": "snappyHexMesh",
+  "blockMesh": {
+    "autosizePercent": 10,
+    "cells": [
+      90,
+      58,
+      28
+    ],
+    "grading": [
+      1,
+      1,
+      1
+    ],
+    "max": [
+      0.32939998740912413,
+      0.21639999658800663,
+      0.10640000314451754
+    ],
+    "min": [
+      -0.02939999882946722,
+      -0.016399999661371113,
+      -0.006400000257417559
+    ],
+    "patches": [
+      "xMin",
+      "xMax",
+      "yMin",
+      "yMax",
+      "zMin",
+      "zMax"
+    ]
+  },
+  "snappyHexMesh": {
+    "addLayers": false,
+    "cellsBetweenLevels": 3,
+    "defaultRegion": {
+      "kept": false,
+      "name": "fluid",
+      "type": "fluid"
+    },
+    "expansionRatio": 1.2,
+    "extractFeatures": true,
+    "featureAngle": 150,
+    "featureLevel": 2,
+    "featureMinEdges": 0,
+    "featureMinLength": 0,
+    "featureNonManifoldEdges": false,
+    "featureOpenEdges": true,
+    "finalLayerThickness": 0.5,
+    "layers": 3,
+    "location": [
+      0.011795,
+      0.139823,
+      0.052609
+    ],
+    "minThickness": 0.1,
+    "processors": 8,
+    "reconstruct": true,
+    "regionEnabled": false,
+    "regionLevel": 1,
+    "regionMax": [
+      0,
+      0,
+      0
+    ],
+    "regionMin": [
+      0,
+      0,
+      0
+    ],
+    "regions": [
+      {
+        "geometry": "CPU",
+        "location": [
+          0.18466666666666667,
+          0.08533333333333333,
+          0.01310000002267708
+        ],
+        "name": "CPU",
+        "type": "solid"
+      },
+      {
+        "geometry": "HeatSink",
+        "location": [
+          0.17500000000000002,
+          0.06666666666666667,
+          0.0170999999357252
+        ],
+        "name": "HeatSink",
+        "type": "solid"
+      },
+      {
+        "geometry": "air",
+        "location": [
+          0.27160926566666665,
+          0.071124271,
+          0.05430000018430478
+        ],
+        "name": "air",
+        "type": "fluid"
+      }
+    ],
+    "separateSteps": false,
+    "surfaceLevelMax": 2,
+    "surfaceLevelMin": 2
+  },
+  "physics": {
+    "format": 3,
+    "tree": {
+      "collections": {},
+      "regions": [
+        {
+          "name": "CPU",
+          "type": "solid",
+          "patches": [
+            "CPU",
+            "CPU_to_HeatSink",
+            "CPU_to_air"
+          ],
+          "collections": {
+            "addons.patchValue": [
+              "cpuMaxT"
+            ]
+          }
+        },
+        {
+          "name": "HeatSink",
+          "type": "solid",
+          "patches": [
+            "HeatSink_to_air",
+            "HeatSink_to_CPU"
+          ]
+        },
+        {
+          "name": "air",
+          "type": "fluid",
+          "patches": [
+            "walls",
+            "inlet",
+            "outlet",
+            "air_to_HeatSink",
+            "air_to_CPU"
+          ],
+          "collections": {
+            "addons.patchValue": [
+              "outletT"
+            ]
+          }
+        }
+      ]
+    },
+    "values": {
+      "case/run/processors": 8,
+      "case/time/endTime": 300,
+      "case/time/writeInterval": 100,
+      "case/write/purgeWrite": 2,
+      "regions/CPU/material": "Silicon",
+      "regions/HeatSink/material": "Aluminium",
+      "regions/air/material": "Air",
+      "regions/air/modules/turbulence/model": "kOmegaSST",
+      "regions/CPU/patches/CPU/role": "wall",
+      "regions/CPU/patches/CPU/T/type": "externalWallHeatPower",
+      "regions/CPU/patches/CPU/T/Q": 100,
+      "regions/CPU/patches/CPU/preset/kind": "heatPowerWall",
+      "regions/CPU/patches/CPU/preset/Q": 100,
+      "regions/air/patches/walls/role": "wall",
+      "regions/air/patches/inlet/role": "inlet",
+      "regions/air/patches/inlet/U/type": "surfaceNormalFixedValue",
+      "regions/air/patches/inlet/U/speed": 3,
+      "regions/air/patches/inlet/p_rgh/type": "fixedFluxPressure",
+      "regions/air/patches/inlet/T/type": "fixedValue",
+      "regions/air/patches/inlet/T/value": 298.15,
+      "regions/air/patches/inlet/preset/kind": "velocityInlet",
+      "regions/air/patches/inlet/preset/mode": "normalSpeed",
+      "regions/air/patches/inlet/preset/amount": 3,
+      "regions/air/patches/outlet/role": "outlet",
+      "regions/air/patches/outlet/U/type": "inletOutlet",
+      "regions/air/patches/outlet/U/inletValue": [
+        0,
+        0,
+        0
+      ],
+      "regions/air/patches/outlet/U/value": [
+        0,
+        0,
+        0
+      ],
+      "regions/air/patches/outlet/p_rgh/type": "prghPressure",
+      "regions/air/patches/outlet/p_rgh/p": 100000,
+      "regions/air/patches/outlet/preset/kind": "pressureOutlet",
+      "regions/air/patches/outlet/preset/pressure": 100000,
+      "regions/air/initialFields/T": 298.15,
+      "regions/CPU/initialFields/T": 298.15,
+      "regions/HeatSink/initialFields/T": 298.15,
+      "regions/CPU/addons.patchValue/cpuMaxT/field": "T",
+      "regions/CPU/addons.patchValue/cpuMaxT/patch": "CPU",
+      "regions/CPU/addons.patchValue/cpuMaxT/operation": "max",
+      "regions/air/addons.patchValue/outletT/field": "T",
+      "regions/air/addons.patchValue/outletT/patch": "outlet"
+    },
+    "materials": [
+      {
+        "name": "Silicon",
+        "kind": "solid",
+        "properties": {
+          "kappa": 148,
+          "rho": 2330,
+          "Cp": 712
+        }
+      }
+    ]
+  }
+}

@@ -80,6 +80,16 @@ bool writeStl(const QString &path, const QStringList &names, const std::vector<s
   for (size_t p = 0; p < parts.size(); ++p) {
     out << "solid " << names[int(p)] << '\n';
     for (const auto &tri : parts[p]) {
+      // A triangle two of whose corners are written as one point has no area, and its edges
+      // count as open or non-manifold to OpenFOAM's checks and to stlClosure (seen where
+      // OpenCASCADE's tessellation meets a filleted corner), so it is left out
+      QString corners[3];
+      for (int i = 0; i < 3; ++i)
+        corners[i] = QStringLiteral("%1 %2 %3")
+                         .arg(QString::number(clean(tri[i][0]), 'g', 9), QString::number(clean(tri[i][1]), 'g', 9),
+                              QString::number(clean(tri[i][2]), 'g', 9));
+      if (corners[0] == corners[1] || corners[1] == corners[2] || corners[0] == corners[2])
+        continue;
       const Point &a = tri[0], &b = tri[1], &c = tri[2];
       const Point u{b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v{c[0] - a[0], c[1] - a[1], c[2] - a[2]};
       Point n{u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
@@ -88,8 +98,8 @@ bool writeStl(const QString &path, const QStringList &names, const std::vector<s
         for (double &x : n)
           x /= length;
       out << "  facet normal " << clean(n[0]) << ' ' << clean(n[1]) << ' ' << clean(n[2]) << "\n    outer loop\n";
-      for (const Point &corner : tri)
-        out << "      vertex " << clean(corner[0]) << ' ' << clean(corner[1]) << ' ' << clean(corner[2]) << '\n';
+      for (const QString &corner : corners)
+        out << "      vertex " << corner << '\n';
       out << "    endloop\n  endfacet\n";
     }
     out << "endsolid " << names[int(p)] << '\n';

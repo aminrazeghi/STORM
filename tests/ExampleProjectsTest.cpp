@@ -195,6 +195,59 @@ TEST(ExampleProjectsTest, TheSimpleHeatSinkExampleBringsItsCadConverted) {
   EXPECT_FALSE(file.readAll().contains("/home/"));
 }
 
+// The shell and tube heat exchanger: its STEP, both fluids fluidx extracted and the bundle,
+// converted already; their STLs bundled as OBJs for their size, with the patches renamed
+TEST(ExampleProjectsTest, TheShellAndTubeExampleBringsBothFluidsAndTheBundle) {
+  QTemporaryDir dir;
+  ProjectManager project;
+  project.setExamplesRoot(kExamples);
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "shellAndTube"));
+  EXPECT_EQ(project.solver(), "chtMultiRegionSimpleFoam");
+  const QString geometry = dir.path() + "/shellAndTube/geometry/";
+  EXPECT_EQ(project.geometryFiles(),
+            (QStringList{geometry + "TubeFluid.stl", geometry + "ShellFluid.stl", geometry + "Bundle.stl"}));
+  for (const char *name : {"TubeFluid.stl", "ShellFluid.stl", "Bundle.stl"}) {
+    EXPECT_TRUE(stlClosure(geometry + name).closed()) << name;
+    EXPECT_FALSE(QFile::exists(geometry + QString(name).replace(".stl", ".obj"))) << name;
+  }
+  EXPECT_EQ(stlPartNames(geometry + "ShellFluid.stl"), (QStringList{"walls", "port_2", "port_3", "port_4", "port_5"}));
+  const CaseModel &model = project.caseModel();
+  EXPECT_EQ(model.cad.size(), 4);
+  EXPECT_TRUE(project.cadPendingConversion().isEmpty());
+  QStringList shell;
+  for (const StlPatch &patch : model.stlPatches.value("ShellFluid"))
+    shell << patch.name;
+  EXPECT_EQ(shell, (QStringList{"shellWalls", "shellInlet", "shellOutlet"}));
+  EXPECT_EQ(model.snappy.regions.size(), 3);
+  EXPECT_EQ(model.setup.tree.regions.size(), 3);
+  EXPECT_EQ(model.setup.values.value("regions/ShellFluid/patches/shellInlet/role").toString(), QStringLiteral("inlet"));
+}
+
+// The enclosure: its 42-part STEP, the air fluidx extracted (named air), the CPU and the
+// heat sink solids, converted already
+TEST(ExampleProjectsTest, TheHeatSinkEnclosureExampleBringsItsAirAndSolids) {
+  QTemporaryDir dir;
+  ProjectManager project;
+  project.setExamplesRoot(kExamples);
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "heatSinkEnclosure"));
+  EXPECT_EQ(project.solver(), "chtMultiRegionSimpleFoam");
+  const QString geometry = dir.path() + "/heatSinkEnclosure/geometry/";
+  EXPECT_EQ(project.geometryFiles(), (QStringList{geometry + "air.stl", geometry + "CPU.stl", geometry + "HeatSink.stl"}));
+  for (const char *name : {"air.stl", "CPU.stl", "HeatSink.stl"})
+    EXPECT_TRUE(stlClosure(geometry + name).closed()) << name;
+  const CaseModel &model = project.caseModel();
+  EXPECT_EQ(model.cad.size(), 4);
+  // The air's files were renamed, and its conversion's hash follows them
+  EXPECT_TRUE(project.cadPendingConversion().isEmpty());
+  ASSERT_EQ(model.stlPatches.value("air").size(), 3);
+  EXPECT_EQ(model.stlPatches.value("air")[2].parts.size(), 9);
+  EXPECT_EQ(model.snappy.regions.size(), 3);
+  EXPECT_EQ(model.setup.values.value("regions/CPU/material").toString(), QStringLiteral("Silicon"));
+  QFile file(project.filePath());
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  EXPECT_FALSE(file.readAll().contains("/home/"));
+}
+
 // motorBike's OBJ, bundled for its size, becomes the project's STL: a solid of each of its
 // 67 groups, all one patch, the wall the forces are measured on
 TEST(ExampleProjectsTest, TheMotorbikeExampleMakesItsStlFromTheObj) {

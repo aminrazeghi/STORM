@@ -1,0 +1,408 @@
+{
+  "solver": "chtMultiRegionSimpleFoam",
+  "geometry": [
+    "geometry/TubeFluid.stl",
+    "geometry/ShellFluid.stl",
+    "geometry/Bundle.stl"
+  ],
+  "stlPatches": {
+    "TubeFluid": [
+      {
+        "name": "tubeWalls",
+        "parts": [
+          "walls"
+        ],
+        "type": "wall"
+      },
+      {
+        "name": "tubeInlet",
+        "parts": [
+          "port_0"
+        ],
+        "type": "inlet"
+      },
+      {
+        "name": "tubeOutlet",
+        "parts": [
+          "port_1"
+        ],
+        "type": "outlet"
+      }
+    ],
+    "ShellFluid": [
+      {
+        "name": "shellWalls",
+        "parts": [
+          "walls",
+          "port_4",
+          "port_5"
+        ],
+        "type": "wall"
+      },
+      {
+        "name": "shellInlet",
+        "parts": [
+          "port_3"
+        ],
+        "type": "inlet"
+      },
+      {
+        "name": "shellOutlet",
+        "parts": [
+          "port_2"
+        ],
+        "type": "outlet"
+      }
+    ]
+  },
+  "cad": [
+    {
+      "file": "geometry/Shell and Tube Heat exchanger.step",
+      "id": "Shell and Tube Heat exchanger",
+      "kind": "part",
+      "meshed": false
+    },
+    {
+      "convertedHash": "05f9be87fccaf0d4640211e425996056ac80afe529d05ae8124d0354626889cc",
+      "file": "geometry/TubeFluid.step",
+      "id": "TubeFluid",
+      "kind": "fluid",
+      "location": [
+        -0.18037152373340132,
+        -7.999334313002481e-16,
+        -7.869545454175765e-19
+      ],
+      "ports": [
+        "geometry/TubeFluid_ports/port_0.step",
+        "geometry/TubeFluid_ports/port_1.step"
+      ],
+      "source": "Shell and Tube Heat exchanger",
+      "stl": "geometry/TubeFluid.stl"
+    },
+    {
+      "convertedHash": "b62d7305c3df4da38f71f31da404f2dd9267d88e639e8314a59f59eb9d9c81e4",
+      "file": "geometry/ShellFluid.step",
+      "id": "ShellFluid",
+      "kind": "fluid",
+      "location": [
+        0.19,
+        -5.752020342763752e-19,
+        0.08657152500000001
+      ],
+      "ports": [
+        "geometry/ShellFluid_ports/port_2.step",
+        "geometry/ShellFluid_ports/port_3.step",
+        "geometry/ShellFluid_ports/port_4.step",
+        "geometry/ShellFluid_ports/port_5.step"
+      ],
+      "source": "Shell and Tube Heat exchanger",
+      "stl": "geometry/ShellFluid.stl"
+    },
+    {
+      "convertedHash": "38b3a777156411751032f36930f20945208d6211a38973977bdfa2c94eb9c519",
+      "file": "geometry/Bundle.step",
+      "id": "Bundle",
+      "kind": "part",
+      "stl": "geometry/Bundle.stl"
+    }
+  ],
+  "meshingMethod": "snappyHexMesh",
+  "blockMesh": {
+    "autosizePercent": 10,
+    "cells": [
+      231,
+      90,
+      135
+    ],
+    "grading": [
+      1,
+      1,
+      1
+    ],
+    "max": [
+      0.96,
+      0.0675,
+      0.10125
+    ],
+    "min": [
+      -0.195,
+      -0.0675,
+      -0.10125
+    ],
+    "patches": [
+      "xMin",
+      "xMax",
+      "yMin",
+      "yMax",
+      "zMin",
+      "zMax"
+    ]
+  },
+  "snappyHexMesh": {
+    "addLayers": false,
+    "cellsBetweenLevels": 2,
+    "defaultRegion": {
+      "kept": false,
+      "name": "fluid",
+      "type": "fluid"
+    },
+    "expansionRatio": 1.2,
+    "extractFeatures": true,
+    "featureAngle": 150,
+    "featureLevel": 1,
+    "featureMinEdges": 0,
+    "featureMinLength": 0,
+    "featureNonManifoldEdges": false,
+    "featureOpenEdges": true,
+    "finalLayerThickness": 0.5,
+    "layers": 3,
+    "location": [
+      0.188284,
+      0.001837,
+      0.085959
+    ],
+    "minThickness": 0.1,
+    "patchMesh": {
+      "Bundle": {
+        "layers": -1,
+        "levelMax": 1,
+        "levelMin": 1,
+        "refine": true
+      }
+    },
+    "processors": 8,
+    "reconstruct": true,
+    "regionEnabled": false,
+    "regionLevel": 1,
+    "regionMax": [
+      0,
+      0,
+      0
+    ],
+    "regionMin": [
+      0,
+      0,
+      0
+    ],
+    "regions": [
+      {
+        "geometry": "Bundle",
+        "location": [
+          0.3809999996076252,
+          0.025375687600000002,
+          0.021598107056666666
+        ],
+        "name": "Bundle",
+        "type": "solid"
+      },
+      {
+        "geometry": "TubeFluid",
+        "location": [
+          -0.10664607409519719,
+          6.670302127809169e-06,
+          1.1553499618968677e-05
+        ],
+        "name": "TubeFluid",
+        "type": "fluid"
+      },
+      {
+        "geometry": "ShellFluid",
+        "location": [
+          0.17045220000000003,
+          0.0005181539816457165,
+          0.05814044191428573
+        ],
+        "name": "ShellFluid",
+        "type": "fluid"
+      }
+    ],
+    "separateSteps": false,
+    "surfaceLevelMax": 0,
+    "surfaceLevelMin": 0
+  },
+  "physics": {
+    "format": 3,
+    "tree": {
+      "collections": {},
+      "regions": [
+        {
+          "name": "Bundle",
+          "patches": [
+            "tubeWalls",
+            "shellWalls",
+            "Bundle",
+            "Bundle_to_TubeFluid",
+            "Bundle_to_ShellFluid"
+          ],
+          "type": "solid"
+        },
+        {
+          "name": "ShellFluid",
+          "patches": [
+            "shellWalls",
+            "shellOutlet",
+            "shellInlet",
+            "Bundle",
+            "ShellFluid_to_Bundle"
+          ],
+          "type": "fluid",
+          "collections": {
+            "addons.patchValue": [
+              "shellOutletT"
+            ]
+          }
+        },
+        {
+          "name": "TubeFluid",
+          "patches": [
+            "tubeWalls",
+            "tubeInlet",
+            "tubeOutlet",
+            "TubeFluid_to_Bundle"
+          ],
+          "type": "fluid",
+          "collections": {
+            "addons.patchValue": [
+              "tubeOutletT"
+            ]
+          }
+        }
+      ]
+    },
+    "values": {
+      "case/run/processors": 8,
+      "case/time/endTime": 100,
+      "case/time/writeInterval": 50,
+      "regions/Bundle/initialFields/T": 323.15,
+      "regions/Bundle/material": "Stainless316",
+      "regions/Bundle/numerics/fvSchemes/laplacianSchemes/default": "Gauss linear limited corrected 0.33",
+      "regions/Bundle/numerics/fvSchemes/snGradSchemes/default": "limited corrected 0.33",
+      "regions/Bundle/patches/Bundle/role": "wall",
+      "regions/Bundle/patches/shellWalls/role": "wall",
+      "regions/Bundle/patches/tubeWalls/role": "wall",
+      "regions/ShellFluid/initialFields/T": 293.15,
+      "regions/ShellFluid/initialFields/p": 100000,
+      "regions/ShellFluid/material": "ColdWater",
+      "regions/ShellFluid/modules/compressibleFlow/equationOfState": "rhoConst",
+      "regions/ShellFluid/numerics/fvSchemes/laplacianSchemes/default": "Gauss linear limited corrected 0.33",
+      "regions/ShellFluid/numerics/fvSchemes/snGradSchemes/default": "limited corrected 0.33",
+      "regions/ShellFluid/numerics/fvSolution/SIMPLE/momentumPredictor": "yes",
+      "regions/ShellFluid/numerics/fvSolution/relaxationFactors/equations/U": 0.7,
+      "regions/ShellFluid/numerics/fvSolution/relaxationFactors/equations/h": 0.9,
+      "regions/ShellFluid/numerics/fvSolution/relaxationFactors/fields/p_rgh": 0.3,
+      "regions/ShellFluid/patches/Bundle/role": "wall",
+      "regions/ShellFluid/patches/shellOutlet/U/inletValue": [
+        0,
+        0,
+        0
+      ],
+      "regions/ShellFluid/patches/shellOutlet/U/type": "inletOutlet",
+      "regions/ShellFluid/patches/shellOutlet/U/value": [
+        0,
+        0,
+        0
+      ],
+      "regions/ShellFluid/patches/shellOutlet/p_rgh/p": 100000,
+      "regions/ShellFluid/patches/shellOutlet/p_rgh/type": "prghPressure",
+      "regions/ShellFluid/patches/shellOutlet/preset/kind": "pressureOutlet",
+      "regions/ShellFluid/patches/shellOutlet/preset/pressure": 100000,
+      "regions/ShellFluid/patches/shellOutlet/role": "outlet",
+      "regions/ShellFluid/patches/shellInlet/T/type": "fixedValue",
+      "regions/ShellFluid/patches/shellInlet/T/value": 293.15,
+      "regions/ShellFluid/patches/shellInlet/U/type": "flowRateInletVelocity",
+      "regions/ShellFluid/patches/shellInlet/U/volumetricFlowRate": 0.001,
+      "regions/ShellFluid/patches/shellInlet/p_rgh/type": "fixedFluxPressure",
+      "regions/ShellFluid/patches/shellInlet/preset/amount": 0.001,
+      "regions/ShellFluid/patches/shellInlet/preset/kind": "velocityInlet",
+      "regions/ShellFluid/patches/shellInlet/preset/mode": "flowRate",
+      "regions/ShellFluid/patches/shellInlet/preset/velocity": [
+        10,
+        0,
+        0
+      ],
+      "regions/ShellFluid/patches/shellInlet/role": "inlet",
+      "regions/ShellFluid/patches/shellWalls/role": "wall",
+      "regions/TubeFluid/initialFields/T": 353.15,
+      "regions/TubeFluid/initialFields/p": 100000,
+      "regions/TubeFluid/material": "HotWater",
+      "regions/TubeFluid/modules/compressibleFlow/equationOfState": "rhoConst",
+      "regions/TubeFluid/numerics/fvSchemes/laplacianSchemes/default": "Gauss linear limited corrected 0.33",
+      "regions/TubeFluid/numerics/fvSchemes/snGradSchemes/default": "limited corrected 0.33",
+      "regions/TubeFluid/numerics/fvSolution/SIMPLE/momentumPredictor": "yes",
+      "regions/TubeFluid/numerics/fvSolution/relaxationFactors/equations/U": 0.7,
+      "regions/TubeFluid/numerics/fvSolution/relaxationFactors/equations/h": 0.9,
+      "regions/TubeFluid/numerics/fvSolution/relaxationFactors/fields/p_rgh": 0.3,
+      "regions/TubeFluid/patches/tubeInlet/T/type": "fixedValue",
+      "regions/TubeFluid/patches/tubeInlet/T/value": 353.15,
+      "regions/TubeFluid/patches/tubeInlet/U/type": "flowRateInletVelocity",
+      "regions/TubeFluid/patches/tubeInlet/U/volumetricFlowRate": 0.0015566666666666667,
+      "regions/TubeFluid/patches/tubeInlet/p_rgh/type": "fixedFluxPressure",
+      "regions/TubeFluid/patches/tubeInlet/preset/amount": 0.0015566666666666667,
+      "regions/TubeFluid/patches/tubeInlet/preset/kind": "velocityInlet",
+      "regions/TubeFluid/patches/tubeInlet/preset/mode": "flowRate",
+      "regions/TubeFluid/patches/tubeInlet/preset/velocity": [
+        10,
+        0,
+        0
+      ],
+      "regions/TubeFluid/patches/tubeInlet/role": "inlet",
+      "regions/TubeFluid/patches/tubeOutlet/U/inletValue": [
+        0,
+        0,
+        0
+      ],
+      "regions/TubeFluid/patches/tubeOutlet/U/type": "inletOutlet",
+      "regions/TubeFluid/patches/tubeOutlet/U/value": [
+        0,
+        0,
+        0
+      ],
+      "regions/TubeFluid/patches/tubeOutlet/p_rgh/p": 100000,
+      "regions/TubeFluid/patches/tubeOutlet/p_rgh/type": "prghPressure",
+      "regions/TubeFluid/patches/tubeOutlet/preset/kind": "pressureOutlet",
+      "regions/TubeFluid/patches/tubeOutlet/preset/pressure": 100000,
+      "regions/TubeFluid/patches/tubeOutlet/role": "outlet",
+      "regions/TubeFluid/patches/tubeWalls/role": "wall",
+      "case/write/purgeWrite": 2,
+      "regions/ShellFluid/addons.patchValue/shellOutletT/field": "T",
+      "regions/ShellFluid/addons.patchValue/shellOutletT/patch": "shellOutlet",
+      "regions/TubeFluid/addons.patchValue/tubeOutletT/field": "T",
+      "regions/TubeFluid/addons.patchValue/tubeOutletT/patch": "tubeOutlet"
+    },
+    "materials": [
+      {
+        "kind": "thermoFluid",
+        "name": "HotWater",
+        "properties": {
+          "Cp": 4190,
+          "Hf": 0,
+          "Pr": 2.55,
+          "molWeight": 18.015,
+          "mu": 0.000404,
+          "rho0": 977.8
+        }
+      },
+      {
+        "kind": "thermoFluid",
+        "name": "ColdWater",
+        "properties": {
+          "Cp": 4178,
+          "Hf": 0,
+          "Pr": 5.42,
+          "molWeight": 18.015,
+          "mu": 0.000797,
+          "rho0": 995.7
+        }
+      },
+      {
+        "kind": "solid",
+        "name": "Stainless316",
+        "properties": {
+          "Cp": 500,
+          "kappa": 16.3,
+          "rho": 8000
+        }
+      }
+    ]
+  }
+}

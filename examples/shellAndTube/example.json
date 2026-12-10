@@ -1,0 +1,6 @@
+{
+  "title": "Shell and Tube",
+  "description": "Conjugate heat transfer in a shell and tube heat exchanger: hot water in the tubes, cold water around them, chtMultiRegionSimpleFoam",
+  "source": "A STEP assembly (data/cad/Shell and Tube Heat exchanger.step): both fluids extracted with fluidx, the tube bundle one stainless steel solid",
+  "mesh": "snappyHexMesh"
+}
