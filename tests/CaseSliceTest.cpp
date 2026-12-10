@@ -1111,6 +1111,88 @@ void runVoFCases(const QString &bashrc, FoamEnvironment::Variant variant) {
 
 } // namespace
 
+namespace {
+
+// The blockMesh volume-of-fluid examples, a few steps each on their own meshes: setFields
+// by a box, a tilted level, a sphere, and a level with a drop given its own velocity; the
+// first step's phase volume is the one the shapes hold, to within a row of cells
+void runVoFExamples(const QString &bashrc, FoamEnvironment::Variant variant) {
+  const struct {
+    const char *name;
+    double end;
+    double volume;
+    // Of the volume: the cells along a shape's edge are wholly in or out
+    double tolerance;
+  } examples[] = {
+      // A box of 0.1461 x 0.292 m², 0.0146 m deep, on cells of 13 mm: 3.7% over (v2606, 12)
+      {"damBreak", 0.005, 0.1461 * 0.292 * 0.0146, 0.06},
+      // 0.25 m deep across 1 m, tilted about the middle, 0.01 m deep
+      {"sloshingTank", 0.005, 0.25 * 1 * 0.01, 0.03},
+      // The liquid: 1 x 2 m less a circle of 0.25 m, 0.0125 m deep
+      {"risingBubble", 0.005, (2 - M_PI * 0.0625) * 0.0125, 0.03},
+      // The pool, 40 x 10 mm, and the drop, 2 mm across, 0.25 mm deep
+      {"dropletImpact", 5e-05, (0.04 * 0.01 + M_PI * 4e-06) * 0.00025, 0.03},
+  };
+  for (const auto &example : examples) {
+    CaseSetup setup = ::example(QLatin1String(example.name));
+    setup.values.set("case/time/endTime", example.end);
+    setup.values.set("case/time/writeInterval", example.end);
+    setup.values.set("case/run/processors", 1);
+    QTemporaryDir run;
+    const QString caseDirectory = QStringLiteral(STORM_EXAMPLES_DIR "/") + QLatin1String(example.name) + QStringLiteral("/case");
+    SCOPED_TRACE(example.name);
+    FoamEnvironment environment(bashrc);
+    const auto adapter = IForkAdapter::create(variant, environment.version());
+    SolverRegistry registry;
+    const auto solver = registry.createSolver("interFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(setup);
+    DictBuilder builder;
+    ASSERT_FALSE(hasErrors(solver->generate(effective, builder)));
+    QString error;
+    ASSERT_TRUE(writeDictionaries(run.path(), builder, &error)) << error.toStdString();
+    ASSERT_TRUE(QFile::copy(caseDirectory + "/system/blockMeshDict", run.filePath("system/blockMeshDict")));
+    FoamJobRunner runner;
+    runner.setFoamBashrc(bashrc);
+    for (const Command &step : QList<Command>{{"blockMesh", {}, {}, false}} + solver->runSteps(effective)) {
+      if (step.restoresInitialFields()) {
+        ASSERT_TRUE(restoreInitialFields(run.path(), &error)) << error.toStdString();
+        continue;
+      }
+      ASSERT_TRUE(runner.run(step.program, step.arguments, run.path()));
+      ASSERT_TRUE(pumpUntil([&] { return !runner.isRunning(); }, 300000));
+      ASSERT_EQ(runner.state(), FoamJobRunner::State::Completed)
+          << step.program.toStdString() << ": " << readFile(runner.logFilePath()).right(2000).toStdString();
+    }
+    // The phase volume monitor's first row
+    const QString dat = run.filePath(QStringLiteral("postProcessing/phaseVolumes/0/volFieldValue.dat"));
+    ASSERT_TRUE(QFile::exists(dat)) << QDir(run.filePath("postProcessing/phaseVolumes/0")).entryList().join(' ').toStdString();
+    double volume = -1;
+    for (const QString &line : readFile(dat).split('\n')) {
+      if (line.startsWith('#') || line.trimmed().isEmpty())
+        continue;
+      volume = line.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts).value(1).toDouble();
+      break;
+    }
+    EXPECT_NEAR(volume, example.volume, example.tolerance * example.volume) << readFile(dat).left(400).toStdString();
+  }
+}
+
+} // namespace
+
+TEST(CaseSliceInstallTest, VolumeOfFluidExamplesRunOnEsi) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
+  runVoFExamples(bashrc, FoamEnvironment::Variant::Esi);
+}
+
+TEST(CaseSliceInstallTest, VolumeOfFluidExamplesRunOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
+  runVoFExamples(bashrc, FoamEnvironment::Variant::Foundation);
+}
+
 // interFoam initialised by a sphere, a cylinder, and an STL's inside, and
 // multiphaseInterFoam's four phases, on their tutorials' meshes
 TEST(CaseSliceInstallTest, VoFSolversRunOnEsi) {
@@ -1576,4 +1658,86 @@ TEST(CaseSliceTest, ConjugateHeatTransferWritesEachRegionsCaseOnEsi) {
   EXPECT_EQ(entry(foundationPreview, "system/controlDict", {}, "application"), QStringLiteral("foamMultiRun"));
   EXPECT_EQ(entry(foundationPreview, "system/controlDict", {"regionSolvers"}, "solid"), QStringLiteral("solid"));
   EXPECT_EQ(entry(foundationPreview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "type"), QStringLiteral("coupledTemperature"));
+}
+
+// The atmosphere of a free surface: offered with volume of fluid only; what flows back in
+// is the gas, the last phase (interFoam's fraction 0 there, multiphaseInterFoam's air 1)
+TEST(CaseSliceTest, AnAtmosphereLetsTheGasBackIn) {
+  SolverRegistry registry;
+  const BlueprintInterpreter interpreter(registry.catalog());
+  const SolverDefinition *inter = registry.definition("interFoam");
+  const SolverDefinition *multi = registry.definition("multiphaseInterFoam");
+  CaseSetup two = damBreak();
+  const EffectiveCase before = interpreter.interpret(*inter, two);
+  EXPECT_TRUE(interpreter.presetFits("atmosphere", &before.regions.first()));
+  EXPECT_FALSE(interpreter.presetFits("atmosphere", &interpreter.interpret(*registry.definition("simpleFoam"), pitzDaily("kEpsilon")).regions.first()));
+  ASSERT_FALSE(hasErrors(interpreter.applyPreset(*inter, two, "fluid", "atmosphere", "atmosphere", {})));
+  const QString patch = ScopePath::patch("fluid", "atmosphere");
+  EXPECT_EQ(two.values.value(patch + "/role").toString(), "opening");
+  EXPECT_EQ(two.values.value(patch + "/p_rgh/type").toString(), "totalPressure");
+  EXPECT_EQ(two.values.value(patch + "/U/type").toString(), "pressureInletOutletVelocity");
+  EXPECT_EQ(two.values.value(patch + "/alpha.water/type").toString(), "inletOutlet");
+  EXPECT_EQ(two.values.value(patch + "/alpha.water/inletValue").toDouble(), 0);
+
+  CaseSetup four = damBreak4phase();
+  ASSERT_FALSE(hasErrors(interpreter.applyPreset(*multi, four, "fluid", "atmosphere", "atmosphere", {})));
+  EXPECT_EQ(four.values.value(patch + "/alpha.air/inletValue").toDouble(), 1);
+  for (const char *phase : {"water", "oil", "mercury"})
+    EXPECT_EQ(four.values.value(patch + "/alpha." + phase + "/inletValue").toDouble(), 0) << phase;
+  // And the fractions that flow in sum to 1, so the case has no error
+  const auto adapter = cases::esi();
+  const auto solver = registry.createSolver("multiphaseInterFoam", *adapter);
+  DictBuilder builder;
+  EXPECT_FALSE(hasErrors(solver->generate(solver->interpret(four), builder)));
+}
+
+// The volume-of-fluid examples: each generates on both forks without errors, with what
+// makes it what it is: a level written as a rotated box, the Atmosphere preset, a drop's
+// own velocity, the interface's Courant number, phase volumes, and a rotating zone
+TEST(CaseSliceTest, TheVolumeOfFluidExamplesGenerateTheirCases) {
+  for (const QString &name : {QStringLiteral("damBreak"), QStringLiteral("sloshingTank"), QStringLiteral("risingBubble"),
+                              QStringLiteral("dropletImpact"), QStringLiteral("mixingTank")}) {
+    const CaseSetup setup = example(name);
+    ASSERT_FALSE(setup.values.isEmpty()) << name.toStdString();
+    for (const auto &adapter : {cases::esi(), cases::foundation()}) {
+      SolverRegistry registry;
+      const auto solver = registry.createSolver("interFoam", *adapter);
+      const EffectiveCase effective = solver->interpret(setup);
+      DictBuilder builder;
+      const QList<Issue> issues = solver->generate(effective, builder);
+      for (const Issue &issue : issues)
+        EXPECT_NE(issue.severity, Issue::Severity::Error) << name.toStdString() << ": " << issue.message.toStdString();
+      const QString fields = builder.find("system/setFieldsDict") ? QString::fromUtf8(renderFoamDictionary(*builder.find("system/setFieldsDict")))
+                                                                  : QString();
+      const QString control = QString::fromUtf8(renderFoamDictionary(*builder.find("system/controlDict")));
+      EXPECT_TRUE(control.contains(QRegularExpression(QStringLiteral(R"(maxAlphaCo\s+(1|0\.5);)")))) << name.toStdString();
+      // Phase volumes: the solved fraction's integral
+      EXPECT_TRUE(control.contains(QStringLiteral("volIntegrate"))) << name.toStdString();
+      EXPECT_TRUE(control.contains(QRegularExpression(QStringLiteral(R"(fields\s+\(alpha\.(water|liquid)\);)"))))
+          << name.toStdString() << control.toStdString();
+      if (name == QLatin1String("sloshingTank") || name == QLatin1String("dropletImpact") || name == QLatin1String("mixingTank"))
+        EXPECT_TRUE(fields.contains(QStringLiteral("rotatedBoxToCell"))) << name.toStdString() << fields.toStdString();
+      if (name == QLatin1String("dropletImpact"))
+        EXPECT_TRUE(fields.contains(QStringLiteral("volVectorFieldValue U (0 0 -2)"))) << fields.toStdString();
+      if (name == QLatin1String("damBreak") || name == QLatin1String("dropletImpact") || name == QLatin1String("mixingTank")) {
+        const QString alpha = QString::fromUtf8(renderFoamDictionary(*builder.find("0.orig/alpha.water")));
+        EXPECT_TRUE(alpha.contains(QRegularExpression(QStringLiteral(R"(atmosphere\s*\{\s*type\s+inletOutlet;)")))) << alpha.toStdString();
+        const QString prgh = QString::fromUtf8(renderFoamDictionary(*builder.find("0.orig/p_rgh")));
+        EXPECT_TRUE(prgh.contains(QRegularExpression(QStringLiteral(R"(atmosphere\s*\{\s*type\s+totalPressure;)")))) << prgh.toStdString();
+      }
+      // Hysing's test case 1: the surface tension the pair is keyed by, alphabetically
+      if (name == QLatin1String("risingBubble")) {
+        const QString phases = adapter->forkKey() == QLatin1String("esi") ? "constant/transportProperties" : "constant/phaseProperties";
+        EXPECT_EQ(entry(builder, phases, {}, "sigma"), "24.5");
+      }
+      if (name == QLatin1String("mixingTank")) {
+        EXPECT_TRUE(builder.find("constant/MRFProperties")) << name.toStdString();
+        EXPECT_TRUE(builder.find("system/topoSetDict")) << name.toStdString();
+      }
+      if (qEnvironmentVariableIsSet("STORM_DUMP_EXAMPLE")) {
+        QString error;
+        writeDictionaries(qEnvironmentVariable("STORM_DUMP_EXAMPLE") + "/" + name + "-" + adapter->forkKey(), builder, &error);
+      }
+    }
+  }
 }

@@ -19,7 +19,7 @@
     },
     "MRF": {
       "label": "Rotating zone (MRF)",
-      "appliesTo": { "modules": ["incompressibleFlow", "compressibleFlow"] },
+      "appliesTo": { "modules": ["incompressibleFlow", "compressibleFlow", "vof"] },
       "multiplicity": "list",
       "requires": ["cellZones"],
       "params": [
@@ -536,6 +536,38 @@
         "results": ["${operation}(${field})"]
       },
       "_comment": "volFieldValue: regionType all (v2606), select all (12). Run on both."
+    },
+    "phaseVolume": {
+      "label": "Phase volumes",
+      "category": "monitor",
+      "appliesTo": { "modules": ["vof"] },
+      "multiplicity": "single",
+      "params": [
+        { "key": "writeInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced" }
+      ],
+      "contributes": [
+        {
+          "target": "controlDict",
+          "path": "functions/${item}",
+          "entries": {
+            "type": "volFieldValue",
+            "libs": "(\"libfieldFunctionObjects.so\")",
+            "writeControl": "timeStep",
+            "writeInterval": "${writeInterval}",
+            "@volFieldValue.all": "",
+            "operation": "volIntegrate",
+            "fields": "${phaseFractions}",
+            "writeFields": "no"
+          }
+        }
+      ],
+      "monitor": {
+        "group": "fields",
+        "about": "The volume of each phase every time step, the integral of its fraction over the domain: it should stay as it started, less what flows out and plus what flows in. A drift shows mass being lost or made.",
+        "output": "series",
+        "unit": "m³"
+      },
+      "_comment": "volFieldValue volIntegrate of each solved fraction (interFoam's first phase, multiphaseInterFoam's every phase): regionType all (v2606), select all (12)."
     },
     "continuityError": {
       "label": "Continuity error",

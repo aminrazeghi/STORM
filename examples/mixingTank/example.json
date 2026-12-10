@@ -1,0 +1,6 @@
+{
+  "title": "Mixing Tank",
+  "description": "A tank half full of water stirred by a flat-blade impeller at 200 rpm: the free surface dips into a vortex, interFoam with MRF",
+  "source": "STORM: a 0.3 m tank and a 0.1 m four-blade impeller made in FreeCAD",
+  "mesh": "snappyHexMesh"
+}

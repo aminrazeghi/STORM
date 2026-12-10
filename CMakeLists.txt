@@ -15,6 +15,7 @@ find_package(VTK 9.3 REQUIRED COMPONENTS
     FiltersFlowPaths
     FiltersGeneral
     FiltersSources
+    FiltersVerdict
     InteractionStyle
     InteractionWidgets
     RenderingContextOpenGL2

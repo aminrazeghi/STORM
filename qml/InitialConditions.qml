@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import PhysicsSetup
+import Simulation
 import "."
 
 // Each field's uniform starting value, and, for a solver that initialises with
@@ -24,6 +25,13 @@ ColumnLayout {
     // The region whose arrows show in the view
     property string chosenRegion: ""
     readonly property bool usesSetFields: view.initializationTool === "setFields"
+    // Against gravity: a new level's up
+    readonly property var up: {
+        const g = (view.options || []).find(function(option) { return option.module === "gravity" && option.key === "g" })
+        const v = g && g.value && g.value.length === 3 ? g.value : [0, 0, -9.81]
+        const length = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        return length > 0 ? [-v[0] / length, -v[1] / length, -v[2] / length] : [0, 0, 1]
+    }
     readonly property string itemsPath: (view.path || "") + "/initialization"
 
     spacing: 6
@@ -122,11 +130,27 @@ ColumnLayout {
             onChooseRequested: root.chosenRegion = modelData.name
             bounds: root.meshBounds
             step: root.step
+            up: root.up
             item: modelData
             itemsPath: root.itemsPath
             fieldNames: (root.view.fields || []).map(function(field) { return field.name })
             fields: root.view.fields || []
         }
+    }
+    AppButton {
+        Layout.fillWidth: true
+        visible: root.usesSetFields
+        text: Simulation.running ? qsTr("Running…") : qsTr("Preview Starting Fields")
+        enabled: !Simulation.running
+        onClicked: Simulation.initialize()
+    }
+    Label {
+        Layout.fillWidth: true
+        visible: root.usesSetFields
+        wrapMode: Text.Wrap
+        font.pixelSize: 10
+        color: Style.mutedText
+        text: qsTr("Writes the case and runs setFields only, then shows time 0 in Postprocessing: each fraction, the free surface, and each phase's volume.")
     }
     RowLayout {
         Layout.fillWidth: true

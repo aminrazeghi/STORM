@@ -599,7 +599,8 @@ static bool surfaceFrame(const ProjectManager *project, const QJsonObject &selec
 QVariantMap PhysicsSetup::selectorScene(const QString &selectorJson) const {
   const QJsonObject selector = parseSelector(selectorJson);
   const QString type = selector.value(QStringLiteral("type")).toString();
-  static const QStringList kDrawn = {QStringLiteral("box"), QStringLiteral("sphere"), QStringLiteral("cylinder"), QStringLiteral("surface")};
+  static const QStringList kDrawn = {QStringLiteral("box"), QStringLiteral("sphere"), QStringLiteral("cylinder"), QStringLiteral("surface"),
+                                     QStringLiteral("level")};
   if (!kDrawn.contains(type) || !Selector::problems(selector).isEmpty())
     return {};
   QVariantMap scene = selector.toVariantMap();

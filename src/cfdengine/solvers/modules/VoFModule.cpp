@@ -133,6 +133,10 @@ QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
       .sub(adapter.algorithmDict(QStringLiteral("pimple")))
       .set(QStringLiteral("momentumPredictor"), QStringLiteral("no"))
       .set(QStringLiteral("nCorrectors"), everyFraction ? 2 : 3);
-  context.caseFile(CaseFile::controlDict()).root.set(QStringLiteral("maxAlphaCo"), 1).set(QStringLiteral("maxDeltaT"), 1);
+  // The interface's Courant number bounds the step as the flow's does (damBreak: 1), and
+  // the step never grows past maxDeltaT; both are Run's controls
+  context.caseFile(CaseFile::controlDict())
+      .root.set(QStringLiteral("maxAlphaCo"), context.effective.caseValue(QStringLiteral("time/maxAlphaCo"), 1).toDouble())
+      .set(QStringLiteral("maxDeltaT"), context.effective.caseValue(QStringLiteral("time/maxDeltaT"), 1).toDouble());
   return {};
 }

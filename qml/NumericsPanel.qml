@@ -74,6 +74,15 @@ ColumnLayout {
                         model: root.view.controls || []
                         ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
                     }
+                    SectionTitle {
+                        visible: (root.view.interfaceControls || []).length > 0
+                        title: qsTr("Interface (MULES)")
+                        Layout.topMargin: 6
+                    }
+                    Repeater {
+                        model: root.view.interfaceControls || []
+                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
+                    }
                     SectionTitle { title: qsTr("Linear solvers"); Layout.topMargin: 6 }
                     Repeater {
                         model: root.view.solvers || []

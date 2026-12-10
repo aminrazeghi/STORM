@@ -80,6 +80,22 @@
       },
       "inputDefaults": { "p_rgh_buoyant": { "pressure": 100000 } }
     },
+    "atmosphere": {
+      "label": "Atmosphere",
+      "role": "opening",
+      "regionTypes": ["fluid"],
+      "modules": ["vof"],
+      "description": "Open to the air above a free surface: flow leaves freely, and what comes back in is the gas (the last phase)",
+      "inputs": [ { "key": "pressure", "type": "number", "label": "Total pressure", "unit": "Pa", "default": 0, "level": "basic" } ],
+      "fields": {
+        "U": { "bc": "pressureInletOutletVelocity" },
+        "p_rgh": { "bc": "totalPressure", "params": { "p0": "${pressure}" } },
+        "alpha": { "bc": "inletOutlet", "params": { "inletValue": "${gasFraction}", "value": "${gasFraction}" } },
+        "alpha_multiphase": { "bc": "inletOutlet", "params": { "inletValue": "${gasFraction}", "value": "${gasFraction}" } },
+        "*": { "bc": "@roleDefault" }
+      },
+      "_source": "The atmosphere of v2606 multiphase/interFoam/laminar/damBreak and multiphaseInterFoam/laminar/damBreak4phase (12 incompressibleVoF/damBreakLaminar): p_rgh totalPressure p0 0, U pressureInletOutletVelocity, each fraction inletOutlet with the air's backflow"
+    },
     "wall": {
       "label": "Wall",
       "role": "wall",

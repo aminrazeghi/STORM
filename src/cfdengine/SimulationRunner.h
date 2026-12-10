@@ -82,6 +82,9 @@ public:
   // After the user confirmed replacing edited files: writes, and runs if that was asked
   Q_INVOKABLE void confirmOverwrite();
   Q_INVOKABLE void stop();
+  // Writes the case and runs only what sets the starting fields (patch types, setFields,
+  // potentialFoam), serially, so 0/ holds them to look at; initialized follows
+  Q_INVOKABLE void initialize();
   // Runs controlDict's function objects (pressure in Pa, slices) on the saved times
   Q_INVOKABLE void postProcess();
   // (time, residual) points of a field, for QML
@@ -95,6 +98,8 @@ signals:
   // A run wrote new time directories
   void resultsChanged();
   void caseStatusChanged();
+  // initialize() has set the starting fields in 0/
+  void initialized();
 
 private:
   // controlDict starts from the latest time, so Continue, and a run outside STORM, go on
@@ -112,6 +117,8 @@ private:
   void completeStep();
 
   void removeResults();
+  // initialize() is under way
+  bool m_initializing = false;
   void endOperation(bool succeeded);
 
   ProjectManager *m_project;

@@ -674,3 +674,40 @@ TEST_F(PhysicsSetupTest, ASplitMeshsRegionsAreTheCasesRegions) {
   }
   EXPECT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
 }
+
+// Volume of fluid: Run offers the interface's Courant number and the largest step, which
+// reach controlDict; Numerics' Interface shows the fraction solver's MULES controls, apart
+// from its linear solver's, and an override of one reaches fvSolution
+TEST_F(PhysicsSetupTest, VolumeOfFluidOffersTheInterfacesCourantNumberAndMulesControls) {
+  ASSERT_TRUE(m_setup.setSolver("interFoam"));
+  m_setup.syncPatches({"walls", "atmosphere"}, {{"walls", "wall"}, {"atmosphere", "patch"}});
+  ASSERT_TRUE(m_setup.addItem("regions/fluid/phases", "water"));
+  ASSERT_TRUE(m_setup.addItem("regions/fluid/phases", "air"));
+  QStringList keys;
+  for (const QVariant &control : m_setup.runControls())
+    keys << control.toMap().value("key").toString();
+  EXPECT_EQ(keys, (QStringList{"endTime", "deltaT", "writeInterval", "maxCo", "maxAlphaCo", "maxDeltaT"}));
+  const QVariantMap view = m_setup.numerics();
+  QStringList interfaceKeys;
+  for (const QVariant &control : view.value("interfaceControls").toList())
+    interfaceKeys << control.toMap().value("key").toString();
+  // cAlpha where the fork's interFoam reads it (vof:cAlpha)
+  interfaceKeys.removeAll("cAlpha");
+  EXPECT_EQ(interfaceKeys, (QStringList{"nAlphaCorr", "nAlphaSubCycles", "MULESCorr", "nLimiterIter"})) << interfaceKeys.join(' ').toStdString();
+  const QVariantMap correctors = find(view.value("interfaceControls").toList(), "key", "nAlphaCorr");
+  EXPECT_EQ(correctors.value("value").toInt(), 2);
+  // Not repeated in the fraction's linear solver
+  for (const QVariant &solver : view.value("solvers").toList()) {
+    if (!solver.toMap().value("key").toString().startsWith("\"alpha"))
+      continue;
+    for (const QVariant &entry : solver.toMap().value("entries").toList())
+      EXPECT_NE(entry.toMap().value("key").toString(), QStringLiteral("nAlphaCorr"));
+  }
+  ASSERT_TRUE(m_setup.setValueJson(correctors.value("path").toString(), "3"));
+  EXPECT_EQ(find(m_setup.numerics().value("interfaceControls").toList(), "key", "nAlphaCorr").value("value").toInt(), 3);
+
+  // simpleFoam has neither
+  ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
+  EXPECT_TRUE(m_setup.numerics().value("interfaceControls").toList().isEmpty());
+  EXPECT_TRUE(find(m_setup.runControls(), "key", "maxAlphaCo").isEmpty());
+}

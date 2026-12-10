@@ -98,6 +98,7 @@ set(APP_QML_SOURCES
     qml/StlUnitDialog.qml
     qml/SuppressCheckBox.qml
     qml/CadUpDirection.qml
+    qml/PhaseVolumes.qml
     qml/GeometryRegionChoice.qml
     qml/CadBodiesSection.qml
     qml/MeshRegionRow.qml

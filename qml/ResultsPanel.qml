@@ -43,6 +43,20 @@ ColumnLayout {
     readonly property var currentField: fields.find(function(entry) { return entry.name === root.settings.field })
     readonly property var paAddon: ((view.addons || {}).pressurePa) || ({})
     property var view: ({})
+    // Volume of fluid: the fractions at this time, and the phases in order
+    readonly property var fractionNames: fieldNames.filter(function(name) { return name.indexOf("alpha.") === 0 })
+    readonly property var phaseNames: {
+        const phases = (view.collections || []).find(function(collection) { return collection.name === "phases" })
+        return phases ? phases.items.map(function(item) { return item.name }) : []
+    }
+    // The free surface: half of the first phase's fraction
+    function showFreeSurface() {
+        if (fractionNames.length === 0)
+            return
+        settings.isoField = fractionNames[0]
+        settings.isoValues = [0.5]
+        settings.isoOn = true
+    }
 
     function rangeOf(name) {
         const entry = fields.find(function(item) { return item.name === name })
@@ -61,6 +75,9 @@ ColumnLayout {
             asked.slice = { origin: settings.contourOrigin || centre, normal: settings.contourNormal, colour: settings.contourField }
         if (settings.streamlinesOn)
             asked.streamlines = { source: JSON.stringify(seedSource), seeds: settings.seeds, colour: settings.streamlinesField }
+        // Each phase's volume, for a case with phase fractions
+        if (phaseNames.length > 0)
+            asked.phaseVolumes = true
         return asked
     }
     function show() {
@@ -214,6 +231,12 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.tool === "fields" && Results.hasResults
                     spacing: 4
+                    PhaseVolumes {
+                        Layout.fillWidth: true
+                        volumes: root.shown.phaseVolumes || []
+                        domainVolume: root.shown.domainVolume || 0
+                        phases: root.phaseNames
+                    }
                     ChoiceSettingRow {
                         Layout.fillWidth: true
                         label: qsTr("Time")
@@ -284,6 +307,18 @@ ColumnLayout {
                     visible: root.tool === "isosurfaces" && Results.hasResults
                     spacing: 4
                     AppCheckBox { text: qsTr("Show isosurfaces"); checked: root.settings.isoOn; onToggled: root.settings.isoOn = checked }
+                    AppButton {
+                        Layout.fillWidth: true
+                        visible: root.fractionNames.length > 0
+                        text: qsTr("Free Surface (%1 = 0.5)").arg(root.fractionNames.length > 0 ? PhysicsSetup.symbol(root.fractionNames[0]) : "α")
+                        onClicked: root.showFreeSurface()
+                    }
+                    PhaseVolumes {
+                        Layout.fillWidth: true
+                        volumes: root.shown.phaseVolumes || []
+                        domainVolume: root.shown.domainVolume || 0
+                        phases: root.phaseNames
+                    }
                     ChoiceSettingRow {
                         Layout.fillWidth: true
                         label: qsTr("Of")

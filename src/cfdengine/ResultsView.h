@@ -17,6 +17,8 @@ class ResultsView : public QObject {
   // The saved times, oldest first, 0 included; from processor0 for a decomposed case
   Q_PROPERTY(QStringList times READ times NOTIFY changed)
   Q_PROPERTY(bool hasResults READ hasResults NOTIFY changed)
+  // Time 0's starting fields count as results to show (after Simulation.initialize)
+  Q_PROPERTY(bool initialShown READ initialShown WRITE setInitialShown NOTIFY changed)
   // Why ParaView cannot be opened; empty if it can
   Q_PROPERTY(QString paraviewProblem READ paraviewProblem NOTIFY changed)
 
@@ -24,7 +26,17 @@ public:
   explicit ResultsView(ProjectManager *project, QObject *parent = nullptr);
 
   QStringList times() const { return m_times; }
-  bool hasResults() const { return m_times.size() > 1 || (m_times.size() == 1 && m_times.first() != QLatin1String("0")); }
+  // Times after 0, or 0 alone once its starting fields are to be looked at (initialShown)
+  bool hasResults() const {
+    return m_times.size() > 1 || (m_times.size() == 1 && (m_times.first() != QLatin1String("0") || m_initialShown));
+  }
+  bool initialShown() const { return m_initialShown; }
+  void setInitialShown(bool shown) {
+    if (shown == m_initialShown)
+      return;
+    m_initialShown = shown;
+    emit changed();
+  }
   QString paraviewProblem() const;
   // The ParaView that Open in ParaView starts, or empty
   QString paraviewProgram() const;
@@ -59,6 +71,7 @@ private:
   ProjectManager *m_project;
   QString m_paraviewPath;
   QStringList m_times;
+  bool m_initialShown = false;
 };
 
 #endif // !RESULTSVIEW_H

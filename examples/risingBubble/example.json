@@ -1,0 +1,6 @@
+{
+  "title": "Rising Bubble",
+  "description": "A bubble rises and deforms in a heavier liquid: the Hysing et al. benchmark, test case 1, laminar interFoam",
+  "source": "Hysing et al., Int. J. Numer. Meth. Fluids 60 (2009) 1259-1288, test case 1",
+  "mesh": "blockMesh"
+}

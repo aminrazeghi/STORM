@@ -11,6 +11,8 @@
 #include <vtkAppendFilter.h>
 #include <vtkAppendPolyData.h>
 #include <vtkCompositeDataSet.h>
+#include <vtkCellData.h>
+#include <vtkCellSizeFilter.h>
 #include <vtkContourFilter.h>
 #include <vtkPlaneCutter.h>
 #include <vtkDataArray.h>
@@ -112,6 +114,7 @@ ResultsRequest ResultsRequest::fromVariant(const QVariantMap &map) {
     request.seeds = qBound(1, streamlines.value(QStringLiteral("seeds"), 20).toInt(), 500);
     request.streamlinesColour = streamlines.value(QStringLiteral("colour")).toString();
   }
+  request.phaseVolumes = map.value(QStringLiteral("phaseVolumes")).toBool();
   return request;
 }
 
@@ -317,6 +320,43 @@ ResultsScene buildResults(const ResultsRequest &request) {
     return own;
   };
   scene.sliceColour = colourOf(request.sliceColour, points);
+
+  // Each phase's volume: its fraction times each cell's volume, summed over the regions
+  if (request.phaseVolumes) {
+    QMap<QString, double> volumes;
+    QStringList phaseOrder;
+    for (const RegionData &data : found) {
+      vtkNew<vtkCellSizeFilter> sizes;
+      sizes->SetInputData(data.internal);
+      sizes->ComputeVertexCountOff();
+      sizes->ComputeLengthOff();
+      sizes->ComputeAreaOff();
+      sizes->ComputeVolumeOn();
+      sizes->ComputeSumOff();
+      sizes->Update();
+      vtkDataArray *cellVolumes = vtkDataSet::SafeDownCast(sizes->GetOutput())->GetCellData()->GetArray(sizes->GetVolumeArrayName());
+      if (!cellVolumes)
+        continue;
+      vtkCellData *cells = data.internal->GetCellData();
+      for (vtkIdType cell = 0; cell < cellVolumes->GetNumberOfTuples(); ++cell)
+        scene.domainVolume += cellVolumes->GetComponent(cell, 0);
+      for (int i = 0; i < cells->GetNumberOfArrays(); ++i) {
+        vtkDataArray *fraction = cells->GetArray(i);
+        const QString name = fraction && fraction->GetName() ? QString::fromUtf8(fraction->GetName()) : QString();
+        if (!name.startsWith(QLatin1String("alpha.")) || fraction->GetNumberOfComponents() != 1 ||
+            fraction->GetNumberOfTuples() != cellVolumes->GetNumberOfTuples())
+          continue;
+        if (!phaseOrder.contains(name))
+          phaseOrder << name;
+        double sum = 0;
+        for (vtkIdType cell = 0; cell < fraction->GetNumberOfTuples(); ++cell)
+          sum += fraction->GetComponent(cell, 0) * cellVolumes->GetComponent(cell, 0);
+        volumes[name] += sum;
+      }
+    }
+    for (const QString &name : std::as_const(phaseOrder))
+      scene.phaseVolumes.append(QVariantMap{{QStringLiteral("field"), name}, {QStringLiteral("volume"), volumes.value(name)}});
+  }
 
   if (patches > 0 && request.surface) {
     boundary->Update();

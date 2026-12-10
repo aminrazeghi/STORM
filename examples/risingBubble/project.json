@@ -1,0 +1,108 @@
+{
+ "solver": "interFoam",
+ "physics": {
+  "format": 3,
+  "tree": {
+   "regions": [
+    {
+     "name": "fluid",
+     "type": "fluid",
+     "patches": [
+      "topAndBottom",
+      "sides",
+      "frontAndBack"
+     ],
+     "collections": {
+      "phases": [
+       "liquid",
+       "bubble"
+      ],
+      "initialization": [
+       "bubble"
+      ],
+      "addons.phaseVolume": [
+       "phaseVolumes"
+      ],
+      "addons.probes": [
+       "aboveBubble"
+      ]
+     }
+    }
+   ],
+   "collections": {}
+  },
+  "materials": [
+   {
+    "name": "Heavy liquid",
+    "kind": "incompressibleFluid",
+    "properties": {
+     "nu": 0.01,
+     "rho": 1000
+    }
+   },
+   {
+    "name": "Light liquid",
+    "kind": "incompressibleFluid",
+    "properties": {
+     "nu": 0.01,
+     "rho": 100
+    }
+   }
+  ],
+  "values": {
+   "case/run/processors": 1,
+   "case/time/endTime": 3,
+   "case/time/deltaT": 0.0005,
+   "case/time/writeInterval": 0.05,
+   "case/time/maxCo": 0.5,
+   "case/time/maxAlphaCo": 0.5,
+   "case/time/maxDeltaT": 0.0005,
+   "regions/fluid/modules/turbulence/model": "laminar",
+   "regions/fluid/modules/gravity/g": [
+    0,
+    0,
+    -0.98
+   ],
+   "regions/fluid/initialFields/alpha.liquid": 1,
+   "regions/fluid/operating/pRefPoint": [
+    0.5,
+    0,
+    1.95
+   ],
+   "regions/fluid/operating/pRefValue": 0,
+   "regions/fluid/phases/liquid/material": "Heavy liquid",
+   "regions/fluid/phases/bubble/material": "Light liquid",
+   "regions/fluid/pairs/phases/bubble+liquid/sigma": 24.5,
+   "regions/fluid/patches/topAndBottom/role": "wall",
+   "regions/fluid/patches/topAndBottom/preset/kind": "wall",
+   "regions/fluid/patches/topAndBottom/preset/mode": "noSlip",
+   "regions/fluid/patches/topAndBottom/U/type": "noSlip",
+   "regions/fluid/patches/sides/role": "wall",
+   "regions/fluid/patches/sides/preset/kind": "wall",
+   "regions/fluid/patches/sides/preset/mode": "slip",
+   "regions/fluid/patches/sides/U/type": "slip",
+   "regions/fluid/patches/frontAndBack/role": "empty",
+   "regions/fluid/initialization/bubble/selector": {
+    "type": "sphere",
+    "centre": [
+     0.5,
+     0,
+     0.5
+    ],
+    "radius": 0.25
+   },
+   "regions/fluid/initialization/bubble/values/alpha.liquid": 0,
+   "regions/fluid/addons.probes/aboveBubble/fields": [
+    "alpha.liquid",
+    "U"
+   ],
+   "regions/fluid/addons.probes/aboveBubble/points": [
+    [
+     0.5,
+     0,
+     1.0
+    ]
+   ]
+  }
+ }
+}

@@ -1028,6 +1028,10 @@ bool BlueprintInterpreter::presetFits(const QString &presetId, const EffectiveRe
   const QJsonArray regionTypes = preset.value(QStringLiteral("regionTypes")).toArray();
   if (!regionTypes.isEmpty() && !regionTypes.contains(QJsonValue(region->type)))
     return false;
+  for (const QString &module : strings(preset.value(QStringLiteral("modules")))) {
+    if (!region->hasModule(module))
+      return false;
+  }
   const QString role = preset.value(QStringLiteral("role")).toString();
   const QJsonObject fields = preset.value(QStringLiteral("fields")).toObject();
   for (const QString &needed : strings(preset.value(QStringLiteral("needs")))) {
@@ -1137,6 +1141,9 @@ QList<Issue> BlueprintInterpreter::applyPreset(const SolverDefinition &solver, C
     }
     if (chosen.isEmpty())
       continue;
+    // A phase fraction's value in the gas, the last phase: 1 for its own fraction, else 0
+    if (const EffectiveCollection *phases = region->collection(QStringLiteral("phases")); phases && !phases->items.isEmpty())
+      inputs.insert(QStringLiteral("gasFraction"), field.name == QStringLiteral("alpha.") + phases->itemNames().last() ? 1 : 0);
     const QString fieldPrefix = prefix + QLatin1Char('/') + field.name;
     setup.values.removeWithin(fieldPrefix);
     const QString bc = chosen.value(QStringLiteral("bc")).toString();

@@ -62,7 +62,7 @@ if (-not (Test-Path "$VtkPrefix\lib\cmake\vtk-$VtkSeries")) {
     # The same modules as packaging/ci/install-deps.sh (Linux): those CMakeLists.txt asks for,
     # plus OpenGL rendering.
     $modules = 'CommonCore', 'CommonColor', 'CommonDataModel', 'FiltersCore', 'FiltersFlowPaths', 'FiltersGeneral',
-               'FiltersSources', 'InteractionStyle', 'InteractionWidgets', 'IOGeometry', 'IOParallel', 'RenderingAnnotation',
+               'FiltersSources', 'FiltersVerdict', 'InteractionStyle', 'InteractionWidgets', 'IOGeometry', 'IOParallel', 'RenderingAnnotation',
                'RenderingContextOpenGL2', 'RenderingCore', 'RenderingFreeType', 'RenderingGL2PSOpenGL2',
                'RenderingOpenGL2', 'GUISupportQtQuick'
     $moduleArgs = $modules | ForEach-Object { "-DVTK_MODULE_ENABLE_VTK_$_=YES" }

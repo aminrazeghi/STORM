@@ -599,6 +599,21 @@ ApplicationWindow {
     }
     Connections {
         target: Simulation
+        // The starting fields set: time 0 in Postprocessing, with a free surface
+        function onInitialized() {
+            Results.initialShown = true
+            Results.refresh()
+            ResultsSettings.time = "0"
+            const view = PhysicsSetup.hasSolver ? PhysicsSetup.regionView() : ({})
+            const fractions = (view.fields || []).filter(function(field) { return field.name.indexOf("alpha.") === 0 })
+            if (fractions.length > 0) {
+                ResultsSettings.field = fractions[0].name
+                ResultsSettings.isoField = fractions[0].name
+                ResultsSettings.isoValues = [0.5]
+                ResultsSettings.isoOn = true
+            }
+            mainWindow.showTool("results", "fields")
+        }
         function onOverwriteConfirmationRequired(file, change) {
             overwriteDialog.forSimulation = true
             overwriteDialog.file = file

@@ -1,0 +1,6 @@
+{
+  "title": "Sloshing Tank",
+  "description": "Water released with its surface tilted 10° sloshes in a closed tank, laminar interFoam",
+  "source": "STORM: a 1 m × 0.6 m tank, water 0.25 m deep",
+  "mesh": "blockMesh"
+}

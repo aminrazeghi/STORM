@@ -27,6 +27,9 @@
 #include <vtkArrowSource.h>
 #include <vtkBoundingBox.h>
 #include <vtkCubeSource.h>
+#include <vtkPlane.h>
+#include <vtkPlaneCollection.h>
+#include <vtkClipClosedSurface.h>
 #include <vtkCylinderSource.h>
 #include <vtkTransform.h>
 #include <vtkBillboardTextActor3D.h>
@@ -3325,7 +3328,9 @@ void VtkViewport::finishResults(quint64 ticket, const std::shared_ptr<ResultsSce
                                 {QStringLiteral("field"), scene->field},
                                 {QStringLiteral("range"), QVariantList{scene->range[0], scene->range[1]}},
                                 {QStringLiteral("streamlines"), scene->streamlineCount},
-                                {QStringLiteral("streamlinesNote"), scene->streamlinesNote}});
+                                {QStringLiteral("streamlinesNote"), scene->streamlinesNote},
+                                {QStringLiteral("phaseVolumes"), scene->phaseVolumes},
+                                {QStringLiteral("domainVolume"), scene->domainVolume}});
   m_resultsScene = scene;
   drawResults();
 }
@@ -3866,6 +3871,28 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
         placement->Translate(centre[0] + move[0], centre[1] + move[1], centre[2] + move[2]);
         placement->Scale(scale, scale, scale);
         placement->Translate(-centre[0], -centre[1], -centre[2]);
+      } else if (type == QLatin1String("level")) {
+        // Everything below a plane: the mesh's bounding box cut there, closed
+        const std::vector<double> at = doubles(region.value(QStringLiteral("point")));
+        const std::vector<double> up = doubles(region.value(QStringLiteral("normal")));
+        if (at.size() != 3 || up.size() != 3 || !reach.IsValid())
+          continue;
+        double bounds[6];
+        reach.GetBounds(bounds);
+        vtkNew<vtkCubeSource> box;
+        box->SetBounds(bounds);
+        vtkNew<vtkPlane> plane;
+        plane->SetOrigin(at[0], at[1], at[2]);
+        // Kept: the side its normal points to, so down
+        plane->SetNormal(-up[0], -up[1], -up[2]);
+        vtkNew<vtkPlaneCollection> planes;
+        planes->AddItem(plane);
+        vtkNew<vtkClipClosedSurface> clip;
+        clip->SetInputConnection(box->GetOutputPort());
+        clip->SetClippingPlanes(planes);
+        shape = output(clip);
+        if (shape->GetNumberOfCells() == 0)
+          continue;
       } else if (type == QLatin1String("line")) {
         // The streamlines' line of seeds: drawn whole, its ends' balls once the arrows' size is known
         const std::vector<double> p1 = doubles(region.value(QStringLiteral("p1")));

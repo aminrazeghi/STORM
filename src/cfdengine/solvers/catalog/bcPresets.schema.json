@@ -23,6 +23,11 @@
           "items": { "enum": ["fluid", "solid"] },
           "description": "The regions it is offered for: a fluid's inlets and walls, a solid's fixed temperature"
         },
+        "modules": {
+          "$ref": "common.schema.json#/$defs/stringList",
+          "description": "Modules the patch's region must have: the atmosphere of a free surface only with volume of fluid"
+        },
+        "description": { "type": "string" },
         "needs": {
           "$ref": "common.schema.json#/$defs/stringList",
           "description": "Fields, by name, the patch's region must have, each taking one of the preset's conditions for it: a heat flux only where T takes one (not laplacianFoam's)"

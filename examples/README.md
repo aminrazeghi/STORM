@@ -6,12 +6,52 @@ and leaves it on the Run tab, set up and ready to run; the bundled copy never ch
 
 | | | | |
 |:-:|:-:|:-:|:-:|
-| [<img src="flange/preview.png" width="200" alt="Flange" />](#flange)<br />[Flange](#flange) | [<img src="valve/preview.png" width="200" alt="Globe Valve" />](#globe-valve)<br />[Globe Valve](#globe-valve) | [<img src="gyroidLattice/preview.png" width="200" alt="Gyroid Lattice" />](#gyroid-lattice)<br />[Gyroid Lattice](#gyroid-lattice) | [<img src="heatSinkEnclosure/preview.png" width="200" alt="Heat Sink in an Enclosure" />](#heat-sink-in-an-enclosure)<br />[Heat Sink in an Enclosure](#heat-sink-in-an-enclosure) |
-| [<img src="motorBike/preview.png" width="200" alt="Motorbike" />](#motorbike)<br />[Motorbike](#motorbike) | [<img src="shellAndTube/preview.png" width="200" alt="Shell and Tube" />](#shell-and-tube)<br />[Shell and Tube](#shell-and-tube) | [<img src="simpleHeatSink/preview.png" width="200" alt="Simple Heat Sink" />](#simple-heat-sink)<br />[Simple Heat Sink](#simple-heat-sink) | [<img src="vortexShed/preview.png" width="200" alt="Vortex Shedding" />](#vortex-shedding)<br />[Vortex Shedding](#vortex-shedding) |
+| [<img src="damBreak/preview.png" width="200" alt="Dam Break" />](#dam-break)<br />[Dam Break](#dam-break) | [<img src="dropletImpact/preview.png" width="200" alt="Droplet Impact" />](#droplet-impact)<br />[Droplet Impact](#droplet-impact) | [<img src="flange/preview.png" width="200" alt="Flange" />](#flange)<br />[Flange](#flange) | [<img src="valve/preview.png" width="200" alt="Globe Valve" />](#globe-valve)<br />[Globe Valve](#globe-valve) |
+| [<img src="gyroidLattice/preview.png" width="200" alt="Gyroid Lattice" />](#gyroid-lattice)<br />[Gyroid Lattice](#gyroid-lattice) | [<img src="heatSinkEnclosure/preview.png" width="200" alt="Heat Sink in an Enclosure" />](#heat-sink-in-an-enclosure)<br />[Heat Sink in an Enclosure](#heat-sink-in-an-enclosure) | [<img src="mixingTank/preview.png" width="200" alt="Mixing Tank" />](#mixing-tank)<br />[Mixing Tank](#mixing-tank) | [<img src="motorBike/preview.png" width="200" alt="Motorbike" />](#motorbike)<br />[Motorbike](#motorbike) |
+| [<img src="risingBubble/preview.png" width="200" alt="Rising Bubble" />](#rising-bubble)<br />[Rising Bubble](#rising-bubble) | [<img src="shellAndTube/preview.png" width="200" alt="Shell and Tube" />](#shell-and-tube)<br />[Shell and Tube](#shell-and-tube) | [<img src="simpleHeatSink/preview.png" width="200" alt="Simple Heat Sink" />](#simple-heat-sink)<br />[Simple Heat Sink](#simple-heat-sink) | [<img src="sloshingTank/preview.png" width="200" alt="Sloshing Tank" />](#sloshing-tank)<br />[Sloshing Tank](#sloshing-tank) |
+| [<img src="vortexShed/preview.png" width="200" alt="Vortex Shedding" />](#vortex-shedding)<br />[Vortex Shedding](#vortex-shedding) |  |  |  |
 
 The times below were measured on a 32-core desktop with OpenCFD's OpenFOAM v2606 (v2412 for
 some); a laptop takes longer. The process counts are fixed when a project is created, and MPI
 runs more processes than the computer has cores if it must.
+
+## Dam Break
+
+<img src="damBreak/preview.png" width="320" alt="The water column at 0.3 s" />
+
+A column of water collapses onto a small obstacle in a tank open at the top: OpenFOAM's
+`multiphase/interFoam/laminar/damBreak` tutorial.
+
+| | |
+|---|---|
+| Solver | interFoam (two phases, volume of fluid), laminar |
+| Geometry and mesh | The tutorial's `blockMeshDict` (0.584 m square, 14.6 mm deep, 2-D): 2,268 cells, patches `leftWall`, `rightWall`, `lowerWall`, `atmosphere`, and `defaultFaces` (empty) |
+| Phases | water (ρ 1000 kg/m³, ν 1e-6 m²/s) and air (ρ 1, ν 1.48e-5), σ 0.07 N/m; g (0 −9.81 0), as y is up in the tutorial |
+| Conditions | The walls no slip; the top the Atmosphere preset (p_rgh total pressure 0, U pressure inlet-outlet, air flowing back in) |
+| Start | setFields: a box of water 0.1461 × 0.292 m in the corner |
+| Run | 1 s from an adjustable step (Co 1, interface Co 1), written every 0.02 s, serial: about half a minute |
+| Monitors | Phase volumes (the water's) |
+| Checked | Preview Starting Fields gives 324 of 2,268 cells of water, 646.1 cm³; the water's fraction goes from 0.1302 to 0.1275 by 1 s as spray leaves through the top, as the tutorial's own run gives (0.1302 to 0.1274, v2606) |
+| Source | OpenFOAM-v2606, OpenCFD Ltd, GPL-3.0-or-later |
+
+## Droplet Impact
+
+<img src="dropletImpact/preview.png" width="320" alt="The crater and crown 8 ms after impact" />
+
+A 4 mm drop of water falls at 2 m/s into a pool 10 mm deep and throws up a crown. Its start
+shows two kinds of region at once: the pool filled to a level, and a sphere given a velocity of
+its own.
+
+| | |
+|---|---|
+| Solver | interFoam, laminar |
+| Geometry and mesh | STORM's `blockMeshDict`: a 40 × 30 mm section in x and z, 0.25 mm deep (2-D), 160 × 120 = 19,200 cells of 0.25 mm; patches `walls` (the sides and bottom), `atmosphere` (the top), `frontAndBack` (empty) |
+| Phases | water and air, σ 0.07 N/m |
+| Start | setFields: everything below z = 10 mm water (a level), then a sphere of 2 mm radius at z = 16 mm, water moving at (0 0 −2) m/s |
+| Run | 20 ms, the step at most 50 µs (surface tension's capillary limit on these cells is about 130 µs), written every 0.5 ms, on 4 processes: about 10 s |
+| Monitors | Phase volumes |
+| Checked | Water 103.2 mm³ at the start, the pool's and the drop's; the drop's crater and its crown at 8 ms (the picture). A planar section: the drop is a cylinder, so the splash is not an axisymmetric drop's |
+| Source | STORM |
 
 ## Flange
 
@@ -91,6 +131,28 @@ sink. From a STEP assembly of 42 parts.
 | Checked | At 300 iterations the CPU is at 371.1 K at most and still warming (322 K at 50, 357 K at 200), and the air leaves 2.7 K above the inlet where 100 W would heat it by about 7.8 K at steady state: run on with Continue for the steady temperatures |
 | Source | The user's own model `build_enclosure.py` (FreeCAD) |
 
+## Mixing Tank
+
+<img src="mixingTank/preview.png" width="320" alt="The free surface dipping around the shaft" />
+
+A cylindrical tank half full of water, stirred by a flat four-blade impeller at 200 rpm: the
+free surface dips into a vortex around the shaft. The geometry was made in FreeCAD; the
+impeller turns in a rotating frame (MRF).
+
+| | |
+|---|---|
+| Solver | interFoam with a rotating zone (MRF), laminar |
+| Geometry | `geometry/tank.stl` (solids `side`, `bottom`, `top`: D 0.3 m, H 0.3 m) and `geometry/impeller.stl` (blades 0.1 m across, 20 mm tall, 4 mm thick, on a hub at z = 48 to 72 mm, the shaft up to z = 0.28 m), written by FreeCAD 1.1's `freecadcmd` from its own solids |
+| Mesh | snappyHexMesh inside the tank from 6 mm cells, the impeller at level 1 and the features at level 1, on 8 processes: 112,392 cells in 16 s ("Mesh OK"); patches `tankWalls` (side and bottom), `atmosphere` (the top), `impeller` |
+| Phases | water and air, σ 0.07 N/m |
+| Conditions | The tank and impeller walls no slip; the top the Atmosphere preset |
+| Rotating zone | A cylinder of radius 65 mm from z = 35 to 85 mm made into the cell zone `rotor` by topoSet (6,800 cells), turning at 20.944 rad/s (200 rpm) about z |
+| Start | setFields: everything below z = 0.15 m water (a level) |
+| Run | 3 s, Co 1, the step at most 1 ms, written every 0.05 s, on 8 processes: about 3.5 min |
+| Monitors | Phase volumes |
+| Checked | The water's volume held at 0.010563 m³ throughout (its fraction 0.4995); the surface dips at the shaft by 3 s (the picture). Laminar at a Reynolds number of about 33,000: a sketch of the flow, not a prediction of the vortex's depth |
+| Source | STORM |
+
 ## Motorbike
 
 <img src="motorBike/preview.png" width="320" alt="Velocity around the motorbike" />
@@ -109,6 +171,24 @@ tutorial.
 | Monitors | Force coefficients on the bike (A 0.75 m², l 1.42 m), the y = 0 plane, y+ |
 | Checked | Cd 0.401 and Cl 0.072 (the tutorial's own run with v2412: 0.418 and 0.069) |
 | Source | OpenFOAM-v2606, OpenCFD Ltd, GPL-3.0-or-later |
+
+## Rising Bubble
+
+<img src="risingBubble/preview.png" width="320" alt="The bubble at 3 s" />
+
+A bubble rises and deforms in a heavier liquid: the benchmark of Hysing et al. (2009), test
+case 1, a standard check of a volume-of-fluid solver.
+
+| | |
+|---|---|
+| Solver | interFoam, laminar |
+| Geometry and mesh | STORM's `blockMeshDict`: 1 × 2 m in x and z, 12.5 mm deep (2-D), 80 × 160 = 12,800 cells (h = 1/80); patches `topAndBottom` (no slip), `sides` (slip), `frontAndBack` (empty) |
+| Phases | "Heavy liquid" ρ 1000, ν 0.01 (μ 10) and "Light liquid" ρ 100, ν 0.01 (μ 1), σ 24.5 N/m; g 0.98 m/s² down z |
+| Start | setFields: everything the heavy liquid, a sphere of radius 0.25 m at (0.5 0 0.5) the light one |
+| Run | 3 s, the step at most 0.5 ms, written every 0.05 s, serial: about 2.5 min. With steps of up to 10 ms, which the Courant number alone allows, the bubble rose 10% too slowly: surface tension's capillary waves need steps below about 2.6 ms here |
+| Monitors | A probe of α and U at (0.5 0 1.0), and phase volumes |
+| Checked | The bubble's centroid at 1.067 m at 3 s (Hysing: 1.081) and its rise velocity at most 0.237 m/s near 0.9 s (Hysing: 0.2417 at 0.92 s), from the saved fields; the liquid's volume steady to 1 part in 10⁸ |
+| Source | S. Hysing et al., "Quantitative benchmark computations of two-dimensional bubble dynamics", Int. J. Numer. Meth. Fluids 60 (2009) 1259–1288 |
 
 ## Shell and Tube
 
@@ -151,6 +231,25 @@ base. From a STEP assembly.
 | Checked | The interface at 311.17 K on average, the copper between 311.0 and 311.3 K |
 | Source | The user's own STORM project of the STEP file |
 
+## Sloshing Tank
+
+<img src="sloshingTank/preview.png" width="320" alt="The surface half a period later" />
+
+Water released with its surface tilted 10° sloshes from side to side in a closed tank. Its
+start is a level surface tilted: everything below a plane through the tank's middle.
+
+| | |
+|---|---|
+| Solver | interFoam, laminar |
+| Geometry and mesh | STORM's `blockMeshDict`: a tank 1 m wide and 0.6 m tall in x and z, 10 mm deep (2-D), 100 × 60 = 6,000 cells; patches `walls` and `frontAndBack` (empty) |
+| Phases | water and air, σ 0.07 N/m |
+| Conditions | Closed: every wall no slip, the pressure's level set at a point in the air (0.5 0 0.55) |
+| Start | setFields: everything below the plane through (0.5 0 0.25) with up (0.1736 0 0.9848), 0.25 m deep on average, high on the left |
+| Run | 6 s, Co 0.5, interface Co 0.5, written every 0.05 s, serial: about 10 s |
+| Monitors | Probes of α and p_rgh at the walls at z = 0.3 m, and phase volumes |
+| Checked | Water 2.500 L at the start (2,500 of 6,000 cells) and at the end; the left wall's probe wetted every 1.43, 1.32, and 1.41 s, about linear theory's first mode, T = 2π/√(g k tanh k h) = 1.40 s with k = π/L |
+| Source | STORM |
+
 ## Vortex Shedding
 
 <img src="vortexShed/preview.png" width="320" alt="Vortex street behind the cylinder" />
@@ -170,6 +269,10 @@ tutorial.
 | Source | OpenFOAM-v2606, OpenCFD Ltd, GPL-3.0-or-later |
 
 ## What a folder holds
+
+The volume-of-fluid examples (Dam Break, Droplet Impact, Mixing Tank, Rising Bubble, Sloshing Tank) are
+written by `scripts/examples/make_vof_examples.py`, and the mixing tank's STLs by FreeCAD from
+`scripts/examples/mixing_tank.py`; their pictures were taken in STORM after a run.
 
 Each is bundled into the app under `:/storm/examples/<folder>/`:
 

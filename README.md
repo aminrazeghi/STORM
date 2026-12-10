@@ -81,16 +81,18 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
   cases.
   Turbulence (RANS and LES), materials, gravity, phases, and the reference pressure.
 - **Boundary and initial conditions:** each patch by its role (inlet, outlet, wall, ...) with
-  presets, every field's condition editable, uniform initial values, potentialFoam
-  initialisation, and setFields regions (box, sphere, cylinder, or a closed STL) placed with
-  arrows in the view.
-- **Numerics and run control:** schemes, linear solvers, SIMPLE/PIMPLE controls, relaxation and
-  convergence criteria, each change marked and resettable, with an Advanced table of every entry.
+  presets (Atmosphere for a free surface), every field's condition editable, uniform initial
+  values, potentialFoam initialisation, and setFields regions (a liquid filled to a level, level
+  or tilted, a box, sphere, cylinder, or a closed STL, each with a velocity of its own if wanted)
+  placed with arrows in the view, and a preview of the starting fields and each phase's volume.
+- **Numerics and run control:** schemes, linear solvers, SIMPLE/PIMPLE controls, the interface's
+  MULES controls and Courant number for volume of fluid, relaxation and convergence criteria, each change marked and resettable, with an Advanced table of every entry.
 - **Running and monitoring:** run serially or in parallel with live residuals, stop and continue,
   and add monitors by purpose: probes, forces and coefficients, flow rates, patch averages,
-  uniformity index, minima and maxima, Courant number, y+, time averages. Each is drawn live in a
+  uniformity index, minima and maxima, Courant number, y+, time averages, phase volumes. Each is drawn live in a
   panel of graphs.
-- **Results:** fields on the patches with a legend, isosurfaces, a cutting plane and streamlines,
+- **Results:** fields on the patches with a legend, isosurfaces (the free surface in one click,
+  with each phase's volume), a cutting plane and streamlines,
   each coloured by its own field or a solid colour, with a choice of colour map, bands, and
   legend, played through the saved times; or open the case in ParaView.
 - **Undo and export:** every geometry and meshing step can be undone, and Export for HPC writes
@@ -101,7 +103,7 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
 
 ## Examples
 
-The start screen opens eight examples as new projects, meshed and ready to run. Each is described
+The start screen opens thirteen examples as new projects, meshed and ready to run. Each is described
 in detail, with what it was checked against, in [examples/README.md](examples/README.md).
 
 | | | |
@@ -114,6 +116,11 @@ in detail, with what it was checked against, in [examples/README.md](examples/RE
 | <img src="examples/valve/preview.png" width="200" alt="Globe Valve" /> | **[Globe Valve](examples/README.md#globe-valve)** | Water through half a globe valve, 4.5 L/s, steady k-ω SST, with flow-rate and pressure monitors. |
 | <img src="examples/flange/preview.png" width="200" alt="Flange" /> | **[Flange](examples/README.md#flange)** | OpenFOAM's `laplacianFoam/flange`: heat conducted through a flange from its bore at 573 K, its mesh imported from an ANSYS file. |
 | <img src="examples/vortexShed/preview.png" width="200" alt="Vortex Shedding" /> | **[Vortex Shedding](examples/README.md#vortex-shedding)** | OpenFOAM's `pimpleFoam/LES/vortexShed`: a cylinder at Re 100 shedding vortices, Spalart-Allmaras DDES. |
+| <img src="examples/damBreak/preview.png" width="200" alt="Dam Break" /> | **[Dam Break](examples/README.md#dam-break)** | OpenFOAM's `interFoam/laminar/damBreak`: a column of water collapses onto an obstacle in a tank open to the atmosphere. |
+| <img src="examples/sloshingTank/preview.png" width="200" alt="Sloshing Tank" /> | **[Sloshing Tank](examples/README.md#sloshing-tank)** | Water released with its surface tilted 10° sloshes in a closed tank, at the period linear theory gives. |
+| <img src="examples/risingBubble/preview.png" width="200" alt="Rising Bubble" /> | **[Rising Bubble](examples/README.md#rising-bubble)** | Hysing's benchmark, test case 1: a bubble rises and deforms in a heavier liquid, to within 2% of the reference. |
+| <img src="examples/dropletImpact/preview.png" width="200" alt="Droplet Impact" /> | **[Droplet Impact](examples/README.md#droplet-impact)** | A 4 mm drop hits a pool at 2 m/s and throws up a crown: a pool filled to a level and a moving drop as its start. |
+| <img src="examples/mixingTank/preview.png" width="200" alt="Mixing Tank" /> | **[Mixing Tank](examples/README.md#mixing-tank)** | A tank half full of water stirred by an impeller made in FreeCAD at 200 rpm (MRF): the free surface dips at the shaft. |
 
 ![STORM's start screen: New Project, Open, the examples with their pictures, and recent projects](docs/screenshots/start.png)
 

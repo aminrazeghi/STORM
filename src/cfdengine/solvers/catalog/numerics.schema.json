@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "numerics.schema.json",
   "title": "Numerics choices",
-  "description": "What the Numerics tab offers for a generated fvSchemes and fvSolution. schemes: for each fvSchemes dictionary, the options of an entry; divSchemes' convection pattern picks the convection terms (its last group is the field, ${field} in an option), the rest take other. time limits an option to steady or transient solvers. linearSolvers: presets for fields whose matrix is symmetric (the pressure equations, by symmetricFields) or not. algorithms: the controls of each algorithm dictionary of fvSolution, as parameters.",
+  "description": "What the Numerics tab offers for a generated fvSchemes and fvSolution. schemes: for each fvSchemes dictionary, the options of an entry; divSchemes' convection pattern picks the convection terms (its last group is the field, ${field} in an option), the rest take other. time limits an option to steady or transient solvers. linearSolvers: presets for fields whose matrix is symmetric (the pressure equations, by symmetricFields) or not. algorithms: the controls of each algorithm dictionary of fvSolution, as parameters. interface: the controls of volume of fluid's fraction solver (its \"alpha.*\" entry of solvers), shown where the solver writes them.",
   "type": "object",
   "required": ["schemes", "linearSolvers", "algorithms"],
   "additionalProperties": false,
@@ -19,7 +19,8 @@
         "symmetricFields": { "type": "string" }
       }
     },
-    "algorithms": { "type": "object", "additionalProperties": { "$ref": "common.schema.json#/$defs/parameters" } }
+    "algorithms": { "type": "object", "additionalProperties": { "$ref": "common.schema.json#/$defs/parameters" } },
+    "interface": { "$ref": "common.schema.json#/$defs/parameters" }
   },
   "$defs": {
     "option": {

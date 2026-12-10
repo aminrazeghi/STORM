@@ -19,6 +19,7 @@ ColumnLayout {
     // The mesh's bounds, where a new shape starts
     property var bounds: [0, 1, 0, 1, 0, 1]
     property real step: 0
+    property var up: [0, 0, 1]
     signal chooseRequested()
     function startingValue(name) {
         const field = fields.find(function(candidate) { return candidate.name === name })
@@ -53,6 +54,7 @@ ColumnLayout {
         title: qsTr("Where")
         bounds: root.bounds
         step: root.step
+        up: root.up
         selector: root.item.selector && root.item.selector.type ? root.item.selector : null
         onEdited: function(selector) {
             root.chooseRequested()
@@ -60,7 +62,7 @@ ColumnLayout {
         }
     }
     Repeater {
-        model: root.fieldNames.filter(function(name) { return name.indexOf("alpha") === 0 || root.item.values[name] !== undefined })
+        model: root.fieldNames.filter(function(name) { return name.indexOf("alpha") === 0 || (name !== "U" && root.item.values[name] !== undefined) })
         SettingRow {
             required property string modelData
             readonly property bool set: root.item.values !== undefined && root.item.values[modelData] !== undefined
@@ -70,5 +72,21 @@ ColumnLayout {
             value: set ? Number(root.item.values[modelData]) : root.startingValue(modelData)
             onEdited: function(number) { PhysicsSetup.setValueJson(root.item.path + "/values/" + modelData, JSON.stringify(number) || "") }
         }
+    }
+    // A velocity of its own, such as a falling drop's; unset, the starting velocity
+    readonly property bool hasVelocity: root.fieldNames.indexOf("U") >= 0
+    readonly property bool velocitySet: root.item.values !== undefined && root.item.values["U"] !== undefined
+    AppCheckBox {
+        visible: root.hasVelocity
+        text: qsTr("Velocity of its own")
+        checked: root.velocitySet
+        onToggled: PhysicsSetup.setValueJson(root.item.path + "/values/U", checked ? JSON.stringify([0, 0, 0]) : "")
+    }
+    VectorSettingRow {
+        Layout.fillWidth: true
+        visible: root.hasVelocity && root.velocitySet
+        label: qsTr("U (m/s)")
+        value: root.velocitySet ? root.item.values["U"] : [0, 0, 0]
+        onEdited: function(v) { PhysicsSetup.setValueJson(root.item.path + "/values/U", JSON.stringify(v)) }
     }
 }

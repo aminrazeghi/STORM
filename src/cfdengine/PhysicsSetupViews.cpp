@@ -558,7 +558,15 @@ QVariantMap PhysicsSetup::numerics(const QString &name) const {
           presetId = presetValue.toObject().value(QStringLiteral("id")).toString();
       }
       QVariantList values;
+      // A fraction's MULES controls show under Interface, not as the linear solver's
+      QStringList interfaceKeys;
+      if (solverEntry.key.startsWith(QLatin1String("\"alpha"))) {
+        for (const QJsonValue &spec : catalog.value(QStringLiteral("interface")).toArray())
+          interfaceKeys << spec.toObject().value(QStringLiteral("key")).toString();
+      }
       for (const DictNode::Entry &setting : solverEntry.dict->entries()) {
+        if (interfaceKeys.contains(setting.key))
+          continue;
         if (!setting.dict && !setting.isList)
           values.append(entry(QStringLiteral("fvSolution"), {QStringLiteral("solvers"), solverEntry.key}, setting.key, setting.value));
       }
@@ -589,6 +597,28 @@ QVariantMap PhysicsSetup::numerics(const QString &name) const {
     map.insert(QStringLiteral("path"), path);
     map.insert(QStringLiteral("overridden"), setup.values.contains(path));
     controls.append(map);
+  }
+  // Volume of fluid: the fraction solver's controls (MULES), those the solver writes
+  QVariantList interfaceControls;
+  if (const DictNode *solversNode = solutionFile->root.child(QStringLiteral("solvers"))) {
+    for (const DictNode::Entry &solverEntry : solversNode->entries()) {
+      if (!solverEntry.dict || !solverEntry.key.startsWith(QLatin1String("\"alpha")) || solverEntry.key.contains(QLatin1String("Final")))
+        continue;
+      for (const QJsonValue &specValue : catalog.value(QStringLiteral("interface")).toArray()) {
+        const QJsonObject spec = specValue.toObject();
+        const QString key = spec.value(QStringLiteral("key")).toString();
+        const QString text = solverEntry.dict->value(key);
+        if (text.isEmpty())
+          continue;
+        const QString path = prefix + NumericsOverrides::path(QStringLiteral("fvSolution"), {QStringLiteral("solvers"), solverEntry.key}, key);
+        QVariantMap map = spec.toVariantMap();
+        map.insert(QStringLiteral("value"), entryValue(text));
+        map.insert(QStringLiteral("path"), path);
+        map.insert(QStringLiteral("overridden"), setup.values.contains(path));
+        interfaceControls.append(map);
+      }
+      break;
+    }
   }
   if (const DictNode *residualNode = block ? block->child(QStringLiteral("residualControl")) : nullptr) {
     for (const DictNode::Entry &residual : residualNode->entries()) {
@@ -643,6 +673,7 @@ QVariantMap PhysicsSetup::numerics(const QString &name) const {
           {QStringLiteral("steady"), steady},
           {QStringLiteral("algorithm"), algorithm},
           {QStringLiteral("controls"), controls},
+          {QStringLiteral("interfaceControls"), interfaceControls},
           {QStringLiteral("schemes"), schemes},
           {QStringLiteral("solvers"), solvers},
           {QStringLiteral("residuals"), residuals},
@@ -776,6 +807,17 @@ QVariantList PhysicsSetup::runControls() const {
     control(QStringLiteral("writeInterval"), tr("Write every"), QStringLiteral("s"), 0.1);
     if (adjustable)
       control(QStringLiteral("maxCo"), tr("Maximum Courant number"), {}, 1);
+    // Volume of fluid: the interface's own Courant number, which usually limits the step
+    const EffectiveCase found = instance->interpret(setup);
+    const bool vof = std::any_of(found.regions.cbegin(), found.regions.cend(),
+                                 [](const EffectiveRegion &region) { return region.hasModule(QStringLiteral("vof")); });
+    if (vof && adjustable) {
+      control(QStringLiteral("maxAlphaCo"), tr("Maximum interface Courant number"), {}, 1, QStringLiteral("number"),
+              tr("How far the free surface may move in one step, in cells: the step shrinks to keep it at most this. 1 as damBreak has it; "
+                 "0.5 or less keeps a sharp interface where it moves fast."));
+      control(QStringLiteral("maxDeltaT"), tr("Largest time step"), QStringLiteral("s"), 1, QStringLiteral("number"),
+              tr("The step never grows past this, however slow the flow."));
+    }
   }
   return list;
 }

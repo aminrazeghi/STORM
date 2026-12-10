@@ -405,6 +405,35 @@ void SimulationRunner::run(bool fromLatest) {
   startNext();
 }
 
+void SimulationRunner::initialize() {
+  if (isRunning())
+    return;
+  if (const QString reason = blockedReason(); !reason.isEmpty()) {
+    emit errorOccurred(reason);
+    return;
+  }
+  if (!write(false))
+    return;
+  // What comes before decomposing: the patches' types, zones, and the starting fields
+  static const QStringList kBefore = {QStringLiteral("patches"), QStringLiteral("zones"), QStringLiteral("regions"),
+                                      QStringLiteral("init")};
+  m_queue.clear();
+  // Held: steps() is a reference into it
+  const StepPipeline steps = pipeline(m_project->caseModel().setup);
+  for (const PipelineStep &step : steps.steps()) {
+    if (kBefore.contains(step.stage) && step.command.program != QLatin1String("splitMeshRegions"))
+      m_queue.append(step);
+  }
+  if (m_queue.isEmpty()) {
+    emit initialized();
+    return;
+  }
+  m_initializing = true;
+  m_operation = nullptr;
+  setState(QStringLiteral("running"), tr("Setting the starting fields"));
+  startNext();
+}
+
 void SimulationRunner::postProcess() {
   if (isRunning() || !hasResults())
     return;
@@ -506,6 +535,7 @@ void SimulationRunner::onJobStateChanged() {
     return;
   }
   m_queue.clear();
+  m_initializing = false;
   if (solve)
     emit resultsChanged();
   endOperation(false);
@@ -545,6 +575,12 @@ void SimulationRunner::completeStep() {
     }
     endOperation(true);
     emit resultsChanged();
+    if (m_initializing) {
+      m_initializing = false;
+      setState(QStringLiteral("completed"), tr("The starting fields are set: time 0 holds them."));
+      emit initialized();
+      return;
+    }
     if (m_current.id == QLatin1String("postProcess"))
       setState(QStringLiteral("completed"), tr("Post-processed the saved times."));
     else if (m_parser.converged())

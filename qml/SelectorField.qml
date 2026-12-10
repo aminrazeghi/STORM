@@ -6,8 +6,9 @@ import AppConfig
 import PhysicsSetup
 import "."
 
-// Where something applies (selectors.schema.json): a box, a sphere, a cylinder, or the
-// inside or outside of a closed STL of the project
+// Where something applies (selectors.schema.json): a box, a sphere, a cylinder, the
+// inside or outside of a closed STL of the project, or everything below a level (a liquid
+// filled to a height, its surface tilted for sloshing)
 ColumnLayout {
     id: root
 
@@ -17,6 +18,8 @@ ColumnLayout {
     property var bounds: [0, 1, 0, 1, 0, 1]
     // What a new shape's numbers land on, so they read as round numbers
     property real step: 0
+    // Which way is up, against gravity: a new level's normal
+    property var up: [0, 0, 1]
     signal edited(var selector)
 
     // Within the mesh: a box over its middle half, a sphere at its middle, a cylinder along
@@ -47,6 +50,10 @@ ColumnLayout {
             const across = [0, 1, 2].filter(function(axis) { return axis !== longest }).map(size)
             return { type: "cylinder", p1: p1, p2: p2, radius: round(0.25 * Math.min(across[0], across[1])) || 0.1 }
         }
+        if (type === "level") {
+            // Half full, its surface across the mesh's middle
+            return { type: "level", point: point(0.5), normal: root.up }
+        }
         return { type: "surface", geometry: root.surfaces.length > 0 ? root.surfaces[0] : "", side: "inside", outsidePoint: point(0.01) }
     }
 
@@ -65,8 +72,8 @@ ColumnLayout {
         Layout.fillWidth: true
         label: root.title
         value: root.kind
-        choices: ["box", "sphere", "cylinder", "surface"]
-        labels: [qsTr("Box"), qsTr("Sphere"), qsTr("Cylinder"), qsTr("Inside or outside an STL")]
+        choices: ["level", "box", "sphere", "cylinder", "surface"]
+        labels: [qsTr("Below a level (fill height)"), qsTr("Box"), qsTr("Sphere"), qsTr("Cylinder"), qsTr("Inside or outside an STL")]
         emptyLabel: qsTr("Choose…")
         onEdited: function(type) { root.edited(root.startingShape(type)) }
     }
@@ -76,6 +83,45 @@ ColumnLayout {
     VectorSettingRow { Layout.fillWidth: true; visible: root.kind === "cylinder"; label: qsTr("Axis start (m)"); value: root.selector && root.selector.p1 ? root.selector.p1 : [0, 0, 0]; onEdited: function(v) { root.changed("p1", v) } }
     VectorSettingRow { Layout.fillWidth: true; visible: root.kind === "cylinder"; label: qsTr("Axis end (m)"); value: root.selector && root.selector.p2 ? root.selector.p2 : [0, 0, 1]; onEdited: function(v) { root.changed("p2", v) } }
     SettingRow { Layout.fillWidth: true; visible: root.kind === "sphere" || root.kind === "cylinder"; label: qsTr("Radius (m)"); minimum: 0; value: root.selector && root.selector.radius ? root.selector.radius : 0.1; onEdited: function(n) { root.changed("radius", n) } }
+
+    // ── Level: everything below a plane ──
+    function dotted(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+    function unit(v) {
+        const length = Math.sqrt(dotted(v, v))
+        return length > 0 ? [v[0] / length, v[1] / length, v[2] / length] : [0, 0, 1]
+    }
+    readonly property var levelNormal: unit(selector && selector.normal ? selector.normal : up)
+    readonly property var levelPoint: selector && selector.point ? selector.point : [0, 0, 0]
+    SettingRow {
+        Layout.fillWidth: true
+        visible: root.kind === "level"
+        label: qsTr("Height (m)")
+        hint: qsTr("Of the surface's point, against gravity: everything below the surface is set")
+        readonly property var upward: root.unit(root.up)
+        value: root.round(root.dotted(root.levelPoint, upward))
+        onEdited: function(height) {
+            const n = upward
+            const p = root.levelPoint
+            const rise = height - root.dotted(p, n)
+            root.changed("point", [p[0] + rise * n[0], p[1] + rise * n[1], p[2] + rise * n[2]])
+        }
+    }
+    VectorSettingRow {
+        Layout.fillWidth: true
+        visible: root.kind === "level"
+        label: qsTr("Point on the surface (m)")
+        hint: qsTr("Where a tilted surface passes; for a level one, only its height matters")
+        value: root.levelPoint
+        onEdited: function(v) { root.changed("point", v) }
+    }
+    VectorSettingRow {
+        Layout.fillWidth: true
+        visible: root.kind === "level"
+        label: qsTr("Up")
+        hint: qsTr("The surface's normal, out of what is set: against gravity for a level surface, tilted for a sloshing start, such as (0.17 0 0.98) for 10° about y")
+        value: root.selector && root.selector.normal ? root.selector.normal : root.up
+        onEdited: function(v) { if (root.dotted(v, v) > 0) root.changed("normal", v) }
+    }
 
     // ── Surface: an STL of the project, which the case reads a copy of ──
     ChoiceSettingRow {

@@ -179,6 +179,16 @@ DictTemplate::Vars SolverBase::addonVars(const EffectiveRegion &region, const Ef
   // A parameter may default to the region's material, such as its density
   DictTemplate::Vars vars{{QStringLiteral("item"), addon.item},
                           {QStringLiteral("materialRho"), DictTemplate::foamValue(region.material.value(QStringLiteral("rho")).toDouble(1))}};
+  // The phase fractions the region solves, ${phaseFractions}: interFoam's first phase's,
+  // multiphaseInterFoam's every phase's
+  QStringList fractions;
+  if (const EffectiveCollection *phases = region.collection(QStringLiteral("phases"))) {
+    for (const QString &phase : phases->itemNames()) {
+      if (region.hasField(QStringLiteral("alpha.") + phase))
+        fractions << QStringLiteral("alpha.") + phase;
+    }
+  }
+  vars.insert(QStringLiteral("phaseFractions"), QStringLiteral("(%1)").arg(fractions.join(QLatin1Char(' '))));
   for (auto it = addon.params.begin(); it != addon.params.end(); ++it)
     vars.insert(it.key(), DictTemplate::fill(DictTemplate::foamValue(it.value()), vars));
   for (const QJsonValue &paramValue : m_catalog.addon(addon.addon).value(QStringLiteral("params")).toArray()) {
