@@ -28,6 +28,8 @@ class ConfigManager : public QObject
     Q_PROPERTY(bool installedOpenFoamAllowed READ installedOpenFoamAllowed CONSTANT)
     // A frame counter in the view's corner, for debugging; on by default in a debug build
     Q_PROPERTY(bool showFrameRate READ showFrameRate WRITE setShowFrameRate NOTIFY showFrameRateChanged)
+    // Ask GitHub for a newer release when STORM starts (UpdateChecker); on by default
+    Q_PROPERTY(bool checkForUpdates READ checkForUpdates WRITE setCheckForUpdates NOTIFY checkForUpdatesChanged)
     Q_PROPERTY(bool useShippedOpenFoam READ useShippedOpenFoam WRITE setUseShippedOpenFoam NOTIFY activeOpenFoamPathChanged)
     // The one in use: the shipped one if chosen and present, else openFoamPath
     Q_PROPERTY(QString activeOpenFoamPath READ activeOpenFoamPath NOTIFY activeOpenFoamPathChanged)
@@ -54,6 +56,8 @@ public:
     // Whether the shipped OpenFOAM is in use
     bool showFrameRate() const { return m_showFrameRate; }
     void setShowFrameRate(bool show);
+    bool checkForUpdates() const { return m_checkForUpdates; }
+    void setCheckForUpdates(bool check);
     bool useShippedOpenFoam() const;
     void setUseShippedOpenFoam(bool useShipped);
     QString activeOpenFoamPath() const;
@@ -89,6 +93,7 @@ public:
 signals:
     void themeChanged();
     void showFrameRateChanged();
+    void checkForUpdatesChanged();
     void openFoamPathChanged();
     void activeOpenFoamPathChanged();
     void openFoamPathsChanged();
@@ -108,6 +113,7 @@ private:
 #endif
     bool m_showFrameRate = kFrameRateByDefault;
     bool m_frameRateChosen = false;
+    bool m_checkForUpdates = true;
     QStringList m_openFoamPaths;
     QString m_paraviewPath;
     QString m_projectsDirectory;

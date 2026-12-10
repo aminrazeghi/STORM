@@ -7,6 +7,7 @@ import AppConfig
 import FoamJobRunner
 import History
 import ReadSTL
+import Updates
 import "."
 
 // The window's own title bar, and the file actions it and the welcome screen share
@@ -19,6 +20,8 @@ Rectangle {
     signal welcomeRequested()
     signal undoRequested()
     signal exportRequested()
+    // A notice for the main window to show, such as a check for updates asked for by hand
+    signal noticeRequested(string heading, string message)
 
     function chooseStl() { stlFileDialog.open() }
     function chooseProject() { openProjectDialog.open() }
@@ -115,6 +118,7 @@ Rectangle {
             tip: qsTr("Help")
             onClicked: helpMenu.popup(helpButton, 0, helpButton.height)
         }
+        UpdateBadge { Layout.leftMargin: 6 }
         Text { text: "v" + aboutDialog.version; color: Style.textColor; font.pixelSize: 10; leftPadding: 6; rightPadding: 14 }
         TitleBarButton {
             implicitWidth: 40
@@ -168,7 +172,29 @@ Rectangle {
             enabled: !FoamJobRunner.running
             onTriggered: FoamJobRunner.run("blockMesh", ["-help"], ProjectManager.caseDirectory)
         }
+        MenuItem {
+            text: Updates.state === "checking" ? qsTr("Checking for Updates…") : qsTr("Check for &Updates…")
+            enabled: Updates.state !== "checking"
+            onTriggered: Updates.check(true)
+        }
         MenuItem { text: qsTr("&About"); onTriggered: root.showAbout() }
+    }
+
+    // A newer release is looked for a few seconds after start, unless turned off in
+    // Preferences; a check asked for by hand says what it found
+    Timer {
+        interval: 4000
+        running: ConfigManager.checkForUpdates
+        onTriggered: Updates.check(false)
+    }
+    Connections {
+        target: Updates
+        function onChecked(manual) {
+            if (manual)
+                root.noticeRequested(qsTr("Check for Updates"),
+                                     Updates.available ? Updates.message + " " + qsTr("Click Update in the title bar to open its release page.")
+                                                       : Updates.message)
+        }
     }
 
     PreferencesDialog { id: preferencesDialog }

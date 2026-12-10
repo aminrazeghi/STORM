@@ -5,7 +5,7 @@ project(STORM VERSION 0.1 LANGUAGES CXX C)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Concurrent)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Concurrent Network)
 
 find_package(VTK 9.3 REQUIRED COMPONENTS
     CommonCore
@@ -50,6 +50,14 @@ if(NOT STORM_VERSION MATCHES "^[0-9]")
     message(FATAL_ERROR "No version found in qml/AboutDialog.qml")
 endif()
 add_compile_definitions(STORM_VERSION="${STORM_VERSION}")
+# The GitHub repository ("owner/name") whose releases are STORM's: the title bar says when
+# its latest release is newer than this build (UpdateCheck, UpdateChecker). Change it here,
+# or with -DSTORM_GITHUB_REPOSITORY=owner/name.
+set(STORM_GITHUB_REPOSITORY "aminrazeghi/STORM" CACHE STRING "GitHub repository (owner/name) whose releases the app checks for updates")
+if(NOT STORM_GITHUB_REPOSITORY MATCHES "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+    message(FATAL_ERROR "STORM_GITHUB_REPOSITORY must be owner/name, not \"${STORM_GITHUB_REPOSITORY}\"")
+endif()
+add_compile_definitions(STORM_GITHUB_REPOSITORY="${STORM_GITHUB_REPOSITORY}")
 # Re-read it when the dialog changes
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS qml/AboutDialog.qml)
 
@@ -221,7 +229,7 @@ qt_add_resources(appSTORM "examples"
 )
 
 target_link_libraries(appSTORM
-    PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Concurrent
+    PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Concurrent Qt6::Network
     PRIVATE ${VTK_LIBRARIES}
     PRIVATE pantor::inja
 )

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import AppConfig
+import Updates
 import FileAssociation
 
 Window {
@@ -222,6 +223,23 @@ Window {
                             color: Style.mutedText
                             font.pixelSize: 11
                             text: qsTr("For debugging: frames per second, each frame's render time, and the triangles drawn, in the view's lower right corner.")
+                        }
+                    }
+                    Column {
+                        width: parent.width
+                        spacing: 4
+                        Label { text: qsTr("Updates"); color: Style.white; font.pixelSize: 12; font.bold: true }
+                        AppCheckBox {
+                            text: qsTr("Check for updates when STORM starts")
+                            checked: ConfigManager.checkForUpdates
+                            onToggled: ConfigManager.checkForUpdates = checked
+                        }
+                        Label {
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            color: Style.mutedText
+                            font.pixelSize: 11
+                            text: qsTr("Asks GitHub (%1) for the latest release, without any details of you or your projects; a newer one shows as Update in the title bar. Help → Check for Updates asks at any time.").arg(Updates.repository)
                         }
                     }
                     }

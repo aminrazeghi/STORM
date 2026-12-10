@@ -35,7 +35,9 @@ MAKE_TAR=1
 # meshers, improveMeshQuality, and the surface tools of its feature edges (surfaceFeatureEdges,
 # checkSurfaceMesh, FMSToVTK)
 OPENFOAM_PROGRAMS=(blockMesh checkMesh snappyHexMesh surfaceFeatureExtract surfaceCheck surfaceTransformPoints surfaceConvert surfacePatch surfaceClean surfaceSubset simpleFoam foamDictionary fluentMeshToFoam
-                   pimpleFoam pisoFoam icoFoam interFoam laplacianFoam setFields potentialFoam topoSet
+                   pimpleFoam pisoFoam icoFoam interFoam multiphaseInterFoam laplacianFoam
+                   buoyantSimpleFoam buoyantPimpleFoam chtMultiRegionSimpleFoam chtMultiRegionFoam
+                   setFields potentialFoam topoSet splitMeshRegions createPatch
                    decomposePar reconstructPar reconstructParMesh renumberMesh cartesianMesh tetMesh pMesh improveMeshQuality
                    surfaceFeatureEdges checkSurfaceMesh FMSToVTK
                    ansysToFoam cfx4ToFoam ensightToFoam fireToFoam fluent3DMeshToFoam gambitToFoam gmshToFoam
@@ -58,6 +60,9 @@ QT_PLUGINS=(
     platforminputcontexts/libcomposeplatforminputcontextplugin.so
     platforminputcontexts/libibusplatforminputcontextplugin.so
     platformthemes/libqxdgdesktopportal.so
+    # HTTPS for the check for updates (UpdateChecker): Qt's OpenSSL backend, which loads the
+    # system's libssl
+    tls/libqopensslbackend.so
 )
 # QML modules never needed: the app uses the Fusion style, and Material for its theme colors.
 QML_SKIP_RE='/QtQuick/Controls/(Imagine|Universal)(/|$)'
