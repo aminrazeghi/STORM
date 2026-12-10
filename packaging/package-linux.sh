@@ -35,7 +35,9 @@ MAKE_TAR=1
 # meshers, improveMeshQuality, and the surface tools of its feature edges (surfaceFeatureEdges,
 # checkSurfaceMesh, FMSToVTK)
 OPENFOAM_PROGRAMS=(blockMesh checkMesh snappyHexMesh surfaceFeatureExtract surfaceCheck surfaceTransformPoints surfaceConvert surfacePatch surfaceClean surfaceSubset simpleFoam foamDictionary fluentMeshToFoam
-                   pimpleFoam pisoFoam icoFoam interFoam laplacianFoam setFields potentialFoam topoSet
+                   pimpleFoam pisoFoam icoFoam interFoam multiphaseInterFoam laplacianFoam
+                   buoyantSimpleFoam buoyantPimpleFoam chtMultiRegionSimpleFoam chtMultiRegionFoam
+                   setFields potentialFoam topoSet splitMeshRegions createPatch
                    decomposePar reconstructPar reconstructParMesh renumberMesh cartesianMesh tetMesh pMesh improveMeshQuality
                    surfaceFeatureEdges checkSurfaceMesh FMSToVTK
                    ansysToFoam cfx4ToFoam ensightToFoam fireToFoam fluent3DMeshToFoam gambitToFoam gmshToFoam
