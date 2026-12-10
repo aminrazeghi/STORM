@@ -72,6 +72,9 @@ class FluidDomainController : public QObject {
   Q_PROPERTY(int highlightedOpening READ highlightedOpening WRITE setHighlightedOpening NOTIFY selectionChanged)
   // While on, a click on a body plugs the opening next to it
   Q_PROPERTY(bool picking READ picking WRITE setPicking NOTIFY pickingChanged)
+  // While on, a click on a flat face plugs every opening in it (a grille's slots, a
+  // perforated plate's holes), as plugs of the user's
+  Q_PROPERTY(bool pickingFace READ pickingFace WRITE setPickingFace NOTIFY pickingChanged)
   // The section shows: the view shows this layer and its clicks come here
   Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
   Q_PROPERTY(VtkViewport *viewport READ viewport WRITE setViewport NOTIFY viewportChanged)
@@ -114,6 +117,8 @@ public:
   void setHighlightedOpening(int id);
   bool picking() const { return m_picking; }
   void setPicking(bool picking);
+  bool pickingFace() const { return m_pickingFace; }
+  void setPickingFace(bool picking);
   bool active() const { return m_active; }
   void setActive(bool active);
   VtkViewport *viewport() const { return m_viewport; }
@@ -184,6 +189,8 @@ private:
   void handleDragged(const QString &layer, int handle, double distance);
   void handleReleased();
   void plugAt(double x, double y, double z, int body);
+  // A plug for each opening of the face at the point, in the CAD's millimetres
+  void plugFaceAt(double x, double y, double z, int body);
   void rebuildScene(bool fit = false);
   void pushScene();
   void openingsEdited();
@@ -205,6 +212,7 @@ private:
   bool m_saved = false;
   bool m_active = false;
   bool m_picking = false;
+  bool m_pickingFace = false;
   int m_selectedPlug = -1;
   int m_highlighted = -1;
   std::shared_ptr<const CadScene> m_scene;

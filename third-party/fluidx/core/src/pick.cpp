@@ -9,7 +9,10 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepClass_FaceClassifier.hxx>
+#include <BRepGProp.hxx>
 #include <BRepGProp_Face.hxx>
+#include <GProp_GProps.hxx>
 #include <BRepTools.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepBndLib.hxx>
@@ -115,10 +118,18 @@ std::pair<TopoDS_Face, double> nearestFace(const TopoDS_Shape& shape, const gp_P
   return {best, bestD};
 }
 
-}  // namespace
+// The picked face and a section of the bodies just inside it: the plane minus the bodies.
+// Pieces of the section that do not reach the edge of its (large) rectangle are holes.
+struct Section {
+  TopoDS_Face face;       // the face picked
+  gp_Pln pln;             // the section's plane, `depth` inside the face
+  gp_Pnt origin;          // the picked point moved onto that plane
+  gp_Dir n;               // the face's outward normal
+  double depth = 0, L = 0, tol = 0;
+  std::vector<TopoDS_Face> holes;
+};
 
-Plug plugAtPoint(const Model& model, const std::vector<int>& bodiesIn, const Vec3& point, const Settings& s,
-                 int body) {
+Section sectionAt(const Model& model, const std::vector<int>& bodiesIn, const Vec3& point, const Settings& s, int body) {
   std::vector<int> bodies = bodiesIn;
   if (bodies.empty())
     for (const auto& b : model.bodies())
@@ -128,42 +139,41 @@ Plug plugAtPoint(const Model& model, const std::vector<int>& bodiesIn, const Vec
   BBox env;
   for (int i : bodies) env.add(model.bodies()[i].bbox);
   const double diag = env.diagonal();
-  const double tol = std::max(1e-4, 1e-4 * diag);
+  Section sec;
+  sec.tol = std::max(1e-4, 1e-4 * diag);
   const gp_Pnt P = geom::pnt(point);
 
   // 1. the picked face (on the given body, else on any body)
-  TopoDS_Face face;
   double dist = 1e300;
   for (int i : bodies) {
     if (body >= 0 && i != body) continue;
-    auto [f, d] = nearestFace(model.bodies()[i].shape, P, 10 * tol);
+    auto [f, d] = nearestFace(model.bodies()[i].shape, P, 10 * sec.tol);
     if (!f.IsNull() && d < dist) {
-      face = f;
+      sec.face = f;
       dist = d;
     }
   }
-  if (face.IsNull() || dist > 1e-2 * diag) throw std::runtime_error("the point is not on a body");
-  BRepAdaptor_Surface surf(face);
+  if (sec.face.IsNull() || dist > 1e-2 * diag) throw std::runtime_error("the point is not on a body");
+  BRepAdaptor_Surface surf(sec.face);
   if (surf.GetType() != GeomAbs_Plane)
     throw std::runtime_error("pick a flat face around the opening (its rim), not a curved one");
 
   // outward normal at the point
   double u, v;
   ElSLib::Parameters(surf.Plane(), P, u, v);
-  BRepGProp_Face gf(face);
+  BRepGProp_Face gf(sec.face);
   gp_Pnt onFace;
   gp_Vec nv;
   gf.Normal(u, v, onFace, nv);
   if (nv.Magnitude() < 1e-12) throw std::runtime_error("degenerate face");
-  const gp_Dir n(nv);
+  sec.n = gp_Dir(nv);
 
-  // 2. section just inside the face: the plane minus the bodies. Pieces that
-  //    do not reach the edge of the (large) section rectangle are holes.
-  const double depth = std::max(s.plug_depth, 2 * tol);
-  const gp_Pnt origin = ElSLib::Value(u, v, surf.Plane()).Translated(gp_Vec(n) * -depth);
-  const gp_Pln pln(origin, n);
-  const double L = diag + gp_Vec(origin, geom::pnt(env.min)).Magnitude() + gp_Vec(origin, geom::pnt(env.max)).Magnitude();
-  const TopoDS_Face rect = BRepBuilderAPI_MakeFace(pln, -L, L, -L, L);
+  // 2. the section just inside the face
+  sec.depth = std::max(s.plug_depth, 2 * sec.tol);
+  sec.origin = ElSLib::Value(u, v, surf.Plane()).Translated(gp_Vec(sec.n) * -sec.depth);
+  sec.pln = gp_Pln(sec.origin, sec.n);
+  sec.L = diag + gp_Vec(sec.origin, geom::pnt(env.min)).Magnitude() + gp_Vec(sec.origin, geom::pnt(env.max)).Magnitude();
+  const TopoDS_Face rect = BRepBuilderAPI_MakeFace(sec.pln, -sec.L, sec.L, -sec.L, sec.L);
 
   TopTools_ListOfShape args, tools;
   args.Append(rect);
@@ -175,29 +185,21 @@ Plug plugAtPoint(const Model& model, const std::vector<int>& bodiesIn, const Vec
   cut.Build();
   if (!cut.IsDone()) throw std::runtime_error("section of the bodies failed");
 
-  const TopoDS_Vertex pv = BRepBuilderAPI_MakeVertex(origin);
-  TopoDS_Face hole;
-  double holeD = 1e300;
   for (TopExp_Explorer ex(cut.Shape(), TopAbs_FACE); ex.More(); ex.Next()) {
     const TopoDS_Face& f = TopoDS::Face(ex.Current());
     bool open = false;
     for (TopExp_Explorer ve(f, TopAbs_VERTEX); ve.More() && !open; ve.Next()) {
       double a, b;
-      ElSLib::Parameters(pln, BRep_Tool::Pnt(TopoDS::Vertex(ve.Current())), a, b);
-      open = std::abs(a) > L - 1e-6 * L || std::abs(b) > L - 1e-6 * L;
+      ElSLib::Parameters(sec.pln, BRep_Tool::Pnt(TopoDS::Vertex(ve.Current())), a, b);
+      open = std::abs(a) > sec.L - 1e-6 * sec.L || std::abs(b) > sec.L - 1e-6 * sec.L;
     }
-    if (open) continue;  // the outside of the part
-    BRepExtrema_DistShapeShape d(pv, f);
-    if (!d.IsDone() || d.NbSolution() == 0) continue;
-    if (d.Value() < holeD) {
-      holeD = d.Value();
-      hole = f;
-    }
+    if (!open) sec.holes.push_back(f);  // not the outside of the part
   }
-  if (hole.IsNull())
-    throw std::runtime_error("no opening found in this face: it may leak to the outside through a gap, or pick the face around the opening's mouth");
+  return sec;
+}
 
-  // 3. outline of the hole in plane coordinates
+// 3. a plug for a hole of the section, from its outline in plane coordinates
+Plug plugForHole(const TopoDS_Face& hole, const Section& sec, const Settings& s) {
   std::vector<P2> pts;
   bool round = true;
   gp_Pnt centre;
@@ -210,7 +212,7 @@ Plug plugAtPoint(const Model& model, const std::vector<int>& bodiesIn, const Vec
       if (radius < 0) {
         centre = ci.Location();
         radius = ci.Radius();
-      } else if (std::abs(ci.Radius() - radius) > tol || ci.Location().Distance(centre) > tol) {
+      } else if (std::abs(ci.Radius() - radius) > sec.tol || ci.Location().Distance(centre) > sec.tol) {
         round = false;
       }
     } else {
@@ -219,32 +221,83 @@ Plug plugAtPoint(const Model& model, const std::vector<int>& bodiesIn, const Vec
     const double a = c.FirstParameter(), b = c.LastParameter();
     for (int q = 0; q <= 32; ++q) {
       double pu, pv2;
-      ElSLib::Parameters(pln, c.Value(a + (b - a) * q / 32.0), pu, pv2);
+      ElSLib::Parameters(sec.pln, c.Value(a + (b - a) * q / 32.0), pu, pv2);
       pts.push_back({pu, pv2});
     }
   }
   if (pts.size() < 3) throw std::runtime_error("the opening's outline could not be read");
 
   Plug plug;
-  plug.axis = geom::vec(n);
-  plug.length = depth + s.plug_extension;
+  plug.axis = geom::vec(sec.n);
+  plug.length = sec.depth + s.plug_extension;
   if (round && radius > 0) {
     double cu, cv;
-    ElSLib::Parameters(pln, centre, cu, cv);
-    plug.base = geom::vec(ElSLib::Value(cu, cv, pln));
+    ElSLib::Parameters(sec.pln, centre, cu, cv);
+    plug.base = geom::vec(ElSLib::Value(cu, cv, sec.pln));
     plug.radius = radius + s.plug_margin;
     return plug;
   }
   const Rect r = minAreaRect(convexHull(pts));
-  const gp_Ax3& ax = pln.Position();
+  const gp_Ax3& ax = sec.pln.Position();
   const gp_Vec X(ax.XDirection()), Y(ax.YDirection());
   plug.shape = PlugShape::Box;
-  plug.base = geom::vec(ElSLib::Value(r.cu, r.cv, pln));
+  plug.base = geom::vec(ElSLib::Value(r.cu, r.cv, sec.pln));
   plug.xdir = geom::vec(gp_Dir(X * r.du + Y * r.dv));
   plug.width = r.w + 2 * s.plug_margin;
   plug.height = r.h + 2 * s.plug_margin;
   plug.radius = plug.reach();
   return plug;
+}
+
+}  // namespace
+
+Plug plugAtPoint(const Model& model, const std::vector<int>& bodies, const Vec3& point, const Settings& s, int body) {
+  const Section sec = sectionAt(model, bodies, point, s, body);
+  const TopoDS_Vertex pv = BRepBuilderAPI_MakeVertex(sec.origin);
+  TopoDS_Face hole;
+  double holeD = 1e300;
+  for (const TopoDS_Face& f : sec.holes) {
+    BRepExtrema_DistShapeShape d(pv, f);
+    if (!d.IsDone() || d.NbSolution() == 0) continue;
+    if (d.Value() < holeD) {
+      holeD = d.Value();
+      hole = f;
+    }
+  }
+  if (hole.IsNull())
+    throw std::runtime_error("no opening found in this face: it may leak to the outside through a gap, or pick the face around the opening's mouth");
+  return plugForHole(hole, sec, s);
+}
+
+std::vector<Plug> plugsOnFace(const Model& model, const std::vector<int>& bodies, const Vec3& point, const Settings& s,
+                              int body) {
+  const Section sec = sectionAt(model, bodies, point, s, body);
+  // The picked face without its holes: an opening of this face lies inside its outline
+  BRepAdaptor_Surface surf(sec.face);
+  const TopoDS_Face outline = BRepBuilderAPI_MakeFace(surf.Plane(), BRepTools::OuterWire(sec.face), true);
+  std::vector<Plug> plugs;
+  for (const TopoDS_Face& hole : sec.holes) {
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(hole, props);
+    if (props.Mass() <= 0) continue;
+    // the hole's centre, back on the face's plane
+    const gp_Pnt centre = props.CentreOfMass().Translated(gp_Vec(sec.n) * sec.depth);
+    BRepClass_FaceClassifier inside(outline, centre, sec.tol);
+    if (inside.State() != TopAbs_IN && inside.State() != TopAbs_ON) continue;
+    plugs.push_back(plugForHole(hole, sec, s));
+  }
+  if (plugs.empty())
+    throw std::runtime_error("no openings found in this face: it may leak to the outside through a gap, or pick the flat face the openings are cut in");
+  // in a stable order: along the face's first direction, then its second
+  const gp_Ax3& ax = sec.pln.Position();
+  const gp_Vec X(ax.XDirection()), Y(ax.YDirection());
+  std::sort(plugs.begin(), plugs.end(), [&](const Plug& a, const Plug& b) {
+    const gp_Vec pa(geom::pnt(a.base).XYZ()), pb(geom::pnt(b.base).XYZ());
+    const double ax1 = pa.Dot(X), bx1 = pb.Dot(X);
+    if (std::abs(ax1 - bx1) > sec.tol) return ax1 < bx1;
+    return pa.Dot(Y) < pb.Dot(Y);
+  });
+  return plugs;
 }
 
 }  // namespace fluidx

@@ -30,6 +30,7 @@
 #include <XCAFDoc_ShapeTool.hxx>
 #endif
 #include <QFile>
+#include <sstream>
 #include <QFileInfo>
 #include <QTemporaryDir>
 
@@ -60,6 +61,60 @@ fluidx::Result extractRectSlot() {
 }
 
 } // namespace
+
+// The enclosure's back wall (x 300) has nine slots, 50 × 6 mm, which the example plugs one
+// by one: one click anywhere on the wall plugs all nine as those were
+TEST(FluidDomainTest, EveryOpeningOfAFaceIsPluggedAtOnce) {
+  const QString file = QStringLiteral(STORM_TEST_CAD_DIR "/heatsink_enclosure.step");
+  const fluidx::Model model = fluidx::Model::load(file.toStdString());
+  fluidx::Job job;
+  const std::vector<int> bodies = fluidx::selectBodies(model, job);
+  const std::vector<fluidx::Plug> plugs = fluidx::plugsOnFace(model, bodies, {300, 10, 10}, job.settings);
+  std::ostringstream listed;
+  for (const auto &plug : plugs)
+    listed << (plug.isBox() ? "box " : "round ") << plug.base[0] << ' ' << plug.base[1] << ' ' << plug.base[2] << ' ' << plug.width << ' '
+           << plug.height << '\n';
+  ASSERT_EQ(plugs.size(), 9u) << listed.str();
+  std::vector<double> across;
+  for (const fluidx::Plug &plug : plugs) {
+    EXPECT_TRUE(plug.isBox()) << listed.str();
+    // Outward, 0.5 mm inside the wall, a slot's size with a 1 mm margin each side
+    EXPECT_NEAR(plug.axis[0], 1, 1e-9);
+    EXPECT_NEAR(plug.base[0], 299.5, 1e-6);
+    EXPECT_NEAR(plug.base[2], 50, 1e-6);
+    EXPECT_NEAR(plug.width, 52, 1e-6);
+    EXPECT_NEAR(plug.height, 8, 1e-6);
+    across.push_back(plug.base[1]);
+  }
+  // Across the wall, 14 mm apart, in order, as the example's plugs
+  EXPECT_TRUE(std::is_sorted(across.begin(), across.end()) || std::is_sorted(across.rbegin(), across.rend())) << listed.str();
+  std::sort(across.begin(), across.end());
+  for (size_t i = 0; i < across.size(); ++i)
+    EXPECT_NEAR(across[i], 44 + 14.0 * double(i), 1e-6) << listed.str();
+
+  // The front wall (x 0): its two fans' round holes
+  const std::vector<fluidx::Plug> fans = fluidx::plugsOnFace(model, bodies, {0, 10, 10}, job.settings);
+  std::ostringstream fanList;
+  for (const auto &plug : fans)
+    fanList << (plug.isBox() ? "box " : "round ") << plug.base[0] << ' ' << plug.base[1] << ' ' << plug.base[2] << ' ' << plug.radius << '\n';
+  ASSERT_EQ(fans.size(), 2u) << fanList.str();
+  for (const auto &plug : fans) {
+    EXPECT_FALSE(plug.isBox()) << fanList.str();
+    EXPECT_NEAR(plug.axis[0], -1, 1e-9);
+  }
+  // A face without openings says so: the side wall
+  EXPECT_THROW(fluidx::plugsOnFace(model, bodies, {150, 0, 50}, job.settings), std::runtime_error);
+
+  // With the fans found as bores, the air is sealed and is what the example's hand plugs gave
+  job.extra_plugs = plugs;
+  const auto openings = fluidx::jobOpenings(model, job);
+  const fluidx::Result result = fluidx::extract(model, job, openings);
+  EXPECT_TRUE(result.leaking_openings.empty());
+  ASSERT_FALSE(result.regions.empty());
+  const auto air = std::max_element(result.regions.begin(), result.regions.end(), [](const auto &a, const auto &b) { return a.volume < b.volume; });
+  EXPECT_NEAR(air->volume, 4763109.3, 1.0); // in the app on Xvfb, from one click on the wall
+  EXPECT_EQ(air->ports.size(), 11u);         // two fans, nine slots
+}
 
 TEST(FluidDomainTest, TheFluidAndEachPortAreSavedWithAPointInsideInMetres) {
   const fluidx::Result result = extractRectSlot();

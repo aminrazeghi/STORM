@@ -6,6 +6,10 @@ enclosed by the solid parts of a CAD assembly with OpenCASCADE: `core/` (the pip
 from commit `59a12f6` of the fluidx repository (`~/coding/fluidx`), which has no public
 remote yet. Its CLI, GUI, tests, and sample models are not here.
 
+Since that commit, `core/src/pick.cpp` and `core/include/fluidx/openings.hpp` also have
+`plugsOnFace` (a plug for every opening of a picked flat face; `plugAtPoint` now shares its
+steps), made in `~/coding/fluidx` and copied here, not yet committed there.
+
 `cmake/Fluidx.cmake` builds it; fluidx's own CMake files are not used. It needs
 OpenCASCADE 7.8 or newer (`TKDESTEP`, `TKDE`) and nlohmann/json, which is the single
 header inja bundles (3.11.3, `third-party/inja/third_party/include`), so fluidx needs no

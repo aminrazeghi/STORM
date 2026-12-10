@@ -452,6 +452,17 @@ void FluidDomainController::setPicking(bool picking) {
   if (picking == m_picking)
     return;
   m_picking = picking;
+  if (picking)
+    m_pickingFace = false;
+  emit pickingChanged();
+}
+
+void FluidDomainController::setPickingFace(bool picking) {
+  if (picking == m_pickingFace)
+    return;
+  m_pickingFace = picking;
+  if (picking)
+    m_picking = false;
   emit pickingChanged();
 }
 
@@ -460,8 +471,10 @@ void FluidDomainController::setActive(bool active) {
     return;
   m_active = active;
   emit activeChanged();
-  if (!active)
+  if (!active) {
     setPicking(false);
+    setPickingFace(false);
+  }
   if (m_viewport) {
     m_viewport->setCadLayerVisible(QStringLiteral("fluid"), active);
     m_viewport->setCadPicking(active ? QStringLiteral("fluid") : QString());
@@ -1053,6 +1066,43 @@ void FluidDomainController::plugAt(double x, double y, double z, int body) {
   });
 }
 
+void FluidDomainController::plugFaceAt(double x, double y, double z, int body) {
+  if (!d->loaded)
+    return;
+  const auto loaded = d->loaded;
+  const Settings settings = d->job.settings;
+  const std::vector<int> bodies = d->includedBodies();
+  const Vec3 point{x, y, z};
+  runAsync(tr("Finding the openings of a face"), [this, loaded, settings, bodies, point, body](const Progress &) {
+    const std::vector<Plug> plugs = plugsOnFace(*loaded->model, bodies, point, settings, body);
+    Outcome outcome;
+    outcome.commit = [this, plugs] {
+      // An opening plugged already (picked before, or this face picked twice) keeps its plug
+      int added = 0;
+      for (const Plug &plug : plugs) {
+        const bool known = std::any_of(d->job.extra_plugs.begin(), d->job.extra_plugs.end(), [&](const Plug &other) {
+          const double gap = std::hypot(std::hypot(plug.base[0] - other.base[0], plug.base[1] - other.base[1]), plug.base[2] - other.base[2]);
+          return gap < 0.25 * std::max(1e-6, std::min(plug.reach(), other.reach()));
+        });
+        if (known)
+          continue;
+        d->job.extra_plugs.push_back(plug);
+        ++added;
+      }
+      const int round = int(std::count_if(plugs.begin(), plugs.end(), [](const Plug &plug) { return !plug.isBox(); }));
+      const int skipped = int(plugs.size()) - added;
+      setStatus(tr("%n opening(s) found in the face", "", int(plugs.size()))
+                + (round > 0 && round < int(plugs.size()) ? tr(" (%1 round, %2 not)").arg(round).arg(int(plugs.size()) - round)
+                                                          : round > 0 ? tr(", round") : QString())
+                + (skipped > 0 ? tr("; %n already plugged", "", skipped) : QString()) + QLatin1Char('.'));
+      setPickingFace(false);
+      openingsEdited();
+      setSelectedPlug(-1);
+    };
+    return outcome;
+  });
+}
+
 // ── The view ──
 
 void FluidDomainController::picked(const QString &layer, const QString &key, const QVector3D &point) {
@@ -1060,10 +1110,14 @@ void FluidDomainController::picked(const QString &layer, const QString &key, con
     return;
   const QString kind = key.section(QLatin1Char(':'), 0, 0);
   const int index = key.section(QLatin1Char(':'), 1).toInt();
-  if (m_picking) {
-    // Around an opening, on its body's face
-    if (kind == QLatin1String("body"))
-      plugAt(point.x() * 1000.0, point.y() * 1000.0, point.z() * 1000.0, index);
+  if (m_picking || m_pickingFace) {
+    // Around an opening, on its body's face; or anywhere on the face with the openings
+    if (kind == QLatin1String("body")) {
+      if (m_pickingFace)
+        plugFaceAt(point.x() * 1000.0, point.y() * 1000.0, point.z() * 1000.0, index);
+      else
+        plugAt(point.x() * 1000.0, point.y() * 1000.0, point.z() * 1000.0, index);
+    }
     return;
   }
   if (kind == QLatin1String("plug")) {

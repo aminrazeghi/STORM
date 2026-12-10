@@ -156,7 +156,9 @@ ColumnLayout {
             color: Style.mutedText
             text: FluidDomain.picking
                   ? qsTr("Click the flat face around the opening's mouth. A round hole gets a cylinder, any other shape the smallest box around it.")
-                  : qsTr("For openings that are not round bores, such as slots and slits: pick one in the view, or add a plug and move it into place.")
+                  : FluidDomain.pickingFace
+                    ? qsTr("Click the flat face the openings are cut in, such as a grille or a perforated plate: each of its openings gets a plug, as Pick Opening fits one.")
+                    : qsTr("For openings that are not round bores, such as slots and slits: pick one in the view, pick a face to plug all of its openings, or add a plug and move it into place.")
         }
         RowLayout {
             Layout.fillWidth: true
@@ -168,8 +170,27 @@ ColumnLayout {
                 enabled: !FluidDomain.busy
                 onClicked: FluidDomain.picking = !FluidDomain.picking
             }
-            AppButton { text: qsTr("Add Round"); implicitHeight: 26; enabled: !FluidDomain.busy; onClicked: FluidDomain.addPlug("cylinder") }
-            AppButton { text: qsTr("Add Box"); implicitHeight: 26; enabled: !FluidDomain.busy; onClicked: FluidDomain.addPlug("box") }
+            AppButton {
+                Layout.fillWidth: true
+                implicitHeight: 26
+                text: FluidDomain.pickingFace ? qsTr("Picking… (Stop)") : qsTr("Pick Face (All Openings)")
+                enabled: !FluidDomain.busy
+                onClicked: FluidDomain.pickingFace = !FluidDomain.pickingFace
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            AppButton { Layout.fillWidth: true; text: qsTr("Add Round"); implicitHeight: 26; enabled: !FluidDomain.busy; onClicked: FluidDomain.addPlug("cylinder") }
+            AppButton { Layout.fillWidth: true; text: qsTr("Add Box"); implicitHeight: 26; enabled: !FluidDomain.busy; onClicked: FluidDomain.addPlug("box") }
+            AppButton {
+                Layout.fillWidth: true
+                implicitHeight: 26
+                text: qsTr("Remove All")
+                visible: FluidDomain.userPlugs.length > 1
+                enabled: !FluidDomain.busy
+                onClicked: FluidDomain.removeUserPlugs()
+            }
         }
         Label {
             Layout.fillWidth: true

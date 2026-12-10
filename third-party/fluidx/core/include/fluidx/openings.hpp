@@ -41,4 +41,12 @@ std::array<Vec3, 2> plugCrossAxes(const Plug& plug);
 Plug plugAtPoint(const Model& model, const std::vector<int>& bodies, const Vec3& point,
                  const Settings& settings, int body = -1);
 
+// A plug for every opening of a flat face, such as a grille's slots or a perforated plate's
+// holes: `point` is anywhere on the face (`body` as for plugAtPoint). The openings are the
+// holes of the section `plug_depth` inside the face whose centres lie within the face's
+// outline, each plugged as plugAtPoint plugs one, in order across the face. Throws
+// std::runtime_error with the reason when there are none.
+std::vector<Plug> plugsOnFace(const Model& model, const std::vector<int>& bodies, const Vec3& point,
+                              const Settings& settings, int body = -1);
+
 }  // namespace fluidx
