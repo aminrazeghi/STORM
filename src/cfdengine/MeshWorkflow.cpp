@@ -1,5 +1,6 @@
 #include "WriteSettings.h"
 #include "MeshWorkflow.h"
+#include "PolyMeshFiles.h"
 #include "PlaneSplit.h"
 
 #include "CaseWriter.h"
@@ -144,6 +145,22 @@ qint64 totalMeshCells(const QString &caseDirectory) {
       cells += note.match(QString::fromLatin1(owner.read(4096))).captured(1).toLongLong();
   }
   return cells;
+}
+
+// A split mesh's region's polyMesh directories: constant/<region>/polyMesh, or each
+// processor's while decomposed
+QStringList regionMeshDirectories(const QString &caseDirectory, const QString &region) {
+  const QDir directory(caseDirectory);
+  const QString serial = QStringLiteral("constant/") + region + QStringLiteral("/polyMesh");
+  if (directory.exists(serial + QStringLiteral("/boundary")))
+    return {serial};
+  QStringList directories;
+  for (const QString &processor : directory.entryList({QStringLiteral("processor*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+    const QString path = processor + QLatin1Char('/') + serial;
+    if (directory.exists(path + QStringLiteral("/boundary")))
+      directories << path;
+  }
+  return directories;
 }
 
 // The faces of each patch in the mesh's boundary files, or nothing if there are none
@@ -811,45 +828,79 @@ bool MeshWorkflow::applyRenameMeshPatch(const QString &name, const QString &newN
     return false;
   if (name == newName)
     return true;
+  // A split mesh's patch is <region>/<patch>, and is renamed in that region's mesh
+  const QString region = name.contains(QLatin1Char('/')) ? name.section(QLatin1Char('/'), 0, 0) : QString();
+  const QString patch = region.isEmpty() ? name : name.section(QLatin1Char('/'), 1);
+  QString wanted = newName.trimmed();
+  if (!region.isEmpty() && wanted.startsWith(region + QLatin1Char('/')))
+    wanted = wanted.mid(region.size() + 1);
+  if (patch == wanted)
+    return true;
   static const QRegularExpression valid(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
-  if (!valid.match(newName).hasMatch()) {
-    emit errorOccurred(tr("\"%1\" cannot name a patch: use letters, digits, and _, starting with a letter or _.").arg(newName));
+  if (!valid.match(wanted).hasMatch()) {
+    emit errorOccurred(tr("\"%1\" cannot name a patch: use letters, digits, and _, starting with a letter or _.").arg(wanted));
     return false;
   }
   const QString caseDirectory = m_project->caseDirectory();
-  const QMap<QString, qint64> existing = meshPatches(caseDirectory);
-  if (!existing.contains(name))
+  const QStringList directories = region.isEmpty() ? meshDirectories(caseDirectory) : regionMeshDirectories(caseDirectory, region);
+  // Every patch of those boundary files, with its type
+  static const QRegularExpression block(QStringLiteral(R"(^\s*(\S+)\s*\{[^{}]*?\btype\s+(\w+)\s*;)"), QRegularExpression::MultilineOption);
+  QMap<QString, QString> existing;
+  QMap<QString, QString> texts;
+  for (const QString &directory : directories) {
+    const QString relative = directory + QStringLiteral("/boundary");
+    QFile file(QDir(caseDirectory).filePath(relative));
+    if (!file.open(QIODevice::ReadOnly)) {
+      emit errorOccurred(tr("Cannot read %1.").arg(file.fileName()));
+      return false;
+    }
+    texts.insert(relative, QString::fromLatin1(file.readAll()));
+    for (auto it = block.globalMatch(texts[relative]); it.hasNext();) {
+      const QRegularExpressionMatch match = it.next();
+      existing.insert(match.captured(1), match.captured(2));
+    }
+  }
+  if (!existing.contains(patch))
     return false;
-  if (existing.contains(newName)) {
-    emit errorOccurred(tr("The mesh already has a patch named %1.").arg(newName));
+  if (existing.contains(wanted)) {
+    emit errorOccurred(region.isEmpty() ? tr("The mesh already has a patch named %1.").arg(wanted)
+                                        : tr("The region %1 already has a patch named %2.").arg(region, wanted));
+    return false;
+  }
+  // An interface's two sides name each other (mappedWall's samplePatch)
+  if (existing.value(patch).startsWith(QLatin1String("mapped"))) {
+    emit errorOccurred(tr("%1 is an interface between regions, and keeps its name: its other side refers to it.").arg(patch));
     return false;
   }
   // A patch's name is the word before its dictionary
-  const QRegularExpression entry(QStringLiteral("^(\\s*)") + QRegularExpression::escape(name) + QStringLiteral("(\\s*\\{)"),
+  const QRegularExpression entry(QStringLiteral("^(\\s*)") + QRegularExpression::escape(patch) + QStringLiteral("(\\s*\\{)"),
                                  QRegularExpression::MultilineOption);
   QMap<QString, QString> rewritten;
-  for (const QString &directory : meshDirectories(caseDirectory)) {
-    const QString relative = directory + QStringLiteral("/boundary");
-    const QString path = QDir(caseDirectory).filePath(relative);
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-      emit errorOccurred(tr("Cannot read %1.").arg(path));
-      return false;
-    }
-    QString text = QString::fromLatin1(file.readAll());
+  for (auto it = texts.cbegin(); it != texts.cend(); ++it) {
+    QString text = it.value();
     int count = 0;
-    for (auto it = entry.globalMatch(text); it.hasNext(); it.next())
+    for (auto match = entry.globalMatch(text); match.hasNext(); match.next())
       ++count;
     // A processor's file may lack a patch with no faces there; more than one is not a boundary file
     if (count > 1) {
-      emit errorOccurred(tr("%1 names %2 more than once, so it was left alone.").arg(path, name));
+      emit errorOccurred(tr("%1 names %2 more than once, so it was left alone.").arg(it.key(), patch));
       return false;
     }
     if (count == 1)
-      rewritten.insert(relative, text.replace(entry, QStringLiteral("\\1") + newName + QStringLiteral("\\2")));
+      rewritten.insert(it.key(), text.replace(entry, QStringLiteral("\\1") + wanted + QStringLiteral("\\2")));
   }
   if (rewritten.isEmpty())
     return false;
+  // The run's saved times first: their fields name the patch too, and a field that
+  // cannot be renamed leaves the mesh as it was
+  int fields = 0;
+  QString fieldError;
+  if (!PolyMeshFiles::renamePatchInTimes(caseDirectory, region, patch, wanted, &fields, &fieldError)) {
+    emit errorOccurred(fieldError);
+    return false;
+  }
+  if (fields > 0)
+    Logger::info(QStringLiteral("%1 renamed in %2 field file(s) of the saved times").arg(patch).arg(fields));
   // Read all first, so a file that cannot be read leaves every one as it was
   for (auto it = rewritten.cbegin(); it != rewritten.cend(); ++it) {
     QString error;
@@ -858,7 +909,10 @@ bool MeshWorkflow::applyRenameMeshPatch(const QString &name, const QString &newN
       return false;
     }
   }
-  Logger::info(QStringLiteral("Mesh patch %1 renamed to %2").arg(name, newName));
+  Logger::info(region.isEmpty() ? QStringLiteral("Mesh patch %1 renamed to %2").arg(patch, wanted)
+                                : QStringLiteral("Mesh patch %1 of region %2 renamed to %3").arg(patch, region, wanted));
+  // Its role and conditions follow it, before the mesh's patches are read again
+  emit meshPatchRenamed(region, patch, wanted);
   announceMesh(kViewCurrent);
   return true;
 }

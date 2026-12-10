@@ -1,0 +1,6 @@
+{
+  "title": "Simple Heat Sink",
+  "description": "Conjugate heat transfer: air through a channel cools a copper heat sink heated at its base, chtMultiRegionSimpleFoam",
+  "source": "A STEP assembly (data/cad/simpleHeatSink.step): its fluid extracted with fluidx, the heat sink a solid region",
+  "mesh": "snappyHexMesh"
+}

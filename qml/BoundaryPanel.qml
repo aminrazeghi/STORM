@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import PhysicsSetup
+import MeshWorkflow
 import "."
 
 // The Boundary Conditions tab: each patch's role and the condition of every field on
@@ -113,6 +114,17 @@ ColumnLayout {
                                     roles: root.view.roles || []
                                     selected: root.current !== null && root.current.name === modelData.name
                                     onChosen: root.patch = modelData.name
+                                    onRenamed: function(newName) {
+                                        // A split mesh's patch is <region>/<patch>
+                                        const split = PhysicsSetup.regions.length > 1
+                                        const meshName = split ? PhysicsSetup.currentRegion + "/" + modelData.name : modelData.name
+                                        // Chosen again once the list has the new name
+                                        const shortName = newName.indexOf("/") >= 0 ? newName.split("/").pop() : newName
+                                        // (the panel itself: this row is made again by then)
+                                        const panel = root
+                                        if (MeshWorkflow.renameMeshPatch(meshName, newName))
+                                            Qt.callLater(function() { panel.patch = shortName })
+                                    }
                                 }
                             }
                         }

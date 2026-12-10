@@ -14,6 +14,8 @@ Rectangle {
     property var presets: []
     property var roles: []
     signal chosen()
+    // A double click on the name renames the patch in the mesh
+    signal renamed(string newName)
 
     readonly property string badge: {
         const preset = patch.preset || ""
@@ -48,12 +50,12 @@ Rectangle {
             radius: 1
             color: Style.patchColor(root.patch.role === "opening" ? "outlet" : root.patch.role === "interface" ? "wall" : root.patch.role) || Style.handleColor
         }
-        Text {
+        PatchNameCell {
             Layout.fillWidth: true
-            text: root.patch.name || ""
-            color: Style.white
-            font.pixelSize: 12
-            elide: Text.ElideRight
+            name: root.patch.name || ""
+            // An interface's two sides name each other, so it keeps its name
+            editable: root.patch.role !== "interface"
+            onRenamed: function(newName) { root.renamed(newName) }
         }
         Text { text: root.patch.role || qsTr("no role"); color: Style.mutedText; font.pixelSize: 10 }
         Rectangle {

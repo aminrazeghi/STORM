@@ -14,7 +14,7 @@ the app under `:/storm/examples/<folder>/`:
   `solver` and `physics` (the solver's settings, conditions, numerics, run controls, and
   monitors), and for a snappyHexMesh example `geometry`, `stlPatches`, `meshingMethod`,
   `blockMesh`, and `snappyHexMesh`, so STORM writes the rest of the case
-- `geometry/` (optional): the STLs `geometry` lists, ASCII, with a solid per patch, copied
+- `geometry/` (optional): the STLs `geometry` lists, and STEP files a `cad` entry names, ASCII, with a solid per patch, copied
   into the project's `geometry/`; an `.obj` there becomes the `.stl` of its name (a solid
   per group, as Import Geometry converts it), for a surface whose STL is too large to
   bundle
@@ -46,6 +46,15 @@ surface `geometry/lattice.obj`, decimated from 1.48 million triangles to 150,000
 volume within 0.05%) with the faces regrouped as `bottom`, `top`, `sides`, and
 `lattice_surface` and written to 7 significant digits (5.6 MB); laplacianFoam made steady, its
 bottom's 50 W as a fixed gradient q / k (see its `case/README.md`).
+
+`simpleHeatSink` is the user's own STORM project of the STEP assembly in
+`data/cad/simpleHeatSink.step` (a copper heat sink in an air channel): the STEP kept as CAD
+with what was made of it in STORM, the fluid fluidx extracted (its ports' STEPs too) and the
+heat sink's bodies, each with the STL it became (`cad` in `project.json`, converted already,
+so nothing is converted on opening), the heat sink a solid region, and
+chtMultiRegionSimpleFoam's setup (see its `case/README.md`). A `cad` entry may carry
+fluidx's job; its `cad` path is relative here, as the job's settings and plugs are what the
+Fluid Domain section restores.
 
 `vortexShed` is OpenFOAM-v2606's `incompressible/pimpleFoam/LES/vortexShed` tutorial
 (GPL-3.0-or-later, OpenCFD Ltd): its `blockMeshDict` and README unchanged, and its setup in

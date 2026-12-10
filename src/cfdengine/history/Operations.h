@@ -283,6 +283,8 @@ public:
   bool reproducible() const override { return false; }
   QStringList documentPaths(const ProjectManager &) const override { return {}; }
   QStringList copiedPaths(const ProjectManager &project) const override;
+  // The saved times' fields are renamed back, not copied: a run's results can be large
+  bool afterRestore(ProjectManager &project, QString *error) const override;
 };
 
 // ── cfMesh's feature edges: the chain "featureEdges" ──

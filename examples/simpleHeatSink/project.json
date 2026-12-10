@@ -1,0 +1,282 @@
+{
+  "solver": "chtMultiRegionSimpleFoam",
+  "geometry": [
+    "geometry/simpleHeatSink_fluid.stl",
+    "geometry/simpleHeatSink_bodies.stl"
+  ],
+  "stlPatches": {
+    "simpleHeatSink_fluid": [
+      {
+        "name": "walls",
+        "parts": [
+          "walls"
+        ],
+        "type": "wall"
+      },
+      {
+        "name": "port_0",
+        "parts": [
+          "port_0"
+        ],
+        "type": "patch"
+      },
+      {
+        "name": "port_1",
+        "parts": [
+          "port_1"
+        ],
+        "type": "patch"
+      }
+    ]
+  },
+  "cad": [
+    {
+      "file": "geometry/simpleHeatSink.step",
+      "id": "simpleHeatSink",
+      "kind": "part",
+      "meshed": false
+    },
+    {
+      "convertedHash": "ebd8e1d7ef77c84da814cf93d833348847df147481c796cd9b5b33495ff27ffb",
+      "file": "geometry/simpleHeatSink_fluid.step",
+      "id": "simpleHeatSink_fluid",
+      "job": {
+        "auto_openings": true,
+        "cad": "geometry/simpleHeatSink.step",
+        "exclude_bodies": [],
+        "exclude_match": "exact",
+        "extra_plugs": [
+          {
+            "axis": [
+              -1,
+              0,
+              0
+            ],
+            "base": [
+              0.5,
+              -7.105427357601002e-15,
+              15
+            ],
+            "height": 32,
+            "length": 5.5,
+            "radius": 44.01136216933078,
+            "shape": "box",
+            "width": 82.00000000000001,
+            "xdir": [
+              0,
+              -1,
+              0
+            ]
+          },
+          {
+            "axis": [
+              1,
+              0,
+              0
+            ],
+            "base": [
+              199.5,
+              -7.105427357601002e-15,
+              15
+            ],
+            "height": 32,
+            "length": 5.5,
+            "radius": 44.01136216933078,
+            "shape": "box",
+            "width": 82.00000000000001,
+            "xdir": [
+              0,
+              -1,
+              0
+            ]
+          }
+        ],
+        "fluid_name": "fluid",
+        "keep": "largest",
+        "keep_regions": [],
+        "out_dir": "",
+        "settings": {
+          "close_gaps": 0,
+          "envelope_margin": 10,
+          "fuzzy": 0,
+          "max_radius": 0,
+          "min_radius": 0.5,
+          "min_region_volume": 1,
+          "parallel": true,
+          "plug_depth": 0.5,
+          "plug_extension": 5,
+          "plug_margin": 1,
+          "ray_fraction": 0.6,
+          "samples": 8,
+          "stl": true,
+          "stl_angle": 0.35,
+          "stl_deflection": 0.05,
+          "write_ports": true,
+          "write_regions": true
+        },
+        "skip_openings": []
+      },
+      "kind": "fluid",
+      "location": [
+        0.01431976597885342,
+        -4.736951571734001e-19,
+        0.015
+      ],
+      "ports": [
+        "geometry/simpleHeatSink_fluid_ports/port_0.step",
+        "geometry/simpleHeatSink_fluid_ports/port_1.step"
+      ],
+      "source": "simpleHeatSink",
+      "stl": "geometry/simpleHeatSink_fluid.stl"
+    },
+    {
+      "convertedHash": "9f585bd4ae06c964c330011406d077e8f301c97eb603f4a0fccbd416b2af7ce5",
+      "file": "geometry/simpleHeatSink_bodies.step",
+      "id": "simpleHeatSink_bodies",
+      "kind": "part",
+      "stl": "geometry/simpleHeatSink_bodies.stl"
+    }
+  ],
+  "meshingMethod": "snappyHexMesh",
+  "blockMesh": {
+    "autosizePercent": 10,
+    "cells": [
+      50,
+      50,
+      20
+    ],
+    "grading": [
+      1,
+      1,
+      1
+    ],
+    "max": [
+      0.202,
+      0.0422,
+      0.0318
+    ],
+    "min": [
+      -0.002,
+      -0.0417,
+      -0.0016
+    ],
+    "patches": [
+      "xMin",
+      "xMax",
+      "yMin",
+      "yMax",
+      "zMin",
+      "zMax"
+    ]
+  },
+  "snappyHexMesh": {
+    "addLayers": false,
+    "cellsBetweenLevels": 3,
+    "defaultRegion": {
+      "kept": true,
+      "name": "fluid",
+      "type": "fluid"
+    },
+    "expansionRatio": 1.2,
+    "extractFeatures": true,
+    "featureAngle": 150,
+    "featureLevel": 2,
+    "featureMinEdges": 0,
+    "featureMinLength": 0,
+    "featureNonManifoldEdges": false,
+    "featureOpenEdges": true,
+    "finalLayerThickness": 0.5,
+    "layers": 3,
+    "location": [
+      0.013987,
+      0.000222,
+      0.015185
+    ],
+    "minThickness": 0.1,
+    "processors": 4,
+    "reconstruct": true,
+    "regionEnabled": false,
+    "regionLevel": 1,
+    "regionMax": [
+      0,
+      0,
+      0
+    ],
+    "regionMin": [
+      0,
+      0,
+      0
+    ],
+    "regions": [
+      {
+        "geometry": "simpleHeatSink_bodies",
+        "location": [
+          0.08833333333333333,
+          0.015916666666666666,
+          0.0014999999628213774
+        ],
+        "name": "simpleHeatSink_bodies",
+        "type": "solid"
+      }
+    ],
+    "separateSteps": false,
+    "surfaceLevelMax": 2,
+    "surfaceLevelMin": 2
+  },
+  "physics": {
+    "format": 3,
+    "tree": {
+      "collections": {},
+      "regions": [
+        {
+          "collections": {
+            "addons.patchValue": [
+              "patchValue1"
+            ],
+            "addons.uniformity": [
+              "uniformity1"
+            ]
+          },
+          "name": "fluid",
+          "patches": [
+            "walls",
+            "port_0",
+            "port_1",
+            "fluid_to_simpleHeatSink_bodies"
+          ],
+          "type": "fluid"
+        },
+        {
+          "name": "simpleHeatSink_bodies",
+          "patches": [
+            "simpleHeatSink_bodies",
+            "simpleHeatSink_bodies_to_fluid"
+          ],
+          "type": "solid"
+        }
+      ]
+    },
+    "values": {
+      "case/run/processors": 4,
+      "case/time/endTime": 500,
+      "case/time/writeInterval": 100,
+      "regions/fluid/addons.patchValue/patchValue1/field": "T",
+      "regions/fluid/addons.patchValue/patchValue1/patch": "fluid_to_simpleHeatSink_bodies",
+      "regions/fluid/addons.uniformity/uniformity1/field": "T",
+      "regions/fluid/addons.uniformity/uniformity1/patch": "port_1",
+      "regions/fluid/material": "Air",
+      "regions/fluid/modules/turbulence/model": "laminar",
+      "regions/fluid/patches/port_0/U/speed": 0.2,
+      "regions/fluid/patches/port_0/role": "inlet",
+      "regions/fluid/patches/port_1/role": "outlet",
+      "regions/fluid/patches/simpleHeatSink_bodies/role": "wall",
+      "regions/fluid/patches/walls/T/type": "externalWallConvection",
+      "regions/fluid/patches/walls/role": "wall",
+      "regions/simpleHeatSink_bodies/material": "Copper",
+      "regions/simpleHeatSink_bodies/patches/simpleHeatSink_bodies/T/type": "externalWallHeatFlux",
+      "regions/simpleHeatSink_bodies/patches/simpleHeatSink_bodies/role": "wall",
+      "case/write/purgeWrite": 2
+    },
+    "materials": []
+  }
+}

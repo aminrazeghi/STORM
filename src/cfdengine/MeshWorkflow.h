@@ -453,7 +453,9 @@ public:
    *  binary STL. */
   Q_INVOKABLE bool renameStlPart(const QString &id, const QString &part, const QString &newName);
   /** Renames a patch of the mesh in the case, in each of its boundary files, and shows
-   *  the mesh again. Generating again brings back the names it is made with. */
+   *  the mesh again; a split mesh's "<region>/<patch>" in that region's mesh (an interface
+   *  keeps its name). Its settings follow (meshPatchRenamed). Generating again brings back
+   *  the names it is made with. */
   Q_INVOKABLE bool renameMeshPatch(const QString &name, const QString &newName);
   /** A name with a type in it sets that type too; any other keeps the patch's. */
   Q_INVOKABLE bool renameStlPatch(const QString &id, const QString &name, const QString &newName);
@@ -483,6 +485,8 @@ public:
   void reloadAfterUndo(const QVariantMap &operation);
 
 signals:
+  // A mesh patch was renamed (region empty for a mesh of one region), so its settings follow
+  void meshPatchRenamed(const QString &region, const QString &from, const QString &to);
   void stlChanged();
   void stlPatchesChanged();
   void stlPartsChanged();

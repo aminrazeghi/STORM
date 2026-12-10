@@ -172,8 +172,9 @@ Column {
                     indent: 50
                     badge: "FOAM"
                     name: modelData.short
-                    // Renaming edits the whole mesh's boundary file, not a region's
-                    editable: false
+                    // Renamed in its region's mesh; an interface's sides name each other, so keep theirs
+                    editable: !MeshWorkflow.busy && modelData.short.indexOf("_to_") < 0
+                    onRenamed: function(newName) { MeshWorkflow.renameMeshPatch(patchRow.modelData.name, newName) }
                     swatch: Style.patchColor(root.patchTypes[modelData.name])
                     readonly property string key: "patch:" + modelData.name
                     picked: root.picked(key)

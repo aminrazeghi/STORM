@@ -3432,6 +3432,42 @@ TEST_F(MeshWorkflowTest, PatchesOfTheMeshCanBeRenamedInTheCase) {
   EXPECT_FALSE(m_workflow.renameMeshPatch("missing", "other"));
 }
 
+TEST_F(MeshWorkflowTest, APatchOfARegionIsRenamedInItsRegionsMesh) {
+  createProject();
+  addStl();
+  const QByteArray boundary =
+      "FoamFile\n{\n    class       polyBoundaryMesh;\n    object      boundary;\n}\n\n2\n(\n"
+      "    patch0\n    {\n        type            patch;\n        nFaces          4;\n        startFace       10;\n    }\n"
+      "    fluid_to_solid\n    {\n        type            mappedWall;\n        nFaces          6;\n"
+      "        startFace       14;\n        sampleRegion    solid;\n        samplePatch     solid_to_fluid;\n    }\n)\n";
+  QDir().mkpath(polyMesh());
+  writeFile(polyMesh() + "/boundary", boundary);
+  const QString region = m_project.caseDirectory() + "/constant/fluid/polyMesh";
+  QDir().mkpath(region);
+  writeFile(region + "/boundary", boundary);
+  ASSERT_TRUE(m_workflow.hasMesh());
+  QStringList renamed;
+  QObject::connect(&m_workflow, &MeshWorkflow::meshPatchRenamed,
+                   [&](const QString &where, const QString &from, const QString &to) { renamed << where + ":" + from + ">" + to; });
+
+  // In the region's mesh only, by <region>/<patch>; the new name may carry the region too
+  EXPECT_TRUE(m_workflow.renameMeshPatch("fluid/patch0", "inlet"));
+  EXPECT_TRUE(readFile(region + "/boundary").contains("    inlet\n    {\n        type            patch;"));
+  EXPECT_TRUE(readFile(polyMesh() + "/boundary").contains("    patch0\n"));
+  EXPECT_TRUE(m_workflow.renameMeshPatch("fluid/inlet", "fluid/intake"));
+  EXPECT_EQ(renamed, (QStringList{"fluid:patch0>inlet", "fluid:inlet>intake"}));
+
+  // An interface keeps its name, and a name the region has is refused
+  EXPECT_FALSE(m_workflow.renameMeshPatch("fluid/fluid_to_solid", "coupled"));
+  EXPECT_FALSE(m_workflow.renameMeshPatch("fluid/intake", "fluid_to_solid"));
+  EXPECT_EQ(m_errors.size(), 2);
+  EXPECT_EQ(renamed.size(), 2);
+
+  // A mesh of one region tells its settings to follow too
+  EXPECT_TRUE(m_workflow.renameMeshPatch("patch0", "intake"));
+  EXPECT_EQ(renamed.last(), QStringLiteral(":patch0>intake"));
+}
+
 // renumberMesh on a mesh STORM made, by each fork's real program: the mesh stays valid
 namespace {
 void renumbersARealMesh(const QString &bashrc) {

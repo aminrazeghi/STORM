@@ -724,6 +724,47 @@ void PhysicsSetup::syncRegions(const QVariantList &regions, const QVariantMap &s
   store(setup, true);
 }
 
+void PhysicsSetup::followPatchRename(const QString &regionName, const QString &from, const QString &to) {
+  CaseSetup setup = m_project->caseModel().setup;
+  if (setup.tree.regions.isEmpty() || from == to)
+    return;
+  const QString region = regionName.isEmpty() ? setup.tree.regions.first().name : regionName;
+  const QString source = ScopePath::patch(region, from);
+  const QString target = ScopePath::patch(region, to);
+  setup.values.removeWithin(target);
+  for (const QString &path : setup.values.paths(source))
+    setup.values.set(target + path.mid(source.size()), setup.values.value(path));
+  // Monitors (addons) on the patch: a patch parameter naming it, or a list holding it
+  const QString addons = ScopePath::region(region) + QStringLiteral("/addons.");
+  for (const QString &path : setup.values.paths(ScopePath::region(region))) {
+    if (!path.startsWith(addons))
+      continue;
+    const QJsonValue value = setup.values.value(path);
+    if (value.isString() && value.toString() == from) {
+      setup.values.set(path, to);
+    } else if (value.isArray()) {
+      QJsonArray list = value.toArray();
+      bool changed = false;
+      for (qsizetype i = 0; i < list.size(); ++i) {
+        if (list[i].toString() == from)
+          list[i] = to, changed = true;
+      }
+      if (changed)
+        setup.values.set(path, list);
+    }
+  }
+  for (RegionScope &scope : setup.tree.regions) {
+    if (scope.name == region) {
+      const qsizetype index = scope.patches.indexOf(from);
+      if (index >= 0)
+        scope.patches[index] = to;
+    }
+  }
+  if (setup == m_project->caseModel().setup)
+    return;
+  store(setup, true);
+}
+
 void PhysicsSetup::syncPatches(const QStringList &names, const QVariantMap &types) {
   CaseSetup setup = m_project->caseModel().setup;
   // Regions of a multi-region case come from the split mesh, not from this

@@ -161,6 +161,40 @@ TEST(ExampleProjectsTest, TheGyroidLatticeExampleMakesItsStlFromTheObj) {
   EXPECT_EQ(model.blockMesh.cells, (std::array<int, 3>{62, 62, 70}));
 }
 
+// The heat sink comes as its STEP assembly and what STORM made of it: the fluid fluidx
+// extracted and the heat sink's bodies, each converted already, so meshing starts at once
+TEST(ExampleProjectsTest, TheSimpleHeatSinkExampleBringsItsCadConverted) {
+  QTemporaryDir dir;
+  ProjectManager project;
+  project.setExamplesRoot(kExamples);
+  QStringList created;
+  QObject::connect(&project, &ProjectManager::exampleCreated, [&](const QString &mesh) { created << mesh; });
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "simpleHeatSink"));
+  EXPECT_EQ(created, QStringList{"snappyHexMesh"});
+  EXPECT_EQ(project.solver(), "chtMultiRegionSimpleFoam");
+  const QString geometry = dir.path() + "/simpleHeatSink/geometry/";
+  EXPECT_EQ(project.geometryFiles(), (QStringList{geometry + "simpleHeatSink_fluid.stl", geometry + "simpleHeatSink_bodies.stl"}));
+  EXPECT_EQ(stlPartNames(geometry + "simpleHeatSink_fluid.stl"), (QStringList{"walls", "port_0", "port_1"}));
+  EXPECT_TRUE(stlClosure(geometry + "simpleHeatSink_fluid.stl").closed());
+  EXPECT_TRUE(stlClosure(geometry + "simpleHeatSink_bodies.stl").closed());
+  EXPECT_TRUE(QFile::exists(geometry + "simpleHeatSink_fluid_ports/port_0.step"));
+  const CaseModel &model = project.caseModel();
+  ASSERT_EQ(model.cad.size(), 3);
+  // The part stands behind its fluid; the fluid and the bodies are up to date
+  EXPECT_FALSE(model.cad[0].meshed);
+  EXPECT_TRUE(project.cadPendingConversion().isEmpty());
+  // The heat sink is a solid region beside the air
+  ASSERT_EQ(model.snappy.regions.size(), 1);
+  EXPECT_EQ(model.snappy.regions.first().type, QStringLiteral("solid"));
+  EXPECT_EQ(model.snappy.processors, 4);
+  EXPECT_EQ(model.setup.tree.regions.size(), 2);
+  EXPECT_EQ(model.setup.values.value("regions/simpleHeatSink_bodies/material").toString(), QStringLiteral("Copper"));
+  // Nothing of the machine it was made on
+  QFile file(project.filePath());
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  EXPECT_FALSE(file.readAll().contains("/home/"));
+}
+
 // motorBike's OBJ, bundled for its size, becomes the project's STL: a solid of each of its
 // 67 groups, all one patch, the wall the forces are measured on
 TEST(ExampleProjectsTest, TheMotorbikeExampleMakesItsStlFromTheObj) {

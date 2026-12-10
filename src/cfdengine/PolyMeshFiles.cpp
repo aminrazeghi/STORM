@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSaveFile>
 
 #include <cstring>
 
@@ -150,6 +151,73 @@ qint64 caseMeshBytes(const QString &caseDirectory) {
     }
   }
   return total;
+}
+
+bool renamePatchInTimes(const QString &caseDirectory, const QString &region, const QString &from, const QString &to,
+                        int *fieldsRenamed, QString *error) {
+  if (fieldsRenamed)
+    *fieldsRenamed = 0;
+  const QDir directory(caseDirectory);
+  QStringList places{QString()};
+  for (const QString &processor : directory.entryList({QStringLiteral("processor*")}, QDir::Dirs | QDir::NoDotAndDotDot))
+    places << processor + QLatin1Char('/');
+  // A patch's entry: its name at the start of a line, before its dictionary
+  const QRegularExpression entry(QStringLiteral("^([ \\t]*)") + QRegularExpression::escape(from) + QStringLiteral("([ \\t\\r\\n]*\\{)"),
+                                 QRegularExpression::MultilineOption);
+  QMap<QString, QByteArray> rewritten;
+  for (const QString &place : std::as_const(places)) {
+    for (const QString &time : QDir(directory.filePath(place)).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      bool number = false;
+      const double value = time.toDouble(&number);
+      if (!number || value == 0)
+        continue;
+      const QString fields = place + time + (region.isEmpty() ? QString() : QLatin1Char('/') + region);
+      for (const QFileInfo &file : QDir(directory.filePath(fields)).entryInfoList(QDir::Files)) {
+        if (file.suffix() == QLatin1String("gz")) {
+          if (error)
+            *error = QStringLiteral("%1 is compressed, so the fields of the saved times cannot be renamed.").arg(fields + QLatin1Char('/') + file.fileName());
+          return false;
+        }
+        QFile in(file.filePath());
+        if (!in.open(QIODevice::ReadOnly)) {
+          if (error)
+            *error = QStringLiteral("Cannot read %1.").arg(file.filePath());
+          return false;
+        }
+        const QByteArray data = in.readAll();
+        // Only what follows boundaryField: the internal field may be binary
+        const qsizetype start = data.indexOf("boundaryField");
+        if (start < 0)
+          continue;
+        // Latin-1 keeps every byte as it is
+        QString tail = QString::fromLatin1(data.constData() + start, data.size() - start);
+        int count = 0;
+        for (auto it = entry.globalMatch(tail); it.hasNext(); it.next())
+          ++count;
+        if (count == 0)
+          continue;
+        if (count > 1) {
+          if (error)
+            *error = QStringLiteral("%1 names %2 more than once, so the saved times were left alone.").arg(file.filePath(), from);
+          return false;
+        }
+        tail.replace(entry, QStringLiteral("\\1") + to + QStringLiteral("\\2"));
+        rewritten.insert(file.filePath(), data.left(start) + tail.toLatin1());
+      }
+    }
+  }
+  // Every file read first, so one that cannot be read leaves them all as they were
+  for (auto it = rewritten.cbegin(); it != rewritten.cend(); ++it) {
+    QSaveFile out(it.key());
+    if (!out.open(QIODevice::WriteOnly) || out.write(it.value()) != it.value().size() || !out.commit()) {
+      if (error)
+        *error = QStringLiteral("Cannot write %1.").arg(it.key());
+      return false;
+    }
+  }
+  if (fieldsRenamed)
+    *fieldsRenamed = int(rewritten.size());
+  return true;
 }
 
 } // namespace PolyMeshFiles

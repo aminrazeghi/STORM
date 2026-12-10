@@ -157,6 +157,10 @@ public:
   // type ("inlet", "outlet", "wall", "symmetry", "empty"; "patch" has none). Values of
   // patches that went stay, dormant.
   void syncPatches(const QStringList &names, const QVariantMap &types);
+  // A mesh patch renamed (MeshWorkflow::meshPatchRenamed; region empty for a mesh of one
+  // region): its role and conditions are copied to the new name, replacing any there, and
+  // monitors naming it name the new one. The old name's stay, dormant, for an undo.
+  void followPatchRename(const QString &region, const QString &from, const QString &to);
 
 private:
   // A region named, the current one, else the first

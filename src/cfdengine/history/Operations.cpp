@@ -1,4 +1,5 @@
 #include "Operations.h"
+#include "../PolyMeshFiles.h"
 #include "Snapshot.h"
 
 #include "ProjectManager.h"
@@ -354,10 +355,26 @@ QString RenameMeshPatchOperation::label() const {
 }
 
 QStringList RenameMeshPatchOperation::copiedPaths(const ProjectManager &project) const {
-  QStringList paths{caseRelative(project, polyMesh + QStringLiteral("/boundary"))};
+  // A split mesh's patch, <region>/<patch>, is in that region's mesh
+  const QString name = param(QStringLiteral("name"));
+  const QString mesh = name.contains(QLatin1Char('/'))
+                           ? QStringLiteral("constant/") + name.section(QLatin1Char('/'), 0, 0) + QStringLiteral("/polyMesh")
+                           : polyMesh;
+  QStringList paths{caseRelative(project, mesh + QStringLiteral("/boundary"))};
   for (const QString &processor : processorDirectories(project))
-    paths.append(processor + QLatin1Char('/') + polyMesh + QStringLiteral("/boundary"));
+    paths.append(processor + QLatin1Char('/') + mesh + QStringLiteral("/boundary"));
   return paths;
+}
+
+bool RenameMeshPatchOperation::afterRestore(ProjectManager &project, QString *error) const {
+  const QString name = param(QStringLiteral("name"));
+  const QString region = name.contains(QLatin1Char('/')) ? name.section(QLatin1Char('/'), 0, 0) : QString();
+  const QString from = region.isEmpty() ? name : name.section(QLatin1Char('/'), 1);
+  // As the rename read it: "<region>/<name>" or the name alone
+  QString to = param(QStringLiteral("newName")).trimmed();
+  if (!region.isEmpty() && to.startsWith(region + QLatin1Char('/')))
+    to = to.mid(region.size() + 1);
+  return PolyMeshFiles::renamePatchInTimes(project.caseDirectory(), region, to, from, nullptr, error);
 }
 
 // ── Feature edges ──

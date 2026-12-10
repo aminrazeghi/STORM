@@ -22,6 +22,14 @@ qint64 caseCells(const QString &caseDirectory);
 // neighbour, and boundary, compressed or not, over every mesh directory of the case
 qint64 caseMeshBytes(const QString &caseDirectory);
 
+// Renames a patch in the fields of a run's saved times (every time but 0, in the case and
+// in each processor*), in a region's fields when region is set: each file's boundaryField
+// entry from to to. Binary fields too, as their boundaryField's names are text. Refused,
+// with nothing changed, where a field is compressed (.gz) or names the patch twice.
+// Sets fieldsRenamed to the number of files changed.
+bool renamePatchInTimes(const QString &caseDirectory, const QString &region, const QString &from, const QString &to,
+                        int *fieldsRenamed, QString *error);
+
 } // namespace PolyMeshFiles
 
 #endif // POLYMESHFILES_H

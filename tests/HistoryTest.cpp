@@ -56,6 +56,50 @@ TEST(SnapshotTest, CopiedMovedAndAbsentPathsComeBackAsTheyWere) {
 
 class HistoryTest : public HistoryFixture {};
 
+TEST_F(HistoryTest, ARegionsPatchIsRenamedInTheSavedTimesAndBackOnUndo) {
+  createProject();
+  importStl();
+  const QString caseDirectory = m_project.caseDirectory();
+  for (const char *directory : {"constant/polyMesh", "constant/fluid/polyMesh", "100/fluid", "100/solid", "processor0/200/fluid", "0/fluid"})
+    QDir().mkpath(caseDirectory + "/" + directory);
+  const QByteArray boundary =
+      "FoamFile\n{\n    class       polyBoundaryMesh;\n    object      boundary;\n}\n\n1\n(\n"
+      "    port_0\n    {\n        type            patch;\n        nFaces          4;\n        startFace       10;\n    }\n)\n";
+  writeFile(caseDirectory + "/constant/polyMesh/boundary", boundary);
+  writeFile(caseDirectory + "/constant/fluid/polyMesh/boundary", boundary);
+  // A binary field: its internal field's bytes stay as they are
+  QByteArray binary("FoamFile\n{\n    format      binary;\n    class       volVectorField;\n}\n"
+                    "internalField   nonuniform List<vector> 1(");
+  binary.append(QByteArray::fromHex("00ff7f80c3a9fe0a7b0a"));
+  binary.append(");\nboundaryField\n{\n    port_0\n    {\n        type            fixedValue;\n    }\n}\n");
+  writeFile(caseDirectory + "/100/fluid/U", binary);
+  writeFile(caseDirectory + "/processor0/200/fluid/p", "boundaryField\n{\n    port_0\n    {\n        type zeroGradient;\n    }\n}\n");
+  // The starting fields are STORM's, and follow its settings when the case is written
+  writeFile(caseDirectory + "/0/fluid/U", "boundaryField\n{\n    port_0\n    {\n    }\n}\n");
+  // Another region's field of the name is not this patch
+  writeFile(caseDirectory + "/100/solid/T", "boundaryField\n{\n    port_0\n    {\n    }\n}\n");
+
+  ASSERT_TRUE(m_workflow.renameMeshPatch("fluid/port_0", "inlet")) << m_errors.join('\n').toStdString();
+  QByteArray renamed = binary;
+  renamed.replace("    port_0\n    {\n        type            fixedValue", "    inlet\n    {\n        type            fixedValue");
+  EXPECT_EQ(readFile(caseDirectory + "/100/fluid/U"), renamed);
+  EXPECT_TRUE(readFile(caseDirectory + "/processor0/200/fluid/p").contains("    inlet\n"));
+  EXPECT_TRUE(readFile(caseDirectory + "/0/fluid/U").contains("port_0"));
+  EXPECT_TRUE(readFile(caseDirectory + "/100/solid/T").contains("port_0"));
+  EXPECT_TRUE(readFile(caseDirectory + "/constant/fluid/polyMesh/boundary").contains("    inlet\n"));
+
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_EQ(readFile(caseDirectory + "/100/fluid/U"), binary);
+  EXPECT_TRUE(readFile(caseDirectory + "/processor0/200/fluid/p").contains("    port_0\n"));
+  EXPECT_TRUE(readFile(caseDirectory + "/constant/fluid/polyMesh/boundary").contains("    port_0\n"));
+
+  // A compressed field cannot be renamed, so nothing is
+  writeFile(caseDirectory + "/100/fluid/T.gz", "compressed");
+  EXPECT_FALSE(m_workflow.renameMeshPatch("fluid/port_0", "inlet"));
+  EXPECT_TRUE(readFile(caseDirectory + "/constant/fluid/polyMesh/boundary").contains("    port_0\n"));
+  EXPECT_TRUE(readFile(caseDirectory + "/100/fluid/U") == binary);
+}
+
 TEST_F(HistoryTest, NothingToUndoInANewProject) {
   createProject();
   EXPECT_FALSE(m_history.canUndo());

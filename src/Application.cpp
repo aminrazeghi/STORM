@@ -243,6 +243,8 @@ void Application::registerQmlTypes() {
             physics->syncPatches(names, workflow->patchTypes());
         };
         QObject::connect(workflow, &MeshWorkflow::meshReady, physics, sync);
+        // A patch renamed in the mesh keeps its role and conditions
+        QObject::connect(workflow, &MeshWorkflow::meshPatchRenamed, physics, &PhysicsSetup::followPatchRename);
         QObject::connect(&ProjectManager::instance(), &ProjectManager::projectOpened, physics, sync);
         sync();
         // Which monitors exist depends on the OpenFOAM in use

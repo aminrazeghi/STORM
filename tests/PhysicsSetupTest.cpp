@@ -201,6 +201,28 @@ TEST_F(PhysicsSetupTest, TheCaseIsReadAndWrittenByScope) {
   EXPECT_TRUE(reopened.caseModel().setup == m_project.caseModel().setup);
 }
 
+TEST_F(PhysicsSetupTest, APatchRenamedInTheMeshKeepsItsSettingsAndMonitors) {
+  ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
+  m_setup.syncPatches({"patch0", "outlet", "walls"}, {{"patch0", "patch"}, {"outlet", "outlet"}, {"walls", "wall"}});
+  ASSERT_TRUE(m_setup.applyPreset("regions/fluid/patches/patch0", "velocityInlet", {{"mode", "velocity"}, {"velocity", QVariantList{4, 0, 0}}}));
+  ASSERT_TRUE(m_setup.addItem("regions/fluid/addons.forces", "drag"));
+  ASSERT_TRUE(m_setup.setValueJson("regions/fluid/addons.forces/drag/patches", R"(["patch0", "walls"])"));
+  // Stale settings of an earlier patch of the new name are replaced
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/patches/inlet/role", "wall"));
+
+  m_setup.followPatchRename({}, "patch0", "inlet");
+  EXPECT_EQ(m_setup.value("regions/fluid/patches/inlet/role").toString(), QStringLiteral("inlet"));
+  EXPECT_EQ(m_setup.value("regions/fluid/patches/inlet/U/value").toList(), (QVariantList{4, 0, 0}));
+  EXPECT_EQ(m_setup.value("regions/fluid/addons.forces/drag/patches").toList(), (QVariantList{"inlet", "walls"}));
+  EXPECT_EQ(m_project.caseModel().setup.tree.regions.first().patches, (QStringList{"inlet", "outlet", "walls"}));
+  // The old name's stay, dormant, for an undo that brings it back
+  EXPECT_TRUE(m_setup.isDormant("regions/fluid/patches/patch0/role"));
+  EXPECT_EQ(m_project.caseModel().setup.values.value("regions/fluid/patches/patch0/role").toString(), QStringLiteral("inlet"));
+  // The mesh's patches read again keep the role it was given
+  m_setup.syncPatches({"inlet", "outlet", "walls"}, {{"inlet", "patch"}, {"outlet", "outlet"}, {"walls", "wall"}});
+  EXPECT_EQ(m_setup.value("regions/fluid/patches/inlet/role").toString(), QStringLiteral("inlet"));
+}
+
 TEST_F(PhysicsSetupTest, TheSolverSaysWhatItNeedsAndWhatIsNotReady) {
   ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
   m_setup.setRegionValue("turbulence.model", "kEpsilon");
