@@ -47,6 +47,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/ResidualHistory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ResultsView.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ResultsView.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/SeedSource.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/SeedSource.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/StormBanner.h
     ${CMAKE_CURRENT_SOURCE_DIR}/SimulationRunner.h
     ${CMAKE_CURRENT_SOURCE_DIR}/SimulationRunner.cpp

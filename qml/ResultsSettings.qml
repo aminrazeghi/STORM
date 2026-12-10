@@ -28,10 +28,12 @@ QtObject {
     property var contourNormal: [0, 0, 1]
     property string contourField: "p"
 
-    // Streamlines of U from a line of seeds, coloured by a field of their own
+    // Streamlines of U from a seed source (SeedSource: a line, sphere, cylinder, or
+    // rectangle; null for a line across the mesh), coloured by a field of their own, and
+    // whether the source's arrows show in the view
     property bool streamlinesOn: false
-    property var seedFrom: null
-    property var seedTo: null
+    property var seedSource: null
+    property bool seedHandles: true
     property int seeds: 20
     property string streamlinesField: "U"
 }

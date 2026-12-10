@@ -63,6 +63,7 @@
 #include <vtkPOpenFOAMReader.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
+#include <vtkPlaneSource.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProp.h>
 #include <vtkPropPicker.h>
@@ -433,8 +434,6 @@ struct MyVtkData : vtkObject {
   // patches are hidden while they show
   std::vector<vtkSmartPointer<vtkProp>> resultProps;
   bool showingResults = false;
-  // The streamlines' line of seeds (setSeedLine)
-  std::vector<vtkSmartPointer<vtkActor>> seedLine;
   // setFields regions (setRegionMarkers): their shapes, and the active one's arrows, each
   // from origin along direction, length long
   struct RegionHandle {
@@ -443,6 +442,9 @@ struct MyVtkData : vtkObject {
     double direction[3];
     double length;
     QString role;
+    // The streamlines' seed source's (setSeedSourceMarker), its index among them
+    bool seed = false;
+    int index = 0;
   };
   std::vector<vtkSmartPointer<vtkActor>> regionMarkers;
   std::vector<RegionHandle> regionHandles;
@@ -833,7 +835,7 @@ public:
     } else if (Data->draggedRegionHandle >= 0) {
       setRegionHandleActive(Data, Data->draggedRegionHandle, false);
       if (RegionReleased)
-        RegionReleased();
+        RegionReleased(Data->draggedRegionHandle);
     } else if (Data->draggedSide >= 0) {
       setHandleActive(Data, Data->draggedSide, false);
     } else {
@@ -850,7 +852,7 @@ public:
   std::function<void(int side, double position)> FaceDragged;
   std::function<void(int axis, double position)> LocationDragged;
   std::function<void(int handle, double distance)> RegionDragged;
-  std::function<void()> RegionReleased;
+  std::function<void(int handle)> RegionReleased;
   std::function<void(const QString &id, const QStringList &parts)> PartsSelected;
   std::function<void(const QString &id, const QVector3D &point, const QVector3D &normal, double diagonal)> PointPicked;
   std::function<void(const QString &layer, int handle, double distance)> CadDragged;
@@ -2197,11 +2199,27 @@ VtkViewport::initializeVTK(vtkRenderWindow *renderWindow) {
   style->Data = vtk.GetPointer();
   style->FaceDragged = [this](int side, double position) { queueDrag(DragKind::Face, side, position); };
   style->LocationDragged = [this](int axis, double position) { queueDrag(DragKind::Location, axis, position); };
-  style->RegionDragged = [this](int handle, double distance) { queueDrag(DragKind::Region, handle, distance); };
-  style->RegionReleased = [this] {
+  // A region's arrow, or the seed source's, each numbered among its own
+  MyVtkData *data = vtk.GetPointer();
+  const auto seedHandle = [data](int handle) {
+    return handle >= 0 && handle < int(data->regionHandles.size()) && data->regionHandles[size_t(handle)].seed;
+  };
+  style->RegionDragged = [this, data, seedHandle](int handle, double distance) {
+    if (seedHandle(handle))
+      queueDrag(DragKind::Seed, data->regionHandles[size_t(handle)].index, distance);
+    else
+      queueDrag(DragKind::Region, handle, distance);
+  };
+  style->RegionReleased = [this, seedHandle](int handle) {
+    const bool seed = seedHandle(handle);
     // Through the timer, after the drag's last position: queued calls to a QQuickVTKItem
     // are not delivered
-    QMetaObject::invokeMethod(m_cameraTimer, [this] { emit regionHandleReleased(); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(m_cameraTimer, [this, seed] {
+      if (seed)
+        emit seedHandleReleased();
+      else
+        emit regionHandleReleased();
+    }, Qt::QueuedConnection);
   };
   style->PartsSelected = [this](const QString &id, const QStringList &parts) { reportPartSelection(id, parts); };
   vtk->inspection = m_inspection;
@@ -2369,6 +2387,7 @@ void VtkViewport::queueDrag(DragKind kind, int index, double position) {
   const auto pendingOf = [this](DragKind of) -> PendingDrag & {
     return of == DragKind::Location ? m_locationDrag
            : of == DragKind::Region ? m_regionDrag
+           : of == DragKind::Seed   ? m_seedDrag
            : of == DragKind::Cad    ? m_cadDrag
                                     : m_faceDrag;
   };
@@ -2393,6 +2412,8 @@ void VtkViewport::queueDrag(DragKind kind, int index, double position) {
       emit locationDragged(latest.index, latest.position);
     else if (kind == DragKind::Region)
       emit regionHandleDragged(latest.index, latest.position);
+    else if (kind == DragKind::Seed)
+      emit seedHandleDragged(latest.index, latest.position);
     else if (kind == DragKind::Cad)
       emit cadHandleDragged(cadLayer, latest.index, latest.position);
     else
@@ -3207,7 +3228,9 @@ void VtkViewport::finishResults(quint64 ticket, const std::shared_ptr<ResultsSce
   emit resultsShown(QVariantMap{{QStringLiteral("time"), scene->time},
                                 {QStringLiteral("fields"), scene->fields},
                                 {QStringLiteral("field"), scene->field},
-                                {QStringLiteral("range"), QVariantList{scene->range[0], scene->range[1]}}});
+                                {QStringLiteral("range"), QVariantList{scene->range[0], scene->range[1]}},
+                                {QStringLiteral("streamlines"), scene->streamlineCount},
+                                {QStringLiteral("streamlinesNote"), scene->streamlinesNote}});
   dispatch_async([this, scene](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
@@ -3302,53 +3325,6 @@ void VtkViewport::clearResults() {
     // The mesh as it was before
     for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
       applyMeshDisplay(vtk, it.key(), it.value());
-  });
-}
-
-void VtkViewport::setSeedLine(const QVariantMap &line) {
-  const std::vector<double> from = doubles(line.value(QStringLiteral("from")));
-  const std::vector<double> to = doubles(line.value(QStringLiteral("to")));
-  const double radius = line.value(QStringLiteral("radius")).toDouble();
-  dispatch_async([from, to, radius](vtkRenderWindow *, vtkUserData userData) {
-    auto *vtk = MyVtkData::SafeDownCast(userData);
-    if (!vtk || !vtk->renderer)
-      return;
-    for (const auto &actor : vtk->seedLine)
-      vtk->renderer->RemoveActor(actor);
-    vtk->seedLine.clear();
-    if (from.size() != 3 || to.size() != 3)
-      return;
-    const auto keep = [vtk](vtkAlgorithm *source, double red, double green, double blue) {
-      vtkNew<vtkPolyDataMapper> mapper;
-      mapper->SetInputConnection(source->GetOutputPort());
-      vtkNew<vtkActor> actor;
-      actor->SetMapper(mapper);
-      actor->SetPickable(false);
-      actor->GetProperty()->SetColor(red, green, blue);
-      actor->GetProperty()->SetLighting(false);
-      actor->GetProperty()->SetLineWidth(3);
-      vtk->renderer->AddActor(actor);
-      vtk->seedLine.emplace_back(actor.GetPointer());
-    };
-    vtkNew<vtkLineSource> segment;
-    segment->SetPoint1(from[0], from[1], from[2]);
-    segment->SetPoint2(to[0], to[1], to[2]);
-    keep(segment, 0.95, 0.85, 0.3);
-    if (radius > 0) {
-      for (int end = 0; end < 2; ++end) {
-        const std::vector<double> &point = end == 0 ? from : to;
-        vtkNew<vtkSphereSource> sphere;
-        sphere->SetCenter(point[0], point[1], point[2]);
-        sphere->SetRadius(radius);
-        sphere->SetThetaResolution(16);
-        sphere->SetPhiResolution(12);
-        if (end == 0)
-          keep(sphere, 0.2, 0.85, 0.3);
-        else
-          keep(sphere, 0.95, 0.25, 0.2);
-      }
-    }
-    vtk->renderer->ResetCameraClippingRange();
   });
 }
 
@@ -3587,6 +3563,12 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
       region.insert(QStringLiteral("stlKey"), regionStlKey(path));
     entry = region;
   }
+  // The seed source last, so the regions' arrows keep their indices
+  if (!m_seedMarker.isEmpty()) {
+    QVariantMap seed = m_seedMarker;
+    seed.insert(QStringLiteral("seed"), true);
+    scene.append(seed);
+  }
   dispatch_async([scene](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)
@@ -3686,6 +3668,35 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
         placement->Translate(centre[0] + move[0], centre[1] + move[1], centre[2] + move[2]);
         placement->Scale(scale, scale, scale);
         placement->Translate(-centre[0], -centre[1], -centre[2]);
+      } else if (type == QLatin1String("line")) {
+        // The streamlines' line of seeds: drawn whole, its ends' balls once the arrows' size is known
+        const std::vector<double> p1 = doubles(region.value(QStringLiteral("p1")));
+        const std::vector<double> p2 = doubles(region.value(QStringLiteral("p2")));
+        if (p1.size() != 3 || p2.size() != 3)
+          continue;
+        vtkNew<vtkLineSource> segment;
+        segment->SetPoint1(p1[0], p1[1], p1[2]);
+        segment->SetPoint2(p2[0], p2[1], p2[2]);
+        vtkActor *line = add(output(segment), 1.0, false);
+        line->GetProperty()->SetColor(0.95, 0.85, 0.3);
+        line->GetProperty()->SetLineWidth(3);
+        reach.AddPoint(p1[0], p1[1], p1[2]);
+        reach.AddPoint(p2[0], p2[1], p2[2]);
+        drawn.push_back({line, region});
+        continue;
+      } else if (type == QLatin1String("rectangle")) {
+        // A flat rectangle from its corners
+        const QVariantList corners = region.value(QStringLiteral("corners")).toList();
+        if (corners.size() != 4)
+          continue;
+        const std::vector<double> c0 = doubles(corners[0]), c1 = doubles(corners[1]), c3 = doubles(corners[3]);
+        if (c0.size() != 3 || c1.size() != 3 || c3.size() != 3)
+          continue;
+        vtkNew<vtkPlaneSource> plane;
+        plane->SetOrigin(c0[0], c0[1], c0[2]);
+        plane->SetPoint1(c1[0], c1[1], c1[2]);
+        plane->SetPoint2(c3[0], c3[1], c3[2]);
+        shape = output(plane);
       } else {
         continue;
       }
@@ -3718,7 +3729,26 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
     const double diagonal = reach.IsValid() ? reach.GetDiagonalLength() : 1.0;
     const double arrowLength = 0.12 * (diagonal > 0 ? diagonal : 1.0);
 
+    int seedHandles = 0;
     for (const Drawn &item : drawn) {
+      // A line of seeds' start, green, and end, red
+      if (item.region.value(QStringLiteral("type")).toString() == QLatin1String("line")) {
+        for (int end = 0; end < 2; ++end) {
+          const std::vector<double> point = doubles(item.region.value(end == 0 ? QStringLiteral("p1") : QStringLiteral("p2")));
+          if (point.size() != 3)
+            continue;
+          vtkNew<vtkSphereSource> ball;
+          ball->SetCenter(point[0], point[1], point[2]);
+          ball->SetRadius(0.006 * diagonal);
+          ball->SetThetaResolution(16);
+          ball->SetPhiResolution(12);
+          vtkActor *drawnBall = add(output(ball), 1.0, false);
+          if (end == 0)
+            drawnBall->GetProperty()->SetColor(0.2, 0.85, 0.3);
+          else
+            drawnBall->GetProperty()->SetColor(0.95, 0.25, 0.2);
+        }
+      }
       // A surface's outside point, a yellow ball
       const std::vector<double> outside = doubles(item.region.value(QStringLiteral("outsidePoint")));
       if (outside.size() == 3) {
@@ -3749,6 +3779,8 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
         }
         handle.length = arrowLength;
         handle.role = spec.value(QStringLiteral("role")).toString();
+        handle.seed = item.region.value(QStringLiteral("seed")).toBool();
+        handle.index = handle.seed ? seedHandles++ : 0;
         handle.actor = add(arrow, 1.0, true);
         handle.actor->SetUserTransform(arrowTransform(handle.origin, handle.direction, arrowLength));
         handle.actor->SetPickable(true);
@@ -3762,6 +3794,13 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
       vtk->draggedRegionHandle = -1;
     vtk->renderer->ResetCameraClippingRange();
   });
+}
+
+void VtkViewport::setSeedSourceMarker(const QVariantMap &source) {
+  if (source == m_seedMarker)
+    return;
+  m_seedMarker = source;
+  setRegionMarkers(m_regionMarkers);
 }
 
 void VtkViewport::setCadScene(const QString &layer, const std::shared_ptr<const CadScene> &scene) {

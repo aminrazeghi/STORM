@@ -55,6 +55,7 @@ qt_add_executable(stormTests
     ResidualHistoryTest.cpp
     SimulationRunnerTest.cpp
     ResultsViewTest.cpp
+    SeedSourceTest.cpp
     MonitorsTest.cpp
     AxisLabelsTest.cpp
     ProjectExportTest.cpp

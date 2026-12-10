@@ -1,6 +1,7 @@
 #ifndef VTKRESULTS_H
 #define VTKRESULTS_H
 
+#include <QJsonObject>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -17,7 +18,7 @@
  * (VtkViewport::showResults): {caseDirectory, time, field, component (-1 for a vector's
  * magnitude), range: [min, max] or none for the field's own, surface: false to leave the
  * patches out, contour: {field, values} (isosurfaces, coloured by field), slice: {origin,
- * normal, colour} (the contour plane), streamlines: {from, to, seeds, colour}}; a feature
+ * normal, colour} (the contour plane), streamlines: {source (SeedSource's JSON) or from and to (a line), seeds, colour}}; a feature
  * left out is not drawn. A colour that is not a field at the time falls back to field.
  */
 struct ResultsRequest {
@@ -36,8 +37,8 @@ struct ResultsRequest {
   std::array<double, 3> sliceNormal = {1, 0, 0};
   QString sliceColour;
   bool streamlines = false;
-  std::array<double, 3> seedFrom = {0, 0, 0};
-  std::array<double, 3> seedTo = {0, 0, 0};
+  // Where the streamlines start (SeedSource: a line, sphere, cylinder, or rectangle)
+  QJsonObject seedSource;
   int seeds = 20;
   QString streamlinesColour;
 
@@ -73,6 +74,9 @@ struct ResultsScene {
   ResultsColour colour;
   ResultsColour sliceColour;
   ResultsColour streamlinesColour;
+  // Streamlines drawn (each a line from a seed both ways), and why there are none
+  int streamlineCount = 0;
+  QString streamlinesNote;
 };
 
 // Reads the case at the time and builds what was asked for. Slow for a large case: run

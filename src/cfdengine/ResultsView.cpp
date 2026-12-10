@@ -3,10 +3,13 @@
 #include "../Logger.h"
 #include "../ProjectManager.h"
 #include "../TerminalLauncher.h"
+#include "SeedSource.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -106,4 +109,30 @@ bool ResultsView::openInParaView() {
   }
   Logger::info(tr("Opened the case in ParaView (%1)").arg(program));
   return true;
+}
+
+namespace {
+QJsonObject parseSource(const QString &json) { return QJsonDocument::fromJson(json.toUtf8()).object(); }
+QString text(const QJsonObject &object) { return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact)); }
+} // namespace
+
+QString ResultsView::defaultSeedSource(const QString &type, const QVariantList &bounds) const {
+  std::array<double, 6> b{0, 1, 0, 1, 0, 1};
+  if (bounds.size() == 6) {
+    for (int i = 0; i < 6; ++i)
+      b[size_t(i)] = bounds[i].toDouble();
+  }
+  return text(SeedSource::defaultSource(type, b));
+}
+
+QVariantMap ResultsView::seedSourceScene(const QString &sourceJson, bool withHandles) const {
+  return SeedSource::scene(parseSource(sourceJson), withHandles);
+}
+
+QString ResultsView::dragSeedSource(const QString &sourceJson, int handle, double distance, double step) const {
+  return text(SeedSource::dragged(parseSource(sourceJson), handle, distance, step));
+}
+
+QString ResultsView::seedSourceProblem(const QString &sourceJson) const {
+  return SeedSource::problems(parseSource(sourceJson)).join(QLatin1Char(' '));
 }

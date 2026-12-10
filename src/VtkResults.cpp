@@ -1,9 +1,12 @@
 #include "VtkResults.h"
 
 #include "cfdengine/ResultsView.h"
+#include "cfdengine/SeedSource.h"
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
 
 #include <vtkAppendFilter.h>
 #include <vtkAppendPolyData.h>
@@ -13,12 +16,12 @@
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
 #include <vtkInformation.h>
-#include <vtkLineSource.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkOpenFOAMReader.h>
 #include <vtkPOpenFOAMReader.h>
 #include <vtkPlane.h>
 #include <vtkPointData.h>
+#include <vtkPoints.h>
 #include <vtkStreamTracer.h>
 #include <vtkUnstructuredGrid.h>
 
@@ -93,8 +96,18 @@ ResultsRequest ResultsRequest::fromVariant(const QVariantMap &map) {
   const QVariantMap streamlines = map.value(QStringLiteral("streamlines")).toMap();
   if (!streamlines.isEmpty()) {
     request.streamlines = true;
-    request.seedFrom = vector(streamlines.value(QStringLiteral("from")), request.seedFrom);
-    request.seedTo = vector(streamlines.value(QStringLiteral("to")), request.seedTo);
+    // The seed source (SeedSource), or a line from and to
+    // As JSON text, or a map
+    const QVariant source = streamlines.value(QStringLiteral("source"));
+    request.seedSource = source.typeId() == QMetaType::QString
+                             ? QJsonDocument::fromJson(source.toString().toUtf8()).object()
+                             : QJsonObject::fromVariantMap(source.toMap());
+    if (request.seedSource.isEmpty()) {
+      const auto end = [](const std::array<double, 3> &p) { return QJsonArray{p[0], p[1], p[2]}; };
+      request.seedSource = QJsonObject{{QStringLiteral("type"), QStringLiteral("line")},
+                                       {QStringLiteral("p1"), end(vector(streamlines.value(QStringLiteral("from")), {0, 0, 0}))},
+                                       {QStringLiteral("p2"), end(vector(streamlines.value(QStringLiteral("to")), {0, 0, 0}))}};
+    }
     request.seeds = qBound(1, streamlines.value(QStringLiteral("seeds"), 20).toInt(), 500);
     request.streamlinesColour = streamlines.value(QStringLiteral("colour")).toString();
   }
@@ -230,28 +243,37 @@ ResultsScene buildResults(const ResultsRequest &request) {
   for (const QString &name : std::as_const(fieldOrder))
     scene.fields.append(fieldInfo.value(name));
 
-  // What is shown: the regions that have the field asked for, together (T across the fluids
-  // and the solids of a heat exchanger, U across its fluids)
-  vtkNew<vtkAppendFilter> joined;
+  // The regions that have a field, together (T across the fluids and the solids of a heat
+  // exchanger, U across its fluids): vtkAppendFilter keeps only the arrays every input has,
+  // so a region without the field would take it away from the others
+  const auto regionsWith = [&found](const QString &field) {
+    if (found.size() == 1)
+      return vtkSmartPointer<vtkUnstructuredGrid>(found.front().internal);
+    vtkNew<vtkAppendFilter> joined;
+    int joinedRegions = 0;
+    for (const RegionData &data : found) {
+      if (!data.internal->GetPointData()->GetArray(field.toUtf8().constData()))
+        continue;
+      joined->AddInputData(data.internal);
+      ++joinedRegions;
+    }
+    if (joinedRegions == 0)
+      return vtkSmartPointer<vtkUnstructuredGrid>(found.front().internal);
+    joined->MergePointsOff();
+    joined->Update();
+    return vtkSmartPointer<vtkUnstructuredGrid>(joined->GetOutput());
+  };
   vtkNew<vtkAppendPolyData> boundary;
   int patches = 0;
-  int joinedRegions = 0;
   for (const RegionData &data : found) {
     if (found.size() > 1 && !data.internal->GetPointData()->GetArray(request.field.toUtf8().constData()))
       continue;
-    joined->AddInputData(data.internal);
-    ++joinedRegions;
     for (vtkPolyData *patch : data.patches) {
       boundary->AddInputData(patch);
       ++patches;
     }
   }
-  vtkSmartPointer<vtkUnstructuredGrid> internalHeld = found.front().internal;
-  if (found.size() > 1 && joinedRegions > 0) {
-    joined->MergePointsOff();
-    joined->Update();
-    internalHeld = joined->GetOutput();
-  }
+  vtkSmartPointer<vtkUnstructuredGrid> internalHeld = regionsWith(request.field);
   vtkUnstructuredGrid *internal = internalHeld;
   vtkPointData *points = internal->GetPointData();
   vtkDataArray *colour = points->GetArray(request.field.toUtf8().constData());
@@ -272,9 +294,9 @@ ResultsScene buildResults(const ResultsRequest &request) {
   scene.colour = {scene.field, scene.component, scene.range, colour->GetNumberOfComponents()};
   // A part coloured by a field of its own: by its magnitude, over its range at this time;
   // the field the patches show keeps their range
-  const auto colourOf = [&](const QString &name) {
+  const auto colourOf = [&](const QString &name, vtkPointData *in) {
     ResultsColour own = scene.colour;
-    vtkDataArray *array = name.isEmpty() || name == scene.field ? nullptr : points->GetArray(name.toUtf8().constData());
+    vtkDataArray *array = name.isEmpty() || name == scene.field ? nullptr : in->GetArray(name.toUtf8().constData());
     if (!array)
       return own;
     double range[2];
@@ -286,8 +308,7 @@ ResultsScene buildResults(const ResultsRequest &request) {
     own.range = {range[0], range[1] > range[0] ? range[1] : range[0] + 1e-12};
     return own;
   };
-  scene.sliceColour = colourOf(request.sliceColour);
-  scene.streamlinesColour = colourOf(request.streamlinesColour);
+  scene.sliceColour = colourOf(request.sliceColour, points);
 
   if (patches > 0 && request.surface) {
     boundary->Update();
@@ -320,25 +341,44 @@ ResultsScene buildResults(const ResultsRequest &request) {
     cutter->Update();
     scene.slice = copyOf(vtkPolyData::SafeDownCast(cutter->GetOutputDataObject(0)));
   }
-  if (request.streamlines && points->GetArray("U")) {
-    double bounds[6];
-    internal->GetBounds(bounds);
-    const double diagonal = std::sqrt(std::pow(bounds[1] - bounds[0], 2) + std::pow(bounds[3] - bounds[2], 2) +
-                                      std::pow(bounds[5] - bounds[4], 2));
-    vtkNew<vtkLineSource> seeds;
-    seeds->SetPoint1(request.seedFrom.data());
-    seeds->SetPoint2(request.seedTo.data());
-    seeds->SetResolution(qMax(1, request.seeds - 1));
-    vtkNew<vtkStreamTracer> tracer;
-    tracer->SetInputData(internal);
-    tracer->SetSourceConnection(seeds->GetOutputPort());
-    tracer->SetInputArrayToProcess(0, 0, 0, vtkDataObject::FIELD_ASSOCIATION_POINTS, "U");
-    tracer->SetIntegratorTypeToRungeKutta45();
-    tracer->SetIntegrationDirectionToBoth();
-    tracer->SetMaximumPropagation(3 * diagonal);
-    tracer->SetInitialIntegrationStep(0.2);
-    tracer->Update();
-    scene.streamlines = copyOf(tracer->GetOutput());
+  if (request.streamlines) {
+    // On the regions with a velocity, whatever the patches show: a solid has none
+    vtkSmartPointer<vtkUnstructuredGrid> flow = regionsWith(QStringLiteral("U"));
+    if (!flow->GetPointData()->GetArray("U")) {
+      scene.streamlinesNote = QStringLiteral("No velocity U at this time, so no streamlines.");
+    } else {
+      // Coloured by U unless another field is asked for; the patches' field only where the
+      // flow has it
+      scene.streamlinesColour = colourOf(request.streamlinesColour.isEmpty() ? QStringLiteral("U") : request.streamlinesColour,
+                                         flow->GetPointData());
+      if (!flow->GetPointData()->GetArray(scene.streamlinesColour.field.toUtf8().constData()))
+        scene.streamlinesColour = colourOf(QStringLiteral("U"), flow->GetPointData());
+      double bounds[6];
+      flow->GetBounds(bounds);
+      const double diagonal = std::sqrt(std::pow(bounds[1] - bounds[0], 2) + std::pow(bounds[3] - bounds[2], 2) +
+                                        std::pow(bounds[5] - bounds[4], 2));
+      vtkNew<vtkPoints> seedPoints;
+      for (const SeedSource::Point &p : SeedSource::points(request.seedSource, request.seeds))
+        seedPoints->InsertNextPoint(p.data());
+      vtkNew<vtkPolyData> seeds;
+      seeds->SetPoints(seedPoints);
+      vtkNew<vtkStreamTracer> tracer;
+      tracer->SetInputData(flow);
+      tracer->SetSourceData(seeds);
+      tracer->SetInputArrayToProcess(0, 0, 0, vtkDataObject::FIELD_ASSOCIATION_POINTS, "U");
+      tracer->SetIntegratorTypeToRungeKutta45();
+      tracer->SetIntegrationDirectionToBoth();
+      tracer->SetMaximumPropagation(3 * diagonal);
+      tracer->SetInitialIntegrationStep(0.2);
+      tracer->Update();
+      scene.streamlines = copyOf(tracer->GetOutput());
+      scene.streamlineCount = scene.streamlines ? int(scene.streamlines->GetNumberOfCells()) : 0;
+      // Seeds outside the flow, or on its boundary, start nothing
+      if (seedPoints->GetNumberOfPoints() == 0)
+        scene.streamlinesNote = QStringLiteral("The seed source has no points: ") + SeedSource::problems(request.seedSource).join(QLatin1Char(' '));
+      else if (scene.streamlineCount == 0)
+        scene.streamlinesNote = QStringLiteral("No seed is inside the flow: move the seed source into the fluid.");
+    }
   }
   return scene;
 }

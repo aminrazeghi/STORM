@@ -28,8 +28,11 @@ ColumnLayout {
     readonly property var bounds: meshInfo && meshInfo.bounds ? meshInfo.bounds : [0, 1, 0, 1, 0, 1]
     readonly property var centre: [(bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2, (bounds[4] + bounds[5]) / 2]
     readonly property double diagonal: Math.sqrt(Math.pow(bounds[1] - bounds[0], 2) + Math.pow(bounds[3] - bounds[2], 2) + Math.pow(bounds[5] - bounds[4], 2))
-    readonly property var seedFrom: settings.seedFrom || [bounds[0], bounds[2], centre[2]]
-    readonly property var seedTo: settings.seedTo || [bounds[0], bounds[3], centre[2]]
+    // The seed source until one is set: a line through the middle, across the longest side
+    // (the flow's likely direction), short of the bounds (SeedSource::defaultSource)
+    readonly property var seedSource: settings.seedSource || JSON.parse(Results.defaultSeedSource("line", bounds))
+    // A round length about a hundredth of the mesh's diagonal: what dragging the source lands on
+    readonly property real step: diagonal > 0 ? Math.pow(10, Math.floor(Math.log10(diagonal / 100))) : 0
     readonly property var fields: shown.fields || []
     readonly property var fieldNames: fields.map(function(entry) { return entry.name })
     readonly property var fieldLabels: fields.map(function(entry) { return PhysicsSetup.symbol(entry.name) })
@@ -53,7 +56,7 @@ ColumnLayout {
         if (settings.contourOn)
             asked.slice = { origin: settings.contourOrigin || centre, normal: settings.contourNormal, colour: settings.contourField }
         if (settings.streamlinesOn)
-            asked.streamlines = { from: seedFrom, to: seedTo, seeds: settings.seeds, colour: settings.streamlinesField }
+            asked.streamlines = { source: JSON.stringify(seedSource), seeds: settings.seeds, colour: settings.streamlinesField }
         return asked
     }
     function show() {
@@ -64,15 +67,16 @@ ColumnLayout {
     Timer { id: redraw; interval: 150; onTriggered: root.show() }
     function schedule() { redraw.restart() }
 
-    // The line of seeds, while its section shows or the streamlines do
-    readonly property bool seedLineShown: active && Results.hasResults && (tool === "streamlines" || settings.streamlinesOn)
-    function drawSeedLine() {
-        if (viewport)
-            viewport.setSeedLine(seedLineShown ? { from: seedFrom, to: seedTo, radius: 0.006 * diagonal } : ({}))
+    // The seed source, while its section shows or the streamlines do; its arrows only in its
+    // section, unless hidden
+    SeedSourceGizmo {
+        viewport: root.viewport
+        shown: root.active && Results.hasResults && (root.tool === "streamlines" || root.settings.streamlinesOn)
+        handles: root.tool === "streamlines" && root.settings.seedHandles
+        source: root.seedSource
+        step: root.step
+        onEdited: function(source) { root.settings.seedSource = source }
     }
-    onSeedLineShownChanged: drawSeedLine()
-    onSeedFromChanged: drawSeedLine()
-    onSeedToChanged: drawSeedLine()
 
     onActiveChanged: {
         if (active) {
@@ -107,8 +111,7 @@ ColumnLayout {
         function onContourNormalChanged() { root.schedule() }
         function onContourFieldChanged() { root.schedule() }
         function onStreamlinesOnChanged() { root.schedule() }
-        function onSeedFromChanged() { root.schedule() }
-        function onSeedToChanged() { root.schedule() }
+        function onSeedSourceChanged() { root.schedule() }
         function onSeedsChanged() { root.schedule() }
         function onStreamlinesFieldChanged() { root.schedule() }
     }
@@ -322,15 +325,35 @@ ColumnLayout {
                         labels: root.fieldLabels
                         onEdited: function(text) { root.settings.streamlinesField = text }
                     }
-                    VectorSettingRow { Layout.fillWidth: true; label: qsTr("Seeds from (m)"); value: root.seedFrom; onEdited: function(v) { root.settings.seedFrom = v } }
-                    VectorSettingRow { Layout.fillWidth: true; label: qsTr("Seeds to (m)"); value: root.seedTo; onEdited: function(v) { root.settings.seedTo = v } }
+                    SeedSourceEditor {
+                        Layout.fillWidth: true
+                        source: root.seedSource
+                        bounds: root.bounds
+                        onEdited: function(source) { root.settings.seedSource = source }
+                    }
                     SettingRow { Layout.fillWidth: true; label: qsTr("Seeds"); integer: true; minimum: 1; value: root.settings.seeds; onEdited: function(n) { root.settings.seeds = n } }
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         font.pixelSize: 10
                         color: Style.mutedText
-                        text: qsTr("The seed line is drawn in the view, from its green end to its red one, while this section or the streamlines show.")
+                        text: qsTr("The seed source is drawn in the view while this section or the streamlines show; a line from its green end to its red one.")
+                    }
+                    AppCheckBox {
+                        text: qsTr("Show the source's arrows in the view")
+                        checked: root.settings.seedHandles
+                        onToggled: root.settings.seedHandles = checked
+                        ToolTip.text: qsTr("Coloured arrows move the source along x, y, or z; the others move a line's ends or resize the shape. It moves on round steps.")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: root.settings.streamlinesOn && !!root.shown.streamlinesNote
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 11
+                        color: Style.warningColor
+                        text: root.shown.streamlinesNote || ""
                     }
                 }
             }

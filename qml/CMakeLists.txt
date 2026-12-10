@@ -138,6 +138,8 @@ set(APP_QML_SOURCES
     qml/PhaseCollection.qml
     qml/PhaseRow.qml
     qml/RegionGizmo.qml
+    qml/SeedSourceEditor.qml
+    qml/SeedSourceGizmo.qml
     qml/TimeControls.qml
     qml/PhysicsTreeRows.qml
     qml/PostTreeRows.qml

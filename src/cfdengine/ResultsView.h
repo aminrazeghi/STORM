@@ -3,6 +3,8 @@
 
 #include <QObject>
 #include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
 
 class ProjectManager;
 
@@ -32,6 +34,15 @@ public:
   Q_INVOKABLE void refresh();
   // Starts ParaView on the case's case.foam, apart from STORM
   Q_INVOKABLE bool openInParaView();
+
+  // The streamlines' seed source (SeedSource), as JSON text: one of a type fitting a mesh
+  // of these bounds; what the view draws of it, with or without its arrows; and it after
+  // an arrow's drag
+  Q_INVOKABLE QString defaultSeedSource(const QString &type, const QVariantList &bounds) const;
+  Q_INVOKABLE QVariantMap seedSourceScene(const QString &sourceJson, bool withHandles) const;
+  Q_INVOKABLE QString dragSeedSource(const QString &sourceJson, int handle, double distance, double step) const;
+  // Why a source draws nothing, or empty
+  Q_INVOKABLE QString seedSourceProblem(const QString &sourceJson) const;
 
   // The time directories of a case directory, sorted by time
   static QStringList timeDirectories(const QString &directory);

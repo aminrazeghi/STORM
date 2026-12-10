@@ -219,12 +219,16 @@ public:
   // Spheres of this radius at [{point: [x, y, z], kind}], kind being "seed", "rim", or
   // "location"; an empty list removes them
   Q_INVOKABLE void setPickMarkers(const QVariantList &markers, double radius);
-  // setFields regions drawn in the scene, each [{type, its selector's keys, stl,
+  // setFields regions, and the streamlines' seed source (a line or a rectangle too: SeedSource::scene),
+  // drawn in the scene, each [{type, its selector's keys, stl,
   // stlCentre, scale, translate, handles: [{origin, direction, role}], active}] as
   // PhysicsSetup.selectorScene gives them: each shape see-through, and the active one's
   // arrows draggable, reported by regionHandleDragged. An STL is read on a worker, once
   // while it is unchanged. An empty list removes them.
   Q_INVOKABLE void setRegionMarkers(const QVariantList &regions);
+  // The streamlines' seed source, drawn with the regions, as SeedSource::scene gives it (its
+  // arrows when active), reported by seedHandleDragged; an empty map removes it
+  Q_INVOKABLE void setSeedSourceMarker(const QVariantMap &source);
   // A CAD layer, by name ("project", "fluid"): its shapes in place of what the layer had,
   // and its handles, dragged and reported by cadHandleDragged. Null empties it.
   void setCadScene(const QString &layer, const std::shared_ptr<const CadScene> &scene);
@@ -246,10 +250,6 @@ public:
   Q_INVOKABLE void showResults(const QVariantMap &request);
   // Back to the mesh as it was shown
   Q_INVOKABLE void clearResults();
-  // The streamlines' line of seeds, {from: [x, y, z], to: [x, y, z], radius}: a line with
-  // a green sphere at its start and a red one at its end. Drawn at once, apart from the
-  // results; an empty map removes it.
-  Q_INVOKABLE void setSeedLine(const QVariantMap &line);
 
 protected:
   // Leaves out hover moves to where the pointer already was, which Qt Quick sends on every
@@ -286,6 +286,10 @@ signals:
   void regionHandleDragged(int handle, double distance);
   // That drag has ended
   void regionHandleReleased();
+  // The seed source's arrow, by its index in SeedSource::handles, moved distance along it
+  // since the press; then released
+  void seedHandleDragged(int handle, double distance);
+  void seedHandleReleased();
   // A point picked on an STL, with the picked triangle's normal (out of the part) and
   // the STL's diagonal
   void pointPicked(QString id, QVector3D point, QVector3D normal, double diagonal);
@@ -316,7 +320,7 @@ private:
   void finishStlLoad(quint64 ticket, const QString &filePath, bool newImport,
                      const std::shared_ptr<LoadedStl> &loaded);
   // From the render thread: tells the GUI of a drag's newest position, once
-  enum class DragKind { Face, Location, Region, Cad };
+  enum class DragKind { Face, Location, Region, Cad, Seed };
   void queueDrag(DragKind kind, int index, double position);
 
   QThreadPool m_loadPool;
@@ -343,10 +347,12 @@ private:
   PendingDrag m_locationDrag;
   PendingDrag m_regionDrag;
   PendingDrag m_cadDrag;
+  PendingDrag m_seedDrag;
 
   // The regions asked for last, drawn again once an STL they need is read; the STLs read
   // or being read, by path, size, and time
   QVariantList m_regionMarkers;
+  QVariantMap m_seedMarker;
   QSet<QString> m_regionStls;
 
   // The newest block preview asked for, and whether drawing it is dispatched
