@@ -1,4 +1,5 @@
 #include "CaseModel.h"
+#include "CadOrientation.h"
 
 #include "solvers/Selector.h"
 
@@ -931,6 +932,14 @@ QJsonObject CadItem::toJson() const {
 	}
 	if (!job.isEmpty())
 		obj[QStringLiteral("job")] = job;
+	if (!madeIn.isEmpty())
+		obj[QStringLiteral("madeIn")] = madeIn;
+	if (!CadOrientation::isIdentity(turn)) {
+		QJsonArray values;
+		for (const double value : turn)
+			values.append(value);
+		obj[QStringLiteral("turn")] = values;
+	}
 	return obj;
 }
 
@@ -950,6 +959,12 @@ CadItem CadItem::fromJson(const QJsonObject &obj) {
 	item.stl = obj[QStringLiteral("stl")].toString();
 	item.convertedHash = obj[QStringLiteral("convertedHash")].toString();
 	item.job = obj[QStringLiteral("job")].toObject();
+	item.madeIn = obj[QStringLiteral("madeIn")].toString();
+	const QJsonArray turn = obj[QStringLiteral("turn")].toArray();
+	if (turn.size() == 9) {
+		for (int i = 0; i < 9; ++i)
+			item.turn[size_t(i)] = turn[i].toDouble();
+	}
 	return item;
 }
 

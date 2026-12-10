@@ -1,6 +1,7 @@
 #ifndef MESHWORKFLOW_H
 #define MESHWORKFLOW_H
 
+#include "CadOrientation.h"
 #include "CaseModel.h"
 #include "CheckMeshReport.h"
 #include "StlFile.h"
@@ -338,6 +339,14 @@ public:
   // has one, is then older than it. cadBodiesEdited follows, with empty text on failure
   Q_INVOKABLE void removeCadBodies(const QString &id, const QVariantList &indices);
   Q_INVOKABLE void combineCadBodies(const QString &id, const QVariantList &indices);
+  // A CAD part's STEP file turned so that axis ("+x", "-x", "+y", "-y", "-z") of the file as it
+  // is now points up (+z), as an operation of the undo history; cadTurned follows. An import
+  // does this by itself where the STEP header names a program whose up is not z
+  // (CadOrientation), such as SolidWorks or Inventor, which model with y up
+  Q_INVOKABLE void turnCadUp(const QString &id, const QString &axis);
+  // A CAD part turned by degrees (90, -90, 180) about the axis "x", "y", or "z" through the
+  // origin, right-handed, the same way: for a file whose header says nothing of its up
+  Q_INVOKABLE void rotateCad(const QString &id, const QString &about, int degrees);
   // The regions of a split mesh (constant/<region>/polyMesh that splitMeshRegions wrote), as
   // {name, type (fluid or solid, as meshed), patches, patchTypes (by name, the mesh's)};
   // empty for a mesh of one region
@@ -502,6 +511,8 @@ signals:
   void cadBodiesAddedApart(const QStringList &names);
   // What removeCadBodies or combineCadBodies did, in a sentence; empty if it failed
   void cadBodiesEdited(const QString &id, const QString &message);
+  // What turnCadUp, or the turn after an import, did; empty if it failed
+  void cadTurned(const QString &id, const QString &message);
   void overwriteConfirmationRequired(const QString &file, const QString &change);
   void errorOccurred(const QString &message);
   void meshReady(const QString &caseDirectory);
@@ -547,7 +558,15 @@ signals:
 private:
   // removeCadBodies and combineCadBodies
   void editCadBodies(const QString &id, const QVariantList &indices, bool combine);
-  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, SplitRegions, MergePatches, CadBodies, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert, GeometrySplit };
+  // turnCadUp, and the turn of an import made in a program whose up is axis (software)
+  void turnCad(const QString &id, const QString &axis, const QString &software);
+  // Each of them: the STEP file turned on a worker, then TurnCadOperation with params
+  void rotateCad(const QString &id, const CadOrientation::Rotation &rotation, QJsonObject params, const QString &starting,
+                 const QString &finished);
+  void turnImportedCad(const QString &id);
+  // Imports to turn once the job under way ends
+  QStringList m_pendingTurns;
+  enum class Step { None, BlockMesh, CheckMesh, RenumberMesh, ImportMesh, SurfaceCheck, FeatureExtract, Decompose, SnappyHexMesh, Reconstruct, CfMesh, ImproveMesh, FeatureEdges, FeatureCheck, FeatureView, SplitRegions, MergePatches, CadBodies, CadTurn, StlTransform, StlConvert, StlCheck, StlSplit, StlClean, StlSubset, CadConvert, GeometrySplit };
   // What cfMesh reads from one STL: its file, the name of its surface, and its patches
   struct CfMeshInput {
     QString file;

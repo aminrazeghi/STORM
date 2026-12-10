@@ -1,4 +1,5 @@
 #include "Operations.h"
+#include "../CadOrientation.h"
 #include "../PolyMeshFiles.h"
 #include "Snapshot.h"
 
@@ -201,6 +202,15 @@ QString EditCadBodiesOperation::label() const {
     return tr("Combine %1 bodies of %2").arg(count).arg(param(QStringLiteral("id")));
   const QString id = param(QStringLiteral("id"));
   return count == 1 ? tr("Delete a body of %1").arg(id) : tr("Delete %1 bodies of %2").arg(count).arg(id);
+}
+
+QString TurnCadOperation::label() const {
+  if (!param(QStringLiteral("about")).isEmpty())
+    return tr("Turn %1 by %2° about %3")
+        .arg(param(QStringLiteral("id")))
+        .arg(params().value(QStringLiteral("degrees")).toInt())
+        .arg(param(QStringLiteral("about")).toUpper());
+  return tr("Turn %1 so its %2 is up").arg(param(QStringLiteral("id")), CadOrientation::describe(param(QStringLiteral("axis"))).section(QLatin1Char(' '), 0, 0));
 }
 
 QString StlPatchOperation::label() const {

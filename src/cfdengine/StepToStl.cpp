@@ -17,6 +17,7 @@
 #include <STEPCAFControl_Writer.hxx>
 #include <STEPControl_StepModelType.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Trsf.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
@@ -300,6 +301,19 @@ TopoDS_Shape dividedForMeshing(const TopoDS_Shape &shape) {
   }
 }
 
+// Each body turned by rotation about the origin, as a placement (the triangulation and the
+// STEP writer both apply it)
+void turned(std::vector<Body> &found, const CadOrientation::Rotation &rotation) {
+  if (CadOrientation::isIdentity(rotation))
+    return;
+  const auto &r = rotation;
+  gp_Trsf transform;
+  transform.SetValues(r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0);
+  const TopLoc_Location location(transform);
+  for (Body &body : found)
+    body.shape = body.shape.Moved(location);
+}
+
 double linearDeflection(const std::vector<Body> &found, const StepOptions &options, Bnd_Box *box) {
   for (const Body &body : found)
     BRepBndLib::Add(body.shape, *box);
@@ -319,6 +333,7 @@ Result fluidToStl(const QString &source, const QStringList &ports, const QString
     std::vector<Body> found;
     if (!readStepBodies(source, found, result.error))
       return result;
+    turned(found, options.rotation);
     Bnd_Box box;
     const double linear = linearDeflection(found, options, &box);
     if (!(linear > 0)) {
@@ -422,6 +437,7 @@ Result stepToStl(const QString &source, const QString &stl, const StepOptions &o
     std::vector<Body> found;
     if (!readStepBodies(source, found, result.error))
       return result;
+    turned(found, options.rotation);
     Bnd_Box box;
     const double linear = linearDeflection(found, options, &box);
     if (!(linear > 0)) {
@@ -773,6 +789,23 @@ QString extractStepBodiesApart(const QString &source, const QList<QPair<int, QPa
 
 // A union's name: the part's, where they are all solids of one part (<name>.1, <name>.2, ...),
 // else the first's
+QString turnStep(const QString &source, const QString &target, const CadOrientation::Rotation &rotation) {
+  const QString fileName = QFileInfo(source).fileName();
+  QString error;
+  try {
+    std::vector<Body> found;
+    if (!readStepBodies(source, found, error))
+      return error;
+    if (found.empty())
+      return QObject::tr("%1 has no bodies.").arg(fileName);
+    turned(found, rotation);
+    writeStepShapes(target, found, error);
+  } catch (const Standard_Failure &failure) {
+    error = QObject::tr("OpenCASCADE failed on %1: %2").arg(fileName, QString::fromUtf8(failure.GetMessageString()));
+  }
+  return error;
+}
+
 static QString combinedBodyName(const std::vector<Body> &bodies) {
   static const QRegularExpression solid(QStringLiteral(R"(^(.+)\.\d+$)"));
   QString base;

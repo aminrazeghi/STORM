@@ -2,6 +2,7 @@
 
 #include "Logger.h"
 #include "VtkViewport.h"
+#include "cfdengine/CadOrientation.h"
 #include "cfdengine/GeometryConverter.h"
 
 #include <QCoreApplication>
@@ -54,7 +55,16 @@ void ReadSTL::read(VtkViewport *viewport, const QString &filename, const QVarian
   QDir().mkpath(folder);
   const QString stl = QDir(folder).filePath(name + QStringLiteral(".stl"));
   const QString source = QFileInfo(filePath).fileName();
-  const GeometryConverter::StepOptions step = stepOptions(options);
+  GeometryConverter::StepOptions step = stepOptions(options);
+  if (GeometryConverter::isStep(filePath)) {
+    // Turned as it is read where its program's up is not z (SolidWorks, Inventor: y)
+    const CadOrientation::Origin origin = CadOrientation::detect(filePath);
+    if (CadOrientation::validAxis(origin.up) && origin.up != QLatin1String("+z")) {
+      step.rotation = CadOrientation::turnToZ(origin.up);
+      Logger::info(tr("%1 came from %2, whose up is %3: it is turned so it is up here too.")
+                       .arg(source, origin.software, CadOrientation::describe(origin.up).section(QLatin1Char(' '), 0, 0)));
+    }
+  }
   if (GeometryConverter::isStep(filePath))
     Logger::info(tr("Converting %1 to STL, deviation %2, angle %3°…")
                      .arg(source,

@@ -134,6 +134,20 @@ public:
   QStringList copiedPaths(const ProjectManager &) const override { return {param(QStringLiteral("file"))}; }
 };
 
+// {id, file, axis, software}: a CAD part's STEP file turned so that its axis (the program's up,
+// such as "+y") is +z, STORM's up; software is empty for a turn asked for by hand. Or {id,
+// file, about, degrees}: turned by a quarter or half turn about x, y, or z
+class TurnCadOperation : public Operation {
+public:
+  using Operation::Operation;
+  QString kind() const override { return QStringLiteral("turnCad"); }
+  QString label() const override;
+  QString tab() const override { return QStringLiteral("geometry"); }
+  QString tool() const override { return QStringLiteral("surfaces"); }
+  QStringList documentPaths(const ProjectManager &) const override { return {QStringLiteral("cad")}; }
+  QStringList copiedPaths(const ProjectManager &) const override { return {param(QStringLiteral("file"))}; }
+};
+
 // {id, action (create, rename, type, remove), name}
 class StlPatchOperation : public Operation {
 public:

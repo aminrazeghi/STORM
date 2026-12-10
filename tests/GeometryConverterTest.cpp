@@ -245,6 +245,42 @@ TEST(GeometryConverterTest, AFlatFaceOfManyLoopsIsMeshedQuicklyAndStaysClosed) {
   EXPECT_NEAR(stl.max[0], 0.06, 1e-9);
 }
 
+// A box 100 × 20 × 50 mm modelled y up: turned, its 20 mm lie along z and its 50 mm along -y,
+// and the file written is Open CASCADE's, so it is not turned again
+TEST(GeometryConverterTest, AStepFileIsTurnedSoItsUpIsZ) {
+  QTemporaryDir dir;
+  const QString step = dir.filePath(QStringLiteral("box.step"));
+  {
+    STEPControl_Writer writer;
+    writer.Transfer(BRepPrimAPI_MakeBox(100, 20, 50).Shape(), STEPControl_AsIs);
+    ASSERT_EQ(writer.Write(step.toLocal8Bit().constData()), IFSelect_RetDone);
+  }
+  const QString turned = dir.filePath(QStringLiteral("turned.step"));
+  const QString error = turnStep(step, turned, CadOrientation::turnToZ(QStringLiteral("+y")));
+  ASSERT_TRUE(error.isEmpty()) << error.toStdString();
+  const QString stlPath = dir.filePath(QStringLiteral("turned.stl"));
+  ASSERT_TRUE(toStl(turned, stlPath).error.isEmpty());
+  const Stl stl = readStl(stlPath);
+  EXPECT_NEAR(stl.min[0], 0, 1e-9);
+  EXPECT_NEAR(stl.max[0], 0.1, 1e-9);
+  EXPECT_NEAR(stl.min[1], -0.05, 1e-9);
+  EXPECT_NEAR(stl.max[1], 0, 1e-9);
+  EXPECT_NEAR(stl.min[2], 0, 1e-9);
+  EXPECT_NEAR(stl.max[2], 0.02, 1e-9);
+  const CadOrientation::Origin origin = CadOrientation::detect(turned);
+  EXPECT_TRUE(origin.up.isEmpty() || origin.up == QLatin1String("+z")) << origin.software.toStdString();
+
+  // Read with the turn instead, as a build without fluidx imports it
+  StepOptions options;
+  options.rotation = CadOrientation::turnToZ(QStringLiteral("+x"));
+  ASSERT_TRUE(toStl(step, stlPath, options).error.isEmpty());
+  const Stl onX = readStl(stlPath);
+  EXPECT_NEAR(onX.max[2] - onX.min[2], 0.1, 1e-9);
+  EXPECT_NEAR(onX.max[1] - onX.min[1], 0.02, 1e-9);
+  EXPECT_NEAR(onX.max[0] - onX.min[0], 0.05, 1e-9);
+  EXPECT_FALSE(turnStep(dir.filePath(QStringLiteral("none.step")), turned, CadOrientation::identity()).isEmpty());
+}
+
 TEST(GeometryConverterTest, AFileThatIsNotStepIsRefused) {
   QTemporaryDir dir;
   const Result result = stepToStl(write(dir.filePath(QStringLiteral("x.stp")), QStringLiteral("not a step file\n")),

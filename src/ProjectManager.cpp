@@ -4,6 +4,7 @@
 #include "ExampleProjects.h"
 #include "Logger.h"
 #include "TerminalLauncher.h"
+#include "cfdengine/CadOrientation.h"
 #include "cfdengine/history/History.h"
 #include "cfdengine/history/Operations.h"
 #include "cfdengine/history/Snapshot.h"
@@ -595,7 +596,11 @@ QVariantList ProjectManager::cadItems() const {
                                  {QStringLiteral("stl"), item.stl.isEmpty() ? QString() : QFileInfo(item.stl).completeBaseName()},
                                  {QStringLiteral("file"), geometryPath(item.file)},
                                  {QStringLiteral("exists"), QFile::exists(geometryPath(item.file))},
-                                 {QStringLiteral("ports"), ports}});
+                                 {QStringLiteral("ports"), ports},
+                                 // The program it came from, and which axis of the file imported is up now
+                                 {QStringLiteral("madeIn"), item.madeIn},
+                                 {QStringLiteral("upBefore"), CadOrientation::upBefore(item.turn)},
+                                 {QStringLiteral("turned"), !CadOrientation::isIdentity(item.turn)}});
     }
     return items;
 }
@@ -654,6 +659,7 @@ bool ProjectManager::storeCad(const QString &sourcePath) {
     CadItem item;
     item.id = id;
     item.file = relative;
+    item.madeIn = CadOrientation::detect(destination).software;
     // A part imported again keeps whether its fluid stands in for it
     if (const CadItem *previous = cadItem(id); previous && !previous->isFluid())
         item.meshed = previous->meshed;
@@ -661,6 +667,7 @@ bool ProjectManager::storeCad(const QString &sourcePath) {
     m_case.cad.append(item);
     const bool saved = saveProject();
     emit cadChanged();
+    emit cadImported(id);
     return saved;
 }
 
@@ -850,6 +857,16 @@ bool ProjectManager::replaceCadFile(const QString &id, const QString &file, QStr
         *error = QStringLiteral("Cannot write %1.").arg(target);
         return false;
     }
+    emit cadChanged();
+    return true;
+}
+
+bool ProjectManager::turnCadFile(const QString &id, const QString &file, const std::array<double, 9> &rotation, QString *error) {
+    if (!replaceCadFile(id, file, error))
+        return false;
+    CadItem *item = findCad(id);
+    item->turn = CadOrientation::compose(rotation, item->turn);
+    saveProject();
     emit cadChanged();
     return true;
 }

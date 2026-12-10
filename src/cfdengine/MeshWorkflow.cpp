@@ -5,6 +5,7 @@
 
 #include "CaseWriter.h"
 #include "DictRenderer.h"
+#include "CadOrientation.h"
 #include "GeometryConverter.h"
 #include "FoamEnvironment.h"
 #include "FoamJobRunner.h"
@@ -294,6 +295,15 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
     connect(this, changed, this, &MeshWorkflow::readinessChanged);
   connect(m_project, &ProjectManager::geometryChanged, this, &MeshWorkflow::readinessChanged);
   connect(m_project, &ProjectManager::cadChanged, this, &MeshWorkflow::readinessChanged);
+  // Queued: the import's operation ends first, so the turn is an operation of its own
+  connect(m_project, &ProjectManager::cadImported, this, &MeshWorkflow::turnImportedCad, Qt::QueuedConnection);
+  connect(this, &MeshWorkflow::availabilityChanged, this, [this] {
+    if (!isBusy() && !m_pendingTurns.isEmpty())
+      QMetaObject::invokeMethod(this, [this] {
+        if (!isBusy() && !m_pendingTurns.isEmpty())
+          turnImportedCad(m_pendingTurns.takeFirst());
+      }, Qt::QueuedConnection);
+  });
   // What meshing reads: its surfaces, patches, and checks
   for (auto changed : {&MeshWorkflow::snappySurfacesChanged, &MeshWorkflow::snappyPatchesChanged,
                        &MeshWorkflow::snappyChanged, &MeshWorkflow::cfMeshChanged, &MeshWorkflow::readinessChanged})
@@ -1240,6 +1250,8 @@ QString MeshWorkflow::stepLabel() const {
     return tr("Merging patches…");
   case Step::CadBodies:
     return tr("Adding bodies…");
+  case Step::CadTurn:
+    return tr("Turning CAD up…");
   case Step::ImportMesh:
     return tr("Importing mesh…");
   case Step::RenumberMesh:
@@ -5316,6 +5328,127 @@ void MeshWorkflow::editCadBodies(const QString &id, const QVariantList &indices,
       message += QLatin1Char(' ') + tr("Its STL is older than it now: convert it again to mesh the change.");
     Logger::info(message);
     emit cadBodiesEdited(id, message);
+  });
+  m_cadThread->start();
+}
+
+void MeshWorkflow::turnImportedCad(const QString &id) {
+  const CadItem *item = m_project->cadItem(id);
+  if (!item || item->kind != QLatin1String("part"))
+    return;
+  const CadOrientation::Origin origin = CadOrientation::detect(m_project->projectPath(item->file));
+  if (origin.software.isEmpty())
+    return;
+  if (origin.up.isEmpty()) {
+    Logger::info(tr("%1 was written by %2, whose up axis is not known: it is kept as it is. If it lies on its side, turn it in its Geometry panel.")
+                     .arg(id, origin.software));
+    return;
+  }
+  if (origin.up == QLatin1String("+z") || !CadOrientation::isIdentity(item->turn))
+    return;
+  if (isBusy()) {
+    if (!m_pendingTurns.contains(id))
+      m_pendingTurns << id;
+    Logger::info(tr("%1 came from %2, whose up is %3: it will be turned once the job under way ends.")
+                     .arg(id, origin.software, CadOrientation::describe(origin.up).section(QLatin1Char(' '), 0, 0)));
+    return;
+  }
+  turnCad(id, origin.up, origin.software);
+}
+
+void MeshWorkflow::turnCadUp(const QString &id, const QString &axis) {
+  if (!CadOrientation::validAxis(axis) || axis == QLatin1String("+z"))
+    return;
+  turnCad(id, axis, {});
+}
+
+void MeshWorkflow::rotateCad(const QString &id, const QString &about, int degrees) {
+  const CadOrientation::Rotation rotation = CadOrientation::quarterTurn(about, degrees);
+  if (CadOrientation::isIdentity(rotation)) {
+    emit errorOccurred(tr("A CAD part turns by 90, -90, or 180 degrees about x, y, or z."));
+    return;
+  }
+  const QString turn = tr("%1° about %2").arg(degrees > 0 ? QStringLiteral("+%1").arg(degrees) : QString::number(degrees), about.toUpper());
+  rotateCad(id, rotation,
+            QJsonObject{{QStringLiteral("about"), about.toLower()}, {QStringLiteral("degrees"), degrees}},
+            tr("Turning %1 by %2…").arg(id, turn), tr("%1 turned by %2.").arg(id, turn));
+}
+
+void MeshWorkflow::turnCad(const QString &id, const QString &axis, const QString &software) {
+  const QString was = CadOrientation::describe(axis).section(QLatin1Char(' '), 0, 0);
+  rotateCad(id, CadOrientation::turnToZ(axis),
+            QJsonObject{{QStringLiteral("axis"), axis}, {QStringLiteral("software"), software}},
+            software.isEmpty() ? tr("Turning %1 so its %2 is up…").arg(id, was)
+                               : tr("%1 came from %2, whose up is %3: turning it so it is up here too…").arg(id, software, was),
+            software.isEmpty() ? tr("%1 turned so its %2 is up.").arg(id, was)
+                               : tr("%1 came from %2, whose up is %3: it is turned so it is up here too (Undo keeps it as it was).").arg(id, software, was));
+}
+
+void MeshWorkflow::rotateCad(const QString &id, const CadOrientation::Rotation &rotation, QJsonObject params,
+                             const QString &starting, const QString &finished) {
+  if (isBusy()) {
+    emit errorOccurred(tr("Wait for the job under way to end before turning %1.").arg(id));
+    emit cadTurned(id, {});
+    return;
+  }
+  const CadItem *item = m_project->cadItem(id);
+  if (!item) {
+    emit errorOccurred(tr("The project has no CAD item named %1.").arg(id));
+    return;
+  }
+  if (item->kind != QLatin1String("part")) {
+    emit errorOccurred(tr("%1 is a fluid domain, placed where its part is: turn the part, then extract the fluid again.").arg(id));
+    emit cadTurned(id, {});
+    return;
+  }
+  auto directory = std::make_shared<QTemporaryDir>();
+  if (!directory->isValid()) {
+    emit errorOccurred(tr("Cannot create a temporary directory: %1").arg(directory->errorString()));
+    return;
+  }
+  const QString source = m_project->projectPath(item->file);
+  const QString target = QDir(directory->path()).filePath(QFileInfo(source).fileName());
+  params.insert(QStringLiteral("id"), id);
+  params.insert(QStringLiteral("file"), item->file);
+  auto error = std::make_shared<QString>();
+  m_cadProject = m_project->filePath();
+  m_step = Step::CadTurn;
+  emit availabilityChanged();
+  Logger::info(starting);
+  m_cadThread = QThread::create([source, target, rotation, error] { *error = GeometryConverter::turnStep(source, target, rotation); });
+  connect(m_cadThread, &QThread::finished, this, [this, directory, target, error, id, params, rotation, finished] {
+    m_cadThread->deleteLater();
+    m_cadThread = nullptr;
+    m_step = Step::None;
+    if (m_project->filePath() != m_cadProject) {
+      emit availabilityChanged();
+      return;
+    }
+    if (!error->isEmpty()) {
+      emit errorOccurred(tr("Cannot turn %1: %2").arg(id, *error));
+      emit cadTurned(id, {});
+      emit availabilityChanged();
+      return;
+    }
+    bool done = false;
+    m_project->runOperation(std::make_unique<TurnCadOperation>(params), [&] {
+      QString failure;
+      done = m_project->turnCadFile(id, target, rotation, &failure);
+      if (!done)
+        emit errorOccurred(failure);
+      return done;
+    });
+    if (!done) {
+      emit cadTurned(id, {});
+      emit availabilityChanged();
+      return;
+    }
+    QString message = finished;
+    if (m_project->cadItem(id) && !m_project->cadItem(id)->stl.isEmpty())
+      message += QLatin1Char(' ') + tr("Its STL is older than it now: convert it again to mesh the change.");
+    Logger::info(message);
+    emit cadTurned(id, message);
+    emit availabilityChanged();
   });
   m_cadThread->start();
 }

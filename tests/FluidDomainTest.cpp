@@ -4,6 +4,7 @@
 // inlet slot, a chamber, and a round outlet (data/cad/rect_slot.step).
 #include "FakeFoamInstall.h"
 #include "ProjectManager.h"
+#include "cfdengine/CadOrientation.h"
 #include "cfdengine/FluidDomain.h"
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/GeometryConverter.h"
@@ -15,6 +16,7 @@
 #include "cfdengine/history/History.h"
 
 #include <QDir>
+#include <QJsonArray>
 #include <QJsonDocument>
 
 #ifdef STORM_HAS_FLUIDX
@@ -571,6 +573,104 @@ TEST_F(FluidDomainProjectTest, DeletingAndCombiningBodiesEditsThePartsStepAndIsU
   EXPECT_EQ(GeometryConverter::listStepBodies(file).bodies.size(), 3);
   ASSERT_TRUE(m_history.undo(false));
   EXPECT_EQ(GeometryConverter::listStepBodies(file).bodies.size(), 4);
+}
+
+// A part from SolidWorks, which models y up: turned on import so its y is z here, as an
+// operation of its own that Undo takes back, the import staying
+TEST_F(FluidDomainProjectTest, AStepFromAYUpProgramIsTurnedOnImportAndTheTurnIsUndone) {
+  const QString step = m_dir.filePath("bracket.step");
+  {
+    Handle(TDocStd_Document) document;
+    XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", document);
+    XCAFDoc_DocumentTool::SetLengthUnit(document, 1.0, UnitsMethods_LengthUnit_Millimeter);
+    Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    // 100 mm along x, 20 mm tall along y, 50 mm deep along z
+    const TDF_Label body = tool->AddShape(BRepPrimAPI_MakeBox(100, 20, 50).Shape(), false);
+    TDataStd_Name::Set(body, "Bracket");
+    STEPCAFControl_Writer writer;
+    ASSERT_TRUE(writer.Transfer(document));
+    ASSERT_EQ(writer.Write(step.toLocal8Bit().constData()), IFSelect_RetDone);
+    XCAFApp_Application::GetApplication()->Close(document);
+  }
+  {
+    QFile file(step);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    QByteArray text = file.readAll();
+    file.close();
+    const qsizetype end = text.indexOf("ENDSEC;");
+    text = text.left(end).replace("Open CASCADE", "SolidWorks") + text.mid(end);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(text);
+  }
+  QString message;
+  bool turned = false;
+  QObject::connect(&m_workflow, &MeshWorkflow::cadTurned, [&](const QString &, const QString &text) { message = text; turned = true; });
+  ASSERT_TRUE(m_project.importCad(step));
+  EXPECT_EQ(m_project.cadItem("bracket")->madeIn, QStringLiteral("SolidWorks"));
+  ASSERT_TRUE(pumpUntil([&] { return turned; }, 60000));
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_TRUE(message.contains("SolidWorks")) << message.toStdString();
+  EXPECT_EQ(CadOrientation::upBefore(m_project.cadItem("bracket")->turn), QStringLiteral("+y"));
+
+  const QString file = m_project.projectPath(m_project.cadItem("bracket")->file);
+  const auto extent = [&](const QString &stepFile) {
+    QTemporaryDir out;
+    const QString stl = out.filePath("b.stl");
+    EXPECT_TRUE(GeometryConverter::toStl(stepFile, stl).error.isEmpty());
+    std::array<double, 3> low{1e30, 1e30, 1e30}, high{-1e30, -1e30, -1e30};
+    QFile in(stl);
+    EXPECT_TRUE(in.open(QIODevice::ReadOnly | QIODevice::Text));
+    while (!in.atEnd()) {
+      const QList<QByteArray> words = in.readLine().simplified().split(' ');
+      if (words.size() == 4 && words[0] == "vertex")
+        for (int k = 0; k < 3; ++k) {
+          low[k] = std::min(low[k], words[k + 1].toDouble());
+          high[k] = std::max(high[k], words[k + 1].toDouble());
+        }
+    }
+    return std::array<double, 3>{high[0] - low[0], high[1] - low[1], high[2] - low[2]};
+  };
+  auto size = extent(file);
+  EXPECT_NEAR(size[0], 0.1, 1e-6);
+  EXPECT_NEAR(size[1], 0.05, 1e-6);
+  EXPECT_NEAR(size[2], 0.02, 1e-6);
+  // Saved: reopened, it is not turned again
+  QFile project(m_project.filePath());
+  ASSERT_TRUE(project.open(QIODevice::ReadOnly));
+  const QJsonObject saved = QJsonDocument::fromJson(project.readAll()).object();
+  const QJsonObject savedItem = saved.value("cad").toArray().first().toObject();
+  EXPECT_EQ(savedItem.value("madeIn").toString(), QStringLiteral("SolidWorks"));
+  EXPECT_EQ(savedItem.value("turn").toArray().size(), 9);
+
+  // By hand: its x (as it is now) up
+  turned = false;
+  m_workflow.turnCadUp("bracket", "+x");
+  ASSERT_TRUE(pumpUntil([&] { return turned; }, 60000));
+  size = extent(file);
+  EXPECT_NEAR(size[2], 0.1, 1e-6);
+  // The imported file's x is up now
+  EXPECT_EQ(CadOrientation::upBefore(m_project.cadItem("bracket")->turn), QStringLiteral("+x"));
+
+  // A quarter turn about z from the ⋮ menu: x and y swap
+  turned = false;
+  m_workflow.rotateCad("bracket", "z", 90);
+  ASSERT_TRUE(pumpUntil([&] { return turned; }, 60000));
+  size = extent(file);
+  EXPECT_NEAR(size[0], 0.05, 1e-6);
+  EXPECT_NEAR(size[1], 0.02, 1e-6);
+  EXPECT_NEAR(size[2], 0.1, 1e-6);
+  ASSERT_TRUE(m_history.undo(false));
+  EXPECT_NEAR(extent(file)[0], 0.02, 1e-6);
+
+  // Each undone in turn; the import stays
+  ASSERT_TRUE(m_history.undo(false));
+  EXPECT_NEAR(extent(file)[2], 0.02, 1e-6);
+  ASSERT_TRUE(m_history.undo(false));
+  ASSERT_NE(m_project.cadItem("bracket"), nullptr);
+  EXPECT_TRUE(CadOrientation::isIdentity(m_project.cadItem("bracket")->turn));
+  size = extent(file);
+  EXPECT_NEAR(size[1], 0.02, 1e-6);
+  EXPECT_NEAR(size[2], 0.05, 1e-6);
 }
 
 namespace {

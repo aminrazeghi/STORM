@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include "CadOrientation.h"
 #include "PlaneSplit.h"
 
 #include <array>
@@ -31,6 +32,9 @@ struct StepOptions {
   double relativeDeflection = 0.0005;
   // Largest angle between neighbouring triangles' normals on a curved face, in radians
   double angularDeflection = 0.2618; // 15 degrees
+  // Applied to the model before it is triangulated (CadOrientation::turnToZ: a file whose
+  // program has another up turned to STORM's)
+  CadOrientation::Rotation rotation = CadOrientation::identity();
 };
 
 // From {deviation, deviationUnit ("%" of the model's diagonal, or "mm"), angle (degrees)};
@@ -77,6 +81,10 @@ struct StepSplit {
 // the middle of the largest body kept. Needs OpenCASCADE.
 StepSplit splitStep(const QString &source, const QString &target, const PlaneSplit::Plane &plane,
                     const QString &capFile = {}, const std::array<double, 3> *location = nullptr);
+
+// source's bodies turned by rotation (about the origin) and written to target, each under its
+// name, in metres; empty, or why it could not. Needs OpenCASCADE.
+QString turnStep(const QString &source, const QString &target, const CadOrientation::Rotation &rotation);
 
 // A STEP file's bodies, as the reader places them: each one's name and volume (m³), in the
 // order the reader finds them, which extractStepBodies takes. Each solid of a part is a body

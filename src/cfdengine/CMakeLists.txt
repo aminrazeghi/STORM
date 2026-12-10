@@ -23,6 +23,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/AxisLabels.h
     ${CMAKE_CURRENT_SOURCE_DIR}/FluidDomain.h
     ${CMAKE_CURRENT_SOURCE_DIR}/FluidDomain.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/CadOrientation.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/CadOrientation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/FoamEnvironment.h
     ${CMAKE_CURRENT_SOURCE_DIR}/FoamEnvironment.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/FoamJobRunner.h

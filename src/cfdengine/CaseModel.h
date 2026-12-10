@@ -415,6 +415,11 @@ struct CadItem {
 	// fluidx's job for a fluid (its settings, openings left open, plugs, bodies left
 	// out, regions kept), to open the Fluid Domain section as it was
 	QJsonObject job;
+	// The program its STEP file came from, as the file's header said when it was imported
+	// (CadOrientation), and how the project's copy was turned from the file imported so that
+	// its up is STORM's +z: identity if it was not
+	QString madeIn;
+	std::array<double, 9> turn{1, 0, 0, 0, 1, 0, 0, 0, 1};
 
 	bool isFluid() const { return kind == QLatin1String("fluid"); }
 	QJsonObject toJson() const;

@@ -131,6 +131,9 @@ public:
     // The item's STEP file replaced by file (its bodies edited): not an operation by itself,
     // MeshWorkflow::editCadBodies' is. Its STL, if it has one, is then older than it
     bool replaceCadFile(const QString &id, const QString &file, QString *error);
+    // The item's STEP file replaced by file, turned by rotation from what it was
+    // (MeshWorkflow::turnCad's operation); its turn since import follows
+    bool turnCadFile(const QString &id, const QString &file, const std::array<double, 9> &rotation, QString *error);
     // A hash of the item's STEP file and ports, to tell whether its STL is up to date
     QString cadHash(const CadItem &item) const;
     // A fluid domain extracted from the part `fluid.source`, from files in directory
@@ -205,6 +208,9 @@ signals:
     void projectSaved();
     void geometryChanged();
     void cadChanged();
+    // A STEP file imported as the CAD item id (not one an example brings): MeshWorkflow
+    // turns it if its program's up is not STORM's
+    void cadImported(const QString &id);
     void suppressionChanged();
     void errorOccurred(const QString &message);
     void trashFailed(const QString &filePath);

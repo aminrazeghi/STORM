@@ -209,6 +209,11 @@ ColumnLayout {
                     }
                     SuppressCheckBox { geometryId: root.cadItem !== undefined ? root.chosen.id : "" }
                     GeometryRegionChoice { geometryId: root.cadItem !== undefined ? root.chosen.id : "" }
+                    CadUpDirection {
+                        visible: root.cadItem !== undefined && root.cadItem.kind === "part"
+                        cadItem: root.cadItem
+                        cadId: root.cadItem !== undefined ? root.chosen.id : ""
+                    }
                     CadBodiesSection {
                         cadId: root.cadItem !== undefined && root.cadItem.kind !== "fluid" ? root.chosen.id : ""
                         visible: cadId !== ""
