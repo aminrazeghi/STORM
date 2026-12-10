@@ -20,11 +20,14 @@
  * patches out, contour: {field, values} (isosurfaces, coloured by field), slice: {origin,
  * normal, colour} (the contour plane), streamlines: {source (SeedSource's JSON) or from and to (a line), seeds, colour}}; a feature
  * left out is not drawn. A colour that is not a field at the time falls back to field.
+ * A field or colour of ":solid" is one colour (the patches still need a field to read).
  */
 struct ResultsRequest {
   QString caseDirectory;
   double time = -1;
   QString field = QStringLiteral("p");
+  // The patches (and isosurfaces) in one colour: field is then any one at the time
+  bool surfaceSolid = false;
   int component = -1;
   bool fixedRange = false;
   std::array<double, 2> range = {0, 1};
@@ -52,8 +55,10 @@ struct ResultsColour {
   std::array<double, 2> range = {0, 1};
   // Of the field: a component is named only for a vector
   int components = 1;
+  // One colour, not the field's
+  bool solid = false;
   bool operator==(const ResultsColour &other) const {
-    return field == other.field && component == other.component && range == other.range;
+    return field == other.field && component == other.component && range == other.range && solid == other.solid;
   }
 };
 

@@ -40,6 +40,7 @@
 #include <vtkCellData.h>
 #include <vtkCameraOrientationRepresentation.h>
 #include <vtkColorTransferFunction.h>
+#include <vtkLookupTable.h>
 #include <vtkScalarBarActor.h>
 #include <vtkCameraOrientationWidget.h>
 #include <vtkConeSource.h>
@@ -75,6 +76,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkSphereSource.h>
 #include <vtkLineSource.h>
+#include <vtkTextActor.h>
 #include <vtkTextProperty.h>
 #include <vtkUnsignedCharArray.h>
 #include <vtkWeakPointer.h>
@@ -594,6 +596,99 @@ void removeResultProps(MyVtkData *vtk) {
   for (const auto &prop : vtk->resultProps)
     vtk->renderer->RemoveViewProp(prop);
   vtk->resultProps.clear();
+}
+
+// How results are coloured and their legends laid out (VtkViewport::setResultsStyle):
+// display only, so a change redraws the scene shown without reading the case again
+struct ResultsStyle {
+  // "rainbow" (blue, cyan, green, yellow, red, as Fluent and CFX draw contours) or
+  // "coolToWarm" (ParaView's)
+  QString colourMap = QStringLiteral("rainbow");
+  // Bands of colour, each a level between two labels; smooth has none
+  int levels = 16;
+  bool smooth = false;
+  QString orientation = QStringLiteral("vertical");
+  // "left", "right", "bottom", or "top" of the view
+  QString location = QStringLiteral("left");
+  // "scientific" (3.551e+01) or "fixed" (digits enough for the labels to differ)
+  QString format = QStringLiteral("scientific");
+  // The colour of what is coloured solid
+  double solid[3] = {0.78, 0.80, 0.84};
+  // Pixels of the view's left side behind the panels, kept clear of a legend there
+  double leftInset = 0;
+  // A field's name and unit for its legend: {name: {label, unit}}
+  QVariantMap titles;
+
+  static ResultsStyle from(const QVariantMap &map) {
+    ResultsStyle style;
+    style.colourMap = map.value(QStringLiteral("colourMap"), style.colourMap).toString();
+    style.levels = qBound(2, map.value(QStringLiteral("levels"), style.levels).toInt(), 64);
+    style.smooth = map.value(QStringLiteral("smooth"), false).toBool();
+    style.orientation = map.value(QStringLiteral("orientation"), style.orientation).toString();
+    style.location = map.value(QStringLiteral("location"), style.location).toString();
+    style.format = map.value(QStringLiteral("format"), style.format).toString();
+    const QColor solid(map.value(QStringLiteral("solidColour")).toString());
+    if (solid.isValid())
+      style.solid[0] = solid.redF(), style.solid[1] = solid.greenF(), style.solid[2] = solid.blueF();
+    style.leftInset = std::max(0.0, map.value(QStringLiteral("leftInset"), 0).toDouble());
+    style.titles = map.value(QStringLiteral("titles")).toMap();
+    return style;
+  }
+};
+
+// The colour table of a field over its range: a band per level, or smooth
+vtkSmartPointer<vtkLookupTable> resultsTable(const ResultsStyle &style, const ResultsColour &colour) {
+  vtkNew<vtkColorTransferFunction> map;
+  if (style.colourMap == QLatin1String("coolToWarm")) {
+    map->SetColorSpaceToDiverging();
+    map->AddRGBPoint(0, 0.231, 0.298, 0.753);
+    map->AddRGBPoint(1, 0.706, 0.016, 0.150);
+  } else {
+    map->SetColorSpaceToRGB();
+    map->AddRGBPoint(0.00, 0, 0, 1);
+    map->AddRGBPoint(0.25, 0, 1, 1);
+    map->AddRGBPoint(0.50, 0, 1, 0);
+    map->AddRGBPoint(0.75, 1, 1, 0);
+    map->AddRGBPoint(1.00, 1, 0, 0);
+  }
+  const int count = style.smooth ? 256 : style.levels;
+  auto table = vtkSmartPointer<vtkLookupTable>::New();
+  table->SetNumberOfTableValues(count);
+  table->SetRange(colour.range[0], colour.range[1]);
+  for (int i = 0; i < count; ++i) {
+    // The first band the map's low end, the last its high end
+    const double t = style.smooth ? double(i) / (count - 1) : (count > 1 ? double(i) / (count - 1) : 0.5);
+    double rgb[3];
+    map->GetColor(t, rgb);
+    table->SetTableValue(i, rgb[0], rgb[1], rgb[2], 1);
+  }
+  if (colour.component < 0)
+    table->SetVectorModeToMagnitude();
+  else
+    table->SetVectorModeToComponent(), table->SetVectorComponent(colour.component);
+  return table;
+}
+
+// Scientific labels as Fluent writes them (3.551e+01), with more digits where the values
+// are close together for their size (p of 99999.98 to 100000.6), so neighbours differ
+QString scientificFormat(double largest, double step) {
+  int digits = 3;
+  if (largest > 0 && step > 0)
+    digits = qBound(3, int(std::ceil(std::log10(largest / step))), 9);
+  return QStringLiteral("%.%1e").arg(digits);
+}
+
+// Labels for a legend: at the bands' edges, as many as fit in its length (in pixels, a
+// label taking about `each`), the levels shared out evenly
+int legendLabels(const ResultsStyle &style, double length, double each) {
+  const int fit = std::max(2, int(length / each));
+  if (style.smooth)
+    return std::min(fit, 11);
+  for (int divisions = std::min(style.levels, fit - 1); divisions >= 1; --divisions) {
+    if (style.levels % divisions == 0)
+      return divisions + 1;
+  }
+  return 2;
 }
 
 const unsigned char kAxisTints[3][3] = {{224, 108, 117}, {152, 195, 121}, {97, 175, 239}};
@@ -3231,53 +3326,147 @@ void VtkViewport::finishResults(quint64 ticket, const std::shared_ptr<ResultsSce
                                 {QStringLiteral("range"), QVariantList{scene->range[0], scene->range[1]}},
                                 {QStringLiteral("streamlines"), scene->streamlineCount},
                                 {QStringLiteral("streamlinesNote"), scene->streamlinesNote}});
-  dispatch_async([this, scene](vtkRenderWindow *, vtkUserData userData) {
+  m_resultsScene = scene;
+  drawResults();
+}
+
+void VtkViewport::setResultsStyle(const QVariantMap &style) {
+  if (style == m_resultsStyle)
+    return;
+  m_resultsStyle = style;
+  drawResults();
+}
+
+void VtkViewport::drawResults() {
+  const std::shared_ptr<ResultsScene> scene = m_resultsScene;
+  if (!scene)
+    return;
+  const ResultsStyle style = ResultsStyle::from(m_resultsStyle);
+  const quint64 ticket = m_resultsTicket;
+  dispatch_async([this, scene, style, ticket](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
-    if (!vtk || !vtk->renderer)
+    // Cleared since, or replaced
+    if (!vtk || !vtk->renderer || ticket != m_resultsTicket)
       return;
     removeResultProps(vtk);
     const auto &palette = viewPalette(vtk);
-    // One colour map and legend for each field shown, cool to warm as ParaView's default;
-    // the legends stack up from the bottom
-    std::vector<std::pair<ResultsColour, vtkSmartPointer<vtkColorTransferFunction>>> maps;
-    const auto mapOf = [&](const ResultsColour &colour) -> vtkColorTransferFunction * {
+    const int *size = vtk->renderer->GetSize();
+    const double width = std::max(1, size[0]), height = std::max(1, size[1]);
+    const bool vertical = style.orientation != QLatin1String("horizontal");
+    // A legend's box in pixels: a vertical one tall and narrow, its labels beside it
+    const double boxWidth = vertical ? 150 : std::min(520.0, 0.42 * width);
+    const double boxHeight = vertical ? std::min(460.0, 0.62 * height) : 64;
+    // One colour table and legend for each field shown, side by side
+    std::vector<std::pair<ResultsColour, vtkSmartPointer<vtkLookupTable>>> maps;
+    const auto mapOf = [&](const ResultsColour &colour) -> vtkLookupTable * {
       for (const auto &[known, map] : maps) {
         if (known == colour)
           return map;
       }
-      auto map = vtkSmartPointer<vtkColorTransferFunction>::New();
-      map->SetColorSpaceToDiverging();
-      map->AddRGBPoint(colour.range[0], 0.231, 0.298, 0.753);
-      map->AddRGBPoint(colour.range[1], 0.706, 0.016, 0.150);
-      if (colour.component < 0)
-        map->SetVectorModeToMagnitude();
+      auto map = resultsTable(style, colour);
+      const int index = int(maps.size());
+      maps.emplace_back(colour, map);
+
+      // Where it goes: along the side chosen, each further one stepping away from it
+      double x = 0, y = 0;
+      const QString &at = style.location;
+      if (at == QLatin1String("right"))
+        x = width - boxWidth - 16 - index * (vertical ? boxWidth + 10 : 0);
+      else if (at == QLatin1String("left"))
+        x = style.leftInset + 16 + index * (vertical ? boxWidth + 10 : 0);
       else
-        map->SetVectorModeToComponent(), map->SetVectorComponent(colour.component);
+        x = (width - boxWidth) / 2 + index * (vertical ? boxWidth + 10 : 0);
+      if (at == QLatin1String("bottom"))
+        y = 76 + index * (vertical ? 0 : boxHeight + 12);
+      else if (at == QLatin1String("top"))
+        y = height - boxHeight - 64 - index * (vertical ? 0 : boxHeight + 12);
+      else
+        y = (height - boxHeight) / 2 - index * (vertical ? 0 : boxHeight + 12);
+
       vtkNew<vtkScalarBarActor> legend;
       legend->SetLookupTable(map);
-      // A scalar has no component to name
+      legend->SetMaximumNumberOfColors(map->GetNumberOfTableValues());
+      // The field's name, as the catalog has it ("Velocity"), a vector's component after it
+      const QVariantMap known = style.titles.value(colour.field).toMap();
+      const QString name = known.value(QStringLiteral("label")).toString().isEmpty()
+                               ? colour.field
+                               : known.value(QStringLiteral("label")).toString();
       const QString title = colour.component < 0 || colour.components < 2
-                                ? colour.field
-                                : QStringLiteral("%1 %2").arg(colour.field).arg(QStringLiteral("xyz")[qMin(colour.component, 2)]);
-      legend->SetTitle(title.toUtf8().constData());
-      legend->SetNumberOfLabels(5);
-      // Digits enough for its five labels to differ, and no "303." of VTK's %-#6.3g
-      legend->SetLabelFormat(AxisLabels::format(std::max(std::abs(colour.range[0]), std::abs(colour.range[1])),
-                                                (colour.range[1] - colour.range[0]) / 4)
-                                 .toLatin1()
-                                 .constData());
-      legend->SetOrientationToHorizontal();
-      legend->SetPosition(0.30, 0.13 + 0.11 * double(maps.size()));
-      legend->SetWidth(0.40);
-      legend->SetHeight(0.09);
-      legend->GetTitleTextProperty()->SetColor(palette.text[0], palette.text[1], palette.text[2]);
-      legend->GetLabelTextProperty()->SetColor(palette.text[0], palette.text[1], palette.text[2]);
-      legend->GetTitleTextProperty()->SetFontSize(12);
+                                ? name
+                                : QStringLiteral("%1 %2").arg(name).arg(QStringLiteral("xyz")[qMin(colour.component, 2)]);
+      // A horizontal bar's title goes beside it (VTK's sits on its labels)
+      legend->SetTitle(vertical ? title.toUtf8().constData() : "");
+      const int labels = legendLabels(style, vertical ? boxHeight - 40 : boxWidth, vertical ? 17 : 78);
+      legend->SetNumberOfLabels(labels);
+      const double span = colour.range[1] - colour.range[0];
+      const QString format = style.format == QLatin1String("fixed")
+                                 ? AxisLabels::format(std::max(std::abs(colour.range[0]), std::abs(colour.range[1])),
+                                                      span / std::max(1, labels - 1))
+                                 : scientificFormat(std::max(std::abs(colour.range[0]), std::abs(colour.range[1])),
+                                                    span / std::max(1, labels - 1));
+      legend->SetLabelFormat(format.toLatin1().constData());
+      if (vertical) {
+        legend->SetOrientationToVertical();
+        legend->SetBarRatio(0.16);
+        // Labels away from the view's edge
+        if (at == QLatin1String("right"))
+          legend->SetTextPositionToPrecedeScalarBar();
+        else
+          legend->SetTextPositionToSucceedScalarBar();
+      } else {
+        legend->SetOrientationToHorizontal();
+        legend->SetBarRatio(0.35);
+      }
+      legend->GetPositionCoordinate()->SetCoordinateSystemToNormalizedViewport();
+      legend->SetPosition(x / width, y / height);
+      legend->SetWidth(boxWidth / width);
+      legend->SetHeight(boxHeight / height);
+      for (vtkTextProperty *text : {legend->GetTitleTextProperty(), legend->GetLabelTextProperty()}) {
+        text->SetColor(palette.text[0], palette.text[1], palette.text[2]);
+        text->SetShadow(false);
+        text->SetItalic(false);
+      }
+      legend->GetTitleTextProperty()->SetFontSize(13);
+      legend->GetTitleTextProperty()->SetBold(true);
       legend->GetLabelTextProperty()->SetFontSize(11);
+      legend->GetLabelTextProperty()->SetBold(false);
       legend->SetUnconstrainedFontSize(true);
       vtk->renderer->AddViewProp(legend);
       vtk->resultProps.push_back(legend);
-      maps.emplace_back(colour, map);
+
+      const QString unit = known.value(QStringLiteral("unit")).toString();
+      if (!vertical) {
+        vtkNew<vtkTextActor> text;
+        text->SetInput(title.toUtf8().constData());
+        text->GetTextProperty()->SetFontSize(13);
+        text->GetTextProperty()->SetBold(true);
+        text->GetTextProperty()->SetColor(palette.text[0], palette.text[1], palette.text[2]);
+        text->GetTextProperty()->SetJustificationToRight();
+        text->GetTextProperty()->SetVerticalJustificationToCentered();
+        text->SetDisplayPosition(int(x - 8), int(y + boxHeight * 0.17));
+        vtk->renderer->AddViewProp(text);
+        vtk->resultProps.push_back(text);
+      }
+      // Its unit under it, in brackets, as Fluent and CFX write it (beside a horizontal one)
+      if (!unit.isEmpty()) {
+        vtkNew<vtkTextActor> text;
+        text->SetInput(QStringLiteral("[%1]").arg(unit).toUtf8().constData());
+        text->GetTextProperty()->SetFontSize(12);
+        text->GetTextProperty()->SetColor(palette.text[0], palette.text[1], palette.text[2]);
+        text->GetTextProperty()->SetVerticalJustificationToTop();
+        if (vertical && at == QLatin1String("right")) {
+          text->GetTextProperty()->SetJustificationToRight();
+          text->SetDisplayPosition(int(x + boxWidth), int(y - 2));
+        } else if (vertical) {
+          text->SetDisplayPosition(int(x), int(y - 2));
+        } else {
+          // Beside the bar's high end
+          text->GetTextProperty()->SetVerticalJustificationToCentered();
+          text->SetDisplayPosition(int(x + boxWidth + 8), int(y + boxHeight * 0.17));
+        }
+        vtk->renderer->AddViewProp(text);
+        vtk->resultProps.push_back(text);
+      }
       return map;
     };
     const ResultsColour &patchColour = scene->colour;
@@ -3285,15 +3474,23 @@ void VtkViewport::finishResults(quint64 ticket, const std::shared_ptr<ResultsSce
     const auto add = [&](vtkPolyData *data, const ResultsColour &colour, double opacity, double lineWidth) {
       if (!data || data->GetNumberOfPoints() == 0)
         return;
-      const QByteArray field = colour.field.toUtf8();
       vtkNew<vtkPolyDataMapper> mapper;
       mapper->SetInputData(data);
-      mapper->SetScalarModeToUsePointFieldData();
-      mapper->SelectColorArray(field.constData());
-      mapper->SetLookupTable(mapOf(colour));
-      mapper->SetUseLookupTableScalarRange(true);
-      mapper->ScalarVisibilityOn();
       vtkNew<vtkActor> actor;
+      if (colour.solid) {
+        // One colour, no legend
+        mapper->ScalarVisibilityOff();
+        actor->GetProperty()->SetColor(style.solid[0], style.solid[1], style.solid[2]);
+      } else {
+        const QByteArray field = colour.field.toUtf8();
+        mapper->SetScalarModeToUsePointFieldData();
+        mapper->SelectColorArray(field.constData());
+        mapper->SetLookupTable(mapOf(colour));
+        mapper->SetUseLookupTableScalarRange(true);
+        // Colours between points from the table, so bands keep sharp edges across a cell
+        mapper->InterpolateScalarsBeforeMappingOn();
+        mapper->ScalarVisibilityOn();
+      }
       actor->SetMapper(mapper);
       actor->SetPickable(false);
       actor->GetProperty()->SetOpacity(opacity);
@@ -3316,6 +3513,7 @@ void VtkViewport::finishResults(quint64 ticket, const std::shared_ptr<ResultsSce
 
 void VtkViewport::clearResults() {
   ++m_resultsTicket;
+  m_resultsScene.reset();
   dispatch_async([this](vtkRenderWindow *, vtkUserData userData) {
     auto *vtk = MyVtkData::SafeDownCast(userData);
     if (!vtk || !vtk->renderer)

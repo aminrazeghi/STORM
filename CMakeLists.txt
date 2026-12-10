@@ -155,6 +155,7 @@ qt_add_qml_module(appSTORM
         icons/tool-phases.svg
         icons/tool-regions.svg
         icons/tool-fields.svg
+        icons/tool-legend.svg
         icons/tool-numerics.svg
         icons/tool-generate.svg
         icons/tool-delete.svg

@@ -250,6 +250,12 @@ public:
   Q_INVOKABLE void showResults(const QVariantMap &request);
   // Back to the mesh as it was shown
   Q_INVOKABLE void clearResults();
+  // How results are coloured and their legends placed, redrawing what is shown without
+  // reading the case again: {colourMap: "rainbow"|"coolToWarm", levels, smooth,
+  // orientation: "vertical"|"horizontal", location: "left"|"right"|"bottom"|"top",
+  // format: "scientific"|"fixed", solidColour: "#rrggbb", leftInset (pixels behind the
+  // panels), titles: {field: {label, unit}}}
+  Q_INVOKABLE void setResultsStyle(const QVariantMap &style);
 
 protected:
   // Leaves out hover moves to where the pointer already was, which Qt Quick sends on every
@@ -316,6 +322,10 @@ private:
   void updateLoadProgress();
   void finishResults(quint64 ticket, const std::shared_ptr<ResultsScene> &scene);
   quint64 m_resultsTicket = 0;
+  // The scene shown, drawn again when the style changes
+  std::shared_ptr<ResultsScene> m_resultsScene;
+  QVariantMap m_resultsStyle;
+  void drawResults();
   // On the GUI thread, once a worker has read the file
   void finishStlLoad(quint64 ticket, const QString &filePath, bool newImport,
                      const std::shared_ptr<LoadedStl> &loaded);

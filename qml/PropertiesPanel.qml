@@ -80,6 +80,7 @@ FloatingPanel {
         "contour": qsTr("Contour"),
         "isosurfaces": qsTr("Isosurfaces"),
         "streamlines": qsTr("Streamlines"),
+        "display": qsTr("Colours & Legend"),
         "monitors": qsTr("Monitors"),
         "cf-mesh": qsTr("Mesh Type and Size"),
         "cf-refine": qsTr("Refinement"),

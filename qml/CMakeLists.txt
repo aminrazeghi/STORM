@@ -140,6 +140,8 @@ set(APP_QML_SOURCES
     qml/RegionGizmo.qml
     qml/SeedSourceEditor.qml
     qml/SeedSourceGizmo.qml
+    qml/ResultsDisplaySection.qml
+    qml/ColourSwatch.qml
     qml/TimeControls.qml
     qml/PhysicsTreeRows.qml
     qml/PostTreeRows.qml

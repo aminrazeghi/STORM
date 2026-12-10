@@ -15,16 +15,18 @@ ColumnLayout {
 
     property bool open: true
     readonly property var settings: ResultsSettings
+    // A field's symbol, or Solid
+    function named(field) { return field === ":solid" ? qsTr("solid colour") : PhysicsSetup.symbol(field) }
     readonly property var items: [
-        { tool: "fields", badge: "FIELD", label: qsTr("Patches: %1").arg(PhysicsSetup.symbol(settings.field)),
+        { tool: "fields", badge: "FIELD", label: qsTr("Patches: %1").arg(named(settings.field)),
           shown: settings.surfaceOn, toggle: function(on) { settings.surfaceOn = on } },
         { tool: "isosurfaces", badge: "ISO",
           label: settings.isoValues.length === 0 ? qsTr("Isosurfaces: no values")
                  : qsTr("Isosurfaces of %1, %n value(s)", "", settings.isoValues.length).arg(PhysicsSetup.symbol(settings.isoField)),
           shown: settings.isoOn, toggle: function(on) { settings.isoOn = on } },
-        { tool: "contour", badge: "PLANE", label: qsTr("Contour: %1").arg(PhysicsSetup.symbol(settings.contourField)),
+        { tool: "contour", badge: "PLANE", label: qsTr("Contour: %1").arg(named(settings.contourField)),
           shown: settings.contourOn, toggle: function(on) { settings.contourOn = on } },
-        { tool: "streamlines", badge: "LINES", label: qsTr("Streamlines: %1").arg(PhysicsSetup.symbol(settings.streamlinesField)),
+        { tool: "streamlines", badge: "LINES", label: qsTr("Streamlines: %1").arg(named(settings.streamlinesField)),
           shown: settings.streamlinesOn, toggle: function(on) { settings.streamlinesOn = on } }
     ]
     function isChosen(tool) { return chosen.kind === "section" && chosen.tab === "results" && chosen.tool === tool }

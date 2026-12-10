@@ -36,4 +36,15 @@ QtObject {
     property bool seedHandles: true
     property int seeds: 20
     property string streamlinesField: "U"
+
+    // How colours and legends look (VtkViewport.setResultsStyle): the colour of what is
+    // coloured by Solid (":solid" for a field), the colour map with its bands, and where the
+    // legends go; rainbow bands on a vertical legend at the left, as Fluent and CFX draw them
+    property string solidColour: "#c8ccd6"
+    property string colourMap: "rainbow"
+    property int levels: 16
+    property bool smoothColours: false
+    property string legendOrientation: "vertical"
+    property string legendLocation: "left"
+    property string legendFormat: "scientific"
 }

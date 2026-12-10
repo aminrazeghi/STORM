@@ -71,6 +71,7 @@ ResultsRequest ResultsRequest::fromVariant(const QVariantMap &map) {
   request.caseDirectory = map.value(QStringLiteral("caseDirectory")).toString();
   request.time = map.value(QStringLiteral("time"), -1).toDouble();
   request.field = map.value(QStringLiteral("field"), QStringLiteral("p")).toString();
+  request.surfaceSolid = request.field == QLatin1String(":solid");
   request.component = map.value(QStringLiteral("component"), -1).toInt();
   const QVariantList range = map.value(QStringLiteral("range")).toList();
   if (range.size() == 2 && range[0].toDouble() < range[1].toDouble()) {
@@ -263,25 +264,28 @@ ResultsScene buildResults(const ResultsRequest &request) {
     joined->Update();
     return vtkSmartPointer<vtkUnstructuredGrid>(joined->GetOutput());
   };
+  // Coloured solid, the patches of every region show, and the field read is any one
+  const QString field = request.surfaceSolid ? (fieldOrder.isEmpty() ? QString() : fieldOrder.first()) : request.field;
   vtkNew<vtkAppendPolyData> boundary;
   int patches = 0;
   for (const RegionData &data : found) {
-    if (found.size() > 1 && !data.internal->GetPointData()->GetArray(request.field.toUtf8().constData()))
+    if (found.size() > 1 && !request.surfaceSolid && !data.internal->GetPointData()->GetArray(field.toUtf8().constData()))
       continue;
     for (vtkPolyData *patch : data.patches) {
       boundary->AddInputData(patch);
       ++patches;
     }
   }
-  vtkSmartPointer<vtkUnstructuredGrid> internalHeld = regionsWith(request.field);
+  vtkSmartPointer<vtkUnstructuredGrid> internalHeld = regionsWith(field);
   vtkUnstructuredGrid *internal = internalHeld;
   vtkPointData *points = internal->GetPointData();
-  vtkDataArray *colour = points->GetArray(request.field.toUtf8().constData());
+  vtkDataArray *colour = points->GetArray(field.toUtf8().constData());
   if (!colour) {
-    scene.error = QStringLiteral("No field %1 at time %2.").arg(request.field).arg(time);
+    scene.error = field.isEmpty() ? QStringLiteral("No fields at time %1.").arg(time)
+                                  : QStringLiteral("No field %1 at time %2.").arg(field).arg(time);
     return scene;
   }
-  scene.field = request.field;
+  scene.field = field;
   scene.component = colour->GetNumberOfComponents() > 1 ? qBound(-1, request.component, colour->GetNumberOfComponents() - 1) : 0;
   if (request.fixedRange) {
     scene.range = request.range;
@@ -292,10 +296,14 @@ ResultsScene buildResults(const ResultsRequest &request) {
   }
 
   scene.colour = {scene.field, scene.component, scene.range, colour->GetNumberOfComponents()};
+  scene.colour.solid = request.surfaceSolid;
   // A part coloured by a field of its own: by its magnitude, over its range at this time;
   // the field the patches show keeps their range
   const auto colourOf = [&](const QString &name, vtkPointData *in) {
     ResultsColour own = scene.colour;
+    own.solid = name == QLatin1String(":solid");
+    if (own.solid)
+      return own;
     vtkDataArray *array = name.isEmpty() || name == scene.field ? nullptr : in->GetArray(name.toUtf8().constData());
     if (!array)
       return own;
@@ -351,7 +359,7 @@ ResultsScene buildResults(const ResultsRequest &request) {
       // flow has it
       scene.streamlinesColour = colourOf(request.streamlinesColour.isEmpty() ? QStringLiteral("U") : request.streamlinesColour,
                                          flow->GetPointData());
-      if (!flow->GetPointData()->GetArray(scene.streamlinesColour.field.toUtf8().constData()))
+      if (!scene.streamlinesColour.solid && !flow->GetPointData()->GetArray(scene.streamlinesColour.field.toUtf8().constData()))
         scene.streamlinesColour = colourOf(QStringLiteral("U"), flow->GetPointData());
       double bounds[6];
       flow->GetBounds(bounds);

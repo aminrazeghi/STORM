@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import AppConfig
 import PhysicsSetup
 import Results
@@ -36,6 +37,9 @@ ColumnLayout {
     readonly property var fields: shown.fields || []
     readonly property var fieldNames: fields.map(function(entry) { return entry.name })
     readonly property var fieldLabels: fields.map(function(entry) { return PhysicsSetup.symbol(entry.name) })
+    // Colour by: Solid first, then the fields
+    readonly property var colourNames: [":solid"].concat(fieldNames)
+    readonly property var colourLabels: [qsTr("Solid")].concat(fieldLabels)
     readonly property var currentField: fields.find(function(entry) { return entry.name === root.settings.field })
     readonly property var paAddon: ((view.addons || {}).pressurePa) || ({})
     property var view: ({})
@@ -63,6 +67,33 @@ ColumnLayout {
         if (active && viewport && Results.hasResults)
             viewport.showResults(request())
     }
+    // Each field's name and unit for its legend, from every region's fields
+    property var titles: ({})
+    function readTitles() {
+        const found = {}
+        const regions = PhysicsSetup.hasSolver ? PhysicsSetup.regions : []
+        for (const region of regions) {
+            for (const field of (PhysicsSetup.regionView(region.name).fields || [])) {
+                if (!found[field.name] && field.label)
+                    found[field.name] = { label: field.label, unit: field.unit || "" }
+            }
+        }
+        titles = found
+    }
+    // The view's left side behind the panels, which a legend at the left keeps clear of
+    readonly property real leftInset: viewport && visible ? Math.max(0, root.mapToItem(viewport, width, 0).x) : 0
+    function style() {
+        return { solidColour: settings.solidColour, colourMap: settings.colourMap, levels: settings.levels,
+                 smooth: settings.smoothColours, orientation: settings.legendOrientation,
+                 location: settings.legendLocation, format: settings.legendFormat,
+                 leftInset: leftInset * Screen.devicePixelRatio, titles: titles }
+    }
+    function applyStyle() {
+        if (viewport)
+            viewport.setResultsStyle(style())
+    }
+    onLeftInsetChanged: applyStyle()
+    onTitlesChanged: applyStyle()
     // Several edits in a row draw once
     Timer { id: redraw; interval: 150; onTriggered: root.show() }
     function schedule() { redraw.restart() }
@@ -82,11 +113,13 @@ ColumnLayout {
         if (active) {
             Results.refresh()
             view = PhysicsSetup.hasSolver ? PhysicsSetup.regionView() : ({})
+            readTitles()
+            applyStyle()
             // A field the solver does not have (a solid's case has T, no p) becomes its first
             const names = (view.fields || []).map(function(entry) { return entry.name })
             if (names.length > 0) {
                 for (const key of ["field", "isoField", "contourField"]) {
-                    if (names.indexOf(settings[key]) < 0)
+                    if (settings[key] !== ":solid" && names.indexOf(settings[key]) < 0)
                         settings[key] = names[0]
                 }
             }
@@ -114,6 +147,13 @@ ColumnLayout {
         function onSeedSourceChanged() { root.schedule() }
         function onSeedsChanged() { root.schedule() }
         function onStreamlinesFieldChanged() { root.schedule() }
+        function onSolidColourChanged() { root.applyStyle() }
+        function onColourMapChanged() { root.applyStyle() }
+        function onLevelsChanged() { root.applyStyle() }
+        function onSmoothColoursChanged() { root.applyStyle() }
+        function onLegendOrientationChanged() { root.applyStyle() }
+        function onLegendLocationChanged() { root.applyStyle() }
+        function onLegendFormatChanged() { root.applyStyle() }
     }
 
     Connections {
@@ -132,7 +172,7 @@ ColumnLayout {
     }
     Connections {
         target: PhysicsSetup
-        function onRegionChanged() { if (root.active) root.view = PhysicsSetup.regionView() }
+        function onRegionChanged() { if (root.active) { root.view = PhysicsSetup.regionView(); root.readTitles() } }
     }
 
     spacing: 0
@@ -186,8 +226,8 @@ ColumnLayout {
                         Layout.fillWidth: true
                         label: qsTr("Colour by")
                         value: root.settings.field
-                        choices: root.fieldNames
-                        labels: root.fieldLabels
+                        choices: root.colourNames
+                        labels: root.colourLabels
                         onEdited: function(text) { root.settings.field = text; root.settings.component = -1; root.settings.autoRange = true }
                     }
                     ChoiceSettingRow {
@@ -199,12 +239,13 @@ ColumnLayout {
                         onEdited: function(text) { root.settings.component = ["Magnitude", "X", "Y", "Z"].indexOf(text) - 1 }
                     }
                     AppCheckBox {
+                        visible: root.settings.field !== ":solid"
                         text: qsTr("Range from the field")
                         checked: root.settings.autoRange
                         onToggled: root.settings.autoRange = checked
                     }
-                    SettingRow { Layout.fillWidth: true; label: qsTr("Minimum"); enabled: !root.settings.autoRange; value: root.settings.range[0]; onEdited: function(n) { root.settings.range = [n, root.settings.range[1]] } }
-                    SettingRow { Layout.fillWidth: true; label: qsTr("Maximum"); enabled: !root.settings.autoRange; value: root.settings.range[1]; onEdited: function(n) { root.settings.range = [root.settings.range[0], n] } }
+                    SettingRow { Layout.fillWidth: true; visible: root.settings.field !== ":solid"; label: qsTr("Minimum"); enabled: !root.settings.autoRange; value: root.settings.range[0]; onEdited: function(n) { root.settings.range = [n, root.settings.range[1]] } }
+                    SettingRow { Layout.fillWidth: true; visible: root.settings.field !== ":solid"; label: qsTr("Maximum"); enabled: !root.settings.autoRange; value: root.settings.range[1]; onEdited: function(n) { root.settings.range = [root.settings.range[0], n] } }
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
@@ -296,8 +337,8 @@ ColumnLayout {
                         label: qsTr("Colour by")
                         hint: qsTr("A vector by its magnitude, over its range at this time")
                         value: root.settings.contourField
-                        choices: root.fieldNames
-                        labels: root.fieldLabels
+                        choices: root.colourNames
+                        labels: root.colourLabels
                         onEdited: function(text) { root.settings.contourField = text }
                     }
                     VectorSettingRow { Layout.fillWidth: true; label: qsTr("Point (m)"); value: root.settings.contourOrigin || root.centre; onEdited: function(v) { root.settings.contourOrigin = v } }
@@ -308,6 +349,12 @@ ColumnLayout {
                         AppButton { text: "Y"; onClicked: root.settings.contourNormal = [0, 1, 0] }
                         AppButton { text: "Z"; onClicked: root.settings.contourNormal = [0, 0, 1] }
                     }
+                }
+
+                // ── The solid colour, colour map, and legends ──
+                ResultsDisplaySection {
+                    Layout.fillWidth: true
+                    visible: root.tool === "display" && Results.hasResults
                 }
 
                 // ── Streamlines from a line of seeds ──
@@ -321,8 +368,8 @@ ColumnLayout {
                         label: qsTr("Colour by")
                         hint: qsTr("A vector by its magnitude, over its range at this time")
                         value: root.settings.streamlinesField
-                        choices: root.fieldNames
-                        labels: root.fieldLabels
+                        choices: root.colourNames
+                        labels: root.colourLabels
                         onEdited: function(text) { root.settings.streamlinesField = text }
                     }
                     SeedSourceEditor {
