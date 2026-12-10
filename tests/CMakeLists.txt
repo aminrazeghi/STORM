@@ -26,6 +26,7 @@ qt_add_executable(stormTests
     ShellRunnerTest.cpp
     GeometryConverterTest.cpp
     PackagingTest.cpp
+    UpdateCheckTest.cpp
     CadOrientationTest.cpp
     PlaneSplitTest.cpp
     FileAssociationTest.cpp

@@ -60,6 +60,9 @@ QT_PLUGINS=(
     platforminputcontexts/libcomposeplatforminputcontextplugin.so
     platforminputcontexts/libibusplatforminputcontextplugin.so
     platformthemes/libqxdgdesktopportal.so
+    # HTTPS for the check for updates (UpdateChecker): Qt's OpenSSL backend, which loads the
+    # system's libssl
+    tls/libqopensslbackend.so
 )
 # QML modules never needed: the app uses the Fusion style, and Material for its theme colors.
 QML_SKIP_RE='/QtQuick/Controls/(Imagine|Universal)(/|$)'

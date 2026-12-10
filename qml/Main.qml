@@ -310,6 +310,7 @@ ApplicationWindow {
             onImportStlRequested: function(path) { mainWindow.importGeometryFile(path) }
             onUndoRequested: mainWindow.undo()
             onExportRequested: exportDialog.openWith(false)
+            onNoticeRequested: function(heading, message) { errorDialog.notify(heading, message) }
             onNewProjectRequested: {
                 welcomeScreen.show()
                 welcomeScreen.startNew()

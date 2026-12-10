@@ -131,6 +131,7 @@ set(APP_QML_SOURCES
     qml/OperatingConditions.qml
     qml/ParameterField.qml
     qml/PendingImportNote.qml
+    qml/UpdateBadge.qml
     qml/ChecklistRow.qml
     qml/MeshOverview.qml
     qml/SectionIntro.qml

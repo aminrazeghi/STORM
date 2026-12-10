@@ -31,6 +31,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/SystemMemory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.h
     ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/UpdateCheck.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/UpdateCheck.cpp
 )
 
 set(STORM_GUI_SOURCES
@@ -57,6 +59,9 @@ set(STORM_GUI_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/VtkResults.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.h
     ${CMAKE_CURRENT_SOURCE_DIR}/VtkViewport.cpp
+    # Qt Network: the app only
+    ${CMAKE_CURRENT_SOURCE_DIR}/UpdateChecker.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/UpdateChecker.cpp
 )
 
 set(STORM_CORE_SOURCES ${STORM_CORE_SOURCES} PARENT_SCOPE)

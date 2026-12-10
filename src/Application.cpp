@@ -25,6 +25,7 @@
 #include "ReadSTL.h"
 #include "ShellRunner.h"
 #include "SystemMemory.h"
+#include "UpdateChecker.h"
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/MeshWorkflow.h"
 #include "cfdengine/MonitorView.h"
@@ -276,6 +277,8 @@ void Application::registerQmlTypes() {
         return config;
       });
   // The status line's memory
+  qmlRegisterSingletonType<UpdateChecker>(
+      "Updates", 1, 0, "Updates", [](QQmlEngine *engine, QJSEngine *) -> QObject * { return new UpdateChecker(engine); });
   qmlRegisterSingletonType<SystemMemory>(
       "SystemMemory", 1, 0, "SystemMemory",
       [](QQmlEngine *engine, QJSEngine *) -> QObject * { return new SystemMemory(3000, engine); });
