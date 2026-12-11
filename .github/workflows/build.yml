@@ -1,4 +1,5 @@
-# Builds the Linux x86_64 packages (AppImage and tar.gz) and the Windows x64 installer, with Qt,
+# Builds the Linux x86_64 packages (AppImage, tar.gz, and from the same bundle a .deb, an .rpm and
+# an Arch .pkg.tar.zst, by packaging/package-native.sh) and the Windows x64 installer, with Qt,
 # VTK, OpenFOAM and MPI (Open MPI on Linux, MS-MPI on Windows) bundled, when a tag v<version> is
 # pushed (matching the version in qml/AboutDialog.qml), and publishes them as a GitHub release. Commits to main do not trigger it. "Run workflow" in the Actions tab
 # builds any branch on demand and uploads the packages as workflow artifacts, without a release.
@@ -84,15 +85,23 @@ jobs:
       - name: Build and package
         run: packaging/package-linux.sh --output dist
 
+      # The bundle package-linux.sh left in dist/work/AppDir, installed in /opt/storm
+      - name: Distribution packages (deb, rpm, pkg.tar.zst)
+        run: |
+          sudo apt-get install -y --no-install-recommends rpm libarchive-tools zstd file
+          packaging/package-native.sh --appdir dist/work/AppDir --output dist
+
       - name: Checksums
         working-directory: dist
-        run: sha256sum *.AppImage *.tar.gz | tee SHA256SUMS-linux.txt
+        run: sha256sum *.AppImage *.tar.gz *.deb *.rpm *.pkg.tar.zst | tee SHA256SUMS-linux.txt
 
       - name: Upload to the release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/*.AppImage dist/*.tar.gz dist/SHA256SUMS-linux.txt --repo "$GITHUB_REPOSITORY" --clobber
+        run: |
+          gh release upload "$GITHUB_REF_NAME" dist/*.AppImage dist/*.tar.gz dist/*.deb dist/*.rpm dist/*.pkg.tar.zst \
+            dist/SHA256SUMS-linux.txt --repo "$GITHUB_REPOSITORY" --clobber
 
       - uses: actions/upload-artifact@v6
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -101,6 +110,9 @@ jobs:
           path: |
             dist/*.AppImage
             dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
             dist/SHA256SUMS-linux.txt
           if-no-files-found: error
           compression-level: 0   # already compressed
