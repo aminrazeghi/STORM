@@ -8,7 +8,7 @@
         "inlet": { "allowed": ["surfaceNormalFixedValue", "fixedValue", "flowRateInletVelocity", "massFlowRateInletVelocity", "pressureInletOutletVelocity", "variableHeightFlowRateInletVelocity"], "default": "surfaceNormalFixedValue" },
         "outlet": { "allowed": ["zeroGradient", "inletOutlet", "pressureInletOutletVelocity"], "default": "zeroGradient" },
         "opening": { "allowed": ["pressureInletOutletVelocity", "inletOutlet"], "default": "pressureInletOutletVelocity" },
-        "wall": { "allowed": ["noSlip", "movingWallVelocity", "slip", "fixedValue"], "default": "noSlip" }
+        "wall": { "allowed": ["noSlip", "movingWallVelocity", "slip", "fixedValue", "rotatingWall"], "default": "noSlip" }
       }
     },
     "p_kinematic": {

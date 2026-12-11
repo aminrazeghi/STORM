@@ -141,7 +141,7 @@
    "regions/fluid/patches/impeller/role": "wall",
    "regions/fluid/patches/impeller/preset/kind": "wall",
    "regions/fluid/patches/impeller/preset/mode": "noSlip",
-   "regions/fluid/patches/impeller/U/type": "noSlip",
+   "regions/fluid/patches/impeller/U/type": "rotatingWall",
    "regions/fluid/patches/atmosphere/role": "opening",
    "regions/fluid/patches/atmosphere/preset/kind": "atmosphere",
    "regions/fluid/patches/atmosphere/preset/pressure": 0,

@@ -166,6 +166,14 @@ inline CaseSetup example(const QString &id) {
   return CaseSetup::fromJson(QJsonDocument::fromJson(file.readAll()).object().value("physics").toObject());
 }
 
+// A welcome screen example's solver, as its project file has it
+inline QString exampleSolver(const QString &id) {
+  QFile file(QStringLiteral(STORM_EXAMPLES_DIR "/") + id + QStringLiteral("/project.json"));
+  if (!file.open(QIODevice::ReadOnly))
+    return {};
+  return QJsonDocument::fromJson(file.readAll()).object().value("solver").toString();
+}
+
 // A closed box as an ASCII STL, its faces outward
 inline bool writeBoxStl(const QString &path, const std::array<double, 3> &low, const std::array<double, 3> &high) {
   const auto corner = [&](int i) { return std::array<double, 3>{i & 1 ? high[0] : low[0], i & 2 ? high[1] : low[1], i & 4 ? high[2] : low[2]}; };

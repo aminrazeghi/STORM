@@ -18,10 +18,10 @@ CheckMeshReport mesh(const QString &box, const QString &directions, double minVo
                                     .arg(minVolume));
 }
 
-QList<Issue> checked(const CaseSetup &setup, const CheckMeshReport &report) {
+QList<Issue> checked(const CaseSetup &setup, const CheckMeshReport &report, const QString &solverId = QStringLiteral("interFoam")) {
   SolverRegistry registry;
   const auto adapter = cases::esi();
-  const auto solver = registry.createSolver("interFoam", *adapter);
+  const auto solver = registry.createSolver(solverId, *adapter);
   return VoFChecks::check(solver->interpret(setup), report);
 }
 
@@ -76,4 +76,32 @@ TEST(VoFChecksTest, AnOpeningWarnsWhenTheLastPhaseIsNotTheLightest) {
   EXPECT_FALSE(warns(dam));
   dam.tree.regions.first().collections["phases"] = {"air", "water"};
   EXPECT_TRUE(warns(dam));
+}
+
+// Four phases: the capillary limit of the pair with the tightest, and the last phase lighter
+// than every other or warned of
+TEST(VoFChecksTest, FourPhasesAreCheckedPairByPairAndPhaseByPhase) {
+  const CheckMeshReport damMesh = mesh("(0 0 0) (0.584 0.584 0.0146)", "(1 1 0)", 0.0127 * 0.0127 * 0.0146);
+  CaseSetup four = cases::example("damBreak4phase");
+  EXPECT_TRUE(checked(four, damMesh, "multiphaseInterFoam").isEmpty());
+  // Mercury and oil's tension made strong: theirs is the tightest limit, about 2 ms
+  four.values.set("regions/fluid/pairs/phases/mercury+oil/sigma", 500);
+  const QList<Issue> issues = checked(four, damMesh, "multiphaseInterFoam");
+  ASSERT_EQ(issues.size(), 1);
+  EXPECT_TRUE(issues.first().message.contains("mercury and oil")) << issues.first().message.toStdString();
+
+  SolverRegistry registry;
+  const auto adapter = cases::esi();
+  const auto solver = registry.createSolver("multiphaseInterFoam", *adapter);
+  const auto warning = [&](const CaseSetup &setup) {
+    for (const Issue &issue : solver->validate(solver->interpret(setup)))
+      if (issue.message.contains("put the gas last"))
+        return issue.message;
+    return QString();
+  };
+  CaseSetup dam = cases::example("damBreak4phase");
+  EXPECT_TRUE(warning(dam).isEmpty());
+  dam.tree.regions.first().collections["phases"] = {"water", "oil", "air", "mercury"};
+  const QString message = warning(dam);
+  EXPECT_TRUE(message.contains("mercury") && message.contains("air")) << message.toStdString();
 }

@@ -34,9 +34,9 @@ ColumnLayout {
     readonly property bool isVector: type === "vector" || ((type === "fieldValue" || type === "function1") && !spec.scalar
                                                            && (fieldKind === "vector" || (valueList !== null && valueList.length === 3)))
     readonly property string title: (spec.label || spec.key || "") + (spec.unit ? " (" + spec.unit + ")" : "")
-    // What a patch, field, or monitor setting offers, from the view: [{value, label}]
+    // What a patch, field, monitor, or phase setting offers, from the view: [{value, label}]
     readonly property var choices: list(spec.choices) || []
-    readonly property bool isChoice: type === "patch" || type === "field" || type === "monitor"
+    readonly property bool isChoice: type === "patch" || type === "field" || type === "monitor" || type === "phase"
 
     function holds(condition) {
         if (!condition)
@@ -134,6 +134,7 @@ ColumnLayout {
         color: Style.mutedText
         text: root.type === "patch" ? qsTr("The mesh has no patches yet.")
               : root.type === "monitor" ? qsTr("Add a patch or volume value, a flow rate, a uniformity index, or force coefficients first.")
+              : root.type === "phase" ? qsTr("Add the phases first.")
               : qsTr("The case has no fields to choose from.")
     }
     PatchListField {

@@ -600,7 +600,8 @@
       "multiplicity": "list",
       "params": [
         { "key": "points", "type": "points", "label": "Points", "unit": "m", "default": [[0, 0, 0]], "required": true, "level": "basic" },
-        { "key": "phase", "type": "field", "label": "Liquid's fraction", "fieldKinds": ["scalar"], "default": "${firstFraction}", "level": "advanced" }
+        { "key": "phase", "type": "phase", "label": "Liquid", "solvedOnly": true, "default": "${firstFraction}", "level": "advanced",
+          "description": "The phase whose interface is followed: its fraction's 0.5" }
       ],
       "contributes": [
         { "target": "controlDict", "path": "functions/${item}",

@@ -326,7 +326,9 @@ TEST(MonitorsTest, VolumeOfFluidHasItsOwnMonitors) {
       EXPECT_FALSE(issue.message.contains("interfaceCo")) << issue.message.toStdString();
   }
   // Single-phase flow has the other forces monitor, scaled by a density
-  const auto solver = registry.createSolver("interFoam", *esi());
+  // Held: the solver keeps a reference to its adapter
+  const auto onEsi = esi();
+  const auto solver = registry.createSolver("interFoam", *onEsi);
   EXPECT_FALSE(BlueprintInterpreter::addonUnavailableReason(registry.catalog(), registry.catalog().addon("forces"), *registry.definition("interFoam"),
                                                             solver->interpret(damBreak()).regions.first(), esi().get())
                    .isEmpty());
@@ -335,8 +337,10 @@ TEST(MonitorsTest, VolumeOfFluidHasItsOwnMonitors) {
 TEST(MonitorsTest, AMonitorSaysWhyItCannotBeUsed) {
   SolverRegistry registry;
   const Catalog &catalog = registry.catalog();
+  const auto held = esi();
   const auto reason = [&](const QString &solverId, const CaseSetup &setup, const QString &addon, const IForkAdapter *adapter) {
-    const auto solver = registry.createSolver(solverId, *esi());
+    // Held: the solver keeps a reference to its adapter
+    const auto solver = registry.createSolver(solverId, *held);
     const EffectiveCase effective = solver->interpret(setup);
     return BlueprintInterpreter::addonUnavailableReason(catalog, catalog.addon(addon), *registry.definition(solverId),
                                                         effective.regions.first(), adapter);

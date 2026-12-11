@@ -150,7 +150,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 10
         color: Style.mutedText
-        text: qsTr("Writes the case and runs setFields only, then shows time 0 in Postprocessing: each fraction, the free surface, and each phase's volume.")
+        text: qsTr("Writes the case and runs setFields only, then shows time 0 in Postprocessing: each cell's phase, the interfaces between them, and each phase's volume.")
     }
     RowLayout {
         Layout.fillWidth: true

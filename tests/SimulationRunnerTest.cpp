@@ -391,6 +391,26 @@ TEST_F(SimulationRunnerTest, AStepThatRewrites0StartsFromACopyOf0Orig) {
   EXPECT_FALSE(allrun.contains("run restore0Dir")) << allrun.toStdString();
 }
 
+// controlDict starts from the latest time, so a preview of the starting fields with
+// results present would have potentialFoam (which has no -time) write over them: refused
+TEST_F(SimulationRunnerTest, APreviewWithPotentialFlowLeavesTheResultsAlone) {
+  m_install.addProgram("potentialFoam", "echo ran > potentialFoam.ran\n");
+  ASSERT_TRUE(m_physics.setValue("case/run/initializeFlow", true));
+  addMesh();
+  ASSERT_TRUE(m_simulation.writeCase());
+  ASSERT_TRUE(QDir(casePath(".")).mkpath("5"));
+  QFile result(casePath("5/U"));
+  ASSERT_TRUE(result.open(QIODevice::WriteOnly));
+  result.write("the run's U\n");
+  result.close();
+  m_simulation.initialize();
+  pumpUntil([&] { return !m_simulation.isRunning(); });
+  ASSERT_FALSE(m_errors.isEmpty());
+  EXPECT_TRUE(m_errors.last().contains("potentialFoam")) << m_errors.last().toStdString();
+  EXPECT_FALSE(QFile::exists(casePath("potentialFoam.ran")));
+  EXPECT_EQ(readFile(casePath("5/U")), QStringLiteral("the run's U\n"));
+}
+
 // A mesh meshing split into its regions is not split again, and that step counts as done:
 // left undone, it made every step after it stale, the solver too, after a run that ended well
 TEST_F(SimulationRunnerTest, ARegionMeshAlreadySplitLeavesNoStepStale) {

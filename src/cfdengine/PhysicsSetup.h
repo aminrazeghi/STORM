@@ -131,6 +131,9 @@ public:
   // (#rrggbb): its own phase's at 1, at 0 the phase that is the rest (interFoam's second,
   // multiphaseInterFoam's last); a phase's is its material's colour, or one of a palette
   Q_INVOKABLE QVariantMap phaseColours() const;
+  // The phases in order, each {name, fraction (alpha.<phase>), solved (whether the solver
+  // has that field), colour}: what Postprocessing's Phases colouring and interfaces draw
+  Q_INVOKABLE QVariantList phaseList() const;
   QVariantList regions() const;
   QString currentRegion() const;
   void setCurrentRegion(const QString &region);

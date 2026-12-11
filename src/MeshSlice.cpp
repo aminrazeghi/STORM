@@ -11,6 +11,7 @@
 #include <vtkOpenFOAMReader.h>
 #include <vtkPOpenFOAMReader.h>
 #include <vtkCellArray.h>
+#include <vtkCellData.h>
 #include <vtkGenericCell.h>
 #include <vtkIdList.h>
 #include <vtkMath.h>
@@ -64,6 +65,10 @@ vtkSmartPointer<vtkPolyData> cutCells(vtkUnstructuredGrid *grid, const double po
   vtkPointData *in = grid->GetPointData();
   vtkPointData *out = output->GetPointData();
   out->InterpolateAllocate(in);
+  // Each polygon its cell's values too: a cell's own value, such as its main phase
+  vtkCellData *cellsIn = grid->GetCellData();
+  vtkCellData *cellsOut = output->GetCellData();
+  cellsOut->CopyAllocate(cellsIn);
   vtkNew<vtkIdList> cellPoints;
   vtkNew<vtkGenericCell> cell;
   struct Corner {
@@ -118,7 +123,7 @@ vtkSmartPointer<vtkPolyData> cutCells(vtkUnstructuredGrid *grid, const double po
       corner.angle = std::atan2(vtkMath::Dot(r, v), vtkMath::Dot(r, u));
     }
     std::sort(found.begin(), found.end(), [](const Corner &x, const Corner &y) { return x.angle < y.angle; });
-    polygons->InsertNextCell(vtkIdType(found.size()));
+    cellsOut->CopyData(cellsIn, id, polygons->InsertNextCell(vtkIdType(found.size())));
     for (const Corner &corner : found) {
       double pa[3], pb[3];
       points->GetPoint(corner.a, pa);

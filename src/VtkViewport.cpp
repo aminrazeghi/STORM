@@ -46,6 +46,9 @@
 #include <vtkColorTransferFunction.h>
 #include <vtkLookupTable.h>
 #include <vtkScalarBarActor.h>
+#include <vtkCoordinate.h>
+#include <vtkActor2D.h>
+#include <vtkPolyDataMapper2D.h>
 #include <vtkCameraOrientationWidget.h>
 #include <vtkConeSource.h>
 #include <vtkCommand.h>
@@ -604,6 +607,80 @@ void removeResultProps(MyVtkData *vtk) {
   vtk->resultProps.clear();
 }
 
+// Each cell's main phase, as VtkResults marks it (its kMainPhase)
+const char *const kMainPhaseArray = "storm_phase";
+
+// A legend of categories (each phase): a swatch and a name each, in a column or a row, from
+// the box's top corner on the side away from the view's edge (`alignRight` for the right
+// side). VTK's scalar bar puts annotations opposite its labels, over the bar at the view's
+// right edge, so these are drawn as 2-D props of their own.
+std::vector<vtkSmartPointer<vtkProp>> categoryLegend(const QString &title, const QStringList &names,
+                                                     const QList<QColor> &colours, double x, double y, double boxWidth,
+                                                     double boxHeight, bool vertical, bool alignRight,
+                                                     const double text[3]) {
+  std::vector<vtkSmartPointer<vtkProp>> props;
+  const auto label = [&](const QString &input, int size, bool bold, double px, double py, bool right) {
+    auto actor = vtkSmartPointer<vtkTextActor>::New();
+    actor->SetInput(input.toUtf8().constData());
+    vtkTextProperty *property = actor->GetTextProperty();
+    property->SetFontSize(size);
+    property->SetBold(bold);
+    property->SetShadow(false);
+    property->SetColor(text[0], text[1], text[2]);
+    property->SetVerticalJustificationToCentered();
+    if (right)
+      property->SetJustificationToRight();
+    actor->SetDisplayPosition(int(px), int(py));
+    props.push_back(actor);
+  };
+  const double swatch = 14, row = 22, top = y + boxHeight;
+  const double edge = alignRight ? x + boxWidth : x;
+  label(title, 13, true, edge, top - 8, alignRight);
+  vtkNew<vtkPoints> points;
+  vtkNew<vtkCellArray> quads;
+  vtkNew<vtkUnsignedCharArray> rgb;
+  rgb->SetNumberOfComponents(3);
+  double across = x;
+  for (int i = 0; i < names.size(); ++i) {
+    // Its swatch's lower left corner
+    double sx, sy;
+    if (vertical) {
+      sx = alignRight ? edge - swatch : edge;
+      sy = top - 30 - (i + 1) * row + (row - swatch) / 2;
+    } else {
+      sx = across;
+      sy = top - 30 - row + (row - swatch) / 2;
+      across += swatch + 8 + 8 * names.at(i).size() + 16;
+    }
+    const vtkIdType first = points->GetNumberOfPoints();
+    points->InsertNextPoint(sx, sy, 0);
+    points->InsertNextPoint(sx + swatch, sy, 0);
+    points->InsertNextPoint(sx + swatch, sy + swatch, 0);
+    points->InsertNextPoint(sx, sy + swatch, 0);
+    const vtkIdType ids[4] = {first, first + 1, first + 2, first + 3};
+    quads->InsertNextCell(4, ids);
+    const QColor colour = colours.value(i, QColor(Qt::gray));
+    rgb->InsertNextTuple3(colour.red(), colour.green(), colour.blue());
+    const bool nameLeft = vertical && alignRight;
+    label(names.at(i), 12, false, nameLeft ? sx - 8 : sx + swatch + 8, sy + swatch / 2, nameLeft);
+  }
+  vtkNew<vtkPolyData> swatches;
+  swatches->SetPoints(points);
+  swatches->SetPolys(quads);
+  swatches->GetCellData()->SetScalars(rgb);
+  vtkNew<vtkCoordinate> display;
+  display->SetCoordinateSystemToDisplay();
+  vtkNew<vtkPolyDataMapper2D> mapper;
+  mapper->SetInputData(swatches);
+  mapper->SetTransformCoordinate(display);
+  mapper->SetScalarModeToUseCellData();
+  mapper->SetColorModeToDirectScalars();
+  auto actor = vtkSmartPointer<vtkActor2D>::New();
+  actor->SetMapper(mapper);
+  props.push_back(actor);
+  return props;
+}
+
 // How results are coloured and their legends laid out (VtkViewport::setResultsStyle):
 // display only, so a change redraws the scene shown without reading the case again
 struct ResultsStyle {
@@ -650,6 +727,20 @@ struct ResultsStyle {
 
 // The colour table of a field over its range: a band per level, or smooth
 vtkSmartPointer<vtkLookupTable> resultsTable(const ResultsStyle &style, const ResultsColour &colour) {
+  // Categories (the phases): one colour each, named in the legend
+  if (!colour.categories.isEmpty()) {
+    auto table = vtkSmartPointer<vtkLookupTable>::New();
+    const int count = int(colour.categories.size());
+    // A band for each, centred on its number; categoryLegend names them
+    table->SetNumberOfTableValues(count);
+    table->SetRange(-0.5, count - 0.5);
+    for (int i = 0; i < count; ++i) {
+      const QColor shade(colour.categoryColours.value(i));
+      const QColor used = shade.isValid() ? shade : QColor::fromHsvF(std::fmod(i * 0.618034, 1.0), 0.6, 0.9);
+      table->SetTableValue(i, used.redF(), used.greenF(), used.blueF(), 1);
+    }
+    return table;
+  }
   vtkNew<vtkColorTransferFunction> map;
   const QVariantList phases = style.phaseColours.value(colour.field).toList();
   if (phases.size() == 2 && colour.components == 1 && !colour.solid) {
@@ -3405,6 +3496,21 @@ void VtkViewport::drawResults() {
       else
         y = (height - boxHeight) / 2 - index * (vertical ? 0 : boxHeight + 12);
 
+      if (!colour.categories.isEmpty()) {
+        QList<QColor> colours;
+        for (int i = 0; i < colour.categories.size(); ++i) {
+          double rgba[4];
+          map->GetTableValue(i, rgba);
+          colours << QColor::fromRgbF(float(rgba[0]), float(rgba[1]), float(rgba[2]));
+        }
+        for (const auto &prop : categoryLegend(QStringLiteral("Phase"), colour.categories, colours, x, y, boxWidth,
+                                               boxHeight, vertical, at == QLatin1String("right"), palette.text)) {
+          vtk->renderer->AddViewProp(prop);
+          vtk->resultProps.push_back(prop);
+        }
+        return map;
+      }
+
       vtkNew<vtkScalarBarActor> legend;
       legend->SetLookupTable(map);
       legend->SetMaximumNumberOfColors(map->GetNumberOfTableValues());
@@ -3492,7 +3598,7 @@ void VtkViewport::drawResults() {
       return map;
     };
     const ResultsColour &patchColour = scene->colour;
-    const bool overlays = scene->contour || scene->slice || scene->streamlines;
+    const bool overlays = scene->contour || scene->slice || scene->streamlines || !scene->interfaces.empty();
     const auto add = [&](vtkPolyData *data, const ResultsColour &colour, double opacity, double lineWidth,
                          bool edges = false) {
       if (!data || data->GetNumberOfPoints() == 0)
@@ -3504,6 +3610,19 @@ void VtkViewport::drawResults() {
         // One colour, no legend
         mapper->ScalarVisibilityOff();
         actor->GetProperty()->SetColor(style.solid[0], style.solid[1], style.solid[2]);
+      } else if (!colour.categories.isEmpty()) {
+        // Each cell's own category (its main phase), on points of the cell's own
+        // (VtkResults' phasePerCell); one solid colour where the data has none (an isosurface)
+        if (data->GetPointData()->GetArray(kMainPhaseArray)) {
+          mapper->SetScalarModeToUsePointFieldData();
+          mapper->SelectColorArray(kMainPhaseArray);
+          mapper->SetLookupTable(mapOf(colour));
+          mapper->SetUseLookupTableScalarRange(true);
+          mapper->ScalarVisibilityOn();
+        } else {
+          mapper->ScalarVisibilityOff();
+          actor->GetProperty()->SetColor(style.solid[0], style.solid[1], style.solid[2]);
+        }
       } else {
         const QByteArray field = colour.field.toUtf8();
         mapper->SetScalarModeToUsePointFieldData();
@@ -3533,6 +3652,30 @@ void VtkViewport::drawResults() {
     add(scene->contour, patchColour, 1.0, 0);
     add(scene->slice, scene->sliceColour, 1.0, 0, style.meshEdges);
     add(scene->streamlines, scene->streamlinesColour, 1.0, 2.0);
+    // Each phase's interface in its colour
+    for (const auto &[surface, shade] : scene->interfaces) {
+      const QColor colour(shade);
+      if (!surface || surface->GetNumberOfPoints() == 0)
+        continue;
+      vtkNew<vtkPolyDataMapper> mapper;
+      mapper->SetInputData(surface);
+      mapper->ScalarVisibilityOff();
+      // In front of the patches it lies on (a 2-D case's front and back faces)
+      mapper->SetRelativeCoincidentTopologyLineOffsetParameters(0, -66000);
+      mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(0, -66000);
+      vtkNew<vtkActor> actor;
+      actor->SetMapper(mapper);
+      actor->SetPickable(false);
+      if (colour.isValid()) {
+        actor->GetProperty()->SetColor(colour.redF(), colour.greenF(), colour.blueF());
+        // Its boundary's lines (VtkResults), seen where the surface is edge on; unlit, as
+        // lines have no normals and came out dark
+        actor->GetProperty()->SetLineWidth(3);
+        actor->GetProperty()->LightingOff();
+      }
+      vtk->renderer->AddActor(actor);
+      vtk->resultProps.push_back(actor);
+    }
 
     vtk->showingResults = true;
     for (auto &[name, actor] : vtk->meshPatches.toStdMap())

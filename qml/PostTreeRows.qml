@@ -15,8 +15,10 @@ ColumnLayout {
 
     property bool open: true
     readonly property var settings: ResultsSettings
-    // A field's symbol, or Solid
-    function named(field) { return field === ":solid" ? qsTr("solid colour") : PhysicsSetup.symbol(field) }
+    // A field's symbol, Solid, or Phases (each cell's main phase)
+    function named(field) {
+        return field === ":solid" ? qsTr("solid colour") : field === ":phases" ? qsTr("phases") : PhysicsSetup.symbol(field)
+    }
     readonly property var items: [
         { tool: "fields", badge: "FIELD", label: qsTr("Patches: %1").arg(named(settings.field)),
           shown: settings.surfaceOn, toggle: function(on) { settings.surfaceOn = on } },

@@ -3,7 +3,7 @@
 # (default /usr/lib/openfoam/openfoam2606/tutorials); the mixing tank's STLs are
 # mixing_tank.py's. The pictures (preview.png) are taken in STORM after a run, not here.
 # Run from anywhere: python3 scripts/examples/make_vof_examples.py
-import json, math, os
+import json, math, os, subprocess
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "examples")
 TUTORIALS = os.environ.get("OPENFOAM_TUTORIALS", "/usr/lib/openfoam/openfoam2606/tutorials")
@@ -252,6 +252,109 @@ write_example("weirOverflow",
 
 # ── Dam break in 3-D, the mesh refined at the free surface as it runs ──
 # One level: with two, the splash off the far wall (at about 0.35 s) took steps of 0.14 ms on
+# ── Four-phase dam break: OpenFOAM's multiphaseInterFoam/laminar/damBreak4phase ──
+def multiphase_atmosphere(v, region, patch, names):
+    """The Atmosphere preset where every phase has a fraction: the last (the gas) flows back in"""
+    p = "regions/%s/patches/%s/" % (region, patch)
+    v[p + "role"] = "opening"
+    v[p + "preset/kind"] = "atmosphere"
+    v[p + "preset/pressure"] = 0
+    v[p + "U/type"] = "pressureInletOutletVelocity"
+    v[p + "p_rgh/type"] = "totalPressure"
+    v[p + "p_rgh/p0"] = 0
+    for name in names:
+        gas = 1 if name == names[-1] else 0
+        v[p + "alpha.%s/type" % name] = "inletOutlet"
+        v[p + "alpha.%s/inletValue" % name] = gas
+        v[p + "alpha.%s/value" % name] = gas
+
+four = [("water", "Water"), ("oil", "Oil"), ("mercury", "Mercury"), ("air", "Air")]
+v = {"case/run/processors": 1, "case/time/endTime": 2, "case/time/deltaT": 0.001, "case/time/writeInterval": 0.02,
+     "case/time/maxCo": 0.5, "case/time/maxAlphaCo": 0.5, "case/time/maxDeltaT": 1,
+     "regions/fluid/modules/turbulence/model": "laminar", "regions/fluid/modules/gravity/g": [0, -9.81, 0],
+     "regions/fluid/initialFields/alpha.air": 1,
+     # The tutorial's momentum convection: linear upwind splashes more oil out of the top
+     "regions/fluid/numerics/fvSchemes/divSchemes/div(rhoPhi,U)": "Gauss upwind"}
+names = [n for n, _ in four]
+for name, material in four:
+    v["regions/%s/phases/%s/material" % (R, name)] = material
+# The tutorial's sigmas: 0.07 for every pair
+for i in range(len(names)):
+    for j in range(i + 1, len(names)):
+        a, b = sorted((names[i], names[j]))
+        v["regions/%s/pairs/phases/%s+%s/sigma" % (R, a, b)] = 0.07
+for w in ("leftWall", "rightWall", "lowerWall"):
+    wall(v, R, w)
+    # The tutorial's walls: 90 degrees for every pair (alphaContactAngle, thetaProperties)
+    for name in names:
+        v["regions/%s/patches/%s/alpha.%s/type" % (R, w, name)] = "multiphaseContactAngle"
+        v["regions/%s/patches/%s/alpha.%s/theta0" % (R, w, name)] = 90
+multiphase_atmosphere(v, R, "atmosphere", names)
+empty(v, R, "defaultFaces")
+# The tutorial's three boxes, in its order: mercury's last, under the water
+boxes = [("waterColumn", "water", [0, 0, -1], [0.1461, 0.292, 1]),
+         ("oilColumn", "oil", [0.1461, 0, -1], [0.2922, 0.292, 1]),
+         ("mercuryPool", "mercury", [0, 0, -1], [0.1461, 0.1, 1])]
+for item, phase, low, high in boxes:
+    region_item(v, R, "initialization", item, {"type": "box", "min": low, "max": high},
+                {"alpha." + n: (1 if n == phase else 0) for n in names})
+oil = {"name": "Oil", "kind": "incompressibleFluid", "properties": {"nu": 1e-06, "rho": 500}}
+mercury = {"name": "Mercury", "kind": "incompressibleFluid", "properties": {"nu": 1.125e-07, "rho": 13529}}
+dam4 = open(os.path.join(TUTORIALS, "multiphase/multiphaseInterFoam/laminar/damBreak4phase/system/blockMeshDict")).read()
+write_example("damBreak4phase",
+    {"title": "Four-Phase Dam Break", "description": "Columns of water and oil over a pool of mercury collapse in a tank open to the air: four phases, laminar multiphaseInterFoam",
+     "source": "OpenFOAM-v2606 tutorials: multiphase/multiphaseInterFoam/laminar/damBreak4phase", "mesh": "blockMesh"},
+    {"solver": "multiphaseInterFoam",
+     "physics": physics(R, ["leftWall", "rightWall", "lowerWall", "atmosphere", "defaultFaces"],
+                        {"phases": names, "initialization": [b[0] for b in boxes], "addons.phaseVolume": ["phaseVolumes"]}, v,
+                        [oil, mercury])},
+    dam4)
+# ── Four-phase mixer vessel: OpenFOAM's multiphaseInterFoam/laminar/mixerVessel2D ──
+# The tutorial has no gravity; z, its empty direction, is up here, so gravity along it
+# changes nothing in the flow (every cell's centre is at one height): a vessel lying flat
+v = {"case/run/processors": 4, "case/time/endTime": 4, "case/time/deltaT": 0.001, "case/time/writeInterval": 0.125,
+     "case/time/maxCo": 0.5, "case/time/maxAlphaCo": 0.5, "case/time/maxDeltaT": 1,
+     "regions/fluid/modules/turbulence/model": "laminar", "regions/fluid/modules/gravity/g": [0, 0, -9.81],
+     "regions/fluid/initialFields/alpha.air": 1,
+     # The tutorial's numerics
+     "regions/fluid/numerics/fvSchemes/divSchemes/div(rhoPhi,U)": "Gauss limitedLinearV 1",
+     "regions/fluid/numerics/fvSolution/PIMPLE/momentumPredictor": False,
+     "regions/fluid/numerics/fvSolution/PIMPLE/nCorrectors": 4}
+for name, material in four:
+    v["regions/%s/phases/%s/material" % (R, name)] = material
+for i in range(len(names)):
+    for j in range(i + 1, len(names)):
+        a, b = sorted((names[i], names[j]))
+        v["regions/%s/pairs/phases/%s+%s/sigma" % (R, a, b)] = 0.07
+for w in ("rotor", "stator"):
+    wall(v, R, w)
+# The rotor's blades turn with its zone (Foundation's MRFnoSlip; ESI's turn by themselves)
+v["regions/%s/patches/rotor/U/type" % R] = "rotatingWall"
+empty(v, R, "front")
+empty(v, R, "back")
+# A quadrant each, the top left air
+quadrants = [("water", "water", [0, 0, -1], [1, 1, 1]),
+             ("oil", "oil", [0, -1, -1], [1, 0, 1]),
+             ("mercury", "mercury", [-1, -1, -1], [0, 0, 1])]
+for item, phase, low, high in quadrants:
+    region_item(v, R, "initialization", item, {"type": "box", "min": low, "max": high},
+                {"alpha." + n: (1 if n == phase else 0) for n in names})
+# The mesh's own cellZone rotor, its blades' walls turning with it
+rotor = "regions/fluid/addons.MRF/rotor/"
+v[rotor + "cellZone"] = "rotor"
+v[rotor + "origin"] = [0, 0, 0]
+v[rotor + "axis"] = [0, 0, 1]
+v[rotor + "omega"] = 2.2831853
+mixer = subprocess.run(["m4", os.path.join(TUTORIALS, "multiphase/multiphaseInterFoam/laminar/mixerVessel2D/system/blockMeshDict.m4")],
+                       check=True, capture_output=True, text=True).stdout
+write_example("mixerVessel2D",
+    {"title": "Mixer Vessel", "description": "Water, oil, mercury, and air, a quadrant each, stirred by a rotor in a closed vessel: four phases, laminar multiphaseInterFoam with MRF",
+     "source": "OpenFOAM-v2606 tutorials: multiphase/multiphaseInterFoam/laminar/mixerVessel2D", "mesh": "blockMesh"},
+    {"solver": "multiphaseInterFoam",
+     "physics": physics(R, ["rotor", "stator", "front", "back"],
+                        {"phases": names, "initialization": [q[0] for q in quadrants], "addons.phaseVolume": ["phaseVolumes"],
+                         "addons.MRF": ["rotor"]}, v, [oil, mercury])},
+    mixer)
 # 340,000 cells, hours for the whole run
 v = {"case/run/processors": 4, "case/time/endTime": 0.6, "case/time/deltaT": 0.001, "case/time/writeInterval": 0.02,
      "case/time/maxCo": 0.5, "case/time/maxAlphaCo": 0.5, "case/time/maxDeltaT": 0.01,
@@ -279,6 +382,7 @@ v = {"case/run/processors": 8, "case/time/endTime": 3, "case/time/deltaT": 0.000
 phases(v, R, ("water", "Water"), ("air", "Air"), 0.07)
 wall(v, R, "tankWalls")
 wall(v, R, "impeller")
+v["regions/%s/patches/impeller/U/type" % R] = "rotatingWall"
 atmosphere(v, R, "atmosphere", "water")
 region_item(v, R, "initialization", "water", {"type": "level", "point": [0, 0, 0.15], "normal": [0, 0, 1]}, {"alpha.water": 1})
 rotor = "regions/fluid/addons.MRF/rotor/"

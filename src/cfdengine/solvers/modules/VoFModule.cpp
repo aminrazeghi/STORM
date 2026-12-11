@@ -160,15 +160,18 @@ QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
       .sub(adapter.algorithmDict(QStringLiteral("pimple")))
       .set(QStringLiteral("momentumPredictor"), QStringLiteral("no"))
       .set(QStringLiteral("nCorrectors"), everyFraction ? 2 : 3);
-  // Refinement at the interface, on the first phase's fraction: interFoam's solved one, and
-  // for multiphaseInterFoam the first phase's interfaces with every other (one field, as
-  // dynamicRefineFvMesh and Foundation's refiner take)
+  // Refinement at the interface, on one phase's fraction (the first's unless chosen):
+  // interFoam's solved one, and for multiphaseInterFoam that phase's interfaces with every
+  // other (one field, as dynamicRefineFvMesh and Foundation's refiner take)
   if (region.option(QStringLiteral("vof"), QStringLiteral("refineInterface")).toBool()) {
     QJsonObject options;
     for (const QString &key : {QStringLiteral("maxRefinement"), QStringLiteral("maxCells"), QStringLiteral("refineInterval"),
                                QStringLiteral("lowerRefineLevel"), QStringLiteral("upperRefineLevel"), QStringLiteral("nBufferLayers")})
       options.insert(key, region.option(QStringLiteral("vof"), key));
-    const QString fraction = QStringLiteral("alpha.") + names.first();
+    // The phase chosen, if its fraction is solved; else the first's
+    QString fraction = region.option(QStringLiteral("vof"), QStringLiteral("refinePhase")).toString();
+    if (!region.hasField(fraction))
+      fraction = QStringLiteral("alpha.") + names.first();
     // The fluxes ESI's solver keeps on faces, which dynamicRefineFvMesh must be told not to
     // map: interFoam's as damBreakWithObstacle's correctFluxes has them; multiphaseInterFoam's
     // mixture keeps phi and rhoPhi (multiphaseMixture.H), and the solver ghf

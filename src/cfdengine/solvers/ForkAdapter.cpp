@@ -103,6 +103,10 @@ public:
     // in postProcessing/<name>/<start>/solverInfo.dat
     if (symbol == QLatin1String("residuals.type"))
       return {{QStringLiteral("type"), QStringLiteral("solverInfo")}};
+    // A wall turning with an MRF zone: ESI turns every wall face in the zone itself, unless
+    // listed in nonRotatingPatches (multiphaseInterFoam/laminar/mixerVessel2D's rotor: noSlip)
+    if (symbol == QLatin1String("rotatingWall"))
+      return {{QStringLiteral("type"), QStringLiteral("noSlip")}};
     // multiRegionHeaterRadiation's changeDictionaryDicts: kappaMethod fluidThermo or solidThermo
     if (symbol == QLatin1String("coupledTemperature"))
       return {{QStringLiteral("type"), QStringLiteral("compressible::turbulentTemperatureCoupledBaffleMixed")},
@@ -172,6 +176,10 @@ public:
     // without the addressing reconstructPar needs: reconstructParMesh first, as v2606's
     // multiphase/interFoam/laminar/oscillatingBox does (12's reconstructPar does both)
     if (feature == QLatin1String("reconstruct:changingMesh"))
+      return true;
+    // Every wall face in an MRF zone turns with it (MRFZone, nonRotatingPatches), where the
+    // Foundation's needs the walls given MRFnoSlip
+    if (feature == QLatin1String("MRF:rotatingWallsByZone"))
       return true;
     // Monitors Foundation has no function object for: present in the sources of v2306
     // to v2606, and run on v2606 (MonitorsInstallTest) but for heatTransferCoeff, as no
@@ -304,6 +312,10 @@ public:
     // etc/caseDicts/functions/numerical/residuals.cfg, in postProcessing/<name>/<start>/residuals.dat
     if (symbol == QLatin1String("residuals.type"))
       return {{QStringLiteral("type"), QStringLiteral("residuals")}};
+    // incompressibleMultiphaseVoF/mixerVessel2DMRF's rotor: MRFnoSlip, without which the
+    // MRF zone stops (MRFZone::checkMRFBCs)
+    if (symbol == QLatin1String("rotatingWall"))
+      return {{QStringLiteral("type"), QStringLiteral("MRFnoSlip")}};
     // multiRegion/CHT/heatedDuct's 0/*/T: the thermal conductivity comes from each region
     if (symbol == QLatin1String("coupledTemperature"))
       return {{QStringLiteral("type"), QStringLiteral("coupledTemperature")}};

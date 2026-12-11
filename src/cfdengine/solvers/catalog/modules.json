@@ -129,7 +129,10 @@
       "fields": [],
       "options": [
         { "key": "refineInterface", "type": "bool", "label": "Refine the mesh at the free surface while it runs", "default": false, "level": "basic",
-          "description": "Splits the cells the interface crosses, and joins them again once it has passed: a sharp surface on a coarse mesh. A 3-D mesh of hexahedra (a block mesh) only. With more than two phases, at the first phase's interfaces with the others" },
+          "description": "Splits the cells the interface crosses, and joins them again once it has passed: a sharp surface on a coarse mesh. A 3-D mesh of hexahedra (a block mesh) only" },
+        { "key": "refinePhase", "type": "phase", "label": "At the interfaces of", "solvedOnly": true, "default": "${firstFraction}", "level": "basic",
+          "visibleIf": { "refineInterface": [true] },
+          "description": "The phase whose fraction is followed: with more than two phases, its interfaces with every other are refined, and those between the others are not" },
         { "key": "maxRefinement", "type": "integer", "label": "Levels", "default": 2, "min": 1, "max": 5, "level": "basic",
           "visibleIf": { "refineInterface": [true] }, "description": "Each level halves a cell's size: 2 makes cells a quarter of the mesh's at the interface" },
         { "key": "maxCells", "type": "integer", "label": "At most", "unit": "cells", "default": 1000000, "min": 1000, "level": "basic",
@@ -191,7 +194,7 @@
   "steps": {
     "splitMeshRegions": { "stage": "regions", "command": "splitMeshRegions", "args": ["-cellZones", "-overwrite"] },
     "topoSet": { "stage": "zones", "command": "topoSet", "args": [], "inputs": ["system/topoSetDict"] },
-    "setFields": { "stage": "init", "command": "setFields", "args": [], "perRegion": true, "inputs": ["system/setFieldsDict"] },
+    "setFields": { "stage": "init", "command": "setFields", "args": ["-time", "0"], "perRegion": true, "inputs": ["system/setFieldsDict"] },
     "mapFields": { "stage": "init", "command": "mapFields", "args": [], "_todo": "verify: the source case is not modelled yet" }
   }
 }

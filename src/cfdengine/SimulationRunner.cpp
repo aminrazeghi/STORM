@@ -424,6 +424,18 @@ void SimulationRunner::initialize() {
     if (kBefore.contains(step.stage) && step.command.program != QLatin1String("splitMeshRegions"))
       m_queue.append(step);
   }
+  // controlDict starts from the latest time, which setFields is kept from (-time 0) but
+  // potentialFoam, which has no such option, is not: it would write over the results
+  if (hasResults()) {
+    for (const PipelineStep &step : std::as_const(m_queue)) {
+      if (step.command.program == QLatin1String("potentialFoam")) {
+        m_queue.clear();
+        emit errorOccurred(tr("Preview Starting Fields runs potentialFoam, which would write over the results' latest "
+                              "time. Run from the start instead: it deletes the results first."));
+        return;
+      }
+    }
+  }
   if (m_queue.isEmpty()) {
     emit initialized();
     return;

@@ -7,9 +7,10 @@ and leaves it on the Run tab, set up and ready to run; the bundled copy never ch
 | | | | |
 |:-:|:-:|:-:|:-:|
 | [<img src="damBreak/preview.png" width="200" alt="Dam Break" />](#dam-break)<br />[Dam Break](#dam-break) | [<img src="damBreak3D/preview.png" width="200" alt="Dam Break 3D" />](#dam-break-3d)<br />[Dam Break 3D](#dam-break-3d) | [<img src="dropletImpact/preview.png" width="200" alt="Droplet Impact" />](#droplet-impact)<br />[Droplet Impact](#droplet-impact) | [<img src="flange/preview.png" width="200" alt="Flange" />](#flange)<br />[Flange](#flange) |
-| [<img src="valve/preview.png" width="200" alt="Globe Valve" />](#globe-valve)<br />[Globe Valve](#globe-valve) | [<img src="gyroidLattice/preview.png" width="200" alt="Gyroid Lattice" />](#gyroid-lattice)<br />[Gyroid Lattice](#gyroid-lattice) | [<img src="heatSinkEnclosure/preview.png" width="200" alt="Heat Sink in an Enclosure" />](#heat-sink-in-an-enclosure)<br />[Heat Sink in an Enclosure](#heat-sink-in-an-enclosure) | [<img src="mixingTank/preview.png" width="200" alt="Mixing Tank" />](#mixing-tank)<br />[Mixing Tank](#mixing-tank) |
-| [<img src="motorBike/preview.png" width="200" alt="Motorbike" />](#motorbike)<br />[Motorbike](#motorbike) | [<img src="risingBubble/preview.png" width="200" alt="Rising Bubble" />](#rising-bubble)<br />[Rising Bubble](#rising-bubble) | [<img src="shellAndTube/preview.png" width="200" alt="Shell and Tube" />](#shell-and-tube)<br />[Shell and Tube](#shell-and-tube) | [<img src="simpleHeatSink/preview.png" width="200" alt="Simple Heat Sink" />](#simple-heat-sink)<br />[Simple Heat Sink](#simple-heat-sink) |
-| [<img src="sloshingTank/preview.png" width="200" alt="Sloshing Tank" />](#sloshing-tank)<br />[Sloshing Tank](#sloshing-tank) | [<img src="vortexShed/preview.png" width="200" alt="Vortex Shedding" />](#vortex-shedding)<br />[Vortex Shedding](#vortex-shedding) | [<img src="weirOverflow/preview.png" width="200" alt="Weir Overflow" />](#weir-overflow)<br />[Weir Overflow](#weir-overflow) |   |
+| [<img src="damBreak4phase/preview.png" width="200" alt="Four-Phase Dam Break" />](#four-phase-dam-break)<br />[Four-Phase Dam Break](#four-phase-dam-break) | [<img src="valve/preview.png" width="200" alt="Globe Valve" />](#globe-valve)<br />[Globe Valve](#globe-valve) | [<img src="gyroidLattice/preview.png" width="200" alt="Gyroid Lattice" />](#gyroid-lattice)<br />[Gyroid Lattice](#gyroid-lattice) | [<img src="heatSinkEnclosure/preview.png" width="200" alt="Heat Sink in an Enclosure" />](#heat-sink-in-an-enclosure)<br />[Heat Sink in an Enclosure](#heat-sink-in-an-enclosure) |
+| [<img src="mixerVessel2D/preview.png" width="200" alt="Mixer Vessel" />](#mixer-vessel)<br />[Mixer Vessel](#mixer-vessel) | [<img src="mixingTank/preview.png" width="200" alt="Mixing Tank" />](#mixing-tank)<br />[Mixing Tank](#mixing-tank) | [<img src="motorBike/preview.png" width="200" alt="Motorbike" />](#motorbike)<br />[Motorbike](#motorbike) | [<img src="risingBubble/preview.png" width="200" alt="Rising Bubble" />](#rising-bubble)<br />[Rising Bubble](#rising-bubble) |
+| [<img src="shellAndTube/preview.png" width="200" alt="Shell and Tube" />](#shell-and-tube)<br />[Shell and Tube](#shell-and-tube) | [<img src="simpleHeatSink/preview.png" width="200" alt="Simple Heat Sink" />](#simple-heat-sink)<br />[Simple Heat Sink](#simple-heat-sink) | [<img src="sloshingTank/preview.png" width="200" alt="Sloshing Tank" />](#sloshing-tank)<br />[Sloshing Tank](#sloshing-tank) | [<img src="vortexShed/preview.png" width="200" alt="Vortex Shedding" />](#vortex-shedding)<br />[Vortex Shedding](#vortex-shedding) |
+| [<img src="weirOverflow/preview.png" width="200" alt="Weir Overflow" />](#weir-overflow)<br />[Weir Overflow](#weir-overflow) |    |    |    |
 
 The times below were measured on a 32-core desktop with OpenCFD's OpenFOAM v2606 (v2412 for
 some); a laptop takes longer. The process counts are fixed when a project is created, and MPI
@@ -92,6 +93,26 @@ tutorial.
 | Checked | The probe at 315.038 K and the mean at 370.801 K at 3 s, as the tutorial's own run gives |
 | Source | OpenFOAM-v2606, OpenCFD Ltd, GPL-3.0-or-later |
 
+## Four-Phase Dam Break
+
+<img src="damBreak4phase/preview.png" width="320" alt="The four phases at 0.5 s, each cell in its main phase's colour" />
+
+Columns of water and oil, the water over a pool of mercury, collapse in a tank open to the air:
+OpenFOAM's `multiphase/multiphaseInterFoam/laminar/damBreak4phase` tutorial.
+
+| | |
+|---|---|
+| Solver | multiphaseInterFoam (four phases, each with a fraction), laminar |
+| Geometry and mesh | The tutorial's `blockMeshDict` (damBreak's tank, 2-D): 2,268 cells, patches `leftWall`, `rightWall`, `lowerWall`, `atmosphere`, and `defaultFaces` (empty) |
+| Phases | water (ρ 1000 kg/m³, ν 1e-6 m²/s), oil (ρ 500, ν 1e-6), mercury (ρ 13529, ν 1.125e-7), and air (ρ 1, ν 1.48e-5), the last the gas; σ 0.07 N/m for every pair; g (0 −9.81 0) |
+| Conditions | The walls no slip with Contact Angle (All Phases) at 90°; the top the Atmosphere preset (air flowing back in) |
+| Start | setFields, the tutorial's three boxes: water 0.1461 × 0.292 m, oil beside it, then mercury along the bottom 0.1 m under the water |
+| Numerics | The tutorial's upwind for div(ρφ,U): linear upwind splashes more oil out of the top |
+| Run | 2 s, Co 0.5, interface Co 0.5, written every 0.02 s, serial: about a minute |
+| Monitors | Phase volumes |
+| Checked | In the app (v2606): at 2 s water 425.8, oil 540.2, and mercury 220.3 cm³, the tutorial's own run 425.8, 581.3, and 220.3 cm³ (more oil splashes out through the top in STORM's run); on 4 processes 425.7, 540.9, and 220.3 cm³. The picture: Postprocessing's Phases, each cell in its main phase's colour, at 0.5 s |
+| Source | OpenFOAM-v2606, OpenCFD Ltd, GPL-3.0-or-later |
+
 ## Globe Valve
 
 <img src="valve/preview.png" width="320" alt="Streamlines through the globe valve" />
@@ -152,6 +173,27 @@ sink. From a STEP assembly of 42 parts.
 | Checked | At 300 iterations the CPU is at 371.1 K at most and still warming (322 K at 50, 357 K at 200), and the air leaves 2.7 K above the inlet where 100 W would heat it by about 7.8 K at steady state: run on with Continue for the steady temperatures |
 | Source | The user's own model `build_enclosure.py` (FreeCAD) |
 
+## Mixer Vessel
+
+<img src="mixerVessel2D/preview.png" width="320" alt="The four phases after four seconds, seen from above" />
+
+Water, oil, mercury, and air, a quadrant each, stirred by a four-blade rotor inside four
+baffles: OpenFOAM's `multiphase/multiphaseInterFoam/laminar/mixerVessel2D` tutorial.
+
+| | |
+|---|---|
+| Solver | multiphaseInterFoam with a rotating zone (MRF), laminar |
+| Geometry and mesh | The tutorial's `blockMeshDict.m4`, expanded by m4 (0.2 m across, 10 mm deep, 2-D): 3,072 cells, its blocks' cell zone `rotor`; patches `rotor` and `stator` (walls), `front` and `back` (empty) |
+| Phases | water, oil, mercury, and air, as Four-Phase Dam Break's; σ 0.07 N/m for every pair. The tutorial has no gravity; here g is (0 0 −9.81), along the empty direction, which changes nothing in the flow |
+| Conditions | The stator no slip, the rotor Rotating Wall (MRF) (MRFnoSlip on OpenFOAM 12); every fraction zero gradient |
+| Rotating zone | The mesh's `rotor`, at 2.2831853 rad/s about z |
+| Start | setFields: water at x > 0, y > 0, oil at x > 0, y < 0, mercury at x < 0, y < 0, the rest air |
+| Numerics | The tutorial's: limited linear for div(ρφ,U), PIMPLE without the momentum predictor, 4 correctors |
+| Run | 4 s, Co 0.5, interface Co 0.5, written every 0.125 s, on 4 processes: about half a minute |
+| Monitors | Phase volumes |
+| Checked | In the app (v2606): every phase 75.34 cm³, a quarter of the vessel, from start to end; at 4 s each phase is the main one in as many cells as in the tutorial's own run within 2.5%, the fractions 3 to 5% apart on average. The picture: Phases at 4 s from above |
+| Source | OpenFOAM-v2606, OpenCFD Ltd, GPL-3.0-or-later |
+
 ## Mixing Tank
 
 <img src="mixingTank/preview.png" width="320" alt="The free surface dipping around the shaft" />
@@ -166,7 +208,7 @@ impeller turns in a rotating frame (MRF).
 | Geometry | `geometry/tank.stl` (solids `side`, `bottom`, `top`: D 0.3 m, H 0.3 m) and `geometry/impeller.stl` (blades 0.1 m across, 20 mm tall, 4 mm thick, on a hub at z = 48 to 72 mm, the shaft up to z = 0.28 m), written by FreeCAD 1.1's `freecadcmd` from its own solids |
 | Mesh | snappyHexMesh inside the tank from 6 mm cells, the impeller at level 1 and the features at level 1, on 8 processes: 112,392 cells in 16 s ("Mesh OK"); patches `tankWalls` (side and bottom), `atmosphere` (the top), `impeller` |
 | Phases | water and air, σ 0.07 N/m |
-| Conditions | The tank and impeller walls no slip; the top the Atmosphere preset |
+| Conditions | The tank's walls no slip, the impeller's Rotating Wall (MRF) (OpenFOAM 12 stops without it; v2606 turns the walls in the zone by itself); the top the Atmosphere preset |
 | Rotating zone | A cylinder of radius 65 mm from z = 35 to 85 mm made into the cell zone `rotor` by topoSet (6,800 cells), turning at 20.944 rad/s (200 rpm) about z |
 | Start | setFields: everything below z = 0.15 m water (a level) |
 | Run | 3 s, Co 1, the step at most 1 ms, written every 0.05 s, on 8 processes: about 3.5 min |

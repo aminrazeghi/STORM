@@ -20,6 +20,11 @@
       "label": "No Slip", "fieldKinds": ["vector"], "roles": ["wall"], "constrains": "value", "parameters": [],
       "render": { "uniform": { "type": "noSlip" } }
     },
+    "rotatingWall": {
+      "label": "Rotating Wall (MRF)", "fieldKinds": ["vector"], "fields": ["U"], "roles": ["wall"], "constrains": "value", "parameters": [],
+      "_note": "A wall that turns with a rotating zone (MRF), as an impeller's blades. ESI's solvers turn every wall in the zone by themselves; the Foundation's stop unless such walls say so (MRFnoSlip).",
+      "render": { "uniform": { "@rotatingWall": "" } }
+    },
     "slip": {
       "label": "Slip", "fieldKinds": ["vector"], "roles": ["wall"], "constrains": "mixed", "parameters": [],
       "render": { "uniform": { "type": "slip" } }

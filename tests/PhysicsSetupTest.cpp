@@ -564,6 +564,45 @@ TEST_F(PhysicsSetupTest, EachFractionIsDrawnInItsPhasesColours) {
   EXPECT_EQ(colours.value("alpha.air").toStringList(), (QStringList{oil[1], "#dfe6ee"}));
 }
 
+// A phase setting offers the phases by name, its value their fraction: the refinement and
+// the interface height only those solved (not interFoam's air), the Phase Inlet every one
+TEST_F(PhysicsSetupTest, APhaseSettingOffersThePhases) {
+  ASSERT_TRUE(m_setup.setSolver("interFoam"));
+  const QString phases = "regions/fluid/phases";
+  ASSERT_TRUE(m_setup.addItem(phases, "water"));
+  ASSERT_TRUE(m_setup.addItem(phases, "air"));
+  const auto labels = [](const QVariantMap &param) {
+    QStringList list;
+    for (const QVariant &choice : param.value("choices").toList())
+      list << choice.toMap().value("label").toString() + "=" + choice.toMap().value("value").toString();
+    return list;
+  };
+  const auto find = [](const QVariantList &list, const QString &key) {
+    for (const QVariant &item : list) {
+      if (item.toMap().value("key").toString() == key)
+        return item.toMap();
+    }
+    return QVariantMap{};
+  };
+  QVariantMap view = m_setup.regionView("fluid");
+  QVariantMap refine = find(view.value("options").toList(), "refinePhase");
+  EXPECT_EQ(labels(refine), (QStringList{"water=alpha.water"}));
+  EXPECT_EQ(refine.value("value").toString(), "alpha.water");
+  QVariantMap inlet;
+  for (const QVariant &preset : view.value("presets").toList()) {
+    if (preset.toMap().value("id").toString() == "phaseInlet")
+      inlet = find(preset.toMap().value("inputs").toList(), "phase");
+  }
+  EXPECT_EQ(labels(inlet), (QStringList{"water=alpha.water", "air=alpha.air"}));
+  EXPECT_EQ(inlet.value("default").toString(), "alpha.water");
+
+  ASSERT_TRUE(m_setup.setSolver("multiphaseInterFoam"));
+  ASSERT_TRUE(m_setup.addItem(phases, "oil"));
+  view = m_setup.regionView("fluid");
+  EXPECT_EQ(labels(find(view.value("options").toList(), "refinePhase")),
+            (QStringList{"water=alpha.water", "air=alpha.air", "oil=alpha.oil"}));
+}
+
 TEST_F(PhysicsSetupTest, ARegionIsDrawnWithItsArrowsAndDraggingThemChangesIt) {
   const QVariantMap box = m_setup.selectorScene(R"({"type":"box","min":[0,0,0],"max":[1,2,3]})");
   EXPECT_EQ(box.value("type").toString(), "box");

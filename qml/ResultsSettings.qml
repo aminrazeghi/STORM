@@ -21,6 +21,8 @@ QtObject {
     property bool isoOn: false
     property string isoField: "p"
     property var isoValues: []
+    // Volume of fluid: each phase's interface (its fraction's 0.5) in the phase's colour
+    property bool interfacesOn: false
 
     // A contour plane through a point, coloured by a field of its own
     property bool contourOn: false

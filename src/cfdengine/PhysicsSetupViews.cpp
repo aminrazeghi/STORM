@@ -92,13 +92,13 @@ QString PhysicsSetup::addonReason(const QString &addonId, const EffectiveRegion 
                                                       m_adapter.get());
 }
 
-QVariantMap PhysicsSetup::phaseColours() const {
+QVariantList PhysicsSetup::phaseList() const {
   // Apart from each other and from the starter materials' water and air
   static const QStringList kPalette = {QStringLiteral("#e0a030"), QStringLiteral("#9aa3ad"), QStringLiteral("#3fae6a"),
                                        QStringLiteral("#9a6fd0"), QStringLiteral("#d0534f"), QStringLiteral("#4fc3c8")};
-  QVariantMap colours;
+  QVariantList list;
   if (!hasSolver())
-    return colours;
+    return list;
   const EffectiveCase effective = this->effective();
   for (const EffectiveRegion &region : effective.regions) {
     const EffectiveCollection *phases = region.collection(QStringLiteral("phases"));
@@ -118,15 +118,30 @@ QVariantMap PhysicsSetup::phaseColours() const {
       if (own.contains(colour))
         colour = kPalette.at(next++ % kPalette.size());
       own << colour;
+      const QString fraction = QStringLiteral("alpha.") + item.name;
+      list.append(QVariantMap{{QStringLiteral("name"), item.name},
+                              {QStringLiteral("fraction"), fraction},
+                              // interFoam's second phase has no field: 1 minus the first's
+                              {QStringLiteral("solved"), region.hasField(fraction)},
+                              {QStringLiteral("colour"), colour}});
     }
-    for (int i = 0; i < phases->items.size(); ++i) {
-      const QString field = QStringLiteral("alpha.") + phases->items.at(i).name;
-      if (!region.hasField(field))
-        continue;
-      // interFoam's second phase, or multiphaseInterFoam's last, is what the rest is
-      const int rest = i == phases->items.size() - 1 ? 0 : int(phases->items.size()) - 1;
-      colours.insert(field, QVariantList{own.at(rest), own.at(i)});
-    }
+    // The first region with phases: volume of fluid has one
+    break;
+  }
+  return list;
+}
+
+QVariantMap PhysicsSetup::phaseColours() const {
+  QVariantMap colours;
+  const QVariantList phases = phaseList();
+  for (int i = 0; i < phases.size(); ++i) {
+    const QVariantMap phase = phases.at(i).toMap();
+    if (!phase.value(QStringLiteral("solved")).toBool())
+      continue;
+    // interFoam's second phase, or multiphaseInterFoam's last, is what the rest is
+    const int rest = i == phases.size() - 1 ? 0 : int(phases.size()) - 1;
+    colours.insert(phase.value(QStringLiteral("fraction")).toString(),
+                   QVariantList{phases.at(rest).toMap().value(QStringLiteral("colour")), phase.value(QStringLiteral("colour"))});
   }
   return colours;
 }
@@ -145,6 +160,29 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
   const QString regionPath = ScopePath::region(region->name);
   const double materialRho = region->material.value(QStringLiteral("rho")).toDouble(1);
 
+  // What a phase parameter offers: each phase by name, its value the phase's fraction
+  // (alpha.<phase>); solvedOnly leaves out interFoam's second, which has no field. A value
+  // not offered (the first fraction by default, ${firstFraction}) shows as the first
+  const auto withPhaseChoices = [&](QVariantMap &param) {
+    if (param.value(QStringLiteral("type")).toString() != QLatin1String("phase"))
+      return;
+    QVariantList choices;
+    if (const EffectiveCollection *phases = region->collection(QStringLiteral("phases"))) {
+      const bool solvedOnly = param.value(QStringLiteral("solvedOnly")).toBool();
+      for (const EffectiveItem &item : phases->items) {
+        const QString fraction = QStringLiteral("alpha.") + item.name;
+        if (!solvedOnly || region->hasField(fraction))
+          choices.append(QVariantMap{{QStringLiteral("value"), fraction}, {QStringLiteral("label"), item.name}});
+      }
+    }
+    param.insert(QStringLiteral("choices"), choices);
+    const QString value = param.value(QStringLiteral("value")).toString();
+    const bool offered = std::any_of(choices.cbegin(), choices.cend(),
+                                     [&](const QVariant &choice) { return choice.toMap().value(QStringLiteral("value")).toString() == value; });
+    if (!offered && !choices.isEmpty())
+      param.insert(QStringLiteral("value"), choices.first().toMap().value(QStringLiteral("value")));
+  };
+
   // Each module's options, enums narrowed to what the solver supports
   QVariantList moduleOptions;
   for (const QString &module : region->modules) {
@@ -162,6 +200,7 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
       }
       QVariantMap map = parameter(option, region->option(module, key), ScopePath::moduleOption(region->name, module, key));
       map.insert(QStringLiteral("module"), module);
+      withPhaseChoices(map);
       moduleOptions.append(map);
     }
   }
@@ -288,7 +327,12 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
     for (const QJsonValue &inputValue : preset.value(QStringLiteral("inputs")).toArray()) {
       QJsonObject input = inputValue.toObject();
       input.insert(QStringLiteral("default"), defaults.value(input.value(QStringLiteral("key")).toString()));
-      inputs.append(input);
+      QVariantMap shown = input.toVariantMap();
+      shown.insert(QStringLiteral("value"), shown.value(QStringLiteral("default")));
+      withPhaseChoices(shown);
+      shown.insert(QStringLiteral("default"), shown.value(QStringLiteral("value")));
+      shown.remove(QStringLiteral("value"));
+      inputs.append(QJsonObject::fromVariantMap(shown));
     }
     presets.append(QVariantMap{{QStringLiteral("id"), id},
                                {QStringLiteral("label"), preset.value(QStringLiteral("label")).toString()},
@@ -362,6 +406,8 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
         param.insert(QStringLiteral("choices"), patchChoices);
       else if (type == QLatin1String("field") || type == QLatin1String("fields"))
         param.insert(QStringLiteral("choices"), fieldChoices(QJsonObject::fromVariantMap(param)));
+      else if (type == QLatin1String("phase"))
+        withPhaseChoices(param);
       else if (type == QLatin1String("monitor")) {
         QVariantList monitors;
         for (const EffectiveAddon &other : region->addons) {
