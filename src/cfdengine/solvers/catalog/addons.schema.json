@@ -60,6 +60,17 @@
             "curveUnits": { "type": "object", "additionalProperties": { "type": "string" }, "description": "A curve name pattern (* wildcards) → its unit" },
             "dirs": { "$ref": "common.schema.json#/$defs/stringList", "description": "Its postProcessing directories; [\"${item}\"] when absent" },
             "show": { "$ref": "common.schema.json#/$defs/stringList", "description": "Curve name patterns (* wildcards) shown at first; others start hidden" },
+            "files": { "$ref": "common.schema.json#/$defs/stringList", "description": "Only these files of each directory (interfaceHeight's height.dat, not its position.dat); every file when absent" },
+            "log": {
+              "type": "object",
+              "required": ["pattern", "curves"],
+              "additionalProperties": false,
+              "properties": {
+                "pattern": { "type": "string", "description": "A regular expression of a line the solver prints each step, its captures the values" },
+                "curves": { "$ref": "common.schema.json#/$defs/stringList", "description": "Each capture's curve" }
+              },
+              "description": "Read from the solver's logs (logs/<solver>-*.log), not postProcessing: a match belongs to the next 'Time =' line, as the solvers print their Courant numbers before it"
+            },
             "feature": { "type": "string", "description": "What the fork adapter must support (IForkAdapter::supports), such as monitor:uniformity" },
             "results": { "$ref": "common.schema.json#/$defs/stringList", "description": "The names of the values it stores, which valueAverage reads, with ${param}s" }
           }

@@ -86,6 +86,8 @@ ColumnLayout {
     }
     // Each field's name and unit for its legend, from every region's fields
     property var titles: ({})
+    // Each phase fraction's two colours, its phases' (PhysicsSetup.phaseColours)
+    property var phaseColours: ({})
     function readTitles() {
         const found = {}
         const regions = PhysicsSetup.hasSolver ? PhysicsSetup.regions : []
@@ -96,6 +98,7 @@ ColumnLayout {
             }
         }
         titles = found
+        phaseColours = PhysicsSetup.hasSolver ? PhysicsSetup.phaseColours() : ({})
     }
     // The view's left side behind the panels, which a legend at the left keeps clear of
     readonly property real leftInset: viewport && visible ? Math.max(0, root.mapToItem(viewport, width, 0).x) : 0
@@ -103,7 +106,9 @@ ColumnLayout {
         return { solidColour: settings.solidColour, colourMap: settings.colourMap, levels: settings.levels,
                  smooth: settings.smoothColours, orientation: settings.legendOrientation,
                  location: settings.legendLocation, format: settings.legendFormat,
-                 leftInset: leftInset * Screen.devicePixelRatio, titles: titles }
+                 leftInset: leftInset * Screen.devicePixelRatio, titles: titles,
+                 phaseColours: settings.phaseColours ? phaseColours : ({}),
+                 meshEdges: settings.meshEdges }
     }
     function applyStyle() {
         if (viewport)
@@ -111,6 +116,7 @@ ColumnLayout {
     }
     onLeftInsetChanged: applyStyle()
     onTitlesChanged: applyStyle()
+    onPhaseColoursChanged: applyStyle()
     // Several edits in a row draw once
     Timer { id: redraw; interval: 150; onTriggered: root.show() }
     function schedule() { redraw.restart() }
@@ -171,6 +177,8 @@ ColumnLayout {
         function onLegendOrientationChanged() { root.applyStyle() }
         function onLegendLocationChanged() { root.applyStyle() }
         function onLegendFormatChanged() { root.applyStyle() }
+        function onPhaseColoursChanged() { root.applyStyle() }
+        function onMeshEdgesChanged() { root.applyStyle() }
     }
 
     Connections {
@@ -245,6 +253,14 @@ ColumnLayout {
                         onEdited: function(text) { root.settings.time = text }
                     }
                     AppCheckBox { text: qsTr("Show the patches"); checked: root.settings.surfaceOn; onToggled: root.settings.surfaceOn = checked }
+                    AppCheckBox {
+                        text: qsTr("Show the mesh's edges")
+                        checked: root.settings.meshEdges
+                        onToggled: root.settings.meshEdges = checked
+                        ToolTip.text: qsTr("Each cell face's edges on the patches, and each cell's on the contour plane: the mesh at this time, so refinement that follows the flow shows as it moves")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                    }
                     ChoiceSettingRow {
                         Layout.fillWidth: true
                         label: qsTr("Colour by")

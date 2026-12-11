@@ -1,4 +1,5 @@
 #include "VtkResults.h"
+#include "MeshSlice.h"
 
 #include "cfdengine/ResultsView.h"
 #include "cfdengine/SeedSource.h"
@@ -14,14 +15,12 @@
 #include <vtkCellData.h>
 #include <vtkCellSizeFilter.h>
 #include <vtkContourFilter.h>
-#include <vtkPlaneCutter.h>
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
 #include <vtkInformation.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkOpenFOAMReader.h>
 #include <vtkPOpenFOAMReader.h>
-#include <vtkPlane.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkStreamTracer.h>
@@ -373,21 +372,11 @@ ResultsScene buildResults(const ResultsRequest &request) {
     scene.contour = copyOf(contour->GetOutput());
   }
   if (request.slice) {
-    vtkNew<vtkPlane> plane;
-    plane->SetOrigin(request.sliceOrigin.data());
-    plane->SetNormal(request.sliceNormal.data());
-    // vtkPlaneCutter, without merging points: vtkCutter asks it to merge them, and its
-    // merge (vtkAppendDataSets through vtkCleanPolyData, VTK 9.3 to 9.6) leaks 8 bytes a
-    // point of the plane at every cut, as ASan showed. A plane drawn with points twice
-    // looks the same. One cut each time, so no search tree to keep.
-    vtkNew<vtkPlaneCutter> cutter;
-    cutter->SetInputData(internal);
-    cutter->SetPlane(plane);
-    cutter->MergePointsOff();
-    cutter->BuildTreeOff();
-    cutter->BuildHierarchyOff();
-    cutter->Update();
-    scene.slice = copyOf(vtkPolyData::SafeDownCast(cutter->GetOutputDataObject(0)));
+    // One polygon a cell, its edges the cell's, so the mesh's edges can be drawn on it
+    // (MeshSlice's cutCells: vtkPlaneCutter would make triangles of it, and vtkCutter
+    // merges points through vtkCleanPolyData, which leaks 8 bytes a point at every cut in
+    // VTK 9.3 to 9.6, as ASan showed)
+    scene.slice = cutCells(internal, request.sliceOrigin.data(), request.sliceNormal.data());
   }
   if (request.streamlines) {
     // On the regions with a velocity, whatever the patches show: a solid has none

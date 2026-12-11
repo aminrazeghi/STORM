@@ -146,6 +146,8 @@ set(APP_QML_SOURCES
     qml/ResultsDisplaySection.qml
     qml/ColourSwatch.qml
     qml/TimeControls.qml
+    qml/AnimationExportDialog.qml
+    qml/MeshSliceControls.qml
     qml/PhysicsTreeRows.qml
     qml/PostTreeRows.qml
     qml/EyeToggle.qml

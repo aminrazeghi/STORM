@@ -26,6 +26,7 @@
 #include "ShellRunner.h"
 #include "SystemMemory.h"
 #include "UpdateChecker.h"
+#include "AnimationExport.h"
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/MeshWorkflow.h"
 #include "cfdengine/MonitorView.h"
@@ -277,6 +278,9 @@ void Application::registerQmlTypes() {
         return config;
       });
   // The status line's memory
+  // Postprocessing's Export Animation: frames of the view, and a video of them
+  qmlRegisterSingletonType<AnimationExport>(
+      "Animation", 1, 0, "Animation", [](QQmlEngine *engine, QJSEngine *) -> QObject * { return new AnimationExport(engine); });
   qmlRegisterSingletonType<UpdateChecker>(
       "Updates", 1, 0, "Updates", [](QQmlEngine *engine, QJSEngine *) -> QObject * { return new UpdateChecker(engine); });
   qmlRegisterSingletonType<SystemMemory>(

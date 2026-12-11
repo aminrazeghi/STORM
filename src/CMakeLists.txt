@@ -9,6 +9,8 @@
 add_subdirectory(cfdengine)
 
 list(APPEND STORM_CORE_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/AnimationFrames.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/AnimationFrames.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/CommandLine.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CommandLine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ConfigManager.h
@@ -36,6 +38,10 @@ list(APPEND STORM_CORE_SOURCES
 )
 
 set(STORM_GUI_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/AnimationExport.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/AnimationExport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/MeshSlice.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/MeshSlice.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/CadModel.h
     ${CMAKE_CURRENT_SOURCE_DIR}/CadModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/CadScene.h

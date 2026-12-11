@@ -121,6 +121,7 @@ qt_add_qml_module(appSTORM
         icons/view-zoom.svg
         icons/view-fit.svg
         icons/time-play.svg
+        icons/time-record.svg
         icons/time-pause.svg
         icons/time-next.svg
         icons/time-previous.svg

@@ -83,6 +83,14 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         visible: root.timeControlsShown
         viewport: vtkView
+        onExportRequested: {
+            animationDialog.name = ResultsSettings.field || "animation"
+            animationDialog.open()
+        }
+    }
+    AnimationExportDialog {
+        id: animationDialog
+        viewport: vtkView
     }
 
     // What is selected, isolated, or X-rayed, and what to do with it

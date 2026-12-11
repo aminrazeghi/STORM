@@ -92,6 +92,45 @@ QString PhysicsSetup::addonReason(const QString &addonId, const EffectiveRegion 
                                                       m_adapter.get());
 }
 
+QVariantMap PhysicsSetup::phaseColours() const {
+  // Apart from each other and from the starter materials' water and air
+  static const QStringList kPalette = {QStringLiteral("#e0a030"), QStringLiteral("#9aa3ad"), QStringLiteral("#3fae6a"),
+                                       QStringLiteral("#9a6fd0"), QStringLiteral("#d0534f"), QStringLiteral("#4fc3c8")};
+  QVariantMap colours;
+  if (!hasSolver())
+    return colours;
+  const EffectiveCase effective = this->effective();
+  for (const EffectiveRegion &region : effective.regions) {
+    const EffectiveCollection *phases = region.collection(QStringLiteral("phases"));
+    if (!phases || phases->items.size() < 2)
+      continue;
+    QStringList own;
+    int next = 0;
+    for (const EffectiveItem &item : phases->items) {
+      QString colour;
+      for (const QString &kind : {QStringLiteral("incompressibleFluid"), QStringLiteral("thermoFluid")}) {
+        if (colour.isEmpty())
+          colour = m_registry.catalog().material(item.materialName, kind).value(QStringLiteral("colour")).toString();
+      }
+      // The palette's next colour no phase has, or its next at all once every one is taken
+      for (int tries = 0; (colour.isEmpty() || own.contains(colour)) && tries < kPalette.size(); ++tries)
+        colour = kPalette.at(next++ % kPalette.size());
+      if (own.contains(colour))
+        colour = kPalette.at(next++ % kPalette.size());
+      own << colour;
+    }
+    for (int i = 0; i < phases->items.size(); ++i) {
+      const QString field = QStringLiteral("alpha.") + phases->items.at(i).name;
+      if (!region.hasField(field))
+        continue;
+      // interFoam's second phase, or multiphaseInterFoam's last, is what the rest is
+      const int rest = i == phases->items.size() - 1 ? 0 : int(phases->items.size()) - 1;
+      colours.insert(field, QVariantList{own.at(rest), own.at(i)});
+    }
+  }
+  return colours;
+}
+
 QVariantMap PhysicsSetup::regionView(const QString &name) const {
   const CaseSetup &setup = m_project->caseModel().setup;
   const SolverDefinition *definition = m_registry.definition(solver());

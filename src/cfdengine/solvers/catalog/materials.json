@@ -34,9 +34,9 @@
     }
   },
   "materials": [
-    { "name": "Air", "kind": "incompressibleFluid", "properties": { "nu": 1.48e-05, "rho": 1 },
+    { "name": "Air", "kind": "incompressibleFluid", "properties": { "nu": 1.48e-05, "rho": 1 }, "colour": "#dfe6ee",
       "source": "ESI v2606 multiphase/interFoam/laminar/damBreak (rho as there, not air's 1.2)" },
-    { "name": "Water", "kind": "incompressibleFluid", "properties": { "nu": 1e-06, "rho": 1000 },
+    { "name": "Water", "kind": "incompressibleFluid", "properties": { "nu": 1e-06, "rho": 1000 }, "colour": "#1f6fd1",
       "source": "ESI v2606 multiphase/interFoam/laminar/damBreak" },
     { "name": "Air", "kind": "thermoFluid",
       "properties": { "molWeight": 28.96, "Cp": 1004.4, "mu": 1.831e-05, "Pr": 0.705, "Hf": 0, "rho0": 1.161, "T0": 300, "beta": 0.003333 },

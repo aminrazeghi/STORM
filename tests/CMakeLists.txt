@@ -28,6 +28,7 @@ qt_add_executable(stormTests
     PackagingTest.cpp
     UpdateCheckTest.cpp
     VoFChecksTest.cpp
+    AnimationFramesTest.cpp
     CadOrientationTest.cpp
     PlaneSplitTest.cpp
     FileAssociationTest.cpp

@@ -129,7 +129,7 @@
       "fields": [],
       "options": [
         { "key": "refineInterface", "type": "bool", "label": "Refine the mesh at the free surface while it runs", "default": false, "level": "basic",
-          "description": "Splits the cells the interface crosses, and joins them again once it has passed: a sharp surface on a coarse mesh. A 3-D mesh of hexahedra (a block mesh) only, and interFoam's two phases" },
+          "description": "Splits the cells the interface crosses, and joins them again once it has passed: a sharp surface on a coarse mesh. A 3-D mesh of hexahedra (a block mesh) only. With more than two phases, at the first phase's interfaces with the others" },
         { "key": "maxRefinement", "type": "integer", "label": "Levels", "default": 2, "min": 1, "max": 5, "level": "basic",
           "visibleIf": { "refineInterface": [true] }, "description": "Each level halves a cell's size: 2 makes cells a quarter of the mesh's at the interface" },
         { "key": "maxCells", "type": "integer", "label": "At most", "unit": "cells", "default": 1000000, "min": 1000, "level": "basic",

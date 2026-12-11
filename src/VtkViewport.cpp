@@ -11,6 +11,7 @@
 #include "cfdengine/StlFile.h"
 #include "cfdengine/VtmReader.h"
 #include "VtkResults.h"
+#include "MeshSlice.h"
 
 #include <algorithm>
 #include <array>
@@ -438,6 +439,8 @@ struct MyVtkData : vtkObject {
   // Results of a run (showResults): the coloured surfaces and the legend; the mesh's
   // patches are hidden while they show
   std::vector<vtkSmartPointer<vtkProp>> resultProps;
+  // Meshing's plane through the mesh's cells (VtkViewport::showMeshSlice)
+  vtkSmartPointer<vtkActor> meshSlice;
   bool showingResults = false;
   // setFields regions (setRegionMarkers): their shapes, and the active one's arrows, each
   // from origin along direction, length long
@@ -621,6 +624,10 @@ struct ResultsStyle {
   double leftInset = 0;
   // A field's name and unit for its legend: {name: {label, unit}}
   QVariantMap titles;
+  // Phase fractions drawn in their phases' colours: {field: [low, high]} (#rrggbb)
+  QVariantMap phaseColours;
+  // The cells' edges on the patches and the plane: the mesh at that time, its refinement
+  bool meshEdges = false;
 
   static ResultsStyle from(const QVariantMap &map) {
     ResultsStyle style;
@@ -635,6 +642,8 @@ struct ResultsStyle {
       style.solid[0] = solid.redF(), style.solid[1] = solid.greenF(), style.solid[2] = solid.blueF();
     style.leftInset = std::max(0.0, map.value(QStringLiteral("leftInset"), 0).toDouble());
     style.titles = map.value(QStringLiteral("titles")).toMap();
+    style.phaseColours = map.value(QStringLiteral("phaseColours")).toMap();
+    style.meshEdges = map.value(QStringLiteral("meshEdges"), false).toBool();
     return style;
   }
 };
@@ -642,7 +651,15 @@ struct ResultsStyle {
 // The colour table of a field over its range: a band per level, or smooth
 vtkSmartPointer<vtkLookupTable> resultsTable(const ResultsStyle &style, const ResultsColour &colour) {
   vtkNew<vtkColorTransferFunction> map;
-  if (style.colourMap == QLatin1String("coolToWarm")) {
+  const QVariantList phases = style.phaseColours.value(colour.field).toList();
+  if (phases.size() == 2 && colour.components == 1 && !colour.solid) {
+    // From the other phase's colour to the phase's own
+    const QColor low(phases.at(0).toString());
+    const QColor high(phases.at(1).toString());
+    map->SetColorSpaceToRGB();
+    map->AddRGBPoint(0, low.redF(), low.greenF(), low.blueF());
+    map->AddRGBPoint(1, high.redF(), high.greenF(), high.blueF());
+  } else if (style.colourMap == QLatin1String("coolToWarm")) {
     map->SetColorSpaceToDiverging();
     map->AddRGBPoint(0, 0.231, 0.298, 0.753);
     map->AddRGBPoint(1, 0.706, 0.016, 0.150);
@@ -3476,7 +3493,8 @@ void VtkViewport::drawResults() {
     };
     const ResultsColour &patchColour = scene->colour;
     const bool overlays = scene->contour || scene->slice || scene->streamlines;
-    const auto add = [&](vtkPolyData *data, const ResultsColour &colour, double opacity, double lineWidth) {
+    const auto add = [&](vtkPolyData *data, const ResultsColour &colour, double opacity, double lineWidth,
+                         bool edges = false) {
       if (!data || data->GetNumberOfPoints() == 0)
         return;
       vtkNew<vtkPolyDataMapper> mapper;
@@ -3501,13 +3519,19 @@ void VtkViewport::drawResults() {
       actor->GetProperty()->SetOpacity(opacity);
       if (lineWidth > 0)
         actor->GetProperty()->SetLineWidth(lineWidth);
+      if (edges) {
+        // Each face's edges: the cells' sizes, and their refinement, at this time
+        actor->GetProperty()->EdgeVisibilityOn();
+        actor->GetProperty()->SetEdgeColor(0.08, 0.09, 0.11);
+        actor->GetProperty()->SetLineWidth(1);
+      }
       vtk->renderer->AddActor(actor);
       vtk->resultProps.push_back(actor);
     };
     // The patches see-through when something inside them is shown
-    add(scene->surface, patchColour, overlays ? 0.25 : 1.0, 0);
+    add(scene->surface, patchColour, overlays ? 0.25 : 1.0, 0, style.meshEdges && !overlays);
     add(scene->contour, patchColour, 1.0, 0);
-    add(scene->slice, scene->sliceColour, 1.0, 0);
+    add(scene->slice, scene->sliceColour, 1.0, 0, style.meshEdges);
     add(scene->streamlines, scene->streamlinesColour, 1.0, 2.0);
 
     vtk->showingResults = true;
@@ -3528,6 +3552,90 @@ void VtkViewport::clearResults() {
     // The mesh as it was before
     for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
       applyMeshDisplay(vtk, it.key(), it.value());
+  });
+}
+
+void VtkViewport::showMeshSlice(const QString &caseDirectory, int axis, double fraction) {
+  m_sliceRequest = {caseDirectory, axis, fraction};
+  m_sliceWanted = true;
+  // One cut at a time: a slider asks for one per move, and the newest is cut next
+  if (m_sliceRunning)
+    return;
+  startMeshSlice();
+}
+
+void VtkViewport::startMeshSlice() {
+  m_sliceRunning = true;
+  const SliceRequest request = m_sliceRequest;
+  const quint64 ticket = ++m_sliceTicket;
+  std::shared_ptr<MeshSlice> slicer = m_meshSlicer;
+  QTimer *receiver = m_cameraTimer;
+  m_loadPool.start([this, receiver, slicer, request, ticket] {
+    auto cut = std::make_shared<MeshSlice::Cut>(slicer->cut(request.caseDirectory, request.axis, request.fraction));
+    QMetaObject::invokeMethod(receiver, [this, cut, ticket, request] { finishMeshSlice(ticket, request, cut); },
+                              Qt::QueuedConnection);
+  });
+}
+
+void VtkViewport::finishMeshSlice(quint64 ticket, const SliceRequest &request, const std::shared_ptr<MeshSlice::Cut> &cut) {
+  m_sliceRunning = false;
+  // Put away meanwhile
+  if (!m_sliceWanted)
+    return;
+  // Put away and asked for again, or a newer place asked for while this one was cut: cut
+  // that instead
+  if (ticket != m_sliceTicket || m_sliceRequest.caseDirectory != request.caseDirectory ||
+      m_sliceRequest.axis != request.axis || m_sliceRequest.fraction != request.fraction) {
+    startMeshSlice();
+    return;
+  }
+  emit meshSliceShown(QVariantMap{{QStringLiteral("error"), cut->error},
+                                  {QStringLiteral("cells"), qint64(cut->cells)},
+                                  {QStringLiteral("at"), cut->at},
+                                  {QStringLiteral("axis"), request.axis},
+                                  {QStringLiteral("min"), cut->bounds[2 * request.axis]},
+                                  {QStringLiteral("max"), cut->bounds[2 * request.axis + 1]}});
+  vtkSmartPointer<vtkPolyData> surface = cut->surface;
+  dispatch_async([this, surface, ticket](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer || ticket != m_sliceTicket)
+      return;
+    if (vtk->meshSlice)
+      vtk->renderer->RemoveActor(vtk->meshSlice);
+    vtk->meshSlice = nullptr;
+    if (!surface || surface->GetNumberOfCells() == 0)
+      return;
+    vtkNew<vtkPolyDataMapper> mapper;
+    mapper->SetInputData(surface);
+    mapper->ScalarVisibilityOff();
+    // Pushed back a little, so its edges are drawn over it rather than through it
+    mapper->SetResolveCoincidentTopologyToPolygonOffset();
+    vtk->meshSlice = vtkSmartPointer<vtkActor>::New();
+    vtk->meshSlice->SetMapper(mapper);
+    vtk->meshSlice->SetPickable(false);
+    vtkProperty *property = vtk->meshSlice->GetProperty();
+    property->SetColor(0.80, 0.84, 0.89);
+    property->EdgeVisibilityOn();
+    property->SetEdgeColor(0.12, 0.15, 0.20);
+    property->SetLineWidth(1);
+    property->SetAmbient(0.35);
+    property->SetDiffuse(0.65);
+    vtk->renderer->AddActor(vtk->meshSlice);
+  });
+}
+
+void VtkViewport::clearMeshSlice() {
+  m_sliceWanted = false;
+  ++m_sliceTicket;
+  // The cells read, which a large mesh makes large, go too, once no cut uses them
+  std::shared_ptr<MeshSlice> slicer = m_meshSlicer;
+  m_loadPool.start([slicer] { slicer->forget(); });
+  dispatch_async([](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer || !vtk->meshSlice)
+      return;
+    vtk->renderer->RemoveActor(vtk->meshSlice);
+    vtk->meshSlice = nullptr;
   });
 }
 

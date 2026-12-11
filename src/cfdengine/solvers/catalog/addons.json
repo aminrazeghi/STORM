@@ -128,6 +128,30 @@
       },
       "_comment": "forces/forcesIncompressible(.cfg) of both forks: kinematic pressure, scaled by rhoInf"
     },
+    "forcesMixture": {
+      "label": "Forces and moments",
+      "category": "monitor",
+      "appliesTo": { "modules": ["vof"] },
+      "multiplicity": "list",
+      "params": [
+        { "key": "patches", "type": "patches", "label": "Patches", "default": [], "required": true, "level": "basic" },
+        { "key": "CofR", "type": "vector", "label": "Centre of rotation", "unit": "m", "default": [0, 0, 0], "level": "advanced" }
+      ],
+      "contributes": [
+        { "target": "controlDict", "path": "functions/${item}",
+          "entries": { "type": "forces", "libs": "(\"libforces.so\")", "writeControl": "timeStep", "writeInterval": 1,
+                       "patches": "${patches}", "rho": "rho", "CofR": "${CofR}" } }
+      ],
+      "monitor": {
+        "group": "forces",
+        "about": "Sums the pressure and viscous forces on the patches, with the mixture's density in each cell (the water's where the water is, the air's where the air is), and their moments about the centre of rotation, every time step.",
+        "output": "series",
+        "unit": "N",
+        "curveUnits": { "moment*": "N·m", "*moments*": "N·m" },
+        "show": ["force total_*", "moment total_*", "|forces *|", "|moments *|"]
+      },
+      "_comment": "forces with rho rho, the mixture's density field, which interFoam and multiphaseInterFoam (12: incompressibleVoF, incompressibleMultiphaseVoF) register; their p is in Pa, so forces does not scale it"
+    },
     "patchProbes": {
       "label": "Patch probe",
       "category": "monitor",
@@ -568,6 +592,47 @@
         "unit": "m³"
       },
       "_comment": "volFieldValue volIntegrate of each solved fraction (interFoam's first phase, multiphaseInterFoam's every phase): regionType all (v2606), select all (12)."
+    },
+    "interfaceHeight": {
+      "label": "Interface height",
+      "category": "monitor",
+      "appliesTo": { "modules": ["vof"] },
+      "multiplicity": "list",
+      "params": [
+        { "key": "points", "type": "points", "label": "Points", "unit": "m", "default": [[0, 0, 0]], "required": true, "level": "basic" },
+        { "key": "phase", "type": "field", "label": "Liquid's fraction", "fieldKinds": ["scalar"], "default": "${firstFraction}", "level": "advanced" }
+      ],
+      "contributes": [
+        { "target": "controlDict", "path": "functions/${item}",
+          "entries": { "type": "interfaceHeight", "libs": "(\"libfieldFunctionObjects.so\")", "writeControl": "timeStep", "writeInterval": 1,
+                       "locations": "${points}", "alpha": "${phase}" } }
+      ],
+      "monitor": {
+        "group": "fields",
+        "about": "The height of the free surface over each point every time step, measured against gravity: hB is the liquid's depth above the boundary below the point, hL its height above the point. A wave gauge.",
+        "output": "series",
+        "unit": "m",
+        "files": ["height.dat"],
+        "show": ["hB *"]
+      },
+      "_comment": "interfaceHeight of both forks (v2606's StefanProblem, 12's wave): locations and alpha; it writes height.dat (hB and hL of each location, a '# Location' row numbering them) and position.dat, the same layout in both"
+    },
+    "interfaceCourant": {
+      "label": "Interface Courant number",
+      "category": "monitor",
+      "appliesTo": { "modules": ["vof"], "tags": { "time": "transient" } },
+      "multiplicity": "single",
+      "params": [],
+      "contributes": [],
+      "monitor": {
+        "group": "solution",
+        "about": "The Courant number in the cells the interface crosses, every time step, as the solver prints it: its mean and its largest. The time step keeps the largest below Run's maximum interface Courant number.",
+        "output": "series",
+        "unit": "",
+        "log": { "pattern": "^Interface Courant Number mean: ([-+0-9.eE]+) max: ([-+0-9.eE]+)", "curves": ["mean", "max"] },
+        "show": ["max"]
+      },
+      "_comment": "No function object computes it; both forks' VoF solvers print it each step (v2606 applications/solvers/multiphase/VoF/alphaCourantNo.H, 12 src/twoPhaseModels/VoF/alphaCourantNo.H) before the step's 'Time =' line, so it is read from the solver's logs"
     },
     "continuityError": {
       "label": "Continuity error",

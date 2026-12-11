@@ -160,19 +160,23 @@ QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
       .sub(adapter.algorithmDict(QStringLiteral("pimple")))
       .set(QStringLiteral("momentumPredictor"), QStringLiteral("no"))
       .set(QStringLiteral("nCorrectors"), everyFraction ? 2 : 3);
-  // Refinement at the interface, on the first phase's fraction (interFoam's solved one)
+  // Refinement at the interface, on the first phase's fraction: interFoam's solved one, and
+  // for multiphaseInterFoam the first phase's interfaces with every other (one field, as
+  // dynamicRefineFvMesh and Foundation's refiner take)
   if (region.option(QStringLiteral("vof"), QStringLiteral("refineInterface")).toBool()) {
-    if (everyFraction)
-      return {Issue::notImplemented(QStringLiteral("refinement at the interface for multiphaseInterFoam"))};
     QJsonObject options;
     for (const QString &key : {QStringLiteral("maxRefinement"), QStringLiteral("maxCells"), QStringLiteral("refineInterval"),
                                QStringLiteral("lowerRefineLevel"), QStringLiteral("upperRefineLevel"), QStringLiteral("nBufferLayers")})
       options.insert(key, region.option(QStringLiteral("vof"), key));
     const QString fraction = QStringLiteral("alpha.") + names.first();
-    // The fluxes ESI's interFoam keeps on faces (damBreakWithObstacle's correctFluxes)
-    adapter.writeRefinement(context.file(CaseFile::dynamicMeshDict()).root, fraction, options,
-                            {QStringLiteral("phi"), QStringLiteral("nHatf"), QStringLiteral("rhoPhi"),
-                             QStringLiteral("alphaPhi0.") + names.first(), QStringLiteral("ghf"), QStringLiteral("alphaPhiUn")});
+    // The fluxes ESI's solver keeps on faces, which dynamicRefineFvMesh must be told not to
+    // map: interFoam's as damBreakWithObstacle's correctFluxes has them; multiphaseInterFoam's
+    // mixture keeps phi and rhoPhi (multiphaseMixture.H), and the solver ghf
+    const QStringList fluxes =
+        everyFraction ? QStringList{QStringLiteral("phi"), QStringLiteral("rhoPhi"), QStringLiteral("ghf")}
+                      : QStringList{QStringLiteral("phi"), QStringLiteral("nHatf"), QStringLiteral("rhoPhi"),
+                                    QStringLiteral("alphaPhi0.") + names.first(), QStringLiteral("ghf"), QStringLiteral("alphaPhiUn")};
+    adapter.writeRefinement(context.file(CaseFile::dynamicMeshDict()).root, fraction, options, fluxes);
   }
 
   // The interface's Courant number bounds the step as the flow's does (damBreak: 1), and

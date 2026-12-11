@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QStringList>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QVariantMap>
 
@@ -71,6 +72,12 @@ private:
     QString unavailable;
     QString invalid;
     QStringList dirs;
+    // Only these files of its directories (interfaceHeight's height.dat)
+    QStringList files;
+    // Read from the solver's logs instead: its program, the line, and its curves
+    QString logProgram;
+    QRegularExpression logPattern;
+    QStringList logCurves;
     // The unit of each curve's field (probes), and of the monitor
     QString unit;
     QHash<QString, QString> fieldUnits;

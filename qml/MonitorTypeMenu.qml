@@ -26,6 +26,13 @@ Popup {
     // Headers and kinds, in the groups' order
     readonly property var entries: {
         const list = []
+        // A kind that cannot be added where another of its name can stands aside, as the
+        // forces of one fluid do for a mixture's
+        const offered = {}
+        for (const id in addons) {
+            if (addons[id].category === "monitor" && addons[id].available)
+                offered[addons[id].label] = true
+        }
         for (const group of groups) {
             const kinds = []
             if (group.id === "solution")
@@ -35,6 +42,8 @@ Popup {
             for (const id in addons) {
                 const addon = addons[id]
                 if (addon.category !== "monitor" || (addon.monitor || {}).group !== group.id)
+                    continue
+                if (!addon.available && offered[addon.label])
                     continue
                 const added = addon.multiplicity === "single" && ((addon.instances || []).length > 0 || (addon.dormant || []).length > 0)
                 kinds.push({ addon: id, label: addon.label, about: (addon.monitor || {}).about || "",

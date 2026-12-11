@@ -47,6 +47,7 @@ class SimulationRunner : public QObject {
   Q_PROPERTY(QVariantMap latestResiduals READ latestResiduals NOTIFY residualsChanged)
   Q_PROPERTY(double currentTime READ currentTime NOTIFY residualsChanged)
   Q_PROPERTY(double courantMax READ courantMax NOTIFY residualsChanged)
+  Q_PROPERTY(double interfaceCourantMax READ interfaceCourantMax NOTIFY residualsChanged)
   // Why the case's files do not follow the settings now (errors, or files edited outside
   // STORM); empty when they do
   Q_PROPERTY(QString caseStatus READ caseStatus NOTIFY caseStatusChanged)
@@ -67,6 +68,7 @@ public:
   QVariantMap latestResiduals() const;
   double currentTime() const { return m_parser.time(); }
   double courantMax() const { return m_parser.courantMax(); }
+  double interfaceCourantMax() const { return m_parser.interfaceCourantMax(); }
   int revision() const { return m_revision; }
   QString caseStatus() const { return m_caseStatus; }
   // Writes the files that changed shortly after each save of the project, quietly

@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QPointF>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -28,7 +29,9 @@
  *
  * A file without the .dat extension is a probe's field (postProcessing/probes/0/U),
  * its columns numbered probes. Several .dat files in one directory (ESI's force.dat and
- * moment.dat) prefix their curves with their names. A run continued from time t writes
+ * moment.dat) prefix their curves with their names. A "# Location 0 1" row before the
+ * header numbers groups of columns (interfaceHeight's hB and hL of each location), which
+ * then name their curves "hB 0", "hL 0", "hB 1". A run continued from time t writes
  * a directory of its own: it replaces what earlier runs wrote after t.
  */
 namespace MonitorFiles {
@@ -68,13 +71,23 @@ QStringList directories(const QJsonObject &monitorSpec, const QString &item);
 // file, whose numbered columns are probes.
 Series parse(const QString &text, const QString &prefix = {}, bool probes = false);
 
+// A solver's log: each line matching pattern gives a value per capture, named by curves,
+// at the time of the next "Time = " line (the solvers print their Courant numbers before
+// the step's time); a match with no time after it is left out
+Series parseLog(const QString &text, const QRegularExpression &pattern, const QStringList &curves);
+
 /** Reads one monitor's directories, reusing what it read of files that did not change
  *  since, by their size and time: a running solver appends to them every step. */
 class Reader {
 public:
   // Every run's files in postProcessing/<dir> for each of dirs, in order of their start;
   // points after upTo are left out
-  Series read(const QString &caseDirectory, const QStringList &dirs, double upTo = std::numeric_limits<double>::infinity());
+  Series read(const QString &caseDirectory, const QStringList &dirs, double upTo = std::numeric_limits<double>::infinity(),
+              const QStringList &files = {});
+  // Every log of the program in logs/ (<program>-<stamp>.log, in the order they were
+  // written), each later run replacing what earlier ones had from its first time on
+  Series readLogs(const QString &caseDirectory, const QString &program, const QRegularExpression &pattern,
+                  const QStringList &curves);
   void clear() { m_files.clear(); }
 
 private:

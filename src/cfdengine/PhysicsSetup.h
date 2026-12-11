@@ -127,6 +127,10 @@ public:
   // instances, initialization items, operating conditions, and issues. Every value
   // comes with its catalog description and its scope path, for setValue.
   Q_INVOKABLE QVariantMap regionView(const QString &region = {}) const;
+  // Volume of fluid: each phase fraction's colours in results, {"alpha.water": [low, high]}
+  // (#rrggbb): its own phase's at 1, at 0 the phase that is the rest (interFoam's second,
+  // multiphaseInterFoam's last); a phase's is its material's colour, or one of a palette
+  Q_INVOKABLE QVariantMap phaseColours() const;
   QVariantList regions() const;
   QString currentRegion() const;
   void setCurrentRegion(const QString &region);

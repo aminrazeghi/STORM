@@ -342,6 +342,12 @@ void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QStr
         << step.program.toStdString() << ": " << readFile(runner.logFilePath()).right(2000).toStdString();
   }
   EXPECT_TRUE(QFile::exists(dir.filePath(expected))) << expected.toStdString();
+  // A mesh written with a time: refined as it ran, so more cells than it started with
+  if (expected.endsWith(QLatin1String("/polyMesh/owner"))) {
+    const qint64 before = PolyMeshFiles::cells(dir.filePath("constant/polyMesh"));
+    const qint64 after = PolyMeshFiles::cells(QFileInfo(dir.filePath(expected)).path());
+    EXPECT_GT(after, before) << expected.toStdString();
+  }
   // What the monitors wrote
   if (solverId == QLatin1String("laplacianFoam")) {
     for (const char *output : {"postProcessing/core/0/T", "postProcessing/meanT/0"})
@@ -1096,6 +1102,39 @@ CaseSetup shortDamBreak4phase() {
   return setup;
 }
 
+// damBreak4phase's tank made 3-D (0.058 m deep, 4 cells, its front and back walls), as
+// refinement splits a cell in all three directions, with its mesh refined at the water's
+// interfaces as it runs: a few steps, written at the end with the cells refined
+void runRefinedMultiphase(const QString &bashrc, FoamEnvironment::Variant variant) {
+  const bool esi = variant == FoamEnvironment::Variant::Esi;
+  FoamEnvironment environment(bashrc);
+  ASSERT_TRUE(environment.found());
+  const QString tutorial = QDir(environment.root()).filePath(
+      esi ? "tutorials/multiphase/multiphaseInterFoam/laminar/damBreak4phase" : "tutorials/incompressibleMultiphaseVoF/damBreak4phaseLaminar");
+  QTemporaryDir copy;
+  ASSERT_TRUE(QDir().mkpath(copy.filePath("system")));
+  QString block = readFile(tutorial + "/system/blockMeshDict");
+  ASSERT_FALSE(block.isEmpty());
+  block.replace(QRegularExpression(" 0\\.1\\)"), " 0.4)");
+  block.replace(QRegularExpression("(\\(\\d+ \\d+) 1\\)"), "\\1 4)");
+  {
+    QFile file(copy.filePath("system/blockMeshDict"));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write(block.toUtf8());
+  }
+  CaseSetup setup = damBreak4phase();
+  const QString name = setup.tree.regions.first().name;
+  setRole(setup, name, QStringLiteral("defaultFaces"), QStringLiteral("wall"));
+  setup.values.set(QStringLiteral("regions/") + name + "/modules/vof/refineInterface", true);
+  setup.values.set(QStringLiteral("regions/") + name + "/modules/vof/maxRefinement", 1);
+  setup.values.set(QStringLiteral("regions/") + name + "/modules/vof/maxCells", 200000);
+  setup.values.set("case/time/deltaT", 0.0005);
+  setup.values.set("case/time/endTime", 0.003);
+  setup.values.set("case/time/writeInterval", 0.003);
+  // A mesh of its own at the end: refined where water meets the others
+  runCase(bashrc, variant, "multiphaseInterFoam", setup, copy.path(), "0.003/polyMesh/owner");
+}
+
 void runVoFCases(const QString &bashrc, FoamEnvironment::Variant variant) {
   const bool esi = variant == FoamEnvironment::Variant::Esi;
   QTemporaryDir project;
@@ -1191,6 +1230,20 @@ void runVoFExamples(const QString &bashrc, FoamEnvironment::Variant variant) {
 }
 
 } // namespace
+
+TEST(CaseSliceInstallTest, RefinedMultiphaseRunsOnEsi) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
+  runRefinedMultiphase(bashrc, FoamEnvironment::Variant::Esi);
+}
+
+TEST(CaseSliceInstallTest, RefinedMultiphaseRunsOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
+  runRefinedMultiphase(bashrc, FoamEnvironment::Variant::Foundation);
+}
 
 TEST(CaseSliceInstallTest, VolumeOfFluidExamplesRunOnEsi) {
   const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");

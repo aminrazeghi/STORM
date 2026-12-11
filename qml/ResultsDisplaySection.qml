@@ -68,6 +68,14 @@ ColumnLayout {
         checked: root.settings.smoothColours
         onToggled: root.settings.smoothColours = checked
     }
+    AppCheckBox {
+        text: qsTr("Phase fractions in their phases' colours")
+        checked: root.settings.phaseColours
+        onToggled: root.settings.phaseColours = checked
+        ToolTip.text: qsTr("A phase's fraction from the other phase's colour at 0 to its own at 1: its material's colour, water blue and air pale grey")
+        ToolTip.visible: hovered
+        ToolTip.delay: 400
+    }
 
     SectionTitle { title: qsTr("Legend"); Layout.topMargin: 8 }
     ChoiceSettingRow {

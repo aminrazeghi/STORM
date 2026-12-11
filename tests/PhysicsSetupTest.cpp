@@ -536,6 +536,34 @@ TEST_F(PhysicsSetupTest, PhasesHaveAnOrderAndSaySolvedOrComplement) {
 }
 
 // What the viewport draws of a setFields region, and what dragging its arrows makes of it
+// Postprocessing draws a fraction from the other phase's colour to its own: a material's
+// colour where the catalog has one, else one of a palette no other phase has
+TEST_F(PhysicsSetupTest, EachFractionIsDrawnInItsPhasesColours) {
+  ASSERT_TRUE(m_setup.setSolver("interFoam"));
+  const QString phases = "regions/fluid/phases";
+  ASSERT_TRUE(m_setup.addItem(phases, "water"));
+  ASSERT_TRUE(m_setup.addItem(phases, "air"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/water/material", "Water"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/air/material", "Air"));
+  QVariantMap colours = m_setup.phaseColours();
+  // interFoam solves alpha.water alone: 0 is air's, 1 water's
+  ASSERT_EQ(colours.size(), 1);
+  EXPECT_EQ(colours.value("alpha.water").toStringList(), (QStringList{"#dfe6ee", "#1f6fd1"}));
+
+  ASSERT_TRUE(m_setup.setSolver("multiphaseInterFoam"));
+  ASSERT_TRUE(m_setup.addItem(phases, "oil"));
+  colours = m_setup.phaseColours();
+  ASSERT_EQ(colours.size(), 3);
+  const QStringList oil = colours.value("alpha.oil").toStringList();
+  ASSERT_EQ(oil.size(), 2);
+  // Oil, last, against the first phase, water; its own colour none of the others'
+  EXPECT_EQ(oil[0], QStringLiteral("#1f6fd1"));
+  EXPECT_NE(oil[1], QStringLiteral("#1f6fd1"));
+  EXPECT_NE(oil[1], QStringLiteral("#dfe6ee"));
+  // Air against the last phase, oil
+  EXPECT_EQ(colours.value("alpha.air").toStringList(), (QStringList{oil[1], "#dfe6ee"}));
+}
+
 TEST_F(PhysicsSetupTest, ARegionIsDrawnWithItsArrowsAndDraggingThemChangesIt) {
   const QVariantMap box = m_setup.selectorScene(R"({"type":"box","min":[0,0,0],"max":[1,2,3]})");
   EXPECT_EQ(box.value("type").toString(), "box");

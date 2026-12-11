@@ -30,6 +30,7 @@
           "name": { "type": "string" },
           "kind": { "type": "string" },
           "source": { "type": "string" },
+          "colour": { "type": "string", "description": "#rrggbb: how a phase of this material is drawn in results (a phase fraction's map runs from the other phase's colour to its own)" },
           "properties": { "type": "object", "additionalProperties": { "type": "number" } }
         }
       }

@@ -104,6 +104,18 @@ void MonitorView::refresh() {
             monitor.invalid = issue.message;
         }
         monitor.dirs = MonitorFiles::directories(spec, item);
+        monitor.files.clear();
+        for (const QJsonValue &file : spec.value(QStringLiteral("files")).toArray())
+          monitor.files << file.toString();
+        const QJsonObject log = spec.value(QStringLiteral("log")).toObject();
+        monitor.logProgram.clear();
+        monitor.logCurves.clear();
+        if (!log.isEmpty() && definition) {
+          monitor.logProgram = m_physics->adapter().solverCommand(*definition).program;
+          monitor.logPattern = QRegularExpression(log.value(QStringLiteral("pattern")).toString());
+          for (const QJsonValue &curve : log.value(QStringLiteral("curves")).toArray())
+            monitor.logCurves << curve.toString();
+        }
 
         // Its unit, from its field's where it has one: kinematic p is m²/s²
         QString unit = spec.value(QStringLiteral("unit")).toString();
@@ -156,7 +168,12 @@ void MonitorView::readFiles() {
     if (spec.value(QStringLiteral("output")).toString() != QLatin1String("series"))
       continue;
     const MonitorFiles::Series before = monitor.series;
-    monitor.series = caseDirectory.isEmpty() ? MonitorFiles::Series() : monitor.reader.read(caseDirectory, monitor.dirs);
+    if (caseDirectory.isEmpty())
+      monitor.series = MonitorFiles::Series();
+    else if (!monitor.logProgram.isEmpty())
+      monitor.series = monitor.reader.readLogs(caseDirectory, monitor.logProgram, monitor.logPattern, monitor.logCurves);
+    else
+      monitor.series = monitor.reader.read(caseDirectory, monitor.dirs, std::numeric_limits<double>::infinity(), monitor.files);
     int pointsBefore = 0;
     int pointsNow = 0;
     for (const MonitorFiles::Curve &curve : before.curves)

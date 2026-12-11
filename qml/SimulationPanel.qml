@@ -93,6 +93,7 @@ ColumnLayout {
         color: Style.textColor
         text: qsTr("Time %1").arg(Number(Simulation.currentTime).toPrecision(6))
               + (Simulation.courantMax >= 0 ? qsTr(", Courant number up to %1").arg(Number(Simulation.courantMax).toPrecision(3)) : "")
+              + (Simulation.interfaceCourantMax >= 0 ? qsTr(", at the interface %1").arg(Number(Simulation.interfaceCourantMax).toPrecision(3)) : "")
     }
     Label {
         Layout.fillWidth: true

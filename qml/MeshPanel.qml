@@ -270,6 +270,12 @@ ColumnLayout {
                         visible: MeshWorkflow.meshRegions.length > 0 && MeshWorkflow.patchMerging.split === true
                     }
 
+                    MeshSliceControls {
+                        Layout.fillWidth: true
+                        viewport: root.vtkViewport
+                        active: root.active && root.showsQuality
+                    }
+
                     // renumberMesh, optional for every method
                     SectionTitle { Layout.topMargin: 6; title: qsTr("Cell order") }
                     AppCheckBox {

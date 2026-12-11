@@ -371,6 +371,13 @@ void Run::addons(const RegionScope &scope, EffectiveRegion &region) {
       instance.addon = id;
       instance.item = item;
       instance.params = parameters(addon.value(QStringLiteral("params")).toArray(), ScopePath::item(scope.name, kAddonPrefix + id, item));
+      // A phase's field by default: the first phase's fraction (interfaceHeight's liquid)
+      if (const EffectiveCollection *phases = region.collection(QStringLiteral("phases")); phases && !phases->items.isEmpty()) {
+        for (auto it = instance.params.begin(); it != instance.params.end(); ++it) {
+          if (it.value().toString() == QLatin1String("${firstFraction}"))
+            it.value() = QStringLiteral("alpha.") + phases->items.first().name;
+        }
+      }
       if (needsZone && instance.params.value(QStringLiteral("cellZone")).toString().isEmpty()) {
         const QJsonValue selector = instance.params.value(QStringLiteral("selector"));
         if (selector.isObject() && m_catalog.selectorErrors(selector).isEmpty()) {
