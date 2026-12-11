@@ -1,0 +1,181 @@
+{
+  "$schema": "./solids.schema.json",
+  "solids": [
+    {
+      "name": "Aluminium",
+      "category": "metal",
+      "rho": 2700,
+      "Cp": 900,
+      "kappa": 200,
+      "source": "Commercially pure aluminium, rounded; pure aluminium at 300 K is 2702 kg/m³, 903 J/kg/K, 237 W/m/K (Incropera, table A.1)"
+    },
+    {
+      "name": "Aluminium 6061-T6",
+      "category": "metal",
+      "rho": 2700,
+      "Cp": 896,
+      "kappa": 167,
+      "source": "Aluminium alloy 6061-T6 at room temperature (manufacturer data)"
+    },
+    {
+      "name": "Aluminium 2024-T6",
+      "category": "metal",
+      "rho": 2770,
+      "Cp": 875,
+      "kappa": 177,
+      "source": "Incropera, table A.1, at 300 K"
+    },
+    {
+      "name": "AlSi10Mg (printed)",
+      "category": "metal",
+      "rho": 2670,
+      "Cp": 900,
+      "kappa": 130,
+      "source": "Additively manufactured AlSi10Mg, heat treated (typical of powder-bed fusion data sheets)"
+    },
+    {
+      "name": "Copper",
+      "category": "metal",
+      "rho": 8960,
+      "Cp": 385,
+      "kappa": 401,
+      "source": "Pure copper at 300 K (Incropera, table A.1: 8933 kg/m³)"
+    },
+    {
+      "name": "Brass (cartridge)",
+      "category": "metal",
+      "rho": 8530,
+      "Cp": 380,
+      "kappa": 110,
+      "source": "Cartridge brass (70% Cu, 30% Zn), Incropera, table A.1, at 300 K"
+    },
+    {
+      "name": "Steel",
+      "category": "metal",
+      "rho": 8000,
+      "Cp": 450,
+      "kappa": 80,
+      "source": "ESI v2606 heatTransfer/chtMultiRegionSimpleFoam/multiRegionHeaterRadiation (heater); for a real steel take one below"
+    },
+    {
+      "name": "Carbon steel (AISI 1010)",
+      "category": "metal",
+      "rho": 7832,
+      "Cp": 434,
+      "kappa": 63.9,
+      "source": "Incropera, table A.1, at 300 K"
+    },
+    {
+      "name": "Stainless steel 304",
+      "category": "metal",
+      "rho": 7900,
+      "Cp": 477,
+      "kappa": 14.9,
+      "source": "Incropera, table A.1, at 300 K"
+    },
+    {
+      "name": "Stainless steel 316",
+      "category": "metal",
+      "rho": 8238,
+      "Cp": 468,
+      "kappa": 13.4,
+      "source": "Incropera, table A.1, at 300 K"
+    },
+    {
+      "name": "Tool steel H13",
+      "category": "metal",
+      "rho": 7800,
+      "Cp": 460,
+      "kappa": 24.3,
+      "source": "Hot-work tool steel AISI H13 (dies and feedblocks), annealed, at room temperature (manufacturer data)"
+    },
+    {
+      "name": "Titanium Ti-6Al-4V",
+      "category": "metal",
+      "rho": 4420,
+      "Cp": 526,
+      "kappa": 6.7,
+      "source": "Ti-6Al-4V at room temperature (manufacturer data)"
+    },
+    {
+      "name": "Nickel",
+      "category": "metal",
+      "rho": 8900,
+      "Cp": 444,
+      "kappa": 90.7,
+      "source": "Pure nickel, Incropera, table A.1, at 300 K"
+    },
+    {
+      "name": "Silicon",
+      "category": "other",
+      "rho": 2330,
+      "Cp": 712,
+      "kappa": 148,
+      "source": "Pure silicon, Incropera, table A.1, at 300 K"
+    },
+    {
+      "name": "Glass (Pyrex)",
+      "category": "other",
+      "rho": 2225,
+      "Cp": 835,
+      "kappa": 1.4,
+      "source": "Pyrex glass, Incropera, table A.3, at 300 K"
+    },
+    {
+      "name": "Concrete",
+      "category": "other",
+      "rho": 2300,
+      "Cp": 880,
+      "kappa": 1.4,
+      "source": "Stone-mix concrete, Incropera, table A.3, at 300 K"
+    },
+    {
+      "name": "PTFE",
+      "category": "polymer",
+      "rho": 2200,
+      "Cp": 1050,
+      "kappa": 0.25,
+      "source": "Polytetrafluoroethylene at room temperature (typical data sheet values)"
+    },
+    {
+      "name": "HDPE (solid)",
+      "category": "polymer",
+      "rho": 950,
+      "Cp": 1900,
+      "kappa": 0.45,
+      "source": "High-density polyethylene at room temperature (typical data sheet values)"
+    },
+    {
+      "name": "PP (solid)",
+      "category": "polymer",
+      "rho": 905,
+      "Cp": 1900,
+      "kappa": 0.2,
+      "source": "Polypropylene at room temperature (typical data sheet values)"
+    },
+    {
+      "name": "PVC (solid)",
+      "category": "polymer",
+      "rho": 1380,
+      "Cp": 1000,
+      "kappa": 0.19,
+      "source": "Rigid PVC at room temperature (typical data sheet values)"
+    },
+    {
+      "name": "PA6 (solid)",
+      "category": "polymer",
+      "rho": 1140,
+      "Cp": 1700,
+      "kappa": 0.25,
+      "source": "Polyamide 6, dry, at room temperature (typical data sheet values)"
+    },
+    {
+      "name": "PMMA (solid)",
+      "category": "polymer",
+      "rho": 1190,
+      "Cp": 1470,
+      "kappa": 0.19,
+      "source": "Polymethyl methacrylate at room temperature (typical data sheet values)"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "title": "Dam Break 3D",
+  "description": "A block of water collapses in a 1 m tank open at the top, the mesh refined at the free surface as it moves, laminar interFoam",
+  "source": "STORM: a 32 x 32 x 32 block, the water block of OpenFOAM-12's incompressibleVoF/damBreak3D",
+  "mesh": "import",
+  "meshImport": {
+    "format": "blockMesh",
+    "file": "system/blockMeshDict"
+  }
+}

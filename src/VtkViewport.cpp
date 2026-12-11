@@ -11,6 +11,7 @@
 #include "cfdengine/StlFile.h"
 #include "cfdengine/VtmReader.h"
 #include "VtkResults.h"
+#include "MeshSlice.h"
 
 #include <algorithm>
 #include <array>
@@ -27,6 +28,9 @@
 #include <vtkArrowSource.h>
 #include <vtkBoundingBox.h>
 #include <vtkCubeSource.h>
+#include <vtkPlane.h>
+#include <vtkPlaneCollection.h>
+#include <vtkClipClosedSurface.h>
 #include <vtkCylinderSource.h>
 #include <vtkTransform.h>
 #include <vtkBillboardTextActor3D.h>
@@ -42,6 +46,9 @@
 #include <vtkColorTransferFunction.h>
 #include <vtkLookupTable.h>
 #include <vtkScalarBarActor.h>
+#include <vtkCoordinate.h>
+#include <vtkActor2D.h>
+#include <vtkPolyDataMapper2D.h>
 #include <vtkCameraOrientationWidget.h>
 #include <vtkConeSource.h>
 #include <vtkCommand.h>
@@ -435,6 +442,8 @@ struct MyVtkData : vtkObject {
   // Results of a run (showResults): the coloured surfaces and the legend; the mesh's
   // patches are hidden while they show
   std::vector<vtkSmartPointer<vtkProp>> resultProps;
+  // Meshing's plane through the mesh's cells (VtkViewport::showMeshSlice)
+  vtkSmartPointer<vtkActor> meshSlice;
   bool showingResults = false;
   // setFields regions (setRegionMarkers): their shapes, and the active one's arrows, each
   // from origin along direction, length long
@@ -598,6 +607,80 @@ void removeResultProps(MyVtkData *vtk) {
   vtk->resultProps.clear();
 }
 
+// Each cell's main phase, as VtkResults marks it (its kMainPhase)
+const char *const kMainPhaseArray = "storm_phase";
+
+// A legend of categories (each phase): a swatch and a name each, in a column or a row, from
+// the box's top corner on the side away from the view's edge (`alignRight` for the right
+// side). VTK's scalar bar puts annotations opposite its labels, over the bar at the view's
+// right edge, so these are drawn as 2-D props of their own.
+std::vector<vtkSmartPointer<vtkProp>> categoryLegend(const QString &title, const QStringList &names,
+                                                     const QList<QColor> &colours, double x, double y, double boxWidth,
+                                                     double boxHeight, bool vertical, bool alignRight,
+                                                     const double text[3]) {
+  std::vector<vtkSmartPointer<vtkProp>> props;
+  const auto label = [&](const QString &input, int size, bool bold, double px, double py, bool right) {
+    auto actor = vtkSmartPointer<vtkTextActor>::New();
+    actor->SetInput(input.toUtf8().constData());
+    vtkTextProperty *property = actor->GetTextProperty();
+    property->SetFontSize(size);
+    property->SetBold(bold);
+    property->SetShadow(false);
+    property->SetColor(text[0], text[1], text[2]);
+    property->SetVerticalJustificationToCentered();
+    if (right)
+      property->SetJustificationToRight();
+    actor->SetDisplayPosition(int(px), int(py));
+    props.push_back(actor);
+  };
+  const double swatch = 14, row = 22, top = y + boxHeight;
+  const double edge = alignRight ? x + boxWidth : x;
+  label(title, 13, true, edge, top - 8, alignRight);
+  vtkNew<vtkPoints> points;
+  vtkNew<vtkCellArray> quads;
+  vtkNew<vtkUnsignedCharArray> rgb;
+  rgb->SetNumberOfComponents(3);
+  double across = x;
+  for (int i = 0; i < names.size(); ++i) {
+    // Its swatch's lower left corner
+    double sx, sy;
+    if (vertical) {
+      sx = alignRight ? edge - swatch : edge;
+      sy = top - 30 - (i + 1) * row + (row - swatch) / 2;
+    } else {
+      sx = across;
+      sy = top - 30 - row + (row - swatch) / 2;
+      across += swatch + 8 + 8 * names.at(i).size() + 16;
+    }
+    const vtkIdType first = points->GetNumberOfPoints();
+    points->InsertNextPoint(sx, sy, 0);
+    points->InsertNextPoint(sx + swatch, sy, 0);
+    points->InsertNextPoint(sx + swatch, sy + swatch, 0);
+    points->InsertNextPoint(sx, sy + swatch, 0);
+    const vtkIdType ids[4] = {first, first + 1, first + 2, first + 3};
+    quads->InsertNextCell(4, ids);
+    const QColor colour = colours.value(i, QColor(Qt::gray));
+    rgb->InsertNextTuple3(colour.red(), colour.green(), colour.blue());
+    const bool nameLeft = vertical && alignRight;
+    label(names.at(i), 12, false, nameLeft ? sx - 8 : sx + swatch + 8, sy + swatch / 2, nameLeft);
+  }
+  vtkNew<vtkPolyData> swatches;
+  swatches->SetPoints(points);
+  swatches->SetPolys(quads);
+  swatches->GetCellData()->SetScalars(rgb);
+  vtkNew<vtkCoordinate> display;
+  display->SetCoordinateSystemToDisplay();
+  vtkNew<vtkPolyDataMapper2D> mapper;
+  mapper->SetInputData(swatches);
+  mapper->SetTransformCoordinate(display);
+  mapper->SetScalarModeToUseCellData();
+  mapper->SetColorModeToDirectScalars();
+  auto actor = vtkSmartPointer<vtkActor2D>::New();
+  actor->SetMapper(mapper);
+  props.push_back(actor);
+  return props;
+}
+
 // How results are coloured and their legends laid out (VtkViewport::setResultsStyle):
 // display only, so a change redraws the scene shown without reading the case again
 struct ResultsStyle {
@@ -618,6 +701,10 @@ struct ResultsStyle {
   double leftInset = 0;
   // A field's name and unit for its legend: {name: {label, unit}}
   QVariantMap titles;
+  // Phase fractions drawn in their phases' colours: {field: [low, high]} (#rrggbb)
+  QVariantMap phaseColours;
+  // The cells' edges on the patches and the plane: the mesh at that time, its refinement
+  bool meshEdges = false;
 
   static ResultsStyle from(const QVariantMap &map) {
     ResultsStyle style;
@@ -632,14 +719,38 @@ struct ResultsStyle {
       style.solid[0] = solid.redF(), style.solid[1] = solid.greenF(), style.solid[2] = solid.blueF();
     style.leftInset = std::max(0.0, map.value(QStringLiteral("leftInset"), 0).toDouble());
     style.titles = map.value(QStringLiteral("titles")).toMap();
+    style.phaseColours = map.value(QStringLiteral("phaseColours")).toMap();
+    style.meshEdges = map.value(QStringLiteral("meshEdges"), false).toBool();
     return style;
   }
 };
 
 // The colour table of a field over its range: a band per level, or smooth
 vtkSmartPointer<vtkLookupTable> resultsTable(const ResultsStyle &style, const ResultsColour &colour) {
+  // Categories (the phases): one colour each, named in the legend
+  if (!colour.categories.isEmpty()) {
+    auto table = vtkSmartPointer<vtkLookupTable>::New();
+    const int count = int(colour.categories.size());
+    // A band for each, centred on its number; categoryLegend names them
+    table->SetNumberOfTableValues(count);
+    table->SetRange(-0.5, count - 0.5);
+    for (int i = 0; i < count; ++i) {
+      const QColor shade(colour.categoryColours.value(i));
+      const QColor used = shade.isValid() ? shade : QColor::fromHsvF(std::fmod(i * 0.618034, 1.0), 0.6, 0.9);
+      table->SetTableValue(i, used.redF(), used.greenF(), used.blueF(), 1);
+    }
+    return table;
+  }
   vtkNew<vtkColorTransferFunction> map;
-  if (style.colourMap == QLatin1String("coolToWarm")) {
+  const QVariantList phases = style.phaseColours.value(colour.field).toList();
+  if (phases.size() == 2 && colour.components == 1 && !colour.solid) {
+    // From the other phase's colour to the phase's own
+    const QColor low(phases.at(0).toString());
+    const QColor high(phases.at(1).toString());
+    map->SetColorSpaceToRGB();
+    map->AddRGBPoint(0, low.redF(), low.greenF(), low.blueF());
+    map->AddRGBPoint(1, high.redF(), high.greenF(), high.blueF());
+  } else if (style.colourMap == QLatin1String("coolToWarm")) {
     map->SetColorSpaceToDiverging();
     map->AddRGBPoint(0, 0.231, 0.298, 0.753);
     map->AddRGBPoint(1, 0.706, 0.016, 0.150);
@@ -3325,7 +3436,9 @@ void VtkViewport::finishResults(quint64 ticket, const std::shared_ptr<ResultsSce
                                 {QStringLiteral("field"), scene->field},
                                 {QStringLiteral("range"), QVariantList{scene->range[0], scene->range[1]}},
                                 {QStringLiteral("streamlines"), scene->streamlineCount},
-                                {QStringLiteral("streamlinesNote"), scene->streamlinesNote}});
+                                {QStringLiteral("streamlinesNote"), scene->streamlinesNote},
+                                {QStringLiteral("phaseVolumes"), scene->phaseVolumes},
+                                {QStringLiteral("domainVolume"), scene->domainVolume}});
   m_resultsScene = scene;
   drawResults();
 }
@@ -3382,6 +3495,21 @@ void VtkViewport::drawResults() {
         y = height - boxHeight - 64 - index * (vertical ? 0 : boxHeight + 12);
       else
         y = (height - boxHeight) / 2 - index * (vertical ? 0 : boxHeight + 12);
+
+      if (!colour.categories.isEmpty()) {
+        QList<QColor> colours;
+        for (int i = 0; i < colour.categories.size(); ++i) {
+          double rgba[4];
+          map->GetTableValue(i, rgba);
+          colours << QColor::fromRgbF(float(rgba[0]), float(rgba[1]), float(rgba[2]));
+        }
+        for (const auto &prop : categoryLegend(QStringLiteral("Phase"), colour.categories, colours, x, y, boxWidth,
+                                               boxHeight, vertical, at == QLatin1String("right"), palette.text)) {
+          vtk->renderer->AddViewProp(prop);
+          vtk->resultProps.push_back(prop);
+        }
+        return map;
+      }
 
       vtkNew<vtkScalarBarActor> legend;
       legend->SetLookupTable(map);
@@ -3470,8 +3598,9 @@ void VtkViewport::drawResults() {
       return map;
     };
     const ResultsColour &patchColour = scene->colour;
-    const bool overlays = scene->contour || scene->slice || scene->streamlines;
-    const auto add = [&](vtkPolyData *data, const ResultsColour &colour, double opacity, double lineWidth) {
+    const bool overlays = scene->contour || scene->slice || scene->streamlines || !scene->interfaces.empty();
+    const auto add = [&](vtkPolyData *data, const ResultsColour &colour, double opacity, double lineWidth,
+                         bool edges = false) {
       if (!data || data->GetNumberOfPoints() == 0)
         return;
       vtkNew<vtkPolyDataMapper> mapper;
@@ -3481,6 +3610,19 @@ void VtkViewport::drawResults() {
         // One colour, no legend
         mapper->ScalarVisibilityOff();
         actor->GetProperty()->SetColor(style.solid[0], style.solid[1], style.solid[2]);
+      } else if (!colour.categories.isEmpty()) {
+        // Each cell's own category (its main phase), on points of the cell's own
+        // (VtkResults' phasePerCell); one solid colour where the data has none (an isosurface)
+        if (data->GetPointData()->GetArray(kMainPhaseArray)) {
+          mapper->SetScalarModeToUsePointFieldData();
+          mapper->SelectColorArray(kMainPhaseArray);
+          mapper->SetLookupTable(mapOf(colour));
+          mapper->SetUseLookupTableScalarRange(true);
+          mapper->ScalarVisibilityOn();
+        } else {
+          mapper->ScalarVisibilityOff();
+          actor->GetProperty()->SetColor(style.solid[0], style.solid[1], style.solid[2]);
+        }
       } else {
         const QByteArray field = colour.field.toUtf8();
         mapper->SetScalarModeToUsePointFieldData();
@@ -3496,14 +3638,44 @@ void VtkViewport::drawResults() {
       actor->GetProperty()->SetOpacity(opacity);
       if (lineWidth > 0)
         actor->GetProperty()->SetLineWidth(lineWidth);
+      if (edges) {
+        // Each face's edges: the cells' sizes, and their refinement, at this time
+        actor->GetProperty()->EdgeVisibilityOn();
+        actor->GetProperty()->SetEdgeColor(0.08, 0.09, 0.11);
+        actor->GetProperty()->SetLineWidth(1);
+      }
       vtk->renderer->AddActor(actor);
       vtk->resultProps.push_back(actor);
     };
     // The patches see-through when something inside them is shown
-    add(scene->surface, patchColour, overlays ? 0.25 : 1.0, 0);
+    add(scene->surface, patchColour, overlays ? 0.25 : 1.0, 0, style.meshEdges && !overlays);
     add(scene->contour, patchColour, 1.0, 0);
-    add(scene->slice, scene->sliceColour, 1.0, 0);
+    add(scene->slice, scene->sliceColour, 1.0, 0, style.meshEdges);
     add(scene->streamlines, scene->streamlinesColour, 1.0, 2.0);
+    // Each phase's interface in its colour
+    for (const auto &[surface, shade] : scene->interfaces) {
+      const QColor colour(shade);
+      if (!surface || surface->GetNumberOfPoints() == 0)
+        continue;
+      vtkNew<vtkPolyDataMapper> mapper;
+      mapper->SetInputData(surface);
+      mapper->ScalarVisibilityOff();
+      // In front of the patches it lies on (a 2-D case's front and back faces)
+      mapper->SetRelativeCoincidentTopologyLineOffsetParameters(0, -66000);
+      mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(0, -66000);
+      vtkNew<vtkActor> actor;
+      actor->SetMapper(mapper);
+      actor->SetPickable(false);
+      if (colour.isValid()) {
+        actor->GetProperty()->SetColor(colour.redF(), colour.greenF(), colour.blueF());
+        // Its boundary's lines (VtkResults), seen where the surface is edge on; unlit, as
+        // lines have no normals and came out dark
+        actor->GetProperty()->SetLineWidth(3);
+        actor->GetProperty()->LightingOff();
+      }
+      vtk->renderer->AddActor(actor);
+      vtk->resultProps.push_back(actor);
+    }
 
     vtk->showingResults = true;
     for (auto &[name, actor] : vtk->meshPatches.toStdMap())
@@ -3523,6 +3695,90 @@ void VtkViewport::clearResults() {
     // The mesh as it was before
     for (auto it = vtk->meshPatches.cbegin(); it != vtk->meshPatches.cend(); ++it)
       applyMeshDisplay(vtk, it.key(), it.value());
+  });
+}
+
+void VtkViewport::showMeshSlice(const QString &caseDirectory, int axis, double fraction) {
+  m_sliceRequest = {caseDirectory, axis, fraction};
+  m_sliceWanted = true;
+  // One cut at a time: a slider asks for one per move, and the newest is cut next
+  if (m_sliceRunning)
+    return;
+  startMeshSlice();
+}
+
+void VtkViewport::startMeshSlice() {
+  m_sliceRunning = true;
+  const SliceRequest request = m_sliceRequest;
+  const quint64 ticket = ++m_sliceTicket;
+  std::shared_ptr<MeshSlice> slicer = m_meshSlicer;
+  QTimer *receiver = m_cameraTimer;
+  m_loadPool.start([this, receiver, slicer, request, ticket] {
+    auto cut = std::make_shared<MeshSlice::Cut>(slicer->cut(request.caseDirectory, request.axis, request.fraction));
+    QMetaObject::invokeMethod(receiver, [this, cut, ticket, request] { finishMeshSlice(ticket, request, cut); },
+                              Qt::QueuedConnection);
+  });
+}
+
+void VtkViewport::finishMeshSlice(quint64 ticket, const SliceRequest &request, const std::shared_ptr<MeshSlice::Cut> &cut) {
+  m_sliceRunning = false;
+  // Put away meanwhile
+  if (!m_sliceWanted)
+    return;
+  // Put away and asked for again, or a newer place asked for while this one was cut: cut
+  // that instead
+  if (ticket != m_sliceTicket || m_sliceRequest.caseDirectory != request.caseDirectory ||
+      m_sliceRequest.axis != request.axis || m_sliceRequest.fraction != request.fraction) {
+    startMeshSlice();
+    return;
+  }
+  emit meshSliceShown(QVariantMap{{QStringLiteral("error"), cut->error},
+                                  {QStringLiteral("cells"), qint64(cut->cells)},
+                                  {QStringLiteral("at"), cut->at},
+                                  {QStringLiteral("axis"), request.axis},
+                                  {QStringLiteral("min"), cut->bounds[2 * request.axis]},
+                                  {QStringLiteral("max"), cut->bounds[2 * request.axis + 1]}});
+  vtkSmartPointer<vtkPolyData> surface = cut->surface;
+  dispatch_async([this, surface, ticket](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer || ticket != m_sliceTicket)
+      return;
+    if (vtk->meshSlice)
+      vtk->renderer->RemoveActor(vtk->meshSlice);
+    vtk->meshSlice = nullptr;
+    if (!surface || surface->GetNumberOfCells() == 0)
+      return;
+    vtkNew<vtkPolyDataMapper> mapper;
+    mapper->SetInputData(surface);
+    mapper->ScalarVisibilityOff();
+    // Pushed back a little, so its edges are drawn over it rather than through it
+    mapper->SetResolveCoincidentTopologyToPolygonOffset();
+    vtk->meshSlice = vtkSmartPointer<vtkActor>::New();
+    vtk->meshSlice->SetMapper(mapper);
+    vtk->meshSlice->SetPickable(false);
+    vtkProperty *property = vtk->meshSlice->GetProperty();
+    property->SetColor(0.80, 0.84, 0.89);
+    property->EdgeVisibilityOn();
+    property->SetEdgeColor(0.12, 0.15, 0.20);
+    property->SetLineWidth(1);
+    property->SetAmbient(0.35);
+    property->SetDiffuse(0.65);
+    vtk->renderer->AddActor(vtk->meshSlice);
+  });
+}
+
+void VtkViewport::clearMeshSlice() {
+  m_sliceWanted = false;
+  ++m_sliceTicket;
+  // The cells read, which a large mesh makes large, go too, once no cut uses them
+  std::shared_ptr<MeshSlice> slicer = m_meshSlicer;
+  m_loadPool.start([slicer] { slicer->forget(); });
+  dispatch_async([](vtkRenderWindow *, vtkUserData userData) {
+    auto *vtk = MyVtkData::SafeDownCast(userData);
+    if (!vtk || !vtk->renderer || !vtk->meshSlice)
+      return;
+    vtk->renderer->RemoveActor(vtk->meshSlice);
+    vtk->meshSlice = nullptr;
   });
 }
 
@@ -3866,6 +4122,28 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
         placement->Translate(centre[0] + move[0], centre[1] + move[1], centre[2] + move[2]);
         placement->Scale(scale, scale, scale);
         placement->Translate(-centre[0], -centre[1], -centre[2]);
+      } else if (type == QLatin1String("level")) {
+        // Everything below a plane: the mesh's bounding box cut there, closed
+        const std::vector<double> at = doubles(region.value(QStringLiteral("point")));
+        const std::vector<double> up = doubles(region.value(QStringLiteral("normal")));
+        if (at.size() != 3 || up.size() != 3 || !reach.IsValid())
+          continue;
+        double bounds[6];
+        reach.GetBounds(bounds);
+        vtkNew<vtkCubeSource> box;
+        box->SetBounds(bounds);
+        vtkNew<vtkPlane> plane;
+        plane->SetOrigin(at[0], at[1], at[2]);
+        // Kept: the side its normal points to, so down
+        plane->SetNormal(-up[0], -up[1], -up[2]);
+        vtkNew<vtkPlaneCollection> planes;
+        planes->AddItem(plane);
+        vtkNew<vtkClipClosedSurface> clip;
+        clip->SetInputConnection(box->GetOutputPort());
+        clip->SetClippingPlanes(planes);
+        shape = output(clip);
+        if (shape->GetNumberOfCells() == 0)
+          continue;
       } else if (type == QLatin1String("line")) {
         // The streamlines' line of seeds: drawn whole, its ends' balls once the arrows' size is known
         const std::vector<double> p1 = doubles(region.value(QStringLiteral("p1")));
@@ -3898,14 +4176,20 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
       } else {
         continue;
       }
-      vtkActor *actor = add(shape, active ? 0.35 : 0.18, true);
+      // Each region in its colour (its main phase's, from Initial Conditions), else the
+      // active one in cyan and the others muted; the active one more opaque and outlined
+      // more strongly
+      const QColor own(region.value(QStringLiteral("colour")).toString());
+      double rgb[3] = {active ? 0.30 : 0.60, active ? 0.80 : 0.65, active ? 0.95 : 0.75};
+      if (own.isValid()) {
+        rgb[0] = own.redF();
+        rgb[1] = own.greenF();
+        rgb[2] = own.blueF();
+      }
+      vtkActor *actor = add(shape, active ? 0.45 : (own.isValid() ? 0.28 : 0.18), true);
       if (placement)
         actor->SetUserTransform(placement);
-      // The active region in cyan, the others muted
-      if (active)
-        actor->GetProperty()->SetColor(0.30, 0.80, 0.95);
-      else
-        actor->GetProperty()->SetColor(0.60, 0.65, 0.75);
+      actor->GetProperty()->SetColor(rgb);
       // Its outline, so a see-through shape keeps its edges
       vtkNew<vtkFeatureEdges> edges;
       edges->SetInputData(shape);
@@ -3917,8 +4201,8 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
       vtkActor *outline = add(output(edges), active ? 0.9 : 0.5, false);
       if (placement)
         outline->SetUserTransform(placement);
-      outline->GetProperty()->SetColor(active ? 0.30 : 0.60, active ? 0.80 : 0.65, active ? 0.95 : 0.75);
-      outline->GetProperty()->SetLineWidth(active ? 2 : 1);
+      outline->GetProperty()->SetColor(rgb);
+      outline->GetProperty()->SetLineWidth(active ? 3 : 1);
       double bounds[6];
       actor->GetBounds(bounds);
       reach.AddBounds(bounds);

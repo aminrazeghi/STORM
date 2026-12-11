@@ -5,10 +5,10 @@
       "group": "flow", "name": "U", "label": "Velocity", "kind": "vector", "class": "volVectorField", "dimensions": "[0 1 -1 0 0 0 0]",
       "unit": "m/s", "scope": "region", "internalDefault": [0, 0, 0], "roleDefaults": { "inlet": [10, 0, 0] },
       "bcByRole": {
-        "inlet": { "allowed": ["surfaceNormalFixedValue", "fixedValue", "flowRateInletVelocity", "massFlowRateInletVelocity", "pressureInletOutletVelocity"], "default": "surfaceNormalFixedValue" },
+        "inlet": { "allowed": ["surfaceNormalFixedValue", "fixedValue", "flowRateInletVelocity", "massFlowRateInletVelocity", "pressureInletOutletVelocity", "variableHeightFlowRateInletVelocity"], "default": "surfaceNormalFixedValue" },
         "outlet": { "allowed": ["zeroGradient", "inletOutlet", "pressureInletOutletVelocity"], "default": "zeroGradient" },
         "opening": { "allowed": ["pressureInletOutletVelocity", "inletOutlet"], "default": "pressureInletOutletVelocity" },
-        "wall": { "allowed": ["noSlip", "movingWallVelocity", "slip", "fixedValue"], "default": "noSlip" }
+        "wall": { "allowed": ["noSlip", "movingWallVelocity", "slip", "fixedValue", "rotatingWall"], "default": "noSlip" }
       }
     },
     "p_kinematic": {
@@ -37,7 +37,7 @@
       "unit": "Pa", "scope": "region", "internalDefault": 0,
       "bcByRole": {
         "inlet": { "allowed": ["fixedFluxPressure", "prghTotalPressure"], "default": "fixedFluxPressure" },
-        "outlet": { "allowed": ["prghPressure", "fixedValue", "prghTotalPressure"], "default": "prghPressure" },
+        "outlet": { "allowed": ["prghPressure", "fixedValue", "prghTotalPressure", "zeroGradient"], "default": "prghPressure" },
         "opening": { "allowed": ["prghTotalPressure", "totalPressure"], "default": "prghTotalPressure" },
         "wall": { "allowed": ["fixedFluxPressure"], "default": "fixedFluxPressure" }
       }
@@ -170,7 +170,7 @@
       "group": "phases", "name": "alpha.${phase}", "label": "Phase fraction", "kind": "scalar", "class": "volScalarField", "dimensions": "[0 0 0 0 0 0 0]",
       "unit": "", "scope": "phase", "internalDefault": 0, "min": 0, "max": 1,
       "bcByRole": {
-        "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
+        "inlet": { "allowed": ["fixedValue", "variableHeightFlowRate"], "default": "fixedValue" },
         "outlet": { "allowed": ["zeroGradient", "inletOutlet"], "default": "zeroGradient" },
         "opening": { "allowed": ["inletOutlet"], "default": "inletOutlet" },
         "wall": { "allowed": ["zeroGradient", "constantAlphaContactAngle"], "default": "zeroGradient" }
@@ -184,9 +184,9 @@
         "inlet": { "allowed": ["fixedValue"], "default": "fixedValue" },
         "outlet": { "allowed": ["zeroGradient", "inletOutlet"], "default": "zeroGradient" },
         "opening": { "allowed": ["inletOutlet"], "default": "inletOutlet" },
-        "wall": { "allowed": ["zeroGradient"], "default": "zeroGradient" }
+        "wall": { "allowed": ["zeroGradient", "multiphaseContactAngle"], "default": "zeroGradient" }
       },
-      "_source": "Every phase's fraction, each solved, summing to 1 (v2606 multiphaseInterFoam/laminar/damBreak4phase, 12 incompressibleMultiphaseVoF/damBreak4phaseLaminar). Their contact angle is alphaContactAngle with every pair, not interFoam's constantAlphaContactAngle, so walls take zeroGradient"
+      "_source": "Every phase's fraction, each solved, summing to 1 (v2606 multiphaseInterFoam/laminar/damBreak4phase, 12 incompressibleMultiphaseVoF/damBreak4phaseLaminar). Their contact angle is alphaContactAngle with every pair (multiphaseContactAngle, one angle for every pair), not interFoam's constantAlphaContactAngle"
     },
     "U_phase": {
       "group": "phases", "name": "U.${phase}", "label": "Phase velocity", "kind": "vector", "class": "volVectorField", "dimensions": "[0 1 -1 0 0 0 0]",

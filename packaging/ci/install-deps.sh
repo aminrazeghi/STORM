@@ -89,7 +89,7 @@ log "VTK $VTK_VERSION"
 # Only the modules CMakeLists.txt asks for (their dependencies follow), plus OpenGL rendering.
 # Keep in step with find_package(VTK ...) there and with install-deps-windows.ps1; a module
 # added here changes this file's hash, so the workflow's cache builds VTK again.
-modules=(CommonCore CommonColor CommonDataModel FiltersCore FiltersFlowPaths FiltersGeneral FiltersSources
+modules=(CommonCore CommonColor CommonDataModel FiltersCore FiltersFlowPaths FiltersGeneral FiltersSources FiltersVerdict
          InteractionStyle InteractionWidgets IOGeometry IOParallel RenderingAnnotation RenderingContextOpenGL2
          RenderingCore RenderingFreeType RenderingGL2PSOpenGL2 RenderingOpenGL2 GUISupportQtQuick)
 # Checked on every run, as a cached VTK would otherwise only fail later, in the app's configure

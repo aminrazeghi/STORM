@@ -1,4 +1,5 @@
 #include "VtkResults.h"
+#include "MeshSlice.h"
 
 #include "cfdengine/ResultsView.h"
 #include "cfdengine/SeedSource.h"
@@ -11,15 +12,20 @@
 #include <vtkAppendFilter.h>
 #include <vtkAppendPolyData.h>
 #include <vtkCompositeDataSet.h>
+#include <vtkCellData.h>
+#include <vtkCellType.h>
+#include <vtkIdList.h>
+#include <vtkCellArray.h>
+#include <vtkCellSizeFilter.h>
 #include <vtkContourFilter.h>
-#include <vtkPlaneCutter.h>
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
+#include <vtkFeatureEdges.h>
 #include <vtkInformation.h>
+#include <vtkIntArray.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkOpenFOAMReader.h>
 #include <vtkPOpenFOAMReader.h>
-#include <vtkPlane.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkStreamTracer.h>
@@ -34,6 +40,79 @@ std::array<double, 3> vector(const QVariant &value, const std::array<double, 3> 
   if (list.size() != 3)
     return fallback;
   return {list[0].toDouble(), list[1].toDouble(), list[2].toDouble()};
+}
+
+// The array of each cell's main phase, the one whose fraction is largest there (a phase
+// without its own field is 1 minus the others'), added to a data set's cell values; false
+// where a solved fraction is missing
+const char *const kMainPhase = "storm_phase";
+bool markMainPhase(vtkCellData *cells, const QVector<ResultsRequest::Phase> &phases) {
+  if (!cells || phases.size() < 2)
+    return false;
+  std::vector<vtkDataArray *> fractions;
+  vtkIdType count = -1;
+  for (const ResultsRequest::Phase &phase : phases) {
+    vtkDataArray *array = phase.solved ? cells->GetArray(phase.fraction.toUtf8().constData()) : nullptr;
+    if (phase.solved && (!array || array->GetNumberOfComponents() != 1))
+      return false;
+    if (array)
+      count = array->GetNumberOfTuples();
+    fractions.push_back(array);
+  }
+  if (count < 0)
+    return false;
+  // Whole numbers, as the colour table's categories are (vtkLookupTable's indexed lookup
+  // matches a value to its annotation by type too)
+  vtkNew<vtkIntArray> main;
+  main->SetName(kMainPhase);
+  main->SetNumberOfTuples(count);
+  for (vtkIdType cell = 0; cell < count; ++cell) {
+    double solvedSum = 0;
+    for (vtkDataArray *array : fractions)
+      solvedSum += array ? array->GetComponent(cell, 0) : 0;
+    int best = 0;
+    double bestValue = -1;
+    for (int k = 0; k < int(fractions.size()); ++k) {
+      const double value = fractions[k] ? fractions[k]->GetComponent(cell, 0) : 1 - solvedSum;
+      if (value > bestValue)
+        best = k, bestValue = value;
+    }
+    main->SetValue(cell, best);
+  }
+  cells->AddArray(main);
+  return true;
+}
+
+// A surface whose cells each have points of their own, carrying the cell's main phase as
+// point values: a cell's colour without blending into its neighbours', drawn as point
+// colours (colours from cell values drew almost nothing on Mesa's software renderer)
+vtkSmartPointer<vtkPolyData> phasePerCell(vtkPolyData *data) {
+  vtkDataArray *main = data ? data->GetCellData()->GetArray(kMainPhase) : nullptr;
+  if (!main)
+    return data;
+  auto out = vtkSmartPointer<vtkPolyData>::New();
+  vtkNew<vtkPoints> points;
+  vtkNew<vtkCellArray> polys, lines;
+  vtkNew<vtkIntArray> values;
+  values->SetName(kMainPhase);
+  vtkNew<vtkIdList> ids;
+  for (vtkIdType cell = 0; cell < data->GetNumberOfCells(); ++cell) {
+    data->GetCellPoints(cell, ids);
+    const int type = data->GetCellType(cell);
+    vtkCellArray *target = type == VTK_LINE || type == VTK_POLY_LINE ? lines.Get() : polys.Get();
+    target->InsertNextCell(ids->GetNumberOfIds());
+    const int value = int(main->GetComponent(cell, 0));
+    for (vtkIdType k = 0; k < ids->GetNumberOfIds(); ++k) {
+      target->InsertCellPoint(points->InsertNextPoint(data->GetPoint(ids->GetId(k))));
+      values->InsertNextValue(value);
+    }
+  }
+  out->SetPoints(points);
+  out->SetPolys(polys);
+  if (lines->GetNumberOfCells() > 0)
+    out->SetLines(lines);
+  out->GetPointData()->AddArray(values);
+  return out;
 }
 
 vtkSmartPointer<vtkPolyData> copyOf(vtkPolyData *data) {
@@ -112,6 +191,13 @@ ResultsRequest ResultsRequest::fromVariant(const QVariantMap &map) {
     request.seeds = qBound(1, streamlines.value(QStringLiteral("seeds"), 20).toInt(), 500);
     request.streamlinesColour = streamlines.value(QStringLiteral("colour")).toString();
   }
+  request.phaseVolumes = map.value(QStringLiteral("phaseVolumes")).toBool();
+  for (const QVariant &value : map.value(QStringLiteral("phases")).toList()) {
+    const QVariantMap phase = value.toMap();
+    request.phases.append({phase.value(QStringLiteral("name")).toString(), phase.value(QStringLiteral("fraction")).toString(),
+                           phase.value(QStringLiteral("solved"), true).toBool(), phase.value(QStringLiteral("colour")).toString()});
+  }
+  request.interfaces = map.value(QStringLiteral("interfaces")).toBool();
   return request;
 }
 
@@ -264,8 +350,40 @@ ResultsScene buildResults(const ResultsRequest &request) {
     joined->Update();
     return vtkSmartPointer<vtkUnstructuredGrid>(joined->GetOutput());
   };
-  // Coloured solid, the patches of every region show, and the field read is any one
-  const QString field = request.surfaceSolid ? (fieldOrder.isEmpty() ? QString() : fieldOrder.first()) : request.field;
+  // Each cell's main phase, on the cells and the patches, where the request names the phases
+  const bool byPhase = request.field == QLatin1String(":phases");
+  bool phasesMarked = false;
+  if (request.phases.size() >= 2) {
+    for (const RegionData &data : found) {
+      if (!markMainPhase(data.internal->GetCellData(), request.phases))
+        continue;
+      phasesMarked = true;
+      for (vtkPolyData *patch : data.patches)
+        markMainPhase(patch->GetCellData(), request.phases);
+    }
+  }
+  ResultsColour phaseColour;
+  phaseColour.field = QStringLiteral(":phases");
+  phaseColour.component = 0;
+  phaseColour.range = {-0.5, double(request.phases.size()) - 0.5};
+  for (const ResultsRequest::Phase &phase : request.phases) {
+    phaseColour.categories << phase.name;
+    phaseColour.categoryColours << phase.colour;
+  }
+  if (byPhase && !phasesMarked) {
+    scene.error = QStringLiteral("No phase fractions at time %1 to colour the phases by.").arg(time);
+    return scene;
+  }
+  // Coloured solid, the patches of every region show, and the field read is any one; by
+  // phase, the first phase's solved fraction (the patches of the regions with phases)
+  QString firstSolved;
+  for (const ResultsRequest::Phase &phase : request.phases) {
+    if (firstSolved.isEmpty() && phase.solved)
+      firstSolved = phase.fraction;
+  }
+  const QString field = request.surfaceSolid ? (fieldOrder.isEmpty() ? QString() : fieldOrder.first())
+                        : byPhase            ? firstSolved
+                                             : request.field;
   vtkNew<vtkAppendPolyData> boundary;
   int patches = 0;
   for (const RegionData &data : found) {
@@ -297,6 +415,12 @@ ResultsScene buildResults(const ResultsRequest &request) {
 
   scene.colour = {scene.field, scene.component, scene.range, colour->GetNumberOfComponents()};
   scene.colour.solid = request.surfaceSolid;
+  if (byPhase) {
+    scene.colour = phaseColour;
+    scene.field = phaseColour.field;
+    scene.component = 0;
+    scene.range = phaseColour.range;
+  }
   // A part coloured by a field of its own: by its magnitude, over its range at this time;
   // the field the patches show keeps their range
   const auto colourOf = [&](const QString &name, vtkPointData *in) {
@@ -304,6 +428,8 @@ ResultsScene buildResults(const ResultsRequest &request) {
     own.solid = name == QLatin1String(":solid");
     if (own.solid)
       return own;
+    if (name == QLatin1String(":phases") && phasesMarked)
+      return phaseColour;
     vtkDataArray *array = name.isEmpty() || name == scene.field ? nullptr : in->GetArray(name.toUtf8().constData());
     if (!array)
       return own;
@@ -318,9 +444,48 @@ ResultsScene buildResults(const ResultsRequest &request) {
   };
   scene.sliceColour = colourOf(request.sliceColour, points);
 
+  // Each phase's volume: its fraction times each cell's volume, summed over the regions
+  if (request.phaseVolumes) {
+    QMap<QString, double> volumes;
+    QStringList phaseOrder;
+    for (const RegionData &data : found) {
+      vtkNew<vtkCellSizeFilter> sizes;
+      sizes->SetInputData(data.internal);
+      sizes->ComputeVertexCountOff();
+      sizes->ComputeLengthOff();
+      sizes->ComputeAreaOff();
+      sizes->ComputeVolumeOn();
+      sizes->ComputeSumOff();
+      sizes->Update();
+      vtkDataArray *cellVolumes = vtkDataSet::SafeDownCast(sizes->GetOutput())->GetCellData()->GetArray(sizes->GetVolumeArrayName());
+      if (!cellVolumes)
+        continue;
+      vtkCellData *cells = data.internal->GetCellData();
+      for (vtkIdType cell = 0; cell < cellVolumes->GetNumberOfTuples(); ++cell)
+        scene.domainVolume += cellVolumes->GetComponent(cell, 0);
+      for (int i = 0; i < cells->GetNumberOfArrays(); ++i) {
+        vtkDataArray *fraction = cells->GetArray(i);
+        const QString name = fraction && fraction->GetName() ? QString::fromUtf8(fraction->GetName()) : QString();
+        if (!name.startsWith(QLatin1String("alpha.")) || fraction->GetNumberOfComponents() != 1 ||
+            fraction->GetNumberOfTuples() != cellVolumes->GetNumberOfTuples())
+          continue;
+        if (!phaseOrder.contains(name))
+          phaseOrder << name;
+        double sum = 0;
+        for (vtkIdType cell = 0; cell < fraction->GetNumberOfTuples(); ++cell)
+          sum += fraction->GetComponent(cell, 0) * cellVolumes->GetComponent(cell, 0);
+        volumes[name] += sum;
+      }
+    }
+    for (const QString &name : std::as_const(phaseOrder))
+      scene.phaseVolumes.append(QVariantMap{{QStringLiteral("field"), name}, {QStringLiteral("volume"), volumes.value(name)}});
+  }
+
   if (patches > 0 && request.surface) {
     boundary->Update();
     scene.surface = copyOf(boundary->GetOutput());
+    if (byPhase)
+      scene.surface = phasePerCell(scene.surface);
   }
   if (request.contour) {
     const QString scalar = scalarOf(internal, request.contourField);
@@ -332,22 +497,43 @@ ResultsScene buildResults(const ResultsRequest &request) {
     contour->Update();
     scene.contour = copyOf(contour->GetOutput());
   }
+  // Each phase's interface: its solved fraction's 0.5, in its colour
+  if (request.interfaces) {
+    for (const ResultsRequest::Phase &phase : request.phases) {
+      if (!phase.solved || !internal->GetPointData()->GetArray(phase.fraction.toUtf8().constData()))
+        continue;
+      vtkNew<vtkContourFilter> contour;
+      contour->SetInputData(internal);
+      contour->SetInputArrayToProcess(0, 0, 0, vtkDataObject::FIELD_ASSOCIATION_POINTS, phase.fraction.toUtf8().constData());
+      contour->SetValue(0, 0.5);
+      contour->ComputeScalarsOff();
+      contour->Update();
+      if (contour->GetOutput()->GetNumberOfPoints() == 0)
+        continue;
+      // With its boundary's edges as lines: a 2-D case's interface is a ribbon across its one
+      // cell, seen edge on from the front, where only lines show
+      vtkNew<vtkFeatureEdges> edges;
+      edges->SetInputData(contour->GetOutput());
+      edges->BoundaryEdgesOn();
+      edges->FeatureEdgesOff();
+      edges->NonManifoldEdgesOff();
+      edges->ManifoldEdgesOff();
+      edges->ColoringOff();
+      vtkNew<vtkAppendPolyData> both;
+      both->AddInputData(contour->GetOutput());
+      both->AddInputConnection(edges->GetOutputPort());
+      both->Update();
+      scene.interfaces.emplace_back(copyOf(both->GetOutput()), phase.colour);
+    }
+  }
   if (request.slice) {
-    vtkNew<vtkPlane> plane;
-    plane->SetOrigin(request.sliceOrigin.data());
-    plane->SetNormal(request.sliceNormal.data());
-    // vtkPlaneCutter, without merging points: vtkCutter asks it to merge them, and its
-    // merge (vtkAppendDataSets through vtkCleanPolyData, VTK 9.3 to 9.6) leaks 8 bytes a
-    // point of the plane at every cut, as ASan showed. A plane drawn with points twice
-    // looks the same. One cut each time, so no search tree to keep.
-    vtkNew<vtkPlaneCutter> cutter;
-    cutter->SetInputData(internal);
-    cutter->SetPlane(plane);
-    cutter->MergePointsOff();
-    cutter->BuildTreeOff();
-    cutter->BuildHierarchyOff();
-    cutter->Update();
-    scene.slice = copyOf(vtkPolyData::SafeDownCast(cutter->GetOutputDataObject(0)));
+    // One polygon a cell, its edges the cell's, so the mesh's edges can be drawn on it
+    // (MeshSlice's cutCells: vtkPlaneCutter would make triangles of it, and vtkCutter
+    // merges points through vtkCleanPolyData, which leaks 8 bytes a point at every cut in
+    // VTK 9.3 to 9.6, as ASan showed)
+    scene.slice = cutCells(internal, request.sliceOrigin.data(), request.sliceNormal.data());
+    if (scene.sliceColour.field == QLatin1String(":phases"))
+      scene.slice = phasePerCell(scene.slice);
   }
   if (request.streamlines) {
     // On the regions with a velocity, whatever the patches show: a solid has none

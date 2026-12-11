@@ -1,5 +1,7 @@
 #include "ForkAdapter.h"
 
+#include "DictBuilder.h"
+
 #include "SolverDefinition.h"
 
 #include <QHash>
@@ -7,11 +9,46 @@
 namespace {
 
 // OpenCFD/ESI releases (vNNNN)
+// The settings both forks' refinement reads alike
+void writeRefinementLevels(DictNode &node, const QString &field, const QJsonObject &options) {
+  node.set(QStringLiteral("refineInterval"), options.value(QStringLiteral("refineInterval")).toInt(1))
+      .set(QStringLiteral("field"), field)
+      .set(QStringLiteral("lowerRefineLevel"), options.value(QStringLiteral("lowerRefineLevel")).toDouble(0.001))
+      .set(QStringLiteral("upperRefineLevel"), options.value(QStringLiteral("upperRefineLevel")).toDouble(0.999))
+      .set(QStringLiteral("nBufferLayers"), options.value(QStringLiteral("nBufferLayers")).toInt(1))
+      .set(QStringLiteral("maxRefinement"), options.value(QStringLiteral("maxRefinement")).toInt(2))
+      .set(QStringLiteral("maxCells"), options.value(QStringLiteral("maxCells")).toInt(1000000));
+}
+
 class EsiAdapter : public IForkAdapter {
 public:
   explicit EsiAdapter(const QVersionNumber &version) { m_version = version; }
 
   QString unsupportedReason() const override { return {}; }
+  // multiphaseMixture::correctContactAngle looks each pair up on either fraction's
+  // condition (v2606 multiphaseInterFoam/laminar/damBreak4phase: on alpha.air, every pair,
+  // theta0 thetaA thetaR uTheta), so each fraction gets every pair; "(a b) theta" is theta
+  // through a, 180 - theta through b (correctBoundaryContactAngle's matched)
+  void writeContactAngles(DictNode &condition, const QString &, const QStringList &phases, double theta) const override {
+    QStringList pairs;
+    for (int i = 0; i < phases.size(); ++i) {
+      for (int j = i + 1; j < phases.size(); ++j)
+        pairs << QStringLiteral("(%1 %2) %3 0 0 0").arg(phases[i], phases[j]).arg(theta);
+    }
+    condition.set(QStringLiteral("thetaProperties"), QStringLiteral("(%1)").arg(pairs.join(QLatin1Char(' '))));
+  }
+  // v2606 multiphase/interFoam/laminar/damBreakWithObstacle: dynamicRefineFvMesh, its
+  // settings at the top level, correctFluxes with none for each flux it need not re-interpolate
+  void writeRefinement(DictNode &root, const QString &field, const QJsonObject &options, const QStringList &fluxes) const override {
+    root.set(QStringLiteral("dynamicFvMesh"), QStringLiteral("dynamicRefineFvMesh"));
+    writeRefinementLevels(root, field, options);
+    root.set(QStringLiteral("unrefineLevel"), 10);
+    QStringList pairs;
+    for (const QString &flux : fluxes)
+      pairs << QStringLiteral("(%1 none)").arg(flux);
+    root.set(QStringLiteral("correctFluxes"), QStringLiteral("(%1)").arg(pairs.join(QLatin1Char(' '))));
+    root.set(QStringLiteral("dumpLevel"), QStringLiteral("true"));
+  }
   QStringList requiredPrograms() const override {
     return {QStringLiteral("blockMesh"), QStringLiteral("snappyHexMesh"), QStringLiteral("surfaceFeatureExtract"),
             QStringLiteral("surfaceCheck"), QStringLiteral("surfaceTransformPoints"), QStringLiteral("surfacePatch"),
@@ -66,6 +103,13 @@ public:
     // in postProcessing/<name>/<start>/solverInfo.dat
     if (symbol == QLatin1String("residuals.type"))
       return {{QStringLiteral("type"), QStringLiteral("solverInfo")}};
+    // A wall turning with an MRF zone: ESI turns every wall face in the zone itself, unless
+    // listed in nonRotatingPatches (multiphaseInterFoam/laminar/mixerVessel2D's rotor: noSlip)
+    if (symbol == QLatin1String("rotatingWall"))
+      return {{QStringLiteral("type"), QStringLiteral("noSlip")}};
+    // interFoam's contact angle at a wall (multiphase/interFoam/laminar/capillaryRise's walls)
+    if (symbol == QLatin1String("contactAngle"))
+      return {{QStringLiteral("type"), QStringLiteral("constantAlphaContactAngle")}};
     // multiRegionHeaterRadiation's changeDictionaryDicts: kappaMethod fluidThermo or solidThermo
     if (symbol == QLatin1String("coupledTemperature"))
       return {{QStringLiteral("type"), QStringLiteral("compressible::turbulentTemperatureCoupledBaffleMixed")},
@@ -123,13 +167,24 @@ public:
         {QStringLiteral("buoyantPimpleFoam:rheology:non-newtonian"), QVersionNumber(2306)},
         {QStringLiteral("rhoSimpleFoam:rheology:non-newtonian"), QVersionNumber(2306)},
         {QStringLiteral("rhoPimpleFoam:rheology:non-newtonian"), QVersionNumber(2306)},
-        // TODO(verify): multiphaseInterFoam's phases take a viscosityModel each
-        // (applications/solvers/multiphase/multiphaseInterFoam/multiphaseMixture/phase);
-        // not yet run with a non-Newtonian one
+        // A VoF phase's own viscosity model: viscosityModel::New of each phase's
+        // dictionary (incompressibleTwoPhaseMixture; multiphaseInterFoam's
+        // multiphaseMixture/phase.C), v2306 to v2606
+        {QStringLiteral("interFoam:rheology:non-newtonian"), QVersionNumber(2306)},
+        {QStringLiteral("multiphaseInterFoam:rheology:non-newtonian"), QVersionNumber(2306)},
     };
     // damBreak's fvSolution: cAlpha in "alpha.water.*", and div(phirb,alpha) for the
     // compression flux
     if (feature == QLatin1String("vof:cAlpha"))
+      return true;
+    // A parallel run whose mesh changes (refinement) leaves each time's mesh per processor
+    // without the addressing reconstructPar needs: reconstructParMesh first, as v2606's
+    // multiphase/interFoam/laminar/oscillatingBox does (12's reconstructPar does both)
+    if (feature == QLatin1String("reconstruct:changingMesh"))
+      return true;
+    // Every wall face in an MRF zone turns with it (MRFZone, nonRotatingPatches), where the
+    // Foundation's needs the walls given MRFnoSlip
+    if (feature == QLatin1String("MRF:rotatingWallsByZone"))
       return true;
     // Monitors Foundation has no function object for: present in the sources of v2306
     // to v2606, and run on v2606 (MonitorsInstallTest) but for heatTransferCoeff, as no
@@ -144,6 +199,9 @@ public:
     return it != kSince.cend() && (m_version.isNull() || m_version >= *it);
   }
 
+  // decomposePar.C: -no-fields in v2306 to v2606
+  QString decomposeMeshOnly() const override { return QStringLiteral("-no-fields"); }
+
   QString renumberMeshNoFields() const override {
     // renumberMesh.C: -no-fields from v2406 (v2406, v2512, v2606); v2306 has none
     return m_version.isNull() || m_version >= QVersionNumber(2406) ? QStringLiteral("-no-fields") : QString();
@@ -155,6 +213,7 @@ public:
     // No sammToFoam or star3ToFoam, whose files star4ToFoam does not read (12: "Bad token"
     // at the first line of nacaAirfoil.vrt).
     static const QHash<QString, QString> kConverters = {
+        {QStringLiteral("blockMesh"), QStringLiteral("blockMesh")},
         {QStringLiteral("ansys"), QStringLiteral("ansysToFoam")},
         {QStringLiteral("ccm"), QStringLiteral("ccmToFoam")},
         {QStringLiteral("cfx4"), QStringLiteral("cfx4ToFoam")},
@@ -184,6 +243,28 @@ public:
 
   // Meshing still uses ESI's utilities, such as surfaceFeatureExtract, so the
   // workflow cannot run here yet; names below serve case generation
+  // 12 incompressibleVoF/damBreak3D: a topoChanger of type refiner, from libfvMeshTopoChangers;
+  // it re-interpolates fluxes itself
+  void writeRefinement(DictNode &root, const QString &field, const QJsonObject &options, const QStringList &) const override {
+    DictNode &changer = root.sub(QStringLiteral("topoChanger"));
+    changer.set(QStringLiteral("type"), QStringLiteral("refiner"))
+        .set(QStringLiteral("libs"), QStringLiteral("(\"libfvMeshTopoChangers.so\")"))
+        .set(QStringLiteral("mover"), QStringLiteral("none"));
+    writeRefinementLevels(changer, field, options);
+    changer.set(QStringLiteral("dumpLevel"), QStringLiteral("true"));
+  }
+  // Each fraction's angle against every other phase, through itself (12
+  // incompressibleMultiphaseVoF/damBreak4phaseLaminar: contactAngleProperties { air { theta0
+  // 90; } ... }); correctContactAngle requires a pair's two to be each other's reverse, 180
+  // less, so theta, through the phase listed first, is 180 - theta from the later one
+  void writeContactAngles(DictNode &condition, const QString &phase, const QStringList &phases, double theta) const override {
+    DictNode &angles = condition.sub(QStringLiteral("contactAngleProperties"));
+    const qsizetype own = phases.indexOf(phase);
+    for (qsizetype i = 0; i < phases.size(); ++i) {
+      if (i != own)
+        angles.sub(phases[i]).set(QStringLiteral("theta0"), own < i ? theta : 180 - theta);
+    }
+  }
   QString unsupportedReason() const override {
     return QStringLiteral("STORM does not support OpenFOAM Foundation releases yet. "
                           "Choose an OpenCFD/ESI release (vNNNN).");
@@ -237,6 +318,14 @@ public:
     // etc/caseDicts/functions/numerical/residuals.cfg, in postProcessing/<name>/<start>/residuals.dat
     if (symbol == QLatin1String("residuals.type"))
       return {{QStringLiteral("type"), QStringLiteral("residuals")}};
+    // incompressibleMultiphaseVoF/mixerVessel2DMRF's rotor: MRFnoSlip, without which the
+    // MRF zone stops (MRFZone::checkMRFBCs)
+    if (symbol == QLatin1String("rotatingWall"))
+      return {{QStringLiteral("type"), QStringLiteral("MRFnoSlip")}};
+    // 12 has no constantAlphaContactAngle: incompressibleVoF/capillaryRise's walls are
+    // contactAngle, with the same theta0 and limit
+    if (symbol == QLatin1String("contactAngle"))
+      return {{QStringLiteral("type"), QStringLiteral("contactAngle")}};
     // multiRegion/CHT/heatedDuct's 0/*/T: the thermal conductivity comes from each region
     if (symbol == QLatin1String("coupledTemperature"))
       return {{QStringLiteral("type"), QStringLiteral("coupledTemperature")}};
@@ -297,13 +386,19 @@ public:
         // momentumTransportModel::readModelDict, viscosityModelNew.C; incompressibleFluid/cavity
         // has simulationType laminar), where ESI's icoFoam reads transportProperties' nu alone
         QStringLiteral("incompressibleFlow:laminarDefaults"),
+        // A generalised Newtonian viscosity is momentumTransport's laminar model, with the
+        // constant viscosity its nu0 (12: incompressibleFluid/offsetCylinder; the models in
+        // MomentumTransportModels/momentumTransportModels/laminar/generalisedNewtonian),
+        // where ESI's is transportProperties' transportModel
+        QStringLiteral("rheology:laminarModel"),
         // makeLaminarModel(generalisedNewtonian) in
         // src/MomentumTransportModels/compressible/compressibleMomentumTransportModels.C, 12
         QStringLiteral("buoyantSimpleFoam:rheology:non-newtonian"),
         QStringLiteral("buoyantPimpleFoam:rheology:non-newtonian"),
         QStringLiteral("rhoSimpleFoam:rheology:non-newtonian"),
         QStringLiteral("rhoPimpleFoam:rheology:non-newtonian"),
-        // TODO(verify): incompressibleMultiphaseVoF with a generalisedNewtonian phase
+        // Not interFoam's or multiphaseInterFoam's non-Newtonian phases: 12's VoF modules
+        // have one momentum transport for the mixture, not a viscosity model per phase
         // damBreakLaminar's fvSchemes: div(phi,alpha) Gauss interfaceCompression vanLeer 1
         QStringLiteral("vof:interfaceCompression"),
     };
@@ -326,12 +421,15 @@ public:
 
   // renumberMesh.C of 12 and 13
   QString renumberMeshNoFields() const override { return QStringLiteral("-noFields"); }
+  // decomposePar.C of 12: -noFields
+  QString decomposeMeshOnly() const override { return QStringLiteral("-noFields"); }
 
   QString meshConverter(const QString &format) const override {
     // applications/utilities/mesh/conversion of 12 and 13, each but ccm26ToFoam run on 12
     // (MeshImportInstallTest). ccm26ToFoam is optional, built only with libccmio. No
     // ensightToFoam or fireToFoam.
     static const QHash<QString, QString> kConverters = {
+        {QStringLiteral("blockMesh"), QStringLiteral("blockMesh")},
         {QStringLiteral("ansys"), QStringLiteral("ansysToFoam")},
         {QStringLiteral("ccm"), QStringLiteral("ccm26ToFoam")},
         {QStringLiteral("cfx4"), QStringLiteral("cfx4ToFoam")},

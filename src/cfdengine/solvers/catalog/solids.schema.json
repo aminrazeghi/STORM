@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "solids.schema.json",
+  "title": "Solids",
+  "description": "The material database's solids, in SI units at room temperature: each a starter material of the kind solid. A name is unique.",
+  "type": "object",
+  "required": ["solids"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "solids": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "category", "rho", "Cp", "kappa"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "category": { "enum": ["metal", "polymer", "other"] },
+          "rho": { "type": "number", "minimum": 0, "description": "kg/m³" },
+          "Cp": { "type": "number", "minimum": 0, "description": "J/kg/K" },
+          "kappa": { "type": "number", "minimum": 0, "description": "W/m/K" },
+          "colour": { "type": "string" },
+          "note": { "type": "string" },
+          "source": { "type": "string" }
+        }
+      }
+    }
+  }
+}

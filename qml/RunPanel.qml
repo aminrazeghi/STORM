@@ -20,6 +20,8 @@ ColumnLayout {
     property var controls: []
     // The convergence criteria: fvSolution's residualControl, one entry per equation
     property var residuals: []
+    // Warnings about the time step (VoF's capillary and viscous limits), which no region view lists
+    property var timeIssues: []
     // The solver's processes, chosen when the project was created
     property int processors: 1
     function refresh() {
@@ -27,6 +29,7 @@ ColumnLayout {
         view = PhysicsSetup.hasSolver ? PhysicsSetup.regionView() : ({})
         controls = PhysicsSetup.hasSolver ? PhysicsSetup.runControls() : []
         residuals = PhysicsSetup.hasSolver ? (PhysicsSetup.numerics().residuals || []) : []
+        timeIssues = PhysicsSetup.hasSolver ? PhysicsSetup.issuesUnder("case/time") : []
     }
     Component.onCompleted: refresh()
     onVisibleChanged: if (visible) refresh()
@@ -71,6 +74,7 @@ ColumnLayout {
                         model: root.controls
                         ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
                     }
+                    IssueList { Layout.fillWidth: true; issues: root.timeIssues }
 
                     SectionTitle { title: qsTr("Convergence criteria"); Layout.topMargin: 6 }
                     Label {

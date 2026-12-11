@@ -12,8 +12,8 @@ class IForkAdapter;
 
 /**
  * Selector — a part of the mesh, as selectors.schema.json describes it: a box, sphere,
- * cylinder, the inside or outside of a surface of the project, a cell zone, or
- * everything. One type serves setFields initialization, topoSet zones, and, later,
+ * cylinder, the inside or outside of a surface of the project, everything below a level
+ * (a plane with its normal up), a cell zone, or everything. One type serves setFields initialization, topoSet zones, and, later,
  * snappyHexMesh's refinement regions (SnappySettings::regionSelector converts its box).
  */
 // TODO: snappyHexMesh's refinement regions as selectors (SnappySettings keeps its one box
@@ -57,6 +57,7 @@ struct Handle {
 //   sphere:   0-2 moving it, 3 its radius
 //   cylinder: 0-2 moving it, 3 its start, 4 its end (along its axis), 5 its radius
 //   surface:  0-2 moving it, 3 its scale, 4-6 moving its outside point
+//   level:    0 raising or lowering it along its normal
 QList<Handle> handles(const QJsonObject &selector, const Point &frameCentre = {}, double frameHalfDiagonal = 0);
 // The selector after its handle has moved distance along the handle's direction as it was
 // when the drag began; sizes stay above 0, and a box's min below its max. With a step,

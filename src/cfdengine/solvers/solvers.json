@@ -221,8 +221,7 @@
             "incompressibleFlow",
             "vof",
             "gravity",
-            "turbulence",
-            "rheology"
+            "turbulence"
           ]
         }
       ],
@@ -1089,11 +1088,15 @@
           "les"
         ],
         "rheology": [
-          "newtonian",
-          "non-newtonian"
+          "newtonian"
         ],
         "regions": [
           "single-region"
+        ]
+      },
+      "limited": {
+        "rheology": [
+          "non-newtonian"
         ]
       },
       "executable": {

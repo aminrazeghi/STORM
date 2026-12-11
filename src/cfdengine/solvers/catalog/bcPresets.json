@@ -80,6 +80,78 @@
       },
       "inputDefaults": { "p_rgh_buoyant": { "pressure": 100000 } }
     },
+    "atmosphere": {
+      "label": "Atmosphere",
+      "role": "opening",
+      "regionTypes": ["fluid"],
+      "modules": ["vof"],
+      "description": "Open to the air above a free surface: flow leaves freely, and what comes back in is the gas (the last phase)",
+      "inputs": [ { "key": "pressure", "type": "number", "label": "Total pressure", "unit": "Pa", "default": 0, "level": "basic" } ],
+      "fields": {
+        "U": { "bc": "pressureInletOutletVelocity" },
+        "p_rgh": { "bc": "totalPressure", "params": { "p0": "${pressure}" } },
+        "alpha": { "bc": "inletOutlet", "params": { "inletValue": "${gasFraction}", "value": "${gasFraction}" } },
+        "alpha_multiphase": { "bc": "inletOutlet", "params": { "inletValue": "${gasFraction}", "value": "${gasFraction}" } },
+        "*": { "bc": "@roleDefault" }
+      },
+      "_source": "The atmosphere of v2606 multiphase/interFoam/laminar/damBreak and multiphaseInterFoam/laminar/damBreak4phase (12 incompressibleVoF/damBreakLaminar): p_rgh totalPressure p0 0, U pressureInletOutletVelocity, each fraction inletOutlet with the air's backflow"
+    },
+    "freeSurfaceInlet": {
+      "label": "Free-Surface Inlet",
+      "role": "inlet",
+      "regionTypes": ["fluid"],
+      "modules": ["vof"],
+      "needs": ["alpha"],
+      "description": "A river or channel coming in: the liquid's flow rate through the part of the inlet it fills, the level finding its own height",
+      "inputs": [ { "key": "flowRate", "type": "number", "label": "Liquid flow rate", "unit": "m³/s", "default": 0.01, "min": 0, "level": "basic" } ],
+      "fields": {
+        "U": { "bc": "variableHeightFlowRateInletVelocity", "params": { "flowRate": "${flowRate}" } },
+        "alpha": { "bc": "variableHeightFlowRate", "params": { "lowerBound": 0, "upperBound": 1 } },
+        "p_rgh": { "bc": "fixedFluxPressure" },
+        "*": { "bc": "@roleDefault" }
+      },
+      "_source": "The inlet of v2606 multiphase/interFoam/RAS/weirOverflow (12 incompressibleVoF/weirOverflow): U variableHeightFlowRateInletVelocity, alpha variableHeightFlowRate 0 to 1; p_rgh fixedFluxPressure for the tutorial's zeroGradient, as an inlet whose velocity is set"
+    },
+    "phaseInlet": {
+      "label": "Phase Inlet",
+      "role": "inlet",
+      "regionTypes": ["fluid"],
+      "modules": ["vof"],
+      "description": "One phase flows in, filling the whole inlet: a jet of liquid, or gas blown into a liquid. A velocity at an angle is U's Fixed Value, below",
+      "inputs": [
+        { "key": "phase", "type": "phase", "label": "Phase", "default": "${firstFraction}", "level": "basic" },
+        { "key": "mode", "type": "enum", "label": "Given as", "default": "normalSpeed", "level": "basic",
+          "enum": [ { "value": "normalSpeed", "label": "Normal speed" }, { "value": "flowRate", "label": "Flow rate" } ] },
+        { "key": "amount", "type": "number", "label": "Speed (m/s) or flow rate (m³/s)", "default": 1, "min": 0, "level": "basic" }
+      ],
+      "fields": {
+        "U": [
+          { "when": { "mode": "normalSpeed" }, "bc": "surfaceNormalFixedValue", "params": { "speed": "${amount}" } },
+          { "when": { "mode": "flowRate" }, "bc": "flowRateInletVelocity", "params": { "volumetricFlowRate": "${amount}" } }
+        ],
+        "p_rgh": { "bc": "fixedFluxPressure" },
+        "alpha": { "bc": "fixedValue", "params": { "value": "${phaseFraction}" } },
+        "alpha_multiphase": { "bc": "fixedValue", "params": { "value": "${phaseFraction}" } },
+        "*": { "bc": "@roleDefault" }
+      },
+      "_source": "The inlets of v2606 multiphase/multiphaseInterFoam/laminar/mixerVessel2D's kind: U fixed, p_rgh fixedFluxPressure, each fraction fixed, 1 for the phase coming in; ${phaseFraction} is 1 for the chosen phase's fraction, else 0"
+    },
+    "freeSurfaceOutlet": {
+      "label": "Free-Surface Outlet",
+      "role": "outlet",
+      "regionTypes": ["fluid"],
+      "modules": ["vof"],
+      "description": "A channel leaving at any level: nothing fixed but what flows back in, which is still; the Atmosphere fixes the pressure",
+      "inputs": [],
+      "fields": {
+        "U": { "bc": "inletOutlet", "params": { "inletValue": [0, 0, 0], "value": [0, 0, 0] } },
+        "p_rgh": { "bc": "zeroGradient" },
+        "alpha": { "bc": "zeroGradient" },
+        "alpha_multiphase": { "bc": "zeroGradient" },
+        "*": { "bc": "@roleDefault" }
+      },
+      "_source": "The outlet of 12 incompressibleVoF/weirOverflow: U inletOutlet, p_rgh and alpha zeroGradient (v2606's has U zeroGradient)"
+    },
     "wall": {
       "label": "Wall",
       "role": "wall",

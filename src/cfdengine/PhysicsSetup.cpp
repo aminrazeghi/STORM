@@ -2,6 +2,7 @@
 
 #include "../ProjectManager.h"
 #include "InitializationSurfaces.h"
+#include "VoFChecks.h"
 #include "solvers/BlueprintInterpreter.h"
 #include "solvers/Selector.h"
 #include "solvers/catalog/Catalog.h"
@@ -123,16 +124,20 @@ EffectiveCase PhysicsSetup::effective() const {
   return found;
 }
 
-QStringList PhysicsSetup::allowedModels(const SolverDefinition &definition, const QString &module) const {
-  if (!definition.modules().contains(module))
-    return {};
-  const QJsonObject option = m_registry.catalog().module(module).value(QStringLiteral("options")).toArray().first().toObject();
-  const QString facet = option.value(QStringLiteral("filterBySolverTag")).toString();
+QStringList PhysicsSetup::supportedTags(const SolverDefinition &definition, const QString &facet) const {
   QStringList tags = definition.tags.value(facet);
   for (const QString &tag : definition.limited.value(facet)) {
     if (m_adapter->supports(definition.limitedFeature(facet, tag)))
       tags << tag;
   }
+  return tags;
+}
+
+QStringList PhysicsSetup::allowedModels(const SolverDefinition &definition, const QString &module) const {
+  if (!definition.modules().contains(module))
+    return {};
+  const QJsonObject option = m_registry.catalog().module(module).value(QStringLiteral("options")).toArray().first().toObject();
+  const QStringList tags = supportedTags(definition, option.value(QStringLiteral("filterBySolverTag")).toString());
   QStringList models;
   for (const QJsonValue &entry : option.value(QStringLiteral("enum")).toArray()) {
     if (tags.contains(entry.toObject().value(QStringLiteral("tag")).toString()))
@@ -599,7 +604,8 @@ static bool surfaceFrame(const ProjectManager *project, const QJsonObject &selec
 QVariantMap PhysicsSetup::selectorScene(const QString &selectorJson) const {
   const QJsonObject selector = parseSelector(selectorJson);
   const QString type = selector.value(QStringLiteral("type")).toString();
-  static const QStringList kDrawn = {QStringLiteral("box"), QStringLiteral("sphere"), QStringLiteral("cylinder"), QStringLiteral("surface")};
+  static const QStringList kDrawn = {QStringLiteral("box"), QStringLiteral("sphere"), QStringLiteral("cylinder"), QStringLiteral("surface"),
+                                     QStringLiteral("level")};
   if (!kDrawn.contains(type) || !Selector::problems(selector).isEmpty())
     return {};
   QVariantMap scene = selector.toVariantMap();
@@ -631,13 +637,24 @@ QString PhysicsSetup::dragSelector(const QString &selectorJson, int handle, doub
   return QString::fromUtf8(QJsonDocument(Selector::dragged(selector, handle, distance, centre, half, step)).toJson(QJsonDocument::Compact));
 }
 
+QVariantList PhysicsSetup::issuesUnder(const QString &prefix) const {
+  QVariantList list;
+  for (const QVariant &issue : issues()) {
+    if (issue.toMap().value(QStringLiteral("target")).toString().startsWith(prefix))
+      list.append(issue);
+  }
+  return list;
+}
+
 QVariantList PhysicsSetup::issues() const {
   const auto instance = createSolver();
   if (!instance)
     return {};
   QVariantList list;
   const EffectiveCase effective = instance->interpret(m_project->caseModel().setup);
-  for (const Issue &issue : instance->validate(effective) + InitializationSurfaces::check(effective, m_project->projectDirectory()))
+  const QList<Issue> meshChecks = m_project->hasCase() ? VoFChecks::check(effective, VoFChecks::latestMeshReport(m_project->caseDirectory()))
+                                                     : QList<Issue>{};
+  for (const Issue &issue : instance->validate(effective) + InitializationSurfaces::check(effective, m_project->projectDirectory()) + meshChecks)
     list.append(QVariantMap{{QStringLiteral("severity"), severityName(issue.severity)},
                             {QStringLiteral("message"), issue.message},
                             {QStringLiteral("target"), issue.target}});

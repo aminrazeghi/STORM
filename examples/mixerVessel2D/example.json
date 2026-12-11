@@ -1,0 +1,10 @@
+{
+  "title": "Mixer Vessel",
+  "description": "Water, oil, mercury, and air, a quadrant each, stirred by a rotor in a closed vessel: four phases, laminar multiphaseInterFoam with MRF",
+  "source": "OpenFOAM-v2606 tutorials: multiphase/multiphaseInterFoam/laminar/mixerVessel2D",
+  "mesh": "import",
+  "meshImport": {
+    "format": "blockMesh",
+    "file": "system/blockMeshDict"
+  }
+}

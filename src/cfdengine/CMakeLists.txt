@@ -45,6 +45,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetup.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetupViews.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PlotPalette.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/PlotPath.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/PlotPath.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ResidualHistory.h
     ${CMAKE_CURRENT_SOURCE_DIR}/ResidualHistory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ResultsView.h
@@ -64,6 +66,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/StlFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/InitializationSurfaces.h
     ${CMAKE_CURRENT_SOURCE_DIR}/InitializationSurfaces.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VoFChecks.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/VoFChecks.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SurfaceCheckReport.h
     ${CMAKE_CURRENT_SOURCE_DIR}/SurfaceCheckReport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/VtmReader.h

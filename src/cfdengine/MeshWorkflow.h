@@ -222,9 +222,6 @@ public:
    *  STORM is kept, and overwriteConfirmationRequired emitted, unless overwrite
    *  is true. */
   Q_INVOKABLE void generateMesh(bool overwrite = false);
-  // blockMesh from the case's own system/blockMeshDict, which is not rewritten, then
-  // checkMesh: an example's mesh. An undo operation, as generateMesh is; false if refused
-  Q_INVOKABLE bool meshFromCaseBlockMeshDict();
   bool exampleMeshWaiting() const { return m_exampleMeshWaiting; }
   Q_INVOKABLE void checkMesh();
   /** Sets one cfMesh setting by its path in the settings' JSON, such as "maxCellSize",
@@ -743,6 +740,14 @@ private:
   Step m_step = Step::None;
   QString m_jobCase;
   ImportedMesh m_importing;
+  // The file an imported dictionary replaced in the case, put back if the import fails
+  struct CaseFileBefore {
+    QString path;
+    bool existed = false;
+    QByteArray contents;
+    QString hash;
+  } m_caseFileBefore;
+  void restoreCaseFile();
   // The OpenFOAM in use for the converters and renumberMesh's options (setInstallation);
   // empty when not told
   QString m_installation;

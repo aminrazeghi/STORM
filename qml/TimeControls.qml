@@ -23,6 +23,8 @@ Rectangle {
         return at >= 0 ? at : times.length - 1
     }
     property bool playing: false
+    // Export Animation was asked for
+    signal exportRequested()
     // Waiting for the view to show the time asked for before moving on
     property bool waiting: false
 
@@ -114,6 +116,12 @@ Rectangle {
                                       : qsTr("Loop: off, playing stops at the last time")
             active: ResultsSettings.loop
             onClicked: ResultsSettings.loop = !ResultsSettings.loop
+        }
+        TrayButton {
+            icon.source: "../icons/time-record.svg"
+            tip: qsTr("Export an animation of the saved times")
+            enabled: root.times.length > 1
+            onClicked: { root.playing = false; root.exportRequested() }
         }
         Rectangle {
             Layout.alignment: Qt.AlignVCenter

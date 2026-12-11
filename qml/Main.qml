@@ -600,6 +600,20 @@ ApplicationWindow {
     }
     Connections {
         target: Simulation
+        // The starting fields set: time 0 in Postprocessing, by phase with their interfaces
+        function onInitialized() {
+            Results.initialShown = true
+            Results.refresh()
+            ResultsSettings.time = "0"
+            const view = PhysicsSetup.hasSolver ? PhysicsSetup.regionView() : ({})
+            const fractions = (view.fields || []).filter(function(field) { return field.name.indexOf("alpha.") === 0 })
+            // Each cell's main phase, and each phase's interface in its colour
+            if (fractions.length > 0) {
+                ResultsSettings.field = ":phases"
+                ResultsSettings.interfacesOn = true
+            }
+            mainWindow.showTool("results", "fields")
+        }
         function onOverwriteConfirmationRequired(file, change) {
             overwriteDialog.forSimulation = true
             overwriteDialog.file = file

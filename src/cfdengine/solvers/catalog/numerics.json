@@ -85,5 +85,17 @@
       { "key": "nCorrectors", "type": "integer", "label": "Pressure correctors", "default": 2, "min": 1, "level": "basic" },
       { "key": "nNonOrthogonalCorrectors", "type": "integer", "label": "Non-orthogonal correctors", "default": 0, "min": 0, "level": "basic" }
     ]
-  }
+  },
+  "interface": [
+    { "key": "nAlphaCorr", "type": "integer", "label": "Interface correctors", "min": 1, "level": "basic",
+      "description": "How many times each step solves the fraction's equation (damBreak: 2)" },
+    { "key": "nAlphaSubCycles", "type": "integer", "label": "Sub-cycles", "min": 1, "level": "basic",
+      "description": "The fraction is moved in this many smaller steps within each time step: more keeps it bounded at a larger Courant number, at the cost of time" },
+    { "key": "cAlpha", "type": "number", "label": "Compression (cAlpha)", "min": 0, "max": 4, "level": "basic",
+      "description": "How strongly the interface is kept sharp: 0 none, 1 the usual, above 1 sharper but can wrinkle it" },
+    { "key": "MULESCorr", "type": "bool", "label": "Semi-implicit MULES", "level": "basic",
+      "description": "An implicit predictor then a limited correction: stable at larger steps" },
+    { "key": "nLimiterIter", "type": "integer", "label": "Limiter iterations", "min": 1, "level": "basic",
+      "description": "Iterations of MULES' limiter, which keeps each fraction between 0 and 1 (3 to 5)" }
+  ]
 }

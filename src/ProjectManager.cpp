@@ -427,7 +427,11 @@ void ProjectManager::setRenumberMesh(bool renumber) {
 }
 
 void ProjectManager::recordGeneratedFile(const QString &relativePath, const QString &hash) {
-    m_case.generatedFiles[relativePath] = hash;
+    // No hash: the file is no longer STORM's, such as a blockMeshDict imported
+    if (hash.isEmpty())
+        m_case.generatedFiles.remove(relativePath);
+    else
+        m_case.generatedFiles[relativePath] = hash;
     markModified();
 }
 

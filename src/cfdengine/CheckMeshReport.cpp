@@ -1,5 +1,7 @@
 #include "CheckMeshReport.h"
 
+#include <cmath>
+
 #include <QRegularExpression>
 #include <QVariantList>
 
@@ -41,6 +43,7 @@ CheckMeshReport CheckMeshReport::parse(const QString &log) {
     report.cellTypes.append({match.captured(1), match.captured(2).toLongLong()});
   }
   report.boundingBox = capture(log, R"(Overall domain bounding box (.*)$)").trimmed();
+  report.geometricDirections = capture(log, R"(geometric \(non-empty/wedge\) directions (\([0-9 ]+\)))").trimmed();
   // "Max aspect ratio = 7.6 OK." passing, "Max aspect ratio: 1234, number of cells 5" failing
   report.maxAspectRatio = number(log, R"(ax aspect ratio(?: =|:)\s*([-+0-9.eE]+))");
   report.maxNonOrthogonality = number(log, R"(non-orthogonality Max: ([-+0-9.eE]+))");
@@ -102,4 +105,34 @@ QVariantMap CheckMeshReport::toVariantMap() const {
           {QStringLiteral("quality"), quality},
           {QStringLiteral("failures"), failures},
           {QStringLiteral("warnings"), warnings}};
+}
+
+bool CheckMeshReport::bounds(std::array<double, 3> &low, std::array<double, 3> &high) const {
+  static const QRegularExpression kNumber(QStringLiteral(R"([-+]?[0-9.]+(?:[eE][-+]?[0-9]+)?)"));
+  QList<double> values;
+  for (auto it = kNumber.globalMatch(boundingBox); it.hasNext();)
+    values << it.next().captured(0).toDouble();
+  if (values.size() != 6)
+    return false;
+  for (int i = 0; i < 3; ++i) {
+    low[i] = values[i];
+    high[i] = values[i + 3];
+  }
+  return true;
+}
+
+double CheckMeshReport::smallestCellSize() const {
+  if (!(minVolume > 0))
+    return 0;
+  // A 2-D mesh is one cell deep in the direction it does not span: its cells' size is across
+  // the other two
+  const QStringList spans = QString(geometricDirections).remove(QLatin1Char('(')).remove(QLatin1Char(')')).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+  std::array<double, 3> low{}, high{};
+  if (spans.size() == 3 && spans.count(QStringLiteral("0")) == 1 && bounds(low, high)) {
+    const int flat = spans.indexOf(QStringLiteral("0"));
+    const double depth = high[flat] - low[flat];
+    if (depth > 0)
+      return std::sqrt(minVolume / depth);
+  }
+  return std::cbrt(minVolume);
 }

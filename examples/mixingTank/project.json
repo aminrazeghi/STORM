@@ -1,0 +1,195 @@
+{
+ "solver": "interFoam",
+ "geometry": [
+  "geometry/tank.stl",
+  "geometry/impeller.stl"
+ ],
+ "stlPatches": {
+  "tank": [
+   {
+    "name": "tankWalls",
+    "type": "wall",
+    "parts": [
+     "side",
+     "bottom"
+    ]
+   },
+   {
+    "name": "atmosphere",
+    "type": "patch",
+    "parts": [
+     "top"
+    ]
+   }
+  ],
+  "impeller": [
+   {
+    "name": "impeller",
+    "type": "wall",
+    "parts": [
+     "impeller"
+    ]
+   }
+  ]
+ },
+ "meshingMethod": "snappyHexMesh",
+ "blockMesh": {
+  "min": [
+   -0.16,
+   -0.16,
+   -0.01
+  ],
+  "max": [
+   0.16,
+   0.16,
+   0.31
+  ],
+  "cells": [
+   54,
+   54,
+   54
+  ],
+  "grading": [
+   1,
+   1,
+   1
+  ],
+  "autosizePercent": 5,
+  "patches": [
+   "xMin",
+   "xMax",
+   "yMin",
+   "yMax",
+   "zMin",
+   "zMax"
+  ]
+ },
+ "snappyHexMesh": {
+  "surfaceLevelMin": 0,
+  "surfaceLevelMax": 0,
+  "extractFeatures": true,
+  "featureAngle": 150,
+  "featureLevel": 1,
+  "featureOpenEdges": false,
+  "featureNonManifoldEdges": false,
+  "cellsBetweenLevels": 2,
+  "addLayers": false,
+  "processors": 8,
+  "reconstruct": true,
+  "location": [
+   0.1013,
+   0.0117,
+   0.2013
+  ],
+  "patchMesh": {
+   "impeller": {
+    "refine": true,
+    "levelMin": 1,
+    "levelMax": 1,
+    "layers": -1
+   }
+  }
+ },
+ "physics": {
+  "format": 3,
+  "tree": {
+   "regions": [
+    {
+     "name": "fluid",
+     "type": "fluid",
+     "patches": [
+      "tankWalls",
+      "atmosphere",
+      "impeller"
+     ],
+     "collections": {
+      "phases": [
+       "water",
+       "air"
+      ],
+      "initialization": [
+       "water"
+      ],
+      "addons.phaseVolume": [
+       "phaseVolumes"
+      ],
+      "addons.MRF": [
+       "rotor"
+      ]
+     }
+    }
+   ],
+   "collections": {}
+  },
+  "materials": [],
+  "values": {
+   "case/run/processors": 8,
+   "case/time/endTime": 3,
+   "case/time/deltaT": 0.0005,
+   "case/time/writeInterval": 0.05,
+   "case/time/maxCo": 1,
+   "case/time/maxAlphaCo": 1,
+   "case/time/maxDeltaT": 0.001,
+   "regions/fluid/modules/turbulence/model": "laminar",
+   "regions/fluid/phases/water/material": "Water",
+   "regions/fluid/phases/air/material": "Air",
+   "regions/fluid/pairs/phases/air+water/sigma": 0.07,
+   "regions/fluid/patches/tankWalls/role": "wall",
+   "regions/fluid/patches/tankWalls/preset/kind": "wall",
+   "regions/fluid/patches/tankWalls/preset/mode": "noSlip",
+   "regions/fluid/patches/tankWalls/U/type": "noSlip",
+   "regions/fluid/patches/impeller/role": "wall",
+   "regions/fluid/patches/impeller/preset/kind": "wall",
+   "regions/fluid/patches/impeller/preset/mode": "noSlip",
+   "regions/fluid/patches/impeller/U/type": "rotatingWall",
+   "regions/fluid/patches/atmosphere/role": "opening",
+   "regions/fluid/patches/atmosphere/preset/kind": "atmosphere",
+   "regions/fluid/patches/atmosphere/preset/pressure": 0,
+   "regions/fluid/patches/atmosphere/U/type": "pressureInletOutletVelocity",
+   "regions/fluid/patches/atmosphere/p_rgh/type": "totalPressure",
+   "regions/fluid/patches/atmosphere/p_rgh/p0": 0,
+   "regions/fluid/patches/atmosphere/alpha.water/type": "inletOutlet",
+   "regions/fluid/patches/atmosphere/alpha.water/inletValue": 0,
+   "regions/fluid/patches/atmosphere/alpha.water/value": 0,
+   "regions/fluid/initialization/water/selector": {
+    "type": "level",
+    "point": [
+     0,
+     0,
+     0.15
+    ],
+    "normal": [
+     0,
+     0,
+     1
+    ]
+   },
+   "regions/fluid/initialization/water/values/alpha.water": 1,
+   "regions/fluid/addons.MRF/rotor/selector": {
+    "type": "cylinder",
+    "p1": [
+     0,
+     0,
+     0.035
+    ],
+    "p2": [
+     0,
+     0,
+     0.085
+    ],
+    "radius": 0.065
+   },
+   "regions/fluid/addons.MRF/rotor/origin": [
+    0,
+    0,
+    0
+   ],
+   "regions/fluid/addons.MRF/rotor/axis": [
+    0,
+    0,
+    1
+   ],
+   "regions/fluid/addons.MRF/rotor/omega": 20.944
+  }
+ }
+}

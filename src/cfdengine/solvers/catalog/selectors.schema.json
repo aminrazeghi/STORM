@@ -2,12 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "selectors.schema.json",
   "title": "Selector",
-  "description": "A part of the mesh, shared by setFields initialization, topoSet zones, and (later) snappyHexMesh's refinement regions. Points are in metres. A surface is an STL of the project, by its name, with the cells on one side; translate and scale move it, each point p becoming centre + scale (p - centre) + translate about the middle of the file's bounding box. Fork keywords (a sphere's origin or centre) are the fork adapter's.",
+  "description": "A part of the mesh (a box, sphere, cylinder, the inside or outside of an STL, everything below a level, a cell zone, or everything), shared by setFields initialization, topoSet zones, and (later) snappyHexMesh's refinement regions. Points are in metres. A surface is an STL of the project, by its name, with the cells on one side; translate and scale move it, each point p becoming centre + scale (p - centre) + translate about the middle of the file's bounding box. Fork keywords (a sphere's origin or centre) are the fork adapter's.",
   "oneOf": [
     { "$ref": "#/$defs/box" },
     { "$ref": "#/$defs/sphere" },
     { "$ref": "#/$defs/cylinder" },
     { "$ref": "#/$defs/surface" },
+    { "$ref": "#/$defs/level" },
     { "$ref": "#/$defs/cellZone" },
     { "$ref": "#/$defs/everything" }
   ],
@@ -31,6 +32,11 @@
       "properties": { "type": { "const": "surface" }, "geometry": { "type": "string" }, "side": { "enum": ["inside", "outside"] },
                       "outsidePoint": { "$ref": "#/$defs/point" },
                       "translate": { "$ref": "#/$defs/point" }, "scale": { "type": "number", "minimum": 0 } }
+    },
+    "level": {
+      "type": "object", "required": ["type", "point", "normal"], "additionalProperties": false,
+      "description": "Everything below a plane: the cells whose centres are on the side opposite its normal, which points up out of what is selected (a liquid filled to a level, tilted for sloshing). Written as a rotated box far larger than any mesh below the plane, which both forks' topoSet read",
+      "properties": { "type": { "const": "level" }, "point": { "$ref": "#/$defs/point" }, "normal": { "$ref": "#/$defs/point" } }
     },
     "cellZone": {
       "type": "object", "required": ["type", "name"], "additionalProperties": false,

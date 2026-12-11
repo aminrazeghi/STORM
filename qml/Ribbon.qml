@@ -126,7 +126,7 @@ FloatingPanel {
                 { id: "delete-mesh", label: qsTr("Delete Mesh"), icon: icon("tool-delete"), action: true,
                   enabled: MeshWorkflow.hasMesh && !busy, hint: qsTr("Deletes the mesh from the case; the settings stay") },
                 { id: "import", label: qsTr("Import Mesh"), icon: icon("tool-fluent"), enabled: true,
-                  hint: qsTr("Uses a mesh made elsewhere instead of generating one: Fluent, Gmsh, STAR-CD, ANSYS, and more") }
+                  hint: qsTr("Uses a mesh made elsewhere instead of generating one: a blockMeshDict, Fluent, Gmsh, STAR-CD, ANSYS, and more") }
             ]) },
             { caption: qsTr("Set Up"), tools: inGroup("setup") },
             { caption: qsTr("Optional"), tools: inGroup("optional") },

@@ -163,3 +163,44 @@ TEST(SelectorTest, ADragLandsOnTheStep) {
   const QJsonObject surface{{"type", "surface"}, {"geometry", "tank"}, {"side", "inside"}, {"outsidePoint", QJsonArray{5, 5, 5}}};
   EXPECT_EQ(Selector::surfaceScale(Selector::dragged(surface, 3, 0.5234, {}, 1, step)), 1.52);
 }
+
+// Everything below a plane: one arrow along its normal, which raises or lowers it onto
+// the step; written as a rotated box whose top face is the plane
+TEST(SelectorTest, ALevelRisesAlongItsNormalAndIsARotatedBoxBelowIt) {
+  const double s = std::sin(10 * M_PI / 180), c = std::cos(10 * M_PI / 180);
+  const QJsonObject level{{"type", "level"}, {"point", QJsonArray{0.5, 0, 0.25}}, {"normal", QJsonArray{s, 0, c}}};
+  EXPECT_TRUE(Selector::problems(level).isEmpty());
+  EXPECT_FALSE(Selector::problems(QJsonObject{{"type", "level"}, {"point", QJsonArray{0, 0, 0}}, {"normal", QJsonArray{0, 0, 0}}}).isEmpty());
+  const QList<Selector::Handle> handles = Selector::handles(level);
+  ASSERT_EQ(handles.size(), 1);
+  expectNear(handles[0].origin, {0.5, 0, 0.25});
+  expectNear(handles[0].direction, {s, 0, c});
+  // Raised 0.1 along its normal, its height along the normal on the step
+  const QJsonObject raised = Selector::dragged(level, 0, 0.1, {}, 0, 0.01);
+  const Selector::Point p = pointOf(raised.value("point"));
+  const double height = p[0] * s + p[2] * c;
+  EXPECT_NEAR(height, std::round((0.5 * s + 0.25 * c + 0.1) / 0.01) * 0.01, 1e-12);
+  // The point moved along the normal only
+  EXPECT_NEAR(p[1], 0, 1e-12);
+  EXPECT_NEAR((p[0] - 0.5) * c - (p[2] - 0.25) * s, 0, 1e-12);
+
+  const auto adapter = cases::esi();
+  DictNode coeffs;
+  QString error;
+  ASSERT_EQ(Selector::writeCellSource(level, *adapter, coeffs, &error), QStringLiteral("rotatedBoxToCell")) << error.toStdString();
+  // The box's corner plus its k edge is on the plane, below it everywhere else: a point of
+  // the box's top face is the plane's
+  const auto read = [&](const char *key) {
+    const QStringList numbers = coeffs.value(QLatin1String(key)).remove('(').remove(')').split(' ', Qt::SkipEmptyParts);
+    return Selector::Point{numbers.value(0).toDouble(), numbers.value(1).toDouble(), numbers.value(2).toDouble()};
+  };
+  const Selector::Point origin = read("origin"), i = read("i"), j = read("j"), k = read("k");
+  const Selector::Point top{origin[0] + k[0] + 0.5 * (i[0] + j[0]), origin[1] + k[1] + 0.5 * (i[1] + j[1]),
+                            origin[2] + k[2] + 0.5 * (i[2] + j[2])};
+  // On the plane through (0.5 0 0.25) with the normal, to the digits written
+  EXPECT_NEAR((top[0] - 0.5) * s + (top[2] - 0.25) * c, 0, 1e-6);
+  // k points up along the normal, i x j along k: a right-handed box
+  EXPECT_GT(k[0] * s + k[2] * c, 0);
+  const Selector::Point ixj{i[1] * j[2] - i[2] * j[1], i[2] * j[0] - i[0] * j[2], i[0] * j[1] - i[1] * j[0]};
+  EXPECT_GT(ixj[0] * k[0] + ixj[1] * k[1] + ixj[2] * k[2], 0);
+}

@@ -1,0 +1,89 @@
+{
+ "solver": "interFoam",
+ "physics": {
+  "format": 3,
+  "tree": {
+   "regions": [
+    {
+     "name": "fluid",
+     "type": "fluid",
+     "patches": [
+      "walls",
+      "frontAndBack"
+     ],
+     "collections": {
+      "phases": [
+       "water",
+       "air"
+      ],
+      "initialization": [
+       "water"
+      ],
+      "addons.phaseVolume": [
+       "phaseVolumes"
+      ],
+      "addons.probes": [
+       "wallGauges"
+      ]
+     }
+    }
+   ],
+   "collections": {}
+  },
+  "materials": [],
+  "values": {
+   "case/run/processors": 1,
+   "case/time/endTime": 6,
+   "case/time/deltaT": 0.001,
+   "case/time/writeInterval": 0.05,
+   "case/time/maxCo": 0.5,
+   "case/time/maxAlphaCo": 0.5,
+   "case/time/maxDeltaT": 0.01,
+   "regions/fluid/modules/turbulence/model": "laminar",
+   "regions/fluid/operating/pRefPoint": [
+    0.5,
+    0,
+    0.55
+   ],
+   "regions/fluid/operating/pRefValue": 0,
+   "regions/fluid/phases/water/material": "Water",
+   "regions/fluid/phases/air/material": "Air",
+   "regions/fluid/pairs/phases/air+water/sigma": 0.07,
+   "regions/fluid/patches/walls/role": "wall",
+   "regions/fluid/patches/walls/preset/kind": "wall",
+   "regions/fluid/patches/walls/preset/mode": "noSlip",
+   "regions/fluid/patches/walls/U/type": "noSlip",
+   "regions/fluid/patches/frontAndBack/role": "empty",
+   "regions/fluid/initialization/water/selector": {
+    "type": "level",
+    "point": [
+     0.5,
+     0,
+     0.25
+    ],
+    "normal": [
+     0.1736,
+     0,
+     0.9848
+    ]
+   },
+   "regions/fluid/initialization/water/values/alpha.water": 1,
+   "regions/fluid/addons.probes/wallGauges/fields": [
+    "alpha.water",
+    "p_rgh"
+   ],
+   "regions/fluid/addons.probes/wallGauges/points": [
+    [
+     0.01,
+     0,
+     0.3
+    ],
+    [
+     0.99,
+     0,
+     0.3
+    ]
+   ]
+  }
+ }
+}

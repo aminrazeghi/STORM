@@ -1,8 +1,17 @@
 #include "ShellRunner.h"
 
+#include "ConsoleLines.h"
+
 #include <QDateTime>
 
+#include <utility>
+
 ShellRunner::ShellRunner(QObject *parent) : QObject(parent) {
+  m_lines = new ConsoleLines(this);
+  m_batch = new QTimer(this);
+  m_batch->setSingleShot(true);
+  m_batch->setInterval(kBatchMs);
+  connect(m_batch, &QTimer::timeout, this, &ShellRunner::flush);
   m_process = new QProcess(this);
   m_process->setProcessChannelMode(QProcess::SeparateChannels);
 
@@ -22,7 +31,7 @@ ShellRunner::~ShellRunner() {
   }
 }
 
-QString ShellRunner::output() const { return m_output; }
+QString ShellRunner::output() const { return m_output + m_pending; }
 
 bool ShellRunner::isRunning() const {
   return m_process->state() != QProcess::NotRunning;
@@ -57,7 +66,10 @@ void ShellRunner::stop() {
 void ShellRunner::appendLog(const QString &text) { appendText(text); }
 
 void ShellRunner::clear() {
+  m_batch->stop();
   m_output.clear();
+  m_pending.clear();
+  m_lines->clear();
   emit outputChanged();
 }
 
@@ -93,6 +105,27 @@ void ShellRunner::onFinished(int exitCode, QProcess::ExitStatus status) {
 // ───────────────────────────────────────────────────────────
 
 void ShellRunner::appendText(const QString &text) {
-  m_output += text;
-  emit outputChanged();
+  if (text.isEmpty())
+    return;
+  m_pending += text;
+  if (!m_batch->isActive())
+    m_batch->start();
+}
+
+void ShellRunner::flush() {
+  if (m_pending.isEmpty())
+    return;
+  const QString batch = std::exchange(m_pending, QString());
+  m_output += batch;
+  m_lines->append(batch);
+  emit outputAppended(batch);
+  // Trimmed by a quarter at a time, so the Console removes text rarely
+  if (m_output.size() > kKeptChars) {
+    qsizetype cut = m_output.size() - kKeptChars * 3 / 4;
+    const qsizetype line = m_output.indexOf(QLatin1Char('\n'), cut);
+    if (line >= 0)
+      cut = line + 1;
+    m_output.remove(0, cut);
+    emit outputTrimmed(int(cut));
+  }
 }

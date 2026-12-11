@@ -71,12 +71,14 @@ Legend: ✓ supported · ◐ limited / version-dependent · — not applicable
 | chtMultiRegionFoam | laminar, rans, les | newtonian | pimple | main | tier-1 | foamMultiRun: fluid + solid |
 | laplacianFoam | — | — | — | main | tier-2 | laplacianFoam (legacy in 12) |
 | rhoCentralFoam | laminar, rans, les | newtonian | density-based | main | tier-2 | shockFluid |
-| interFoam | laminar, rans, les | newtonian, non-newtonian (per phase) | pimple | main | tier-1 | incompressibleVoF |
+| interFoam | laminar, rans, les | newtonian, ◐ non-newtonian (per phase)³ | pimple | main | tier-1 | incompressibleVoF |
 | multiphaseInterFoam | laminar, rans, les | newtonian, ◐ non-newtonian | pimple | main | tier-2 | incompressibleMultiphaseVoF |
 | compressibleInterFoam | laminar, rans, les | newtonian | pimple | main | tier-2 | compressibleVoF |
 | driftFluxFoam | laminar, rans | non-newtonian (mixture: plastic, Bingham, slurry) | pimple | main | tier-2 | incompressibleDriftFlux |
 | multiphaseEulerFoam | laminar, rans, les (per phase) | newtonian | pimple | main | tier-2 | multiphaseEuler |
 | potentialFoam | — | — | — | init | tier-1 | potentialFoam |
+
+³ interFoam and multiphaseInterFoam take a viscosity model per phase on ESI (each phase's `transportModel`, read by `viscosityModel::New` in `incompressibleTwoPhaseMixture` and `multiphaseMixture/phase`, v2606); Foundation 12's VoF modules have one momentum transport for the mixture, so a phase's own model is not offered there.
 
 ### 2.3 Use cases and required fields
 

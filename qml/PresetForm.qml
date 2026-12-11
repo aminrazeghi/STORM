@@ -13,11 +13,20 @@ ColumnLayout {
     property string current: ""
     // The usual one of each role first: a velocity inlet, a pressure outlet
     readonly property var usual: ["velocityInlet", "pressureOutlet", "wall", "opening"]
-    property string chosen: current !== "" ? current
-                            : presets.some(function(entry) { return usual.indexOf(entry.id) >= 0 })
-                              ? presets.find(function(entry) { return usual.indexOf(entry.id) >= 0 }).id
-                              : (presets.length > 0 ? presets[0].id : "")
+    function defaultChoice() {
+        return current !== "" ? current
+               : presets.some(function(entry) { return usual.indexOf(entry.id) >= 0 })
+                 ? presets.find(function(entry) { return usual.indexOf(entry.id) >= 0 }).id
+                 : (presets.length > 0 ? presets[0].id : "")
+    }
+    property string chosen: defaultChoice()
     property var inputs: ({})
+    // The form is shared by every patch: another patch starts from its own preset and the
+    // inputs' defaults, not from what was typed for the one before
+    onPatchPathChanged: {
+        inputs = ({})
+        chosen = Qt.binding(defaultChoice)
+    }
 
     readonly property var preset: {
         for (const entry of presets) {

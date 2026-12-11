@@ -98,6 +98,7 @@ set(APP_QML_SOURCES
     qml/StlUnitDialog.qml
     qml/SuppressCheckBox.qml
     qml/CadUpDirection.qml
+    qml/PhaseVolumes.qml
     qml/GeometryRegionChoice.qml
     qml/CadBodiesSection.qml
     qml/MeshRegionRow.qml
@@ -145,6 +146,8 @@ set(APP_QML_SOURCES
     qml/ResultsDisplaySection.qml
     qml/ColourSwatch.qml
     qml/TimeControls.qml
+    qml/AnimationExportDialog.qml
+    qml/MeshSliceControls.qml
     qml/PhysicsTreeRows.qml
     qml/PostTreeRows.qml
     qml/EyeToggle.qml

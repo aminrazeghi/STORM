@@ -69,6 +69,8 @@ Point across(const Point &axisDirection) {
 const Point kDiagonal{1 / std::sqrt(3.0), 1 / std::sqrt(3.0), 1 / std::sqrt(3.0)};
 // The smallest size a drag leaves, in metres
 constexpr double kSmallest = 1e-6;
+// Half the side of the box a level is written as, in metres: beyond any mesh
+constexpr double kLevelReach = 1e4;
 
 } // namespace
 
@@ -104,6 +106,11 @@ QStringList problems(const QJsonObject &selector) {
   if (type == QLatin1String("cylinder") && readPoint(selector.value(QStringLiteral("p1")), a) &&
       readPoint(selector.value(QStringLiteral("p2")), b) && a == b)
     found << QStringLiteral("the cylinder's axis has no length: its start and end are the same point.");
+  if (type == QLatin1String("level")) {
+    const Point n = pointOf(selector.value(QStringLiteral("normal")));
+    if (!(dot(n, n) > 0))
+      found << QStringLiteral("the level's up direction (its normal) has no length.");
+  }
   if (type == QLatin1String("surface")) {
     static const QRegularExpression kWord(QStringLiteral(R"(^[A-Za-z0-9_][A-Za-z0-9_.\-]*$)"));
     const QString name = surfaceName(selector);
@@ -172,6 +179,10 @@ QList<Handle> handles(const QJsonObject &selector, const Point &frameCentre, dou
     list.append({p2, along, QStringLiteral("resize")});
     const Point out = across(along);
     list.append({add(middle, times(out, selector.value(QStringLiteral("radius")).toDouble())), out, QStringLiteral("resize")});
+  } else if (type == QLatin1String("level")) {
+    // Up and down along its normal; tilting is by its numbers
+    list.append({pointOf(selector.value(QStringLiteral("point"))), unit(pointOf(selector.value(QStringLiteral("normal")))),
+                 QStringLiteral("move")});
   } else if (type == QLatin1String("surface")) {
     const Point centre = add(frameCentre, surfaceTranslate(selector));
     moving(centre);
@@ -248,6 +259,14 @@ QJsonObject dragged(const QJsonObject &selector, int handle, double distance, co
     } else if (handle == 5) {
       next.insert(QStringLiteral("radius"), size(selector.value(QStringLiteral("radius")).toDouble() + distance));
     }
+  } else if (type == QLatin1String("level")) {
+    if (handle == 0) {
+      // Its height along the normal lands on the step
+      const Point n = unit(pointOf(selector.value(QStringLiteral("normal"))));
+      const Point p = pointOf(selector.value(QStringLiteral("point")));
+      const double height = dot(p, n);
+      next.insert(QStringLiteral("point"), point(add(p, times(n, snap(height + distance) - height))));
+    }
   } else if (type == QLatin1String("surface")) {
     if (handle >= 0 && handle < 3) {
       Point t = surfaceTranslate(selector);
@@ -306,6 +325,22 @@ QString writeCellSource(const QJsonObject &selector, const IForkAdapter &adapter
     coeffs.set(QStringLiteral("nearDistance"), -1);
     coeffs.set(QStringLiteral("curvature"), -100);
     return QStringLiteral("surfaceToCell");
+  }
+  if (type == QLatin1String("level")) {
+    // A box far larger than any mesh, its top face in the plane: both forks' rotatedBoxToCell
+    // take its corner and three edges (v2606 rotatedBoxToCell.C, 12 likewise)
+    const Point n = unit(pointOf(selector.value(QStringLiteral("normal"))));
+    const Point p = pointOf(selector.value(QStringLiteral("point")));
+    const Point u = unit(cross(n, axis(std::abs(n[0]) < 0.9 ? 0 : 1)));
+    const Point v = cross(n, u);
+    const double half = kLevelReach;
+    const Point origin = sub(sub(sub(p, times(u, half)), times(v, half)), times(n, 2 * half));
+    const auto text = [](const Point &q) { return pointText(point(q)); };
+    coeffs.set(QStringLiteral("origin"), text(origin));
+    coeffs.set(QStringLiteral("i"), text(times(u, 2 * half)));
+    coeffs.set(QStringLiteral("j"), text(times(v, 2 * half)));
+    coeffs.set(QStringLiteral("k"), text(times(n, 2 * half)));
+    return QStringLiteral("rotatedBoxToCell");
   }
   if (type == QLatin1String("cellZone")) {
     coeffs.set(QStringLiteral("zone"), selector.value(QStringLiteral("name")).toString());

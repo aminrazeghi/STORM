@@ -36,7 +36,7 @@ ColumnLayout {
     readonly property bool showsSnappy: !showsHex && !showsCfMesh && !showsImport && !showsQuality && !showsOverview
     // The section's entry of meshingTools, and the one after it in the method's order
     readonly property var toolEntry: tool === "import"
-        ? { group: "", step: 0, summary: qsTr("Uses a mesh made elsewhere instead of generating one, converted by OpenFOAM: Fluent, Gmsh, STAR-CD, ANSYS, and more. It replaces the case's mesh, and the method's sections are off until it is deleted.") }
+        ? { group: "", step: 0, summary: qsTr("Uses a mesh made elsewhere instead of generating one: a blockMeshDict, meshed by blockMesh, or a mesh converted by OpenFOAM from Fluent, Gmsh, STAR-CD, ANSYS, and more. It replaces the case's mesh, and the method's sections are off until it is deleted.") }
         : MeshWorkflow.meshingTools.find(function(entry) { return entry.id === root.tool })
     readonly property var sequence: MeshWorkflow.meshingTools.filter(function(entry) { return entry.step > 0 })
     readonly property var nextEntry: toolEntry && toolEntry.step > 0
@@ -270,6 +270,12 @@ ColumnLayout {
                         visible: MeshWorkflow.meshRegions.length > 0 && MeshWorkflow.patchMerging.split === true
                     }
 
+                    MeshSliceControls {
+                        Layout.fillWidth: true
+                        viewport: root.vtkViewport
+                        active: root.active && root.showsQuality
+                    }
+
                     // renumberMesh, optional for every method
                     SectionTitle { Layout.topMargin: 6; title: qsTr("Cell order") }
                     AppCheckBox {
@@ -322,7 +328,8 @@ ColumnLayout {
             Layout.fillWidth: true
             primary: true
             visible: root.showsImport
-            text: qsTr("Import %1 Mesh…").arg(importSection.format.label || "")
+            text: importSection.isDictionary ? qsTr("Import %1…").arg(importSection.format.label || "")
+                                             : qsTr("Import %1 Mesh…").arg(importSection.format.label || "")
             enabled: ProjectManager.hasCase && !MeshWorkflow.busy && importSection.available
             onClicked: importSection.start()
         }

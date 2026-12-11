@@ -25,13 +25,13 @@ FloatingPanel {
                                      : converting ? MeshWorkflow.stepLabel
                                      : CadGeometry.loading ? qsTr("Reading CAD…") : ""
 
+    // New output shows the Console, as before
     Connections {
         target: ShellRunner
-        function onOutputChanged() {
-            root.isVisible = true;
-            consoleTextArea.cursorPosition = consoleTextArea.length;
-        }
+        function onOutputAppended() { root.isVisible = true }
     }
+    // Copy All goes through a text edit made only then, as a whole log in one is slow
+    TextEdit { id: clipboardHelper; visible: false }
 
     ColumnLayout {
         anchors.fill: parent
@@ -77,6 +77,22 @@ FloatingPanel {
                 }
             }
             ToolButton {
+                implicitHeight: 18
+                padding: 0
+                visible: root.isVisible
+                text: qsTr("Copy All")
+                font.pixelSize: 10
+                ToolTip.text: qsTr("Copies the last %1 lines shown; the case's logs folder has every program's whole output").arg(ShellRunner.lines.count)
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                onClicked: {
+                    clipboardHelper.text = ShellRunner.lines.text()
+                    clipboardHelper.selectAll()
+                    clipboardHelper.copy()
+                    clipboardHelper.text = ""
+                }
+            }
+            ToolButton {
                 implicitWidth: 24
                 implicitHeight: 18
                 padding: 0
@@ -95,28 +111,35 @@ FloatingPanel {
             }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.handleColor; visible: root.isVisible }
-        ScrollView {
+        // One item per line on screen: a TextArea of the whole log rebuilt all of its text
+        // on every line a solver printed (ShellRunner.lines, ConsoleLines)
+        ListView {
+            id: consoleLines
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: root.isVisible
             clip: true
-
-            TextArea {
-                id: consoleTextArea
-                wrapMode: Text.Wrap
+            model: ShellRunner.lines
+            boundsBehavior: Flickable.StopAtBounds
+            // Follows new lines while at the end; scrolled up, it stays where it is
+            property bool following: true
+            onMovementEnded: following = atYEnd
+            onCountChanged: if (following) Qt.callLater(positionViewAtEnd)
+            onHeightChanged: if (following) Qt.callLater(positionViewAtEnd)
+            ScrollBar.vertical: ScrollBar {
+                onPressedChanged: if (!pressed) consoleLines.following = consoleLines.atYEnd
+            }
+            delegate: TextEdit {
+                required property var model
+                width: consoleLines.width - 12
+                text: model.text
                 readOnly: true
-                background: null
-                padding: 0
+                selectByMouse: true
+                wrapMode: Text.Wrap
                 color: Style.consoleText
                 selectionColor: Style.highlightColor
                 font.family: "monospace"
                 font.pixelSize: 11
-                selectByMouse: true
-                text: ShellRunner.output
-
-                onTextChanged: {
-                    cursorPosition = length;
-                }
             }
         }
     }

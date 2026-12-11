@@ -29,7 +29,7 @@ struct Blueprint {
     int min = 1;
     int max = 1;
     QStringList modules;
-    // Of materials.json; empty when the region has no material of its own
+    // A kind of materials.json; empty when the region has no material of its own
     QString materialKind;
   };
 

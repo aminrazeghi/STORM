@@ -61,9 +61,10 @@ QJsonObject enumEntry(const QJsonArray &values, const QString &value) {
 
 // A parameter's default, with the placeholders of bcTypes.json filled in: ${default} is
 // the field's value for the patch's role, ${internal} its internal value, ${materialRho}
-// the density of the region's material
+// the density of the region's material, ${firstFraction} the first phase's fraction
+// (alpha.water: interFoam's solved one)
 QJsonValue resolveDefault(const QJsonValue &given, const QJsonValue &roleDefault, const QJsonValue &internal,
-                          const QString &regionType, const QJsonObject &material) {
+                          const QString &regionType, const QJsonObject &material, const QString &firstFraction = {}) {
   if (!given.isString())
     return given;
   const QString text = given.toString();
@@ -74,6 +75,7 @@ QJsonValue resolveDefault(const QJsonValue &given, const QJsonValue &roleDefault
   if (text == QLatin1String("${materialRho}"))
     return material.value(QStringLiteral("rho")).toDouble(1);
   QString filled = text;
+  filled.replace(QStringLiteral("${firstFraction}"), firstFraction);
   return filled.replace(QStringLiteral("${regionType}"), regionType);
 }
 
@@ -165,7 +167,23 @@ QJsonObject Run::parameters(const QJsonArray &params, const QString &prefix) {
     const QString path = prefix + QLatin1Char('/') + key;
     use(path);
     const QJsonValue value = stored(path);
-    values.insert(key, value.isUndefined() ? param.value(QStringLiteral("default")) : value);
+    QJsonValue effective = value.isUndefined() ? param.value(QStringLiteral("default")) : value;
+    // A choice the solver cannot take (a phase's non-Newtonian viscosity on Foundation)
+    // is its default, the stored value kept
+    const QString facet = param.value(QStringLiteral("filterBySolverTag")).toString();
+    if (!facet.isEmpty()) {
+      const QStringList tags = supportedTags(facet);
+      QStringList allowed;
+      for (const QJsonValue &entry : param.value(QStringLiteral("enum")).toArray()) {
+        if (tags.isEmpty() || tags.contains(entry.toObject().value(QStringLiteral("tag")).toString()))
+          allowed << enumValue(entry);
+      }
+      if (!allowed.isEmpty() && !allowed.contains(effective.toString())) {
+        const QString fallback = param.value(QStringLiteral("default")).toString();
+        effective = allowed.contains(fallback) ? fallback : allowed.first();
+      }
+    }
+    values.insert(key, effective);
   }
   return values;
 }
@@ -369,6 +387,13 @@ void Run::addons(const RegionScope &scope, EffectiveRegion &region) {
       instance.addon = id;
       instance.item = item;
       instance.params = parameters(addon.value(QStringLiteral("params")).toArray(), ScopePath::item(scope.name, kAddonPrefix + id, item));
+      // A phase's field by default: the first phase's fraction (interfaceHeight's liquid)
+      if (const EffectiveCollection *phases = region.collection(QStringLiteral("phases")); phases && !phases->items.isEmpty()) {
+        for (auto it = instance.params.begin(); it != instance.params.end(); ++it) {
+          if (it.value().toString() == QLatin1String("${firstFraction}"))
+            it.value() = QStringLiteral("alpha.") + phases->items.first().name;
+        }
+      }
       if (needsZone && instance.params.value(QStringLiteral("cellZone")).toString().isEmpty()) {
         const QJsonValue selector = instance.params.value(QStringLiteral("selector"));
         if (selector.isObject() && m_catalog.selectorErrors(selector).isEmpty()) {
@@ -705,6 +730,8 @@ EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &
   const QJsonValue roleDefault = field.spec.value(QStringLiteral("roleDefaults")).toObject().value(role);
   // The field's own defaults for this condition, such as k's fixed value
   const QJsonObject fieldDefaults = field.spec.value(QStringLiteral("bcDefaults")).toObject().value(bc.type).toObject();
+  const EffectiveCollection *phases = region.collection(QStringLiteral("phases"));
+  const QString firstFraction = phases && !phases->items.isEmpty() ? QStringLiteral("alpha.") + phases->items.first().name : QString();
   for (const QJsonValue &paramValue : type.value(QStringLiteral("parameters")).toArray()) {
     const QJsonObject param = paramValue.toObject();
     const QString key = param.value(QStringLiteral("key")).toString();
@@ -713,7 +740,7 @@ EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &
     const QJsonValue value = stored(path);
     bc.params.insert(key, value.isUndefined()
                               ? resolveDefault(fieldDefaults.contains(key) ? fieldDefaults.value(key) : param.value(QStringLiteral("default")),
-                                               roleDefault, field.internal, region.type, region.material)
+                                               roleDefault, field.internal, region.type, region.material, firstFraction)
                               : value);
   }
   return bc;
@@ -721,6 +748,18 @@ EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &
 
 void Run::checks(const EffectiveRegion &region) {
   addonChecks(region);
+  // A rotating zone where the fork does not turn its walls by itself (the Foundation's
+  // MRFZone stops unless some wall's U is of the MRF kind)
+  if (m_adapter && !m_adapter->supports(QStringLiteral("MRF:rotatingWallsByZone"))) {
+    bool rotating = false, rotatingWall = false;
+    for (const EffectiveAddon &addon : region.addons)
+      rotating = rotating || addon.addon == QLatin1String("MRF");
+    for (const EffectivePatch &patch : region.patches)
+      rotatingWall = rotatingWall || patch.bcs.value(QStringLiteral("U")).type == QLatin1String("rotatingWall");
+    if (rotating && !rotatingWall)
+      error(QStringLiteral("The rotating zone needs the walls that turn with it (an impeller's) given Rotating Wall (MRF) "
+                           "for U: this OpenFOAM stops without one."));
+  }
   valueChecks(region);
   fractionChecks(region);
   selectorChecks(region);
@@ -942,6 +981,12 @@ void Run::addonChecks(const EffectiveRegion &region) {
                       .arg(label, instance.item, name, field->kind(), kinds.join(QStringLiteral(" or "))),
                   path);
         }
+      } else if (type == QLatin1String("phase")) {
+        // A phase's solved fraction (interfaceHeight's liquid)
+        if (!region.field(names.first()))
+          error(QStringLiteral("%1 %2: %3 is not a phase whose fraction this solver solves.")
+                    .arg(label, instance.item, names.first().mid(names.first().startsWith(QLatin1String("alpha.")) ? 6 : 0)),
+                path);
       } else if (type == QLatin1String("monitor")) {
         const EffectiveAddon *source = nullptr;
         for (const EffectiveAddon &other : region.addons) {
@@ -1028,10 +1073,19 @@ bool BlueprintInterpreter::presetFits(const QString &presetId, const EffectiveRe
   const QJsonArray regionTypes = preset.value(QStringLiteral("regionTypes")).toArray();
   if (!regionTypes.isEmpty() && !regionTypes.contains(QJsonValue(region->type)))
     return false;
+  for (const QString &module : strings(preset.value(QStringLiteral("modules")))) {
+    if (!region->hasModule(module))
+      return false;
+  }
   const QString role = preset.value(QStringLiteral("role")).toString();
   const QJsonObject fields = preset.value(QStringLiteral("fields")).toObject();
   for (const QString &needed : strings(preset.value(QStringLiteral("needs")))) {
+    // By name, else by its id in fields.json (alpha: interFoam's one solved fraction)
     const EffectiveField *field = region->field(needed);
+    for (const EffectiveField &candidate : region->fields) {
+      if (!field && candidate.id == needed)
+        field = &candidate;
+    }
     if (!field)
       return false;
     QJsonValue choices = fields.value(field->id);
@@ -1066,6 +1120,12 @@ QJsonObject BlueprintInterpreter::presetInputDefaults(const QString &presetId, c
     const QJsonObject values = it.value().toObject();
     for (auto value = values.begin(); value != values.end(); ++value)
       defaults.insert(value.key(), value.value());
+  }
+  // A phase input's default: the first phase's fraction
+  const EffectiveCollection *phases = region ? region->collection(QStringLiteral("phases")) : nullptr;
+  for (auto it = defaults.begin(); it != defaults.end(); ++it) {
+    if (it.value().toString() == QLatin1String("${firstFraction}"))
+      it.value() = phases && !phases->items.isEmpty() ? QJsonValue(QStringLiteral("alpha.") + phases->items.first().name) : QJsonValue();
   }
   return defaults;
 }
@@ -1137,6 +1197,11 @@ QList<Issue> BlueprintInterpreter::applyPreset(const SolverDefinition &solver, C
     }
     if (chosen.isEmpty())
       continue;
+    // A phase fraction's value in the gas, the last phase: 1 for its own fraction, else 0
+    if (const EffectiveCollection *phases = region->collection(QStringLiteral("phases")); phases && !phases->items.isEmpty())
+      inputs.insert(QStringLiteral("gasFraction"), field.name == QStringLiteral("alpha.") + phases->itemNames().last() ? 1 : 0);
+    // A fraction's value where one phase flows in: 1 for that phase's (the input phase), else 0
+    inputs.insert(QStringLiteral("phaseFraction"), field.name == inputs.value(QStringLiteral("phase")).toString() ? 1 : 0);
     const QString fieldPrefix = prefix + QLatin1Char('/') + field.name;
     setup.values.removeWithin(fieldPrefix);
     const QString bc = chosen.value(QStringLiteral("bc")).toString();

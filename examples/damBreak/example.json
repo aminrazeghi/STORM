@@ -1,0 +1,10 @@
+{
+  "title": "Dam Break",
+  "description": "A column of water collapses onto an obstacle in a tank open at the top, laminar interFoam",
+  "source": "OpenFOAM-v2606 tutorials: multiphase/interFoam/laminar/damBreak",
+  "mesh": "import",
+  "meshImport": {
+    "format": "blockMesh",
+    "file": "system/blockMeshDict"
+  }
+}

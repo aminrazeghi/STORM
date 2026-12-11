@@ -4,8 +4,25 @@
     "incompressibleFluid": {
       "label": "Incompressible fluid",
       "properties": [
-        { "key": "nu", "type": "number", "label": "Kinematic viscosity", "unit": "m²/s", "min": 0, "level": "basic" },
-        { "key": "rho", "type": "number", "label": "Density", "unit": "kg/m³", "min": 0, "level": "basic" }
+        { "key": "nu", "type": "number", "label": "Kinematic viscosity", "unit": "m²/s", "min": 0, "level": "basic",
+          "description": "A Newtonian fluid's viscosity over its density" },
+        { "key": "rho", "type": "number", "label": "Density", "unit": "kg/m³", "min": 0, "level": "basic" },
+        { "key": "K", "type": "number", "label": "Consistency", "unit": "Pa sⁿ", "min": 0, "level": "basic", "optional": true,
+          "description": "Power law: the viscosity at a shear rate of 1/s, η = K γ̇ⁿ⁻¹ (written divided by the density)" },
+        { "key": "n", "type": "number", "label": "Power-law index", "min": 0, "level": "basic", "optional": true,
+          "description": "How the viscosity falls with the shear rate: 1 is Newtonian, below 1 shear thinning (a polymer melt's 0.2 to 0.8)" },
+        { "key": "etaMin", "type": "number", "label": "Lowest viscosity", "unit": "Pa s", "min": 0, "level": "basic", "optional": true,
+          "description": "Power law: the viscosity is kept at or above this where the fluid shears fast" },
+        { "key": "etaMax", "type": "number", "label": "Highest viscosity", "unit": "Pa s", "min": 0, "level": "basic", "optional": true,
+          "description": "Power law: the viscosity is kept at or below this where the fluid hardly shears (a melt's zero-shear viscosity), as the power law grows without limit there" },
+        { "key": "eta0", "type": "number", "label": "Zero-shear viscosity", "unit": "Pa s", "min": 0, "level": "basic", "optional": true,
+          "description": "The viscosity at rest (Bird-Carreau and Cross), or the most it reaches (Herschel-Bulkley)" },
+        { "key": "etaInf", "type": "number", "label": "Infinite-shear viscosity", "unit": "Pa s", "min": 0, "level": "basic", "optional": true,
+          "description": "The viscosity it tends to at high shear rates; 0 for a polymer melt" },
+        { "key": "lambda", "type": "number", "label": "Relaxation time", "unit": "s", "min": 0, "level": "basic", "optional": true,
+          "description": "Where the viscosity starts to fall: about 1/λ is the shear rate at which it leaves its zero-shear plateau" },
+        { "key": "tau0", "type": "number", "label": "Yield stress", "unit": "Pa", "min": 0, "level": "basic", "optional": true,
+          "description": "Herschel-Bulkley: the stress below which it does not flow" }
       ]
     },
     "thermoFluid": {
@@ -32,21 +49,5 @@
         { "key": "kappa", "type": "number", "label": "Thermal conductivity", "unit": "W/m/K", "min": 0, "level": "basic" }
       ]
     }
-  },
-  "materials": [
-    { "name": "Air", "kind": "incompressibleFluid", "properties": { "nu": 1.48e-05, "rho": 1 },
-      "source": "ESI v2606 multiphase/interFoam/laminar/damBreak (rho as there, not air's 1.2)" },
-    { "name": "Water", "kind": "incompressibleFluid", "properties": { "nu": 1e-06, "rho": 1000 },
-      "source": "ESI v2606 multiphase/interFoam/laminar/damBreak" },
-    { "name": "Air", "kind": "thermoFluid",
-      "properties": { "molWeight": 28.96, "Cp": 1004.4, "mu": 1.831e-05, "Pr": 0.705, "Hf": 0, "rho0": 1.161, "T0": 300, "beta": 0.003333 },
-      "source": "ESI v2606 heatTransfer/buoyantSimpleFoam/buoyantCavity and Foundation 12 fluid/buoyantCavity; rho0 and beta those of the perfect gas at 1 bar and 300 K" },
-    { "name": "Water", "kind": "thermoFluid",
-      "properties": { "molWeight": 18.015, "Cp": 4182, "mu": 0.001002, "Pr": 7.01, "Hf": 0, "rho0": 998.2, "T0": 293.15, "beta": 0.000207 },
-      "source": "Liquid water at 20 °C and 1 atm (property tables); a liquid only with the Boussinesq density" },
-    { "name": "Aluminium", "kind": "solid", "properties": { "rho": 2700, "Cp": 900, "kappa": 200 }, "_todo": "verify" },
-    { "name": "Copper", "kind": "solid", "properties": { "rho": 8960, "Cp": 385, "kappa": 401 }, "_todo": "verify" },
-    { "name": "Steel", "kind": "solid", "properties": { "rho": 8000, "Cp": 450, "kappa": 80 },
-      "source": "ESI v2606 heatTransfer/chtMultiRegionSimpleFoam/multiRegionHeaterRadiation (heater)", "_todo": "verify" }
-  ]
+  }
 }

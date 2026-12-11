@@ -111,13 +111,13 @@
           "level": "basic",
           "default": "Newtonian",
           "filterBySolverTag": "rheology",
+          "description": "How the viscosity depends on the shear rate; a model's parameters are the material's",
           "enum": [
-            { "value": "Newtonian", "tag": "newtonian" },
-            { "value": "powerLaw", "label": "Power law", "tag": "non-newtonian" },
-            { "value": "CrossPowerLaw", "label": "Cross power law", "tag": "non-newtonian" },
-            { "value": "BirdCarreau", "label": "Bird-Carreau", "tag": "non-newtonian" },
-            { "value": "HerschelBulkley", "label": "Herschel-Bulkley", "tag": "non-newtonian" },
-            { "value": "Casson", "tag": "non-newtonian" }
+            { "value": "Newtonian", "tag": "newtonian", "materialProperties": ["nu"] },
+            { "value": "powerLaw", "label": "Power law", "tag": "non-newtonian", "materialProperties": ["K", "n", "etaMin", "etaMax"] },
+            { "value": "CrossPowerLaw", "label": "Cross", "tag": "non-newtonian", "materialProperties": ["eta0", "etaInf", "lambda", "n"] },
+            { "value": "BirdCarreau", "label": "Bird-Carreau", "tag": "non-newtonian", "materialProperties": ["eta0", "etaInf", "lambda", "n"] },
+            { "value": "HerschelBulkley", "label": "Herschel-Bulkley", "tag": "non-newtonian", "materialProperties": ["tau0", "K", "n", "eta0"] }
           ]
         }
       ]
@@ -127,7 +127,26 @@
       "scope": "region",
       "regionTypes": ["fluid"],
       "fields": [],
-      "options": []
+      "options": [
+        { "key": "refineInterface", "type": "bool", "label": "Refine the mesh at the free surface while it runs", "default": false, "level": "basic",
+          "description": "Splits the cells the interface crosses, and joins them again once it has passed: a sharp surface on a coarse mesh. A 3-D mesh of hexahedra (a block mesh) only" },
+        { "key": "refinePhase", "type": "phase", "label": "At the interfaces of", "solvedOnly": true, "default": "${firstFraction}", "level": "basic",
+          "visibleIf": { "refineInterface": [true] },
+          "description": "The phase whose fraction is followed: with more than two phases, its interfaces with every other are refined, and those between the others are not" },
+        { "key": "maxRefinement", "type": "integer", "label": "Levels", "default": 2, "min": 1, "max": 5, "level": "basic",
+          "visibleIf": { "refineInterface": [true] }, "description": "Each level halves a cell's size: 2 makes cells a quarter of the mesh's at the interface" },
+        { "key": "maxCells", "type": "integer", "label": "At most", "unit": "cells", "default": 1000000, "min": 1000, "level": "basic",
+          "visibleIf": { "refineInterface": [true] }, "description": "Refinement stops at this many cells" },
+        { "key": "refineInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced",
+          "visibleIf": { "refineInterface": [true] } },
+        { "key": "lowerRefineLevel", "type": "number", "label": "Interface from fraction", "default": 0.001, "min": 0, "max": 1, "level": "expert",
+          "visibleIf": { "refineInterface": [true] } },
+        { "key": "upperRefineLevel", "type": "number", "label": "Interface to fraction", "default": 0.999, "min": 0, "max": 1, "level": "expert",
+          "visibleIf": { "refineInterface": [true] } },
+        { "key": "nBufferLayers", "type": "integer", "label": "Buffer layers", "default": 1, "min": 0, "level": "expert",
+          "visibleIf": { "refineInterface": [true] }, "description": "Cells refined around the interface's, so it does not leave the fine cells within a step" }
+      ],
+      "_source": "Refinement: v2606 multiphase/interFoam/laminar/damBreakWithObstacle (dynamicRefineFvMesh), 12 incompressibleVoF/damBreak3D (topoChanger refiner)"
     },
     "solidThermo": {
       "label": "Heat conduction",
@@ -169,13 +188,22 @@
   },
   "itemSchemas": {
     "phase": [
-      { "key": "material", "type": "material", "label": "Material", "level": "basic" }
+      { "key": "material", "type": "material", "label": "Material", "level": "basic" },
+      { "key": "viscosity", "type": "enum", "label": "Viscosity model", "level": "basic", "default": "Newtonian", "filterBySolverTag": "rheology",
+        "description": "How the phase's viscosity depends on the shear rate; a model's parameters are its material's",
+        "enum": [
+          { "value": "Newtonian", "tag": "newtonian", "materialProperties": ["nu"] },
+          { "value": "powerLaw", "label": "Power law", "tag": "non-newtonian", "materialProperties": ["K", "n", "etaMin", "etaMax"] },
+          { "value": "CrossPowerLaw", "label": "Cross", "tag": "non-newtonian", "materialProperties": ["eta0", "etaInf", "lambda", "n"] },
+          { "value": "BirdCarreau", "label": "Bird-Carreau", "tag": "non-newtonian", "materialProperties": ["eta0", "etaInf", "lambda", "n"] },
+          { "value": "HerschelBulkley", "label": "Herschel-Bulkley", "tag": "non-newtonian", "materialProperties": ["tau0", "K", "n", "eta0"] }
+        ] }
     ]
   },
   "steps": {
     "splitMeshRegions": { "stage": "regions", "command": "splitMeshRegions", "args": ["-cellZones", "-overwrite"] },
     "topoSet": { "stage": "zones", "command": "topoSet", "args": [], "inputs": ["system/topoSetDict"] },
-    "setFields": { "stage": "init", "command": "setFields", "args": [], "perRegion": true, "inputs": ["system/setFieldsDict"] },
+    "setFields": { "stage": "init", "command": "setFields", "args": ["-time", "0"], "perRegion": true, "inputs": ["system/setFieldsDict"] },
     "mapFields": { "stage": "init", "command": "mapFields", "args": [], "_todo": "verify: the source case is not modelled yet" }
   }
 }

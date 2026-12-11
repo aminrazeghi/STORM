@@ -111,6 +111,9 @@ public:
   Q_INVOKABLE QString importSelectorSurface(const QString &path);
   // {severity: "error"|"warning"|"info", message, target}
   Q_INVOKABLE QVariantList issues() const;
+  // The issues whose target starts with this path, such as "case/time" (Run's controls) or
+  // "regions/fluid/numerics" (Numerics), which no region view lists
+  Q_INVOKABLE QVariantList issuesUnder(const QString &prefix) const;
   // What the viewport draws of a selector, given as JSON text: the selector's own keys,
   // and for a surface the STL's file (stl), the middle of its bounding box (stlCentre);
   // and the arrows that move and resize it (Selector::handles), handles: [{origin,
@@ -127,6 +130,13 @@ public:
   // instances, initialization items, operating conditions, and issues. Every value
   // comes with its catalog description and its scope path, for setValue.
   Q_INVOKABLE QVariantMap regionView(const QString &region = {}) const;
+  // Volume of fluid: each phase fraction's colours in results, {"alpha.water": [low, high]}
+  // (#rrggbb): its own phase's at 1, at 0 the phase that is the rest (interFoam's second,
+  // multiphaseInterFoam's last); a phase's is its material's colour, or one of a palette
+  Q_INVOKABLE QVariantMap phaseColours() const;
+  // The phases in order, each {name, fraction (alpha.<phase>), solved (whether the solver
+  // has that field), colour}: what Postprocessing's Phases colouring and interfaces draw
+  Q_INVOKABLE QVariantList phaseList() const;
   QVariantList regions() const;
   QString currentRegion() const;
   void setCurrentRegion(const QString &region);
@@ -173,6 +183,8 @@ signals:
 
 private:
   std::unique_ptr<ISolver> createSolver() const;
+  // A facet's tags the solver supports here: its own, and its ◐ ones the installation has
+  QStringList supportedTags(const SolverDefinition &definition, const QString &facet) const;
   QStringList allowedModels(const SolverDefinition &definition, const QString &module) const;
   // Why an addon cannot be added to a region, or empty
   QString addonReason(const QString &addonId, const EffectiveRegion &region) const;

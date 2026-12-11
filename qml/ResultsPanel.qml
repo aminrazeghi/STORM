@@ -37,12 +37,33 @@ ColumnLayout {
     readonly property var fields: shown.fields || []
     readonly property var fieldNames: fields.map(function(entry) { return entry.name })
     readonly property var fieldLabels: fields.map(function(entry) { return PhysicsSetup.symbol(entry.name) })
-    // Colour by: Solid first, then the fields
-    readonly property var colourNames: [":solid"].concat(fieldNames)
-    readonly property var colourLabels: [qsTr("Solid")].concat(fieldLabels)
+    // Volume of fluid: the phases in order, with their fractions and colours
+    property var phases: []
+    readonly property bool byPhase: phases.length >= 2 && fractionNames.length > 0
+    // Colour by: Solid first, then Phases (each cell's main phase) where there are phases,
+    // then the fields
+    readonly property var colourNames: [":solid"].concat(byPhase ? [":phases"] : []).concat(fieldNames)
+    readonly property var colourLabels: [qsTr("Solid")].concat(byPhase ? [qsTr("Phases")] : []).concat(fieldLabels)
+    // Streamlines by a field or Solid: a phase is a cell's, not a point's
+    readonly property var lineColourNames: [":solid"].concat(fieldNames)
+    readonly property var lineColourLabels: [qsTr("Solid")].concat(fieldLabels)
     readonly property var currentField: fields.find(function(entry) { return entry.name === root.settings.field })
     readonly property var paAddon: ((view.addons || {}).pressurePa) || ({})
     property var view: ({})
+    // Volume of fluid: the fractions at this time, and the phases in order
+    readonly property var fractionNames: fieldNames.filter(function(name) { return name.indexOf("alpha.") === 0 })
+    readonly property var phaseNames: {
+        const phases = (view.collections || []).find(function(collection) { return collection.name === "phases" })
+        return phases ? phases.items.map(function(item) { return item.name }) : []
+    }
+    // The free surface: half of the first phase's fraction
+    function showFreeSurface() {
+        if (fractionNames.length === 0)
+            return
+        settings.isoField = fractionNames[0]
+        settings.isoValues = [0.5]
+        settings.isoOn = true
+    }
 
     function rangeOf(name) {
         const entry = fields.find(function(item) { return item.name === name })
@@ -61,6 +82,14 @@ ColumnLayout {
             asked.slice = { origin: settings.contourOrigin || centre, normal: settings.contourNormal, colour: settings.contourField }
         if (settings.streamlinesOn)
             asked.streamlines = { source: JSON.stringify(seedSource), seeds: settings.seeds, colour: settings.streamlinesField }
+        // Each phase's volume, for a case with phase fractions; the phases, for colouring by
+        // them and their interfaces
+        if (phaseNames.length > 0)
+            asked.phaseVolumes = true
+        if (phases.length >= 2) {
+            asked.phases = phases
+            asked.interfaces = settings.interfacesOn
+        }
         return asked
     }
     function show() {
@@ -69,6 +98,8 @@ ColumnLayout {
     }
     // Each field's name and unit for its legend, from every region's fields
     property var titles: ({})
+    // Each phase fraction's two colours, its phases' (PhysicsSetup.phaseColours)
+    property var phaseColours: ({})
     function readTitles() {
         const found = {}
         const regions = PhysicsSetup.hasSolver ? PhysicsSetup.regions : []
@@ -79,6 +110,8 @@ ColumnLayout {
             }
         }
         titles = found
+        phaseColours = PhysicsSetup.hasSolver ? PhysicsSetup.phaseColours() : ({})
+        phases = PhysicsSetup.hasSolver ? PhysicsSetup.phaseList() : []
     }
     // The view's left side behind the panels, which a legend at the left keeps clear of
     readonly property real leftInset: viewport && visible ? Math.max(0, root.mapToItem(viewport, width, 0).x) : 0
@@ -86,7 +119,9 @@ ColumnLayout {
         return { solidColour: settings.solidColour, colourMap: settings.colourMap, levels: settings.levels,
                  smooth: settings.smoothColours, orientation: settings.legendOrientation,
                  location: settings.legendLocation, format: settings.legendFormat,
-                 leftInset: leftInset * Screen.devicePixelRatio, titles: titles }
+                 leftInset: leftInset * Screen.devicePixelRatio, titles: titles,
+                 phaseColours: settings.phaseColours ? phaseColours : ({}),
+                 meshEdges: settings.meshEdges }
     }
     function applyStyle() {
         if (viewport)
@@ -94,6 +129,7 @@ ColumnLayout {
     }
     onLeftInsetChanged: applyStyle()
     onTitlesChanged: applyStyle()
+    onPhaseColoursChanged: applyStyle()
     // Several edits in a row draw once
     Timer { id: redraw; interval: 150; onTriggered: root.show() }
     function schedule() { redraw.restart() }
@@ -119,7 +155,8 @@ ColumnLayout {
             const names = (view.fields || []).map(function(entry) { return entry.name })
             if (names.length > 0) {
                 for (const key of ["field", "isoField", "contourField"]) {
-                    if (settings[key] !== ":solid" && names.indexOf(settings[key]) < 0)
+                    if (settings[key] !== ":solid" && !(settings[key] === ":phases" && key !== "isoField" && root.byPhase)
+                            && names.indexOf(settings[key]) < 0)
                         settings[key] = names[0]
                 }
             }
@@ -139,6 +176,7 @@ ColumnLayout {
         function onIsoOnChanged() { root.schedule() }
         function onIsoFieldChanged() { root.schedule() }
         function onIsoValuesChanged() { root.schedule() }
+        function onInterfacesOnChanged() { root.schedule() }
         function onContourOnChanged() { root.schedule() }
         function onContourOriginChanged() { root.schedule() }
         function onContourNormalChanged() { root.schedule() }
@@ -154,6 +192,8 @@ ColumnLayout {
         function onLegendOrientationChanged() { root.applyStyle() }
         function onLegendLocationChanged() { root.applyStyle() }
         function onLegendFormatChanged() { root.applyStyle() }
+        function onPhaseColoursChanged() { root.applyStyle() }
+        function onMeshEdgesChanged() { root.applyStyle() }
     }
 
     Connections {
@@ -214,6 +254,12 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.tool === "fields" && Results.hasResults
                     spacing: 4
+                    PhaseVolumes {
+                        Layout.fillWidth: true
+                        volumes: root.shown.phaseVolumes || []
+                        domainVolume: root.shown.domainVolume || 0
+                        phases: root.phaseNames
+                    }
                     ChoiceSettingRow {
                         Layout.fillWidth: true
                         label: qsTr("Time")
@@ -222,6 +268,14 @@ ColumnLayout {
                         onEdited: function(text) { root.settings.time = text }
                     }
                     AppCheckBox { text: qsTr("Show the patches"); checked: root.settings.surfaceOn; onToggled: root.settings.surfaceOn = checked }
+                    AppCheckBox {
+                        text: qsTr("Show the mesh's edges")
+                        checked: root.settings.meshEdges
+                        onToggled: root.settings.meshEdges = checked
+                        ToolTip.text: qsTr("Each cell face's edges on the patches, and each cell's on the contour plane: the mesh at this time, so refinement that follows the flow shows as it moves")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                    }
                     ChoiceSettingRow {
                         Layout.fillWidth: true
                         label: qsTr("Colour by")
@@ -239,13 +293,13 @@ ColumnLayout {
                         onEdited: function(text) { root.settings.component = ["Magnitude", "X", "Y", "Z"].indexOf(text) - 1 }
                     }
                     AppCheckBox {
-                        visible: root.settings.field !== ":solid"
+                        visible: root.settings.field !== ":solid" && root.settings.field !== ":phases"
                         text: qsTr("Range from the field")
                         checked: root.settings.autoRange
                         onToggled: root.settings.autoRange = checked
                     }
-                    SettingRow { Layout.fillWidth: true; visible: root.settings.field !== ":solid"; label: qsTr("Minimum"); enabled: !root.settings.autoRange; value: root.settings.range[0]; onEdited: function(n) { root.settings.range = [n, root.settings.range[1]] } }
-                    SettingRow { Layout.fillWidth: true; visible: root.settings.field !== ":solid"; label: qsTr("Maximum"); enabled: !root.settings.autoRange; value: root.settings.range[1]; onEdited: function(n) { root.settings.range = [root.settings.range[0], n] } }
+                    SettingRow { Layout.fillWidth: true; visible: root.settings.field !== ":solid" && root.settings.field !== ":phases"; label: qsTr("Minimum"); enabled: !root.settings.autoRange; value: root.settings.range[0]; onEdited: function(n) { root.settings.range = [n, root.settings.range[1]] } }
+                    SettingRow { Layout.fillWidth: true; visible: root.settings.field !== ":solid" && root.settings.field !== ":phases"; label: qsTr("Maximum"); enabled: !root.settings.autoRange; value: root.settings.range[1]; onEdited: function(n) { root.settings.range = [root.settings.range[0], n] } }
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
@@ -284,6 +338,28 @@ ColumnLayout {
                     visible: root.tool === "isosurfaces" && Results.hasResults
                     spacing: 4
                     AppCheckBox { text: qsTr("Show isosurfaces"); checked: root.settings.isoOn; onToggled: root.settings.isoOn = checked }
+                    AppCheckBox {
+                        visible: root.byPhase
+                        text: root.fractionNames.length > 1 ? qsTr("Show each phase's interface, in its colour")
+                                                            : qsTr("Show the free surface, in the liquid's colour")
+                        checked: root.settings.interfacesOn
+                        onToggled: root.settings.interfacesOn = checked
+                        ToolTip.text: qsTr("Where each solved phase fraction is 0.5. Two phases that meet have an interface each there, drawn on top of each other")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                    }
+                    AppButton {
+                        Layout.fillWidth: true
+                        visible: root.fractionNames.length === 1
+                        text: qsTr("Free Surface (%1 = 0.5)").arg(root.fractionNames.length > 0 ? PhysicsSetup.symbol(root.fractionNames[0]) : "α")
+                        onClicked: root.showFreeSurface()
+                    }
+                    PhaseVolumes {
+                        Layout.fillWidth: true
+                        volumes: root.shown.phaseVolumes || []
+                        domainVolume: root.shown.domainVolume || 0
+                        phases: root.phaseNames
+                    }
                     ChoiceSettingRow {
                         Layout.fillWidth: true
                         label: qsTr("Of")
@@ -368,8 +444,8 @@ ColumnLayout {
                         label: qsTr("Colour by")
                         hint: qsTr("A vector by its magnitude, over its range at this time")
                         value: root.settings.streamlinesField
-                        choices: root.colourNames
-                        labels: root.colourLabels
+                        choices: root.lineColourNames
+                        labels: root.lineColourLabels
                         onEdited: function(text) { root.settings.streamlinesField = text }
                     }
                     SeedSourceEditor {

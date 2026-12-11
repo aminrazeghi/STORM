@@ -1,0 +1,90 @@
+{
+ "solver": "interFoam",
+ "physics": {
+  "format": 3,
+  "tree": {
+   "regions": [
+    {
+     "name": "fluid",
+     "type": "fluid",
+     "patches": [
+      "walls",
+      "atmosphere",
+      "frontAndBack"
+     ],
+     "collections": {
+      "phases": [
+       "water",
+       "air"
+      ],
+      "initialization": [
+       "pool",
+       "drop"
+      ],
+      "addons.phaseVolume": [
+       "phaseVolumes"
+      ]
+     }
+    }
+   ],
+   "collections": {}
+  },
+  "materials": [],
+  "values": {
+   "case/run/processors": 4,
+   "case/time/endTime": 0.02,
+   "case/time/deltaT": 1e-05,
+   "case/time/writeInterval": 0.0005,
+   "case/time/maxCo": 0.5,
+   "case/time/maxAlphaCo": 0.5,
+   "case/time/maxDeltaT": 5e-05,
+   "regions/fluid/modules/turbulence/model": "laminar",
+   "regions/fluid/phases/water/material": "Water",
+   "regions/fluid/phases/air/material": "Air",
+   "regions/fluid/pairs/phases/air+water/sigma": 0.07,
+   "regions/fluid/patches/walls/role": "wall",
+   "regions/fluid/patches/walls/preset/kind": "wall",
+   "regions/fluid/patches/walls/preset/mode": "noSlip",
+   "regions/fluid/patches/walls/U/type": "noSlip",
+   "regions/fluid/patches/atmosphere/role": "opening",
+   "regions/fluid/patches/atmosphere/preset/kind": "atmosphere",
+   "regions/fluid/patches/atmosphere/preset/pressure": 0,
+   "regions/fluid/patches/atmosphere/U/type": "pressureInletOutletVelocity",
+   "regions/fluid/patches/atmosphere/p_rgh/type": "totalPressure",
+   "regions/fluid/patches/atmosphere/p_rgh/p0": 0,
+   "regions/fluid/patches/atmosphere/alpha.water/type": "inletOutlet",
+   "regions/fluid/patches/atmosphere/alpha.water/inletValue": 0,
+   "regions/fluid/patches/atmosphere/alpha.water/value": 0,
+   "regions/fluid/patches/frontAndBack/role": "empty",
+   "regions/fluid/initialization/pool/selector": {
+    "type": "level",
+    "point": [
+     0,
+     0,
+     0.01
+    ],
+    "normal": [
+     0,
+     0,
+     1
+    ]
+   },
+   "regions/fluid/initialization/pool/values/alpha.water": 1,
+   "regions/fluid/initialization/drop/selector": {
+    "type": "sphere",
+    "centre": [
+     0,
+     0,
+     0.016
+    ],
+    "radius": 0.002
+   },
+   "regions/fluid/initialization/drop/values/alpha.water": 1,
+   "regions/fluid/initialization/drop/values/U": [
+    0,
+    0,
+    -2
+   ]
+  }
+ }
+}

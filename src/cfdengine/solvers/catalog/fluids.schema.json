@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fluids.schema.json",
+  "title": "Fluids",
+  "description": "The material database's fluids, in SI units at the temperature given. Each becomes a starter material of every kind of materials.json it has the properties for: an incompressible fluid (nu = mu / rho, rho, and its rheology), and a fluid with heat transfer (molar mass, Cp, mu, Pr = mu Cp / kappa unless given, rho0 = rho, T0 = T, beta). A name is unique.",
+  "type": "object",
+  "required": ["fluids"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "fluids": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "category", "T", "rho", "mu"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "category": { "enum": ["gas", "liquid", "nonNewtonianLiquid", "polymerMelt"] },
+          "T": { "type": "number", "minimum": 0, "description": "K: the temperature the values are for" },
+          "rho": { "type": "number", "minimum": 0, "description": "kg/m³" },
+          "mu": { "type": "number", "minimum": 0, "description": "Pa s: the viscosity as a Newtonian fluid (a polymer melt's zero-shear viscosity)" },
+          "Cp": { "type": "number", "minimum": 0, "description": "J/kg/K" },
+          "kappa": { "type": "number", "minimum": 0, "description": "W/m/K" },
+          "Pr": { "type": "number", "minimum": 0, "description": "Where given, instead of mu Cp / kappa" },
+          "beta": { "type": "number", "minimum": 0, "description": "1/K: thermal expansion" },
+          "molWeight": { "type": "number", "minimum": 0, "description": "g/mol (a polymer's repeat unit)" },
+          "colour": { "type": "string", "description": "#rrggbb: how a phase of it is drawn" },
+          "rheology": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Its non-Newtonian viscosity, as the incompressible fluid's properties of the same keys",
+            "properties": {
+              "K": { "type": "number", "minimum": 0 },
+              "n": { "type": "number", "minimum": 0 },
+              "etaMin": { "type": "number", "minimum": 0 },
+              "etaMax": { "type": "number", "minimum": 0 },
+              "eta0": { "type": "number", "minimum": 0 },
+              "etaInf": { "type": "number", "minimum": 0 },
+              "lambda": { "type": "number", "minimum": 0 },
+              "tau0": { "type": "number", "minimum": 0 }
+            }
+          },
+          "as": {
+            "type": "object",
+            "description": "Kind → properties that kind takes as given rather than derived, where a tutorial's values differ",
+            "additionalProperties": { "type": "object", "additionalProperties": { "type": "number" } }
+          },
+          "note": { "type": "string" },
+          "source": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,160 @@
+{
+ "solver": "multiphaseInterFoam",
+ "physics": {
+  "format": 3,
+  "tree": {
+   "regions": [
+    {
+     "name": "fluid",
+     "type": "fluid",
+     "patches": [
+      "rotor",
+      "stator",
+      "front",
+      "back"
+     ],
+     "collections": {
+      "phases": [
+       "water",
+       "oil",
+       "mercury",
+       "air"
+      ],
+      "initialization": [
+       "water",
+       "oil",
+       "mercury"
+      ],
+      "addons.phaseVolume": [
+       "phaseVolumes"
+      ],
+      "addons.MRF": [
+       "rotor"
+      ]
+     }
+    }
+   ],
+   "collections": {}
+  },
+  "materials": [
+   {
+    "name": "Oil",
+    "kind": "incompressibleFluid",
+    "properties": {
+     "nu": 1e-06,
+     "rho": 500
+    }
+   },
+   {
+    "name": "Mercury",
+    "kind": "incompressibleFluid",
+    "properties": {
+     "nu": 1.125e-07,
+     "rho": 13529
+    }
+   }
+  ],
+  "values": {
+   "case/run/processors": 4,
+   "case/time/endTime": 4,
+   "case/time/deltaT": 0.001,
+   "case/time/writeInterval": 0.125,
+   "case/time/maxCo": 0.5,
+   "case/time/maxAlphaCo": 0.5,
+   "case/time/maxDeltaT": 1,
+   "regions/fluid/modules/turbulence/model": "laminar",
+   "regions/fluid/modules/gravity/g": [
+    0,
+    0,
+    -9.81
+   ],
+   "regions/fluid/initialFields/alpha.air": 1,
+   "regions/fluid/numerics/fvSchemes/divSchemes/div(rhoPhi,U)": "Gauss limitedLinearV 1",
+   "regions/fluid/numerics/fvSolution/PIMPLE/momentumPredictor": false,
+   "regions/fluid/numerics/fvSolution/PIMPLE/nCorrectors": 4,
+   "regions/fluid/phases/water/material": "Water",
+   "regions/fluid/phases/oil/material": "Oil",
+   "regions/fluid/phases/mercury/material": "Mercury",
+   "regions/fluid/phases/air/material": "Air",
+   "regions/fluid/pairs/phases/oil+water/sigma": 0.07,
+   "regions/fluid/pairs/phases/mercury+water/sigma": 0.07,
+   "regions/fluid/pairs/phases/air+water/sigma": 0.07,
+   "regions/fluid/pairs/phases/mercury+oil/sigma": 0.07,
+   "regions/fluid/pairs/phases/air+oil/sigma": 0.07,
+   "regions/fluid/pairs/phases/air+mercury/sigma": 0.07,
+   "regions/fluid/patches/rotor/role": "wall",
+   "regions/fluid/patches/rotor/preset/kind": "wall",
+   "regions/fluid/patches/rotor/preset/mode": "noSlip",
+   "regions/fluid/patches/rotor/U/type": "rotatingWall",
+   "regions/fluid/patches/stator/role": "wall",
+   "regions/fluid/patches/stator/preset/kind": "wall",
+   "regions/fluid/patches/stator/preset/mode": "noSlip",
+   "regions/fluid/patches/stator/U/type": "noSlip",
+   "regions/fluid/patches/front/role": "empty",
+   "regions/fluid/patches/back/role": "empty",
+   "regions/fluid/initialization/water/selector": {
+    "type": "box",
+    "min": [
+     0,
+     0,
+     -1
+    ],
+    "max": [
+     1,
+     1,
+     1
+    ]
+   },
+   "regions/fluid/initialization/water/values/alpha.water": 1,
+   "regions/fluid/initialization/water/values/alpha.oil": 0,
+   "regions/fluid/initialization/water/values/alpha.mercury": 0,
+   "regions/fluid/initialization/water/values/alpha.air": 0,
+   "regions/fluid/initialization/oil/selector": {
+    "type": "box",
+    "min": [
+     0,
+     -1,
+     -1
+    ],
+    "max": [
+     1,
+     0,
+     1
+    ]
+   },
+   "regions/fluid/initialization/oil/values/alpha.water": 0,
+   "regions/fluid/initialization/oil/values/alpha.oil": 1,
+   "regions/fluid/initialization/oil/values/alpha.mercury": 0,
+   "regions/fluid/initialization/oil/values/alpha.air": 0,
+   "regions/fluid/initialization/mercury/selector": {
+    "type": "box",
+    "min": [
+     -1,
+     -1,
+     -1
+    ],
+    "max": [
+     0,
+     0,
+     1
+    ]
+   },
+   "regions/fluid/initialization/mercury/values/alpha.water": 0,
+   "regions/fluid/initialization/mercury/values/alpha.oil": 0,
+   "regions/fluid/initialization/mercury/values/alpha.mercury": 1,
+   "regions/fluid/initialization/mercury/values/alpha.air": 0,
+   "regions/fluid/addons.MRF/rotor/cellZone": "rotor",
+   "regions/fluid/addons.MRF/rotor/origin": [
+    0,
+    0,
+    0
+   ],
+   "regions/fluid/addons.MRF/rotor/axis": [
+    0,
+    0,
+    1
+   ],
+   "regions/fluid/addons.MRF/rotor/omega": 2.2831853
+  }
+ }
+}

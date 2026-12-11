@@ -40,6 +40,8 @@ QString boundary();
 QString setFieldsDict();
 QString topoSetDict();
 QString g();
+// A mesh that changes as it runs (refinement at the free surface)
+QString dynamicMeshDict();
 // A surface of the project as OpenFOAM's tools read it
 QString triSurface(const QString &name);
 // The copy of a project's STL a selector reads (surfaceToCell), apart from meshing's

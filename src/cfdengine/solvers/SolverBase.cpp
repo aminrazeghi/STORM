@@ -179,6 +179,16 @@ DictTemplate::Vars SolverBase::addonVars(const EffectiveRegion &region, const Ef
   // A parameter may default to the region's material, such as its density
   DictTemplate::Vars vars{{QStringLiteral("item"), addon.item},
                           {QStringLiteral("materialRho"), DictTemplate::foamValue(region.material.value(QStringLiteral("rho")).toDouble(1))}};
+  // The phase fractions the region solves, ${phaseFractions}: interFoam's first phase's,
+  // multiphaseInterFoam's every phase's
+  QStringList fractions;
+  if (const EffectiveCollection *phases = region.collection(QStringLiteral("phases"))) {
+    for (const QString &phase : phases->itemNames()) {
+      if (region.hasField(QStringLiteral("alpha.") + phase))
+        fractions << QStringLiteral("alpha.") + phase;
+    }
+  }
+  vars.insert(QStringLiteral("phaseFractions"), QStringLiteral("(%1)").arg(fractions.join(QLatin1Char(' '))));
   for (auto it = addon.params.begin(); it != addon.params.end(); ++it)
     vars.insert(it.key(), DictTemplate::fill(DictTemplate::foamValue(it.value()), vars));
   for (const QJsonValue &paramValue : m_catalog.addon(addon.addon).value(QStringLiteral("params")).toArray()) {
@@ -462,6 +472,14 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
   else
     solver.parallelizable = false;
   steps.add({QStringLiteral("solve"), QStringLiteral("solve"), solver, files.paths(), {}});
+  // A mesh refined as it runs changes from time to time: each time's mesh first, where the
+  // fork's reconstructPar does not rebuild it
+  bool meshChanges = false;
+  for (const EffectiveRegion &region : effective.regions)
+    meshChanges = meshChanges || region.option(QStringLiteral("vof"), QStringLiteral("refineInterface")).toBool();
+  if (count > 1 && meshChanges && m_adapter.supports(QStringLiteral("reconstruct:changingMesh")))
+    steps.add({QStringLiteral("reconstructParMesh"), QStringLiteral("post"),
+               Command{QStringLiteral("reconstructParMesh"), allRegions, {}, false}, {}, {}});
   if (count > 1)
     steps.add({QStringLiteral("reconstructPar"), QStringLiteral("post"), Command{QStringLiteral("reconstructPar"), allRegions, {}, false},
                {}, {}});

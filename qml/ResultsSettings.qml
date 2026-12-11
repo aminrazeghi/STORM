@@ -21,6 +21,8 @@ QtObject {
     property bool isoOn: false
     property string isoField: "p"
     property var isoValues: []
+    // Volume of fluid: each phase's interface (its fraction's 0.5) in the phase's colour
+    property bool interfacesOn: false
 
     // A contour plane through a point, coloured by a field of its own
     property bool contourOn: false
@@ -47,4 +49,9 @@ QtObject {
     property string legendOrientation: "vertical"
     property string legendLocation: "left"
     property string legendFormat: "scientific"
+    // A phase fraction in its phases' colours, from the other phase's at 0 to its own at 1,
+    // rather than the colour map
+    property bool phaseColours: true
+    // The cells' edges on the patches and the contour plane, to see the mesh at each time
+    property bool meshEdges: false
 }

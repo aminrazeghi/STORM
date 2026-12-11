@@ -36,7 +36,7 @@ ColumnLayout {
             required property int index
             Layout.fillWidth: true
             phase: modelData
-            index: index
+            position: index
             count: root.items.length
             collectionPath: root.collection.path
             materialKind: root.collection.materialKind || "incompressibleFluid"
@@ -64,11 +64,24 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        TextField { id: nameField; Layout.fillWidth: true; placeholderText: qsTr("Phase name, e.g. water"); font.pixelSize: 11 }
+        TextField {
+            id: nameField
+            Layout.fillWidth: true
+            placeholderText: qsTr("Phase name, e.g. water")
+            font.pixelSize: 11
+            onAccepted: addButton.add()
+        }
         AppButton {
+            id: addButton
+            function add() {
+                if (!enabled)
+                    return
+                PhysicsSetup.addItem(root.collection.path, nameField.text)
+                nameField.text = ""
+            }
             text: qsTr("Add")
             enabled: /^[A-Za-z_][A-Za-z0-9_]*$/.test(nameField.text) && (root.maximum < 0 || root.items.length < root.maximum)
-            onClicked: { PhysicsSetup.addItem(root.collection.path, nameField.text); nameField.text = "" }
+            onClicked: add()
         }
     }
 }

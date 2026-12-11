@@ -1,0 +1,10 @@
+{
+  "title": "Droplet Impact",
+  "description": "A 4 mm water drop hits a pool at 2 m/s and throws up a crown and a jet, laminar interFoam",
+  "source": "STORM: a 40 mm × 30 mm section, the pool 10 mm deep",
+  "mesh": "import",
+  "meshImport": {
+    "format": "blockMesh",
+    "file": "system/blockMeshDict"
+  }
+}

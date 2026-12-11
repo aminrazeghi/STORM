@@ -1,0 +1,189 @@
+{
+ "solver": "multiphaseInterFoam",
+ "physics": {
+  "format": 3,
+  "tree": {
+   "regions": [
+    {
+     "name": "fluid",
+     "type": "fluid",
+     "patches": [
+      "leftWall",
+      "rightWall",
+      "lowerWall",
+      "atmosphere",
+      "defaultFaces"
+     ],
+     "collections": {
+      "phases": [
+       "water",
+       "oil",
+       "mercury",
+       "air"
+      ],
+      "initialization": [
+       "waterColumn",
+       "oilColumn",
+       "mercuryPool"
+      ],
+      "addons.phaseVolume": [
+       "phaseVolumes"
+      ]
+     }
+    }
+   ],
+   "collections": {}
+  },
+  "materials": [
+   {
+    "name": "Oil",
+    "kind": "incompressibleFluid",
+    "properties": {
+     "nu": 1e-06,
+     "rho": 500
+    }
+   },
+   {
+    "name": "Mercury",
+    "kind": "incompressibleFluid",
+    "properties": {
+     "nu": 1.125e-07,
+     "rho": 13529
+    }
+   }
+  ],
+  "values": {
+   "case/run/processors": 1,
+   "case/time/endTime": 2,
+   "case/time/deltaT": 0.001,
+   "case/time/writeInterval": 0.02,
+   "case/time/maxCo": 0.5,
+   "case/time/maxAlphaCo": 0.5,
+   "case/time/maxDeltaT": 1,
+   "regions/fluid/modules/turbulence/model": "laminar",
+   "regions/fluid/modules/gravity/g": [
+    0,
+    -9.81,
+    0
+   ],
+   "regions/fluid/initialFields/alpha.air": 1,
+   "regions/fluid/numerics/fvSchemes/divSchemes/div(rhoPhi,U)": "Gauss upwind",
+   "regions/fluid/phases/water/material": "Water",
+   "regions/fluid/phases/oil/material": "Oil",
+   "regions/fluid/phases/mercury/material": "Mercury",
+   "regions/fluid/phases/air/material": "Air",
+   "regions/fluid/pairs/phases/oil+water/sigma": 0.07,
+   "regions/fluid/pairs/phases/mercury+water/sigma": 0.07,
+   "regions/fluid/pairs/phases/air+water/sigma": 0.07,
+   "regions/fluid/pairs/phases/mercury+oil/sigma": 0.07,
+   "regions/fluid/pairs/phases/air+oil/sigma": 0.07,
+   "regions/fluid/pairs/phases/air+mercury/sigma": 0.07,
+   "regions/fluid/patches/leftWall/role": "wall",
+   "regions/fluid/patches/leftWall/preset/kind": "wall",
+   "regions/fluid/patches/leftWall/preset/mode": "noSlip",
+   "regions/fluid/patches/leftWall/U/type": "noSlip",
+   "regions/fluid/patches/leftWall/alpha.water/type": "multiphaseContactAngle",
+   "regions/fluid/patches/leftWall/alpha.water/theta0": 90,
+   "regions/fluid/patches/leftWall/alpha.oil/type": "multiphaseContactAngle",
+   "regions/fluid/patches/leftWall/alpha.oil/theta0": 90,
+   "regions/fluid/patches/leftWall/alpha.mercury/type": "multiphaseContactAngle",
+   "regions/fluid/patches/leftWall/alpha.mercury/theta0": 90,
+   "regions/fluid/patches/leftWall/alpha.air/type": "multiphaseContactAngle",
+   "regions/fluid/patches/leftWall/alpha.air/theta0": 90,
+   "regions/fluid/patches/rightWall/role": "wall",
+   "regions/fluid/patches/rightWall/preset/kind": "wall",
+   "regions/fluid/patches/rightWall/preset/mode": "noSlip",
+   "regions/fluid/patches/rightWall/U/type": "noSlip",
+   "regions/fluid/patches/rightWall/alpha.water/type": "multiphaseContactAngle",
+   "regions/fluid/patches/rightWall/alpha.water/theta0": 90,
+   "regions/fluid/patches/rightWall/alpha.oil/type": "multiphaseContactAngle",
+   "regions/fluid/patches/rightWall/alpha.oil/theta0": 90,
+   "regions/fluid/patches/rightWall/alpha.mercury/type": "multiphaseContactAngle",
+   "regions/fluid/patches/rightWall/alpha.mercury/theta0": 90,
+   "regions/fluid/patches/rightWall/alpha.air/type": "multiphaseContactAngle",
+   "regions/fluid/patches/rightWall/alpha.air/theta0": 90,
+   "regions/fluid/patches/lowerWall/role": "wall",
+   "regions/fluid/patches/lowerWall/preset/kind": "wall",
+   "regions/fluid/patches/lowerWall/preset/mode": "noSlip",
+   "regions/fluid/patches/lowerWall/U/type": "noSlip",
+   "regions/fluid/patches/lowerWall/alpha.water/type": "multiphaseContactAngle",
+   "regions/fluid/patches/lowerWall/alpha.water/theta0": 90,
+   "regions/fluid/patches/lowerWall/alpha.oil/type": "multiphaseContactAngle",
+   "regions/fluid/patches/lowerWall/alpha.oil/theta0": 90,
+   "regions/fluid/patches/lowerWall/alpha.mercury/type": "multiphaseContactAngle",
+   "regions/fluid/patches/lowerWall/alpha.mercury/theta0": 90,
+   "regions/fluid/patches/lowerWall/alpha.air/type": "multiphaseContactAngle",
+   "regions/fluid/patches/lowerWall/alpha.air/theta0": 90,
+   "regions/fluid/patches/atmosphere/role": "opening",
+   "regions/fluid/patches/atmosphere/preset/kind": "atmosphere",
+   "regions/fluid/patches/atmosphere/preset/pressure": 0,
+   "regions/fluid/patches/atmosphere/U/type": "pressureInletOutletVelocity",
+   "regions/fluid/patches/atmosphere/p_rgh/type": "totalPressure",
+   "regions/fluid/patches/atmosphere/p_rgh/p0": 0,
+   "regions/fluid/patches/atmosphere/alpha.water/type": "inletOutlet",
+   "regions/fluid/patches/atmosphere/alpha.water/inletValue": 0,
+   "regions/fluid/patches/atmosphere/alpha.water/value": 0,
+   "regions/fluid/patches/atmosphere/alpha.oil/type": "inletOutlet",
+   "regions/fluid/patches/atmosphere/alpha.oil/inletValue": 0,
+   "regions/fluid/patches/atmosphere/alpha.oil/value": 0,
+   "regions/fluid/patches/atmosphere/alpha.mercury/type": "inletOutlet",
+   "regions/fluid/patches/atmosphere/alpha.mercury/inletValue": 0,
+   "regions/fluid/patches/atmosphere/alpha.mercury/value": 0,
+   "regions/fluid/patches/atmosphere/alpha.air/type": "inletOutlet",
+   "regions/fluid/patches/atmosphere/alpha.air/inletValue": 1,
+   "regions/fluid/patches/atmosphere/alpha.air/value": 1,
+   "regions/fluid/patches/defaultFaces/role": "empty",
+   "regions/fluid/initialization/waterColumn/selector": {
+    "type": "box",
+    "min": [
+     0,
+     0,
+     -1
+    ],
+    "max": [
+     0.1461,
+     0.292,
+     1
+    ]
+   },
+   "regions/fluid/initialization/waterColumn/values/alpha.water": 1,
+   "regions/fluid/initialization/waterColumn/values/alpha.oil": 0,
+   "regions/fluid/initialization/waterColumn/values/alpha.mercury": 0,
+   "regions/fluid/initialization/waterColumn/values/alpha.air": 0,
+   "regions/fluid/initialization/oilColumn/selector": {
+    "type": "box",
+    "min": [
+     0.1461,
+     0,
+     -1
+    ],
+    "max": [
+     0.2922,
+     0.292,
+     1
+    ]
+   },
+   "regions/fluid/initialization/oilColumn/values/alpha.water": 0,
+   "regions/fluid/initialization/oilColumn/values/alpha.oil": 1,
+   "regions/fluid/initialization/oilColumn/values/alpha.mercury": 0,
+   "regions/fluid/initialization/oilColumn/values/alpha.air": 0,
+   "regions/fluid/initialization/mercuryPool/selector": {
+    "type": "box",
+    "min": [
+     0,
+     0,
+     -1
+    ],
+    "max": [
+     0.1461,
+     0.1,
+     1
+    ]
+   },
+   "regions/fluid/initialization/mercuryPool/values/alpha.water": 0,
+   "regions/fluid/initialization/mercuryPool/values/alpha.oil": 0,
+   "regions/fluid/initialization/mercuryPool/values/alpha.mercury": 1,
+   "regions/fluid/initialization/mercuryPool/values/alpha.air": 0
+  }
+ }
+}

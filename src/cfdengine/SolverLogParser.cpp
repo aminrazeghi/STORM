@@ -53,6 +53,7 @@ void SolverLogParser::line(const QString &raw) {
   static const QRegularExpression solve(
       QStringLiteral(R"(Solving for (\S+), Initial residual = ([-+0-9.eE]+), Final residual = ([-+0-9.eE]+))"));
   static const QRegularExpression courant(QStringLiteral(R"(^Courant Number mean: ([-+0-9.eE]+) max: ([-+0-9.eE]+))"));
+  static const QRegularExpression interfaceCourant(QStringLiteral(R"(^Interface Courant Number mean: ([-+0-9.eE]+) max: ([-+0-9.eE]+))"));
 
   if (m_inFatal) {
     if (text.isEmpty() && !m_fatal.isEmpty())
@@ -93,6 +94,10 @@ void SolverLogParser::line(const QString &raw) {
   }
   if (const QRegularExpressionMatch match = courant.match(text); match.hasMatch()) {
     m_courantMax = match.captured(2).toDouble();
+    return;
+  }
+  if (const QRegularExpressionMatch match = interfaceCourant.match(text); match.hasMatch()) {
+    m_interfaceCourantMax = match.captured(2).toDouble();
     return;
   }
   if (text.contains(QLatin1String("solution converged in")) || text.contains(QLatin1String("reached convergence"))) {

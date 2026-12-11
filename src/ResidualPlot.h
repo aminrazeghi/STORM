@@ -4,6 +4,7 @@
 #include <QColor>
 #include <QPointer>
 #include <QQuickPaintedItem>
+#include <QTimer>
 
 class SimulationRunner;
 
@@ -35,6 +36,9 @@ signals:
 
 private:
   QPointer<SimulationRunner> m_source;
+  // New residuals arrive with each step: repainted at most this often, as the window
+  // waits for each repaint
+  QTimer m_repaint;
   QColor m_textColor = QColor(0xc8, 0xcd, 0xd6);
   QColor m_gridColor = QColor(0x3a, 0x40, 0x4c);
 };

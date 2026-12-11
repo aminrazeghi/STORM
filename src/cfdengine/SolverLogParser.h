@@ -37,6 +37,8 @@ public:
   // With those of the earlier runs setHistory was given, as a continued run counts them
   int totalSteps() const { return m_historySteps + m_steps; }
   double courantMax() const { return m_courantMax; }
+  // Volume of fluid: the latest largest Courant number at the interface, -1 before any
+  double interfaceCourantMax() const { return m_interfaceCourantMax; }
   bool converged() const { return m_converged; }
   bool ended() const { return m_ended; }
   // The text after FOAM FATAL ERROR, up to the next blank line
@@ -55,6 +57,7 @@ private:
   int m_steps = 0;
   int m_historySteps = 0;
   double m_courantMax = -1;
+  double m_interfaceCourantMax = -1;
   bool m_converged = false;
   bool m_ended = false;
   bool m_inFatal = false;

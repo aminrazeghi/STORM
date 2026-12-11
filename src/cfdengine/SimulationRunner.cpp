@@ -176,7 +176,7 @@ QVariantList SimulationRunner::steps() const {
     // A patch's type reads better as what it does, and the copy of 0.orig is no program
     const QString label = step.command.restoresInitialFields() ? tr("Copy 0.orig to 0, the starting fields as written")
                           : step.stage == QLatin1String("patches")
-                              ? tr("%1 becomes a %2 patch").arg(step.id.section(QLatin1Char(':'), 1), step.command.arguments.value(4))
+                              ? tr("Set %1's type to %2").arg(step.id.section(QLatin1Char(':'), 1), step.command.arguments.value(4))
                               : (QStringList{step.command.program} + step.command.arguments).join(QLatin1Char(' '));
     list.append(QVariantMap{{QStringLiteral("id"), step.id},
                             {QStringLiteral("label"), label},
@@ -405,6 +405,47 @@ void SimulationRunner::run(bool fromLatest) {
   startNext();
 }
 
+void SimulationRunner::initialize() {
+  if (isRunning())
+    return;
+  if (const QString reason = blockedReason(); !reason.isEmpty()) {
+    emit errorOccurred(reason);
+    return;
+  }
+  if (!write(false))
+    return;
+  // What comes before decomposing: the patches' types, zones, and the starting fields
+  static const QStringList kBefore = {QStringLiteral("patches"), QStringLiteral("zones"), QStringLiteral("regions"),
+                                      QStringLiteral("init")};
+  m_queue.clear();
+  // Held: steps() is a reference into it
+  const StepPipeline steps = pipeline(m_project->caseModel().setup);
+  for (const PipelineStep &step : steps.steps()) {
+    if (kBefore.contains(step.stage) && step.command.program != QLatin1String("splitMeshRegions"))
+      m_queue.append(step);
+  }
+  // controlDict starts from the latest time, which setFields is kept from (-time 0) but
+  // potentialFoam, which has no such option, is not: it would write over the results
+  if (hasResults()) {
+    for (const PipelineStep &step : std::as_const(m_queue)) {
+      if (step.command.program == QLatin1String("potentialFoam")) {
+        m_queue.clear();
+        emit errorOccurred(tr("Preview Starting Fields runs potentialFoam, which would write over the results' latest "
+                              "time. Run from the start instead: it deletes the results first."));
+        return;
+      }
+    }
+  }
+  if (m_queue.isEmpty()) {
+    emit initialized();
+    return;
+  }
+  m_initializing = true;
+  m_operation = nullptr;
+  setState(QStringLiteral("running"), tr("Setting the starting fields"));
+  startNext();
+}
+
 void SimulationRunner::postProcess() {
   if (isRunning() || !hasResults())
     return;
@@ -506,6 +547,7 @@ void SimulationRunner::onJobStateChanged() {
     return;
   }
   m_queue.clear();
+  m_initializing = false;
   if (solve)
     emit resultsChanged();
   endOperation(false);
@@ -545,6 +587,12 @@ void SimulationRunner::completeStep() {
     }
     endOperation(true);
     emit resultsChanged();
+    if (m_initializing) {
+      m_initializing = false;
+      setState(QStringLiteral("completed"), tr("The starting fields are set: time 0 holds them."));
+      emit initialized();
+      return;
+    }
     if (m_current.id == QLatin1String("postProcess"))
       setState(QStringLiteral("completed"), tr("Post-processed the saved times."));
     else if (m_parser.converged())

@@ -92,6 +92,60 @@ QString PhysicsSetup::addonReason(const QString &addonId, const EffectiveRegion 
                                                       m_adapter.get());
 }
 
+QVariantList PhysicsSetup::phaseList() const {
+  // Apart from each other and from the starter materials' water and air
+  static const QStringList kPalette = {QStringLiteral("#e0a030"), QStringLiteral("#9aa3ad"), QStringLiteral("#3fae6a"),
+                                       QStringLiteral("#9a6fd0"), QStringLiteral("#d0534f"), QStringLiteral("#4fc3c8")};
+  QVariantList list;
+  if (!hasSolver())
+    return list;
+  const EffectiveCase effective = this->effective();
+  for (const EffectiveRegion &region : effective.regions) {
+    const EffectiveCollection *phases = region.collection(QStringLiteral("phases"));
+    if (!phases || phases->items.size() < 2)
+      continue;
+    QStringList own;
+    int next = 0;
+    for (const EffectiveItem &item : phases->items) {
+      QString colour;
+      for (const QString &kind : {QStringLiteral("incompressibleFluid"), QStringLiteral("thermoFluid")}) {
+        if (colour.isEmpty())
+          colour = m_registry.catalog().material(item.materialName, kind).value(QStringLiteral("colour")).toString();
+      }
+      // The palette's next colour no phase has, or its next at all once every one is taken
+      for (int tries = 0; (colour.isEmpty() || own.contains(colour)) && tries < kPalette.size(); ++tries)
+        colour = kPalette.at(next++ % kPalette.size());
+      if (own.contains(colour))
+        colour = kPalette.at(next++ % kPalette.size());
+      own << colour;
+      const QString fraction = QStringLiteral("alpha.") + item.name;
+      list.append(QVariantMap{{QStringLiteral("name"), item.name},
+                              {QStringLiteral("fraction"), fraction},
+                              // interFoam's second phase has no field: 1 minus the first's
+                              {QStringLiteral("solved"), region.hasField(fraction)},
+                              {QStringLiteral("colour"), colour}});
+    }
+    // The first region with phases: volume of fluid has one
+    break;
+  }
+  return list;
+}
+
+QVariantMap PhysicsSetup::phaseColours() const {
+  QVariantMap colours;
+  const QVariantList phases = phaseList();
+  for (int i = 0; i < phases.size(); ++i) {
+    const QVariantMap phase = phases.at(i).toMap();
+    if (!phase.value(QStringLiteral("solved")).toBool())
+      continue;
+    // interFoam's second phase, or multiphaseInterFoam's last, is what the rest is
+    const int rest = i == phases.size() - 1 ? 0 : int(phases.size()) - 1;
+    colours.insert(phase.value(QStringLiteral("fraction")).toString(),
+                   QVariantList{phases.at(rest).toMap().value(QStringLiteral("colour")), phase.value(QStringLiteral("colour"))});
+  }
+  return colours;
+}
+
 QVariantMap PhysicsSetup::regionView(const QString &name) const {
   const CaseSetup &setup = m_project->caseModel().setup;
   const SolverDefinition *definition = m_registry.definition(solver());
@@ -105,6 +159,29 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
   const Catalog &catalog = m_registry.catalog();
   const QString regionPath = ScopePath::region(region->name);
   const double materialRho = region->material.value(QStringLiteral("rho")).toDouble(1);
+
+  // What a phase parameter offers: each phase by name, its value the phase's fraction
+  // (alpha.<phase>); solvedOnly leaves out interFoam's second, which has no field. A value
+  // not offered (the first fraction by default, ${firstFraction}) shows as the first
+  const auto withPhaseChoices = [&](QVariantMap &param) {
+    if (param.value(QStringLiteral("type")).toString() != QLatin1String("phase"))
+      return;
+    QVariantList choices;
+    if (const EffectiveCollection *phases = region->collection(QStringLiteral("phases"))) {
+      const bool solvedOnly = param.value(QStringLiteral("solvedOnly")).toBool();
+      for (const EffectiveItem &item : phases->items) {
+        const QString fraction = QStringLiteral("alpha.") + item.name;
+        if (!solvedOnly || region->hasField(fraction))
+          choices.append(QVariantMap{{QStringLiteral("value"), fraction}, {QStringLiteral("label"), item.name}});
+      }
+    }
+    param.insert(QStringLiteral("choices"), choices);
+    const QString value = param.value(QStringLiteral("value")).toString();
+    const bool offered = std::any_of(choices.cbegin(), choices.cend(),
+                                     [&](const QVariant &choice) { return choice.toMap().value(QStringLiteral("value")).toString() == value; });
+    if (!offered && !choices.isEmpty())
+      param.insert(QStringLiteral("value"), choices.first().toMap().value(QStringLiteral("value")));
+  };
 
   // Each module's options, enums narrowed to what the solver supports
   QVariantList moduleOptions;
@@ -123,6 +200,7 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
       }
       QVariantMap map = parameter(option, region->option(module, key), ScopePath::moduleOption(region->name, module, key));
       map.insert(QStringLiteral("module"), module);
+      withPhaseChoices(map);
       moduleOptions.append(map);
     }
   }
@@ -130,6 +208,7 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
   // The material, and what its kind has, less what the options chosen do not read (a
   // perfect gas has no reference density): enum values' materialProperties
   QSet<QString> unread;
+  QSet<QString> readByChoice;
   for (const QString &module : region->modules) {
     for (const QJsonValue &optionValue : catalog.module(module).value(QStringLiteral("options")).toArray()) {
       const QJsonObject option = optionValue.toObject();
@@ -150,13 +229,15 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
       }
       if (listed)
         unread.subtract(read);
+      readByChoice.unite(read);
     }
   }
   QVariantList properties;
   for (const QJsonValue &spec : catalog.materialKind(region->materialKind).value(QStringLiteral("properties")).toArray()) {
     const QJsonObject property = spec.toObject();
     const QString key = property.value(QStringLiteral("key")).toString();
-    if (unread.contains(key))
+    // An optional property (a viscosity model's) only where a choice reads it
+    if (unread.contains(key) || (property.value(QStringLiteral("optional")).toBool() && !readByChoice.contains(key)))
       continue;
     properties.append(parameter(property, region->material.value(key), regionPath + QStringLiteral("/material/") + key));
   }
@@ -249,7 +330,12 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
     for (const QJsonValue &inputValue : preset.value(QStringLiteral("inputs")).toArray()) {
       QJsonObject input = inputValue.toObject();
       input.insert(QStringLiteral("default"), defaults.value(input.value(QStringLiteral("key")).toString()));
-      inputs.append(input);
+      QVariantMap shown = input.toVariantMap();
+      shown.insert(QStringLiteral("value"), shown.value(QStringLiteral("default")));
+      withPhaseChoices(shown);
+      shown.insert(QStringLiteral("default"), shown.value(QStringLiteral("value")));
+      shown.remove(QStringLiteral("value"));
+      inputs.append(QJsonObject::fromVariantMap(shown));
     }
     presets.append(QVariantMap{{QStringLiteral("id"), id},
                                {QStringLiteral("label"), preset.value(QStringLiteral("label")).toString()},
@@ -275,8 +361,51 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
       }
       if (solvedFraction.isEmpty())
         solvedFraction = fraction;
+      // Its settings but the material (a phase's viscosity model), enums narrowed to what
+      // the solver supports, and its material's properties those settings read
+      const QString itemPath = ScopePath::item(region->name, collection.name, item.name);
+      QVariantList itemOptions;
+      QSet<QString> itemUnread;
+      QSet<QString> itemRead;
+      for (const QJsonValue &paramValue : spec ? catalog.itemSchema(spec->itemSchemaRef) : QJsonArray()) {
+        QJsonObject param = paramValue.toObject();
+        const QString key = param.value(QStringLiteral("key")).toString();
+        if (key == QLatin1String("material"))
+          continue;
+        const QString chosen = item.values.value(key).toString();
+        QSet<QString> read;
+        QJsonArray narrowed;
+        const QStringList tags = supportedTags(*definition, param.value(QStringLiteral("filterBySolverTag")).toString());
+        for (const QJsonValue &entryValue : param.value(QStringLiteral("enum")).toArray()) {
+          const QJsonObject entry = entryValue.toObject();
+          for (const QJsonValue &property : entry.value(QStringLiteral("materialProperties")).toArray())
+            (entry.value(QStringLiteral("value")).toString() == chosen ? read : itemUnread).insert(property.toString());
+          if (!param.contains(QStringLiteral("filterBySolverTag")) || tags.contains(entry.value(QStringLiteral("tag")).toString()))
+            narrowed.append(entry);
+        }
+        itemUnread.subtract(read);
+        itemRead.unite(read);
+        if (param.contains(QStringLiteral("enum")))
+          param.insert(QStringLiteral("enum"), narrowed);
+        // An option with one choice is not one
+        if (param.contains(QStringLiteral("enum")) && narrowed.size() < 2)
+          continue;
+        itemOptions.append(parameter(param, item.values.value(key), itemPath + QLatin1Char('/') + key));
+      }
+      QVariantList itemProperties;
+      if (spec) {
+        for (const QJsonValue &propertyValue : catalog.materialKind(spec->materialKind).value(QStringLiteral("properties")).toArray()) {
+          const QJsonObject property = propertyValue.toObject();
+          const QString key = property.value(QStringLiteral("key")).toString();
+          if (!itemUnread.contains(key) && (!property.value(QStringLiteral("optional")).toBool() || itemRead.contains(key)))
+            itemProperties.append(parameter(property, item.material.value(key), itemPath + QStringLiteral("/material/") + key));
+        }
+      }
       items.append(QVariantMap{{QStringLiteral("name"), item.name},
-                               {QStringLiteral("path"), ScopePath::item(region->name, collection.name, item.name)},
+                               {QStringLiteral("path"), itemPath},
+                               {QStringLiteral("options"), itemOptions},
+                               {QStringLiteral("properties"), itemProperties},
+                               {QStringLiteral("userMaterial"), setup.material(item.materialName) != nullptr},
                                {QStringLiteral("material"), item.materialName},
                                {QStringLiteral("fraction"), fraction},
                                // A phase without its own field: 1 minus the others'
@@ -323,6 +452,8 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
         param.insert(QStringLiteral("choices"), patchChoices);
       else if (type == QLatin1String("field") || type == QLatin1String("fields"))
         param.insert(QStringLiteral("choices"), fieldChoices(QJsonObject::fromVariantMap(param)));
+      else if (type == QLatin1String("phase"))
+        withPhaseChoices(param);
       else if (type == QLatin1String("monitor")) {
         QVariantList monitors;
         for (const EffectiveAddon &other : region->addons) {
@@ -383,15 +514,55 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
                                   {QStringLiteral("instances"), instances}});
   }
 
+  // Each region's colour, as the view draws it: its main phase's (the largest fraction
+  // there, a fraction it does not set at its starting value, an unsolved one 1 less the
+  // others), else one of its own
+  static const QStringList kRegionPalette = {QStringLiteral("#e0a030"), QStringLiteral("#3fae6a"), QStringLiteral("#9a6fd0"),
+                                             QStringLiteral("#d0534f"), QStringLiteral("#4fc3c8"), QStringLiteral("#c8c04f")};
+  const QVariantList phases = phaseList();
   QVariantList initialization;
+  int ownColours = 0;
   for (const InitializationItem &item : region->initialization) {
     QVariantMap values;
     for (auto it = item.values.cbegin(); it != item.values.cend(); ++it)
       values.insert(it.key(), it.value().toVariant());
+    QString mainPhase;
+    QString colour;
+    double largest = -1;
+    double solvedSum = 0;
+    int unsolved = -1;
+    for (int i = 0; i < phases.size(); ++i) {
+      const QVariantMap phase = phases.at(i).toMap();
+      if (!phase.value(QStringLiteral("solved")).toBool()) {
+        unsolved = i;
+        continue;
+      }
+      const QString fraction = phase.value(QStringLiteral("fraction")).toString();
+      double value = 0;
+      if (item.values.contains(fraction))
+        value = item.values.value(fraction).toDouble();
+      else if (const EffectiveField *field = region->field(fraction))
+        value = field->internal.toDouble();
+      solvedSum += value;
+      if (value > largest) {
+        largest = value;
+        mainPhase = phase.value(QStringLiteral("name")).toString();
+        colour = phase.value(QStringLiteral("colour")).toString();
+      }
+    }
+    if (unsolved >= 0 && 1.0 - solvedSum > largest) {
+      const QVariantMap phase = phases.at(unsolved).toMap();
+      mainPhase = phase.value(QStringLiteral("name")).toString();
+      colour = phase.value(QStringLiteral("colour")).toString();
+    }
+    if (colour.isEmpty())
+      colour = kRegionPalette.at(ownColours++ % kRegionPalette.size());
     initialization.append(QVariantMap{{QStringLiteral("name"), item.name},
                                       {QStringLiteral("path"), ScopePath::item(region->name, kInitialization, item.name)},
                                       {QStringLiteral("selector"), item.selector.toVariantMap()},
-                                      {QStringLiteral("values"), values}});
+                                      {QStringLiteral("values"), values},
+                                      {QStringLiteral("phase"), mainPhase},
+                                      {QStringLiteral("colour"), colour}});
   }
   // Items the solver does not take stay listed, so they can be removed
   QStringList initializationItems;
@@ -558,7 +729,15 @@ QVariantMap PhysicsSetup::numerics(const QString &name) const {
           presetId = presetValue.toObject().value(QStringLiteral("id")).toString();
       }
       QVariantList values;
+      // A fraction's MULES controls show under Interface, not as the linear solver's
+      QStringList interfaceKeys;
+      if (solverEntry.key.startsWith(QLatin1String("\"alpha"))) {
+        for (const QJsonValue &spec : catalog.value(QStringLiteral("interface")).toArray())
+          interfaceKeys << spec.toObject().value(QStringLiteral("key")).toString();
+      }
       for (const DictNode::Entry &setting : solverEntry.dict->entries()) {
+        if (interfaceKeys.contains(setting.key))
+          continue;
         if (!setting.dict && !setting.isList)
           values.append(entry(QStringLiteral("fvSolution"), {QStringLiteral("solvers"), solverEntry.key}, setting.key, setting.value));
       }
@@ -589,6 +768,28 @@ QVariantMap PhysicsSetup::numerics(const QString &name) const {
     map.insert(QStringLiteral("path"), path);
     map.insert(QStringLiteral("overridden"), setup.values.contains(path));
     controls.append(map);
+  }
+  // Volume of fluid: the fraction solver's controls (MULES), those the solver writes
+  QVariantList interfaceControls;
+  if (const DictNode *solversNode = solutionFile->root.child(QStringLiteral("solvers"))) {
+    for (const DictNode::Entry &solverEntry : solversNode->entries()) {
+      if (!solverEntry.dict || !solverEntry.key.startsWith(QLatin1String("\"alpha")) || solverEntry.key.contains(QLatin1String("Final")))
+        continue;
+      for (const QJsonValue &specValue : catalog.value(QStringLiteral("interface")).toArray()) {
+        const QJsonObject spec = specValue.toObject();
+        const QString key = spec.value(QStringLiteral("key")).toString();
+        const QString text = solverEntry.dict->value(key);
+        if (text.isEmpty())
+          continue;
+        const QString path = prefix + NumericsOverrides::path(QStringLiteral("fvSolution"), {QStringLiteral("solvers"), solverEntry.key}, key);
+        QVariantMap map = spec.toVariantMap();
+        map.insert(QStringLiteral("value"), entryValue(text));
+        map.insert(QStringLiteral("path"), path);
+        map.insert(QStringLiteral("overridden"), setup.values.contains(path));
+        interfaceControls.append(map);
+      }
+      break;
+    }
   }
   if (const DictNode *residualNode = block ? block->child(QStringLiteral("residualControl")) : nullptr) {
     for (const DictNode::Entry &residual : residualNode->entries()) {
@@ -643,6 +844,7 @@ QVariantMap PhysicsSetup::numerics(const QString &name) const {
           {QStringLiteral("steady"), steady},
           {QStringLiteral("algorithm"), algorithm},
           {QStringLiteral("controls"), controls},
+          {QStringLiteral("interfaceControls"), interfaceControls},
           {QStringLiteral("schemes"), schemes},
           {QStringLiteral("solvers"), solvers},
           {QStringLiteral("residuals"), residuals},
@@ -686,13 +888,19 @@ QVariantList PhysicsSetup::materials(const QString &kind) const {
                               {QStringLiteral("user"), true},
                               {QStringLiteral("properties"), material.properties.toVariantMap()}});
   }
+  // The database's, with what it says of each: its category (polymer melt, metal, ...),
+  // the temperature its values are for, and where they come from
   for (const QString &name : catalog.materialNames(kind)) {
     if (setup.material(name))
       continue;
+    const QJsonObject material = catalog.material(name, kind);
     list.append(QVariantMap{{QStringLiteral("name"), name},
                             {QStringLiteral("user"), false},
-                            {QStringLiteral("properties"),
-                             catalog.material(name, kind).value(QStringLiteral("properties")).toObject().toVariantMap()}});
+                            {QStringLiteral("category"), material.value(QStringLiteral("category")).toString()},
+                            {QStringLiteral("T"), material.value(QStringLiteral("T")).toVariant()},
+                            {QStringLiteral("note"), material.value(QStringLiteral("note")).toString()},
+                            {QStringLiteral("source"), material.value(QStringLiteral("source")).toString()},
+                            {QStringLiteral("properties"), material.value(QStringLiteral("properties")).toObject().toVariantMap()}});
   }
   return list;
 }
@@ -728,9 +936,11 @@ bool PhysicsSetup::setMaterialProperty(const QString &ownerPath, const QString &
   if (!own) {
     const QJsonObject properties =
         m_registry.catalog().material(current, kind).value(QStringLiteral("properties")).toObject();
-    QString name = current.isEmpty() ? QStringLiteral("Fluid") : current + QStringLiteral("Custom");
+    // "LDPE (custom)", then "LDPE (custom 2)": a database name may end in brackets already
+    const QString base = current.isEmpty() ? QStringLiteral("Fluid") : current + QStringLiteral(" (custom)");
+    QString name = base;
     for (int i = 2; setup.material(name); ++i)
-      name = QStringLiteral("%1%2").arg(current.isEmpty() ? QStringLiteral("Fluid") : current + QStringLiteral("Custom")).arg(i);
+      name = current.isEmpty() ? QStringLiteral("Fluid %1").arg(i) : current + QStringLiteral(" (custom %1)").arg(i);
     setup.materials.append({name, kind, properties});
     own = &setup.materials.last();
     setup.values.set(materialPath, name);
@@ -776,6 +986,17 @@ QVariantList PhysicsSetup::runControls() const {
     control(QStringLiteral("writeInterval"), tr("Write every"), QStringLiteral("s"), 0.1);
     if (adjustable)
       control(QStringLiteral("maxCo"), tr("Maximum Courant number"), {}, 1);
+    // Volume of fluid: the interface's own Courant number, which usually limits the step
+    const EffectiveCase found = instance->interpret(setup);
+    const bool vof = std::any_of(found.regions.cbegin(), found.regions.cend(),
+                                 [](const EffectiveRegion &region) { return region.hasModule(QStringLiteral("vof")); });
+    if (vof && adjustable) {
+      control(QStringLiteral("maxAlphaCo"), tr("Maximum interface Courant number"), {}, 1, QStringLiteral("number"),
+              tr("How far the free surface may move in one step, in cells: the step shrinks to keep it at most this. 1 as damBreak has it; "
+                 "0.5 or less keeps a sharp interface where it moves fast."));
+      control(QStringLiteral("maxDeltaT"), tr("Largest time step"), QStringLiteral("s"), 1, QStringLiteral("number"),
+              tr("The step never grows past this, however slow the flow."));
+    }
   }
   return list;
 }

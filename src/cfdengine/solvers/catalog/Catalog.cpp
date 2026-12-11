@@ -12,7 +12,59 @@ namespace {
 const QString kDirectory = QStringLiteral(":/storm/solvers/catalog/");
 const QStringList kData = {QStringLiteral("modules"), QStringLiteral("fields"), QStringLiteral("bcTypes"),
                            QStringLiteral("bcPresets"), QStringLiteral("addons"), QStringLiteral("materials"),
-                           QStringLiteral("numerics")};
+                           QStringLiteral("numerics"), QStringLiteral("fluids"), QStringLiteral("solids")};
+
+// A database fluid as each kind it has the properties for: an incompressible fluid
+// (nu = mu / rho, rho, its rheology), and a fluid with heat transfer (Pr = mu Cp / kappa
+// unless given, rho0 = rho, T0 = T); "as" gives a kind's values as they are
+QVector<QJsonObject> fluidMaterials(const QJsonObject &fluid) {
+  const auto number = [&](const char *key) { return fluid.value(QLatin1String(key)).toDouble(); };
+  const auto has = [&](const char *key) { return fluid.value(QLatin1String(key)).isDouble(); };
+  const QJsonObject as = fluid.value(QStringLiteral("as")).toObject();
+  QVector<QJsonObject> materials;
+  const auto add = [&](const QString &kind, QJsonObject properties) {
+    const QJsonObject given = as.value(kind).toObject();
+    for (auto it = given.begin(); it != given.end(); ++it)
+      properties.insert(it.key(), it.value());
+    QJsonObject material = {{QStringLiteral("name"), fluid.value(QStringLiteral("name"))},
+                            {QStringLiteral("kind"), kind},
+                            {QStringLiteral("properties"), properties}};
+    for (const char *key : {"category", "T", "colour", "note", "source"}) {
+      if (fluid.contains(QLatin1String(key)))
+        material.insert(QLatin1String(key), fluid.value(QLatin1String(key)));
+    }
+    materials << material;
+  };
+  QJsonObject incompressible = {{QStringLiteral("nu"), number("mu") / number("rho")}, {QStringLiteral("rho"), number("rho")}};
+  const QJsonObject rheology = fluid.value(QStringLiteral("rheology")).toObject();
+  for (auto it = rheology.begin(); it != rheology.end(); ++it)
+    incompressible.insert(it.key(), it.value());
+  add(QStringLiteral("incompressibleFluid"), incompressible);
+  if (has("molWeight") && has("Cp") && (has("Pr") || has("kappa")) && has("beta"))
+    add(QStringLiteral("thermoFluid"),
+        {{QStringLiteral("molWeight"), number("molWeight")},
+         {QStringLiteral("Cp"), number("Cp")},
+         {QStringLiteral("mu"), number("mu")},
+         {QStringLiteral("Pr"), has("Pr") ? number("Pr") : number("mu") * number("Cp") / number("kappa")},
+         {QStringLiteral("Hf"), 0},
+         {QStringLiteral("rho0"), number("rho")},
+         {QStringLiteral("T0"), number("T")},
+         {QStringLiteral("beta"), number("beta")}});
+  return materials;
+}
+
+QJsonObject solidMaterial(const QJsonObject &solid) {
+  QJsonObject material = {{QStringLiteral("name"), solid.value(QStringLiteral("name"))},
+                          {QStringLiteral("kind"), QStringLiteral("solid")},
+                          {QStringLiteral("properties"), QJsonObject{{QStringLiteral("rho"), solid.value(QStringLiteral("rho"))},
+                                                                     {QStringLiteral("Cp"), solid.value(QStringLiteral("Cp"))},
+                                                                     {QStringLiteral("kappa"), solid.value(QStringLiteral("kappa"))}}}};
+  for (const char *key : {"category", "colour", "note", "source"}) {
+    if (solid.contains(QLatin1String(key)))
+      material.insert(QLatin1String(key), solid.value(QLatin1String(key)));
+  }
+  return material;
+}
 
 void collectTodos(const QJsonValue &value, const QString &file, const QString &path, QStringList &todos) {
   if (value.isObject()) {
@@ -119,8 +171,11 @@ void Catalog::load(const QMap<QString, QByteArray> &replacements) {
   m_numerics = documents.value(QStringLiteral("numerics.json"));
   const QJsonObject materials = documents.value(QStringLiteral("materials.json"));
   m_materialKinds = materials.value(QStringLiteral("kinds")).toObject();
-  for (const QJsonValue &material : materials.value(QStringLiteral("materials")).toArray())
-    m_materials << material.toObject();
+  // The starter materials: the database's, as each kind
+  for (const QJsonValue &fluid : documents.value(QStringLiteral("fluids.json")).value(QStringLiteral("fluids")).toArray())
+    m_materials += fluidMaterials(fluid.toObject());
+  for (const QJsonValue &solid : documents.value(QStringLiteral("solids.json")).value(QStringLiteral("solids")).toArray())
+    m_materials << solidMaterial(solid.toObject());
   crossCheck();
 }
 
@@ -202,7 +257,7 @@ void Catalog::crossCheck() {
   for (const QJsonObject &material : m_materials) {
     const QString name = material.value(QStringLiteral("name")).toString();
     const QString kind = material.value(QStringLiteral("kind")).toString();
-    const QString where = QStringLiteral("materials.json: %1 (%2)").arg(name, kind);
+    const QString where = QStringLiteral("%1: %2 (%3)").arg(kind == QLatin1String("solid") ? QStringLiteral("solids.json") : QStringLiteral("fluids.json"), name, kind);
     if (materialNames.contains(kind + QLatin1Char('/') + name))
       m_errors << where + QStringLiteral(": named twice");
     materialNames.insert(kind + QLatin1Char('/') + name);
@@ -211,10 +266,14 @@ void Catalog::crossCheck() {
       continue;
     }
     QStringList keys;
-    for (const QJsonValue &property : materialKind(kind).value(QStringLiteral("properties")).toArray())
+    QStringList required;
+    for (const QJsonValue &property : materialKind(kind).value(QStringLiteral("properties")).toArray()) {
       keys << property.toObject().value(QStringLiteral("key")).toString();
+      if (!property.toObject().value(QStringLiteral("optional")).toBool())
+        required << keys.last();
+    }
     const QJsonObject properties = material.value(QStringLiteral("properties")).toObject();
-    for (const QString &key : keys) {
+    for (const QString &key : required) {
       if (!properties.contains(key))
         m_errors << where + QStringLiteral(": no ") + key;
     }

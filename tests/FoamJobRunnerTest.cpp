@@ -85,7 +85,16 @@ TEST_F(FoamJobRunnerTest, CrashIsFailed) {
   ASSERT_TRUE(waitUntilDone());
 
   EXPECT_EQ(m_runner.state(), FoamJobRunner::State::Failed);
-  EXPECT_TRUE(m_runner.errorString().contains("crashed"));
+  EXPECT_TRUE(m_runner.errorString().contains("crashed before writing anything"));
+}
+
+TEST_F(FoamJobRunnerTest, ACrashAfterOutputIsJustACrash) {
+  m_install.addProgram("tool", "echo started\nkill -SEGV $$\n");
+
+  ASSERT_TRUE(m_runner.run("tool", {}, m_case.path()));
+  ASSERT_TRUE(waitUntilDone());
+
+  EXPECT_EQ(m_runner.errorString(), "tool crashed.");
 }
 
 TEST_F(FoamJobRunnerTest, UnknownProgramIsFailed) {

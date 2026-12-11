@@ -1,0 +1,10 @@
+{
+  "title": "Four-Phase Dam Break",
+  "description": "Columns of water and oil over a pool of mercury collapse in a tank open to the air: four phases, laminar multiphaseInterFoam",
+  "source": "OpenFOAM-v2606 tutorials: multiphase/multiphaseInterFoam/laminar/damBreak4phase",
+  "mesh": "import",
+  "meshImport": {
+    "format": "blockMesh",
+    "file": "system/blockMeshDict"
+  }
+}

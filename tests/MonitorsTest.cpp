@@ -13,6 +13,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -81,6 +82,28 @@ CaseSetup withEveryMonitor() {
   add("timeAverage", "means", {{"fields", QJsonArray{"U", "p"}}});
   add("monitorAverage", "meanUniformity", {{"monitor", "outletUniformity"}});
   return setup;
+}
+
+CaseSetup shortRun(CaseSetup setup, double end) {
+  setup.values.set("case/time/endTime", end);
+  setup.values.set("case/time/writeInterval", end);
+  return setup;
+}
+
+CaseSetup damBreakWithCourant() {
+  CaseSetup setup = damBreak();
+  RegionScope &region = setup.tree.regions.first();
+  region.collections["addons.courant"] = {"courant"};
+  // Volume of fluid's own: the water's height over two points of the floor (y is up in
+  // damBreak), the floor's force with the mixture's density, and the interface's Courant
+  // number from the log
+  region.collections["addons.interfaceHeight"] = {"gauges"};
+  setup.values.set("regions/fluid/addons.interfaceHeight/gauges/points",
+                   QJsonArray{QJsonArray{0.1, 0.001, 0.0073}, QJsonArray{0.4, 0.001, 0.0073}});
+  region.collections["addons.forcesMixture"] = {"floorForce"};
+  setup.values.set("regions/fluid/addons.forcesMixture/floorForce/patches", QJsonArray{"lowerWall"});
+  region.collections["addons.interfaceCourant"] = {"interfaceCo"};
+  return shortRun(setup, 0.005);
 }
 
 } // namespace
@@ -180,6 +203,59 @@ TEST(MonitorFilesTest, AContinuedRunReplacesWhatCameAfterItsStart) {
   EXPECT_TRUE(reader.read(dir.path(), {"flow"}).isEmpty());
 }
 
+TEST(MonitorFilesTest, EachLocationsColumnsAreNamedApart) {
+  // interfaceHeight's height.dat, the same on v2606 and 12: hB hL for each location
+  const MonitorFiles::Series series = MonitorFiles::parse(
+      "# Location 0  : (1.000000e-01 0.000000e+00 7.300000e-03)\n"
+      "# Location 1  : (4.000000e-01 0.000000e+00 7.300000e-03)\n"
+      "# hB          : Interface height above the boundary\n"
+      "# hL          : Interface height above the location\n"
+      "# Location    0                             1                             \n"
+      "# Time        hB             hL             hB             hL             \n"
+      "0.00119048\t2.904756e-01   2.904756e-01   0.000000e+00   0.000000e+00   \n"
+      "0.00262605\t2.904584e-01   2.904584e-01   9.379753e-67   9.379753e-67   \n");
+  ASSERT_EQ(series.curves.size(), 4);
+  EXPECT_DOUBLE_EQ(curve(series, "hB 0").points.last().y(), 0.2904584);
+  EXPECT_DOUBLE_EQ(curve(series, "hL 1").points.last().y(), 9.379753e-67);
+  // Only the files asked for: not position.dat
+  QTemporaryDir dir;
+  write(dir.filePath("postProcessing/gauge/0/height.dat"), "# Location 0\n# Time hB hL\n1 0.3 0.2\n");
+  write(dir.filePath("postProcessing/gauge/0/position.dat"), "# Location 0\n# Time p\n1 (0.1 0.3 0)\n");
+  MonitorFiles::Reader reader;
+  const MonitorFiles::Series height = reader.read(dir.path(), {"gauge"}, std::numeric_limits<double>::infinity(), {"height.dat"});
+  QStringList names;
+  for (const MonitorFiles::Curve &each : height.curves)
+    names << each.name;
+  EXPECT_EQ(names, (QStringList{"hB 0", "hL 0"}));
+}
+
+TEST(MonitorFilesTest, ALogsValuesBelongToTheNextTime) {
+  // As interFoam prints them (v2606; 12's time has its unit), before the step's time
+  const QRegularExpression pattern(R"(^Interface Courant Number mean: ([-+0-9.eE]+) max: ([-+0-9.eE]+))");
+  const QByteArray first = "Time   : 11:23:41\n"
+                           "Courant Number mean: 0 max: 0\n"
+                           "Interface Courant Number mean: 0 max: 0\n"
+                           "Time = 0.001\n"
+                           "Interface Courant Number mean: 0.1 max: 0.5\n"
+                           "Time = 0.002s\n"
+                           "Interface Courant Number mean: 0.2 max: 0.6\n"
+                           "Time = 0.003\n"
+                           "Interface Courant Number mean: 0.9 max: 0.9\n";
+  const MonitorFiles::Series series = MonitorFiles::parseLog(QString::fromUtf8(first), pattern, {"mean", "max"});
+  const QVector<QPointF> max = {{0.001, 0}, {0.002, 0.5}, {0.003, 0.6}};
+  EXPECT_EQ(curve(series, "max").points, max);
+  // Continued from 0.002: the later run replaces what came after; a -postProcess run's
+  // log, of the same program, without the lines, changes nothing
+  QTemporaryDir dir;
+  write(dir.filePath("logs/interFoam-20261211-100000.log"), first);
+  write(dir.filePath("logs/interFoam-20261211-110000.log"), "Interface Courant Number mean: 0.3 max: 0.7\nTime = 0.003\n");
+  write(dir.filePath("logs/interFoam-20261211-120000.log"), "Time = 0\nTime = 0.003\n");
+  write(dir.filePath("logs/setFields-20261211-100000.log"), "Interface Courant Number mean: 5 max: 5\nTime = 9\n");
+  MonitorFiles::Reader reader;
+  const QVector<QPointF> continued = {{0.001, 0}, {0.002, 0.5}, {0.003, 0.7}};
+  EXPECT_EQ(curve(reader.readLogs(dir.path(), "interFoam", pattern, {"mean", "max"}), "max").points, continued);
+}
+
 // ── Writing them ──
 
 TEST(MonitorsTest, EveryMonitorIsAFunctionObjectInEachForksWords) {
@@ -228,11 +304,43 @@ TEST(MonitorsTest, EveryMonitorIsAFunctionObjectInEachForksWords) {
   }
 }
 
+TEST(MonitorsTest, VolumeOfFluidHasItsOwnMonitors) {
+  SolverRegistry registry;
+  for (const auto &adapter : {esi(), foundation()}) {
+    const auto solver = registry.createSolver("interFoam", *adapter);
+    const EffectiveCase effective = solver->interpret(damBreakWithCourant());
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(effective, builder);
+    ASSERT_FALSE(hasErrors(issues)) << issues.first().message.toStdString();
+    const auto get = [&](const QString &item, const QString &key) { return entry(builder, "system/controlDict", {"functions", item}, key); };
+    EXPECT_EQ(get("gauges", "type"), QStringLiteral("interfaceHeight"));
+    // The first phase's fraction by default
+    EXPECT_EQ(get("gauges", "alpha"), QStringLiteral("alpha.water"));
+    EXPECT_EQ(get("gauges", "locations"), QStringLiteral("((0.1 0.001 0.0073) (0.4 0.001 0.0073))"));
+    // The mixture's density field, not a constant
+    EXPECT_EQ(get("floorForce", "rho"), QStringLiteral("rho"));
+    EXPECT_EQ(get("floorForce", "rhoInf"), QString());
+    // Read from the log: nothing written, and nothing to warn of
+    EXPECT_EQ(node(builder, "system/controlDict", {"functions", "interfaceCo"}), nullptr);
+    for (const Issue &issue : issues)
+      EXPECT_FALSE(issue.message.contains("interfaceCo")) << issue.message.toStdString();
+  }
+  // Single-phase flow has the other forces monitor, scaled by a density
+  // Held: the solver keeps a reference to its adapter
+  const auto onEsi = esi();
+  const auto solver = registry.createSolver("interFoam", *onEsi);
+  EXPECT_FALSE(BlueprintInterpreter::addonUnavailableReason(registry.catalog(), registry.catalog().addon("forces"), *registry.definition("interFoam"),
+                                                            solver->interpret(damBreak()).regions.first(), esi().get())
+                   .isEmpty());
+}
+
 TEST(MonitorsTest, AMonitorSaysWhyItCannotBeUsed) {
   SolverRegistry registry;
   const Catalog &catalog = registry.catalog();
+  const auto held = esi();
   const auto reason = [&](const QString &solverId, const CaseSetup &setup, const QString &addon, const IForkAdapter *adapter) {
-    const auto solver = registry.createSolver(solverId, *esi());
+    // Held: the solver keeps a reference to its adapter
+    const auto solver = registry.createSolver(solverId, *held);
     const EffectiveCase effective = solver->interpret(setup);
     return BlueprintInterpreter::addonUnavailableReason(catalog, catalog.addon(addon), *registry.definition(solverId),
                                                         effective.regions.first(), adapter);
@@ -327,24 +435,30 @@ void runWithMonitors(const QString &bashrc, FoamEnvironment::Variant variant, co
     if (spec.value("output").toString() != QLatin1String("series"))
       continue;
     MonitorFiles::Reader reader;
-    const MonitorFiles::Series series = reader.read(dir.path(), MonitorFiles::directories(spec, instance.item));
+    QStringList files;
+    for (const QJsonValue &file : spec.value("files").toArray())
+      files << file.toString();
+    const QJsonObject log = spec.value("log").toObject();
+    QStringList curves;
+    for (const QJsonValue &name : log.value("curves").toArray())
+      curves << name.toString();
+    const MonitorFiles::Series series =
+        log.isEmpty() ? reader.read(dir.path(), MonitorFiles::directories(spec, instance.item), std::numeric_limits<double>::infinity(), files)
+                      : reader.readLogs(dir.path(), adapter->solverCommand(*effective.solver).program,
+                                        QRegularExpression(log.value("pattern").toString()), curves);
     EXPECT_FALSE(series.isEmpty()) << instance.item.toStdString() << " wrote nothing in "
                                    << QDir(dir.filePath("postProcessing")).entryList().join(' ').toStdString();
   }
   if (setup.tree.regions.first().collections.contains("addons.timeAverage"))
     EXPECT_TRUE(QFileInfo::exists(dir.filePath("5/UMean")));
-}
-
-CaseSetup shortRun(CaseSetup setup, double end) {
-  setup.values.set("case/time/endTime", end);
-  setup.values.set("case/time/writeInterval", end);
-  return setup;
-}
-
-CaseSetup damBreakWithCourant() {
-  CaseSetup setup = damBreak();
-  setup.tree.regions.first().collections["addons.courant"] = {"courant"};
-  return shortRun(setup, 0.005);
+  // The water's depth over the first gauge, the dam's own 0.292 m, falling as it breaks
+  if (setup.tree.regions.first().collections.contains("addons.interfaceHeight")) {
+    MonitorFiles::Reader reader;
+    const MonitorFiles::Series height = reader.read(dir.path(), {"gauges"}, std::numeric_limits<double>::infinity(), {"height.dat"});
+    ASSERT_FALSE(curve(height, "hB 0").points.isEmpty());
+    EXPECT_NEAR(curve(height, "hB 0").points.first().y(), 0.292, 0.01);
+    EXPECT_NEAR(curve(height, "hB 1").points.first().y(), 0, 0.001);
+  }
 }
 
 } // namespace

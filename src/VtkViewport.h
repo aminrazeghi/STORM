@@ -12,6 +12,7 @@
 #include <QVariantMap>
 
 #include "SceneObjects.h"
+#include "MeshSlice.h"
 
 #include <vtkActor.h>
 #include <vtkSmartPointer.h>
@@ -256,6 +257,11 @@ public:
   // format: "scientific"|"fixed", solidColour: "#rrggbb", leftInset (pixels behind the
   // panels), titles: {field: {label, unit}}}
   Q_INVOKABLE void setResultsStyle(const QVariantMap &style);
+  // Meshing's slice: a plane across axis (0 x, 1 y, 2 z) at fraction of the mesh's extent
+  // through its cells, each cell cut drawn as a polygon with its edges (MeshSlice). The
+  // cells are read once, on a worker; moving the plane cuts again. meshSliceShown follows.
+  Q_INVOKABLE void showMeshSlice(const QString &caseDirectory, int axis, double fraction);
+  Q_INVOKABLE void clearMeshSlice();
 
 protected:
   // Leaves out hover moves to where the pointer already was, which Qt Quick sends on every
@@ -309,6 +315,8 @@ signals:
   // {time, fields: [{name, components, range}], field, range}: what the results show
   void resultsShown(QVariantMap info);
   void resultsFailed(QString message);
+  // {error, cells, at, axis, min, max}: the slice drawn, its place and the mesh's extent
+  void meshSliceShown(QVariantMap info);
 
 private slots:
   void onCameraTimerTick();
@@ -321,6 +329,18 @@ private:
   void endTask(quint64 ticket);
   void updateLoadProgress();
   void finishResults(quint64 ticket, const std::shared_ptr<ResultsScene> &scene);
+  struct SliceRequest {
+    QString caseDirectory;
+    int axis = 2;
+    double fraction = 0.5;
+  };
+  void startMeshSlice();
+  void finishMeshSlice(quint64 ticket, const SliceRequest &request, const std::shared_ptr<MeshSlice::Cut> &cut);
+  SliceRequest m_sliceRequest;
+  bool m_sliceWanted = false;
+  bool m_sliceRunning = false;
+  quint64 m_sliceTicket = 0;
+  std::shared_ptr<MeshSlice> m_meshSlicer = std::make_shared<MeshSlice>();
   quint64 m_resultsTicket = 0;
   // The scene shown, drawn again when the style changes
   std::shared_ptr<ResultsScene> m_resultsScene;

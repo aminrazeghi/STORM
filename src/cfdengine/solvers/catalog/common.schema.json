@@ -16,7 +16,7 @@
       "additionalProperties": false,
       "properties": {
         "key": { "type": "string" },
-        "type": { "enum": ["number", "integer", "string", "word", "bool", "enum", "vector", "fieldValue", "function1", "material", "selector", "words", "points", "patches", "patch", "field", "fields", "monitor"] },
+        "type": { "enum": ["number", "integer", "string", "word", "bool", "enum", "vector", "fieldValue", "function1", "material", "selector", "words", "points", "patches", "patch", "field", "fields", "monitor", "phase"] },
         "label": { "type": "string" },
         "description": { "type": "string" },
         "default": {},
@@ -28,7 +28,9 @@
         "visibleIf": { "$ref": "#/$defs/condition" },
         "required": { "type": "boolean", "description": "An empty value is an error" },
         "fieldKinds": { "type": "array", "items": { "enum": ["scalar", "vector"] }, "description": "For field and fields: the kinds of field offered" },
-        "filterBySolverTag": { "type": "string", "description": "A facet of solvers.json: only values whose tag the solver supports there are offered" }
+        "solvedOnly": { "type": "boolean", "description": "For phase: only the phases whose fraction is solved (not interFoam's second, which is 1 minus the first)" },
+        "filterBySolverTag": { "type": "string", "description": "A facet of solvers.json: only values whose tag the solver supports there are offered" },
+        "optional": { "type": "boolean", "description": "A material property not every material has: one a model reads, such as a power law's consistency" }
       }
     },
     "enumValue": {

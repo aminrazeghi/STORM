@@ -375,12 +375,12 @@ TEST_F(PhysicsSetupTest, ChangingAStarterMaterialMakesItTheUsers) {
   ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
   ASSERT_TRUE(m_setup.setMaterialProperty("regions/fluid", "rho", 1.2));
   const QVariantMap material = m_setup.regionView().value("material").toMap();
-  EXPECT_EQ(material.value("name").toString(), QStringLiteral("AirCustom"));
+  EXPECT_EQ(material.value("name").toString(), QStringLiteral("Air (custom)"));
   EXPECT_TRUE(material.value("user").toBool());
   EXPECT_DOUBLE_EQ(find(material.value("properties").toList(), "key", "rho").value("value").toDouble(), 1.2);
   // Its other properties came along
   EXPECT_DOUBLE_EQ(find(material.value("properties").toList(), "key", "nu").value("value").toDouble(), 1.48e-05);
-  EXPECT_FALSE(find(m_setup.materials("incompressibleFluid"), "name", "AirCustom").isEmpty());
+  EXPECT_FALSE(find(m_setup.materials("incompressibleFluid"), "name", "Air (custom)").isEmpty());
   EXPECT_EQ(m_setup.runControls().first().toMap().value("key").toString(), QStringLiteral("endTime"));
 }
 
@@ -536,6 +536,118 @@ TEST_F(PhysicsSetupTest, PhasesHaveAnOrderAndSaySolvedOrComplement) {
 }
 
 // What the viewport draws of a setFields region, and what dragging its arrows makes of it
+// Postprocessing draws a fraction from the other phase's colour to its own: a material's
+// colour where the catalog has one, else one of a palette no other phase has
+TEST_F(PhysicsSetupTest, EachFractionIsDrawnInItsPhasesColours) {
+  ASSERT_TRUE(m_setup.setSolver("interFoam"));
+  const QString phases = "regions/fluid/phases";
+  ASSERT_TRUE(m_setup.addItem(phases, "water"));
+  ASSERT_TRUE(m_setup.addItem(phases, "air"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/water/material", "Water"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/air/material", "Air"));
+  QVariantMap colours = m_setup.phaseColours();
+  // interFoam solves alpha.water alone: 0 is air's, 1 water's
+  ASSERT_EQ(colours.size(), 1);
+  EXPECT_EQ(colours.value("alpha.water").toStringList(), (QStringList{"#dfe6ee", "#1f6fd1"}));
+
+  ASSERT_TRUE(m_setup.setSolver("multiphaseInterFoam"));
+  ASSERT_TRUE(m_setup.addItem(phases, "oil"));
+  colours = m_setup.phaseColours();
+  ASSERT_EQ(colours.size(), 3);
+  const QStringList oil = colours.value("alpha.oil").toStringList();
+  ASSERT_EQ(oil.size(), 2);
+  // Oil, last, against the first phase, water; its own colour none of the others'
+  EXPECT_EQ(oil[0], QStringLiteral("#1f6fd1"));
+  EXPECT_NE(oil[1], QStringLiteral("#1f6fd1"));
+  EXPECT_NE(oil[1], QStringLiteral("#dfe6ee"));
+  // Air against the last phase, oil
+  EXPECT_EQ(colours.value("alpha.air").toStringList(), (QStringList{oil[1], "#dfe6ee"}));
+}
+
+// Each setFields region is drawn, and its card marked, in its main phase's colour: the
+// largest fraction there, one it does not set at its starting value, interFoam's unsolved
+// phase 1 less the other
+TEST_F(PhysicsSetupTest, EachSetFieldsRegionHasItsMainPhasesColour) {
+  ASSERT_TRUE(m_setup.setSolver("multiphaseInterFoam"));
+  const QString phases = "regions/fluid/phases";
+  for (const char *phase : {"water", "oil", "air"})
+    ASSERT_TRUE(m_setup.addItem(phases, phase));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/water/material", "Water"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/air/material", "Air"));
+  const QString items = "regions/fluid/initialization";
+  ASSERT_TRUE(m_setup.addItem(items, "waterColumn"));
+  ASSERT_TRUE(m_setup.addItem(items, "oilColumn"));
+  ASSERT_TRUE(m_setup.setValueJson(items + "/waterColumn/values/alpha.water", "1"));
+  ASSERT_TRUE(m_setup.setValueJson(items + "/waterColumn/values/alpha.air", "0"));
+  ASSERT_TRUE(m_setup.setValueJson(items + "/oilColumn/values/alpha.oil", "1"));
+  ASSERT_TRUE(m_setup.setValueJson(items + "/oilColumn/values/alpha.air", "0"));
+
+  QMap<QString, QString> phaseColour;
+  for (const QVariant &phase : m_setup.phaseList())
+    phaseColour.insert(phase.toMap().value("name").toString(), phase.toMap().value("colour").toString());
+  const auto regions = [this] {
+    QMap<QString, QVariantMap> found;
+    for (const QVariant &item : m_setup.regionView().value("initialization").toList())
+      found.insert(item.toMap().value("name").toString(), item.toMap());
+    return found;
+  };
+  QMap<QString, QVariantMap> found = regions();
+  ASSERT_EQ(found.size(), 2);
+  EXPECT_EQ(found["waterColumn"].value("phase").toString(), QStringLiteral("water"));
+  EXPECT_EQ(found["waterColumn"].value("colour").toString(), QStringLiteral("#1f6fd1"));
+  EXPECT_EQ(found["oilColumn"].value("phase").toString(), QStringLiteral("oil"));
+  EXPECT_EQ(found["oilColumn"].value("colour").toString(), phaseColour.value("oil"));
+  EXPECT_NE(found["oilColumn"].value("colour"), found["waterColumn"].value("colour"));
+
+  // interFoam: a region setting α.water to 0 is air's
+  ASSERT_TRUE(m_setup.removeItem(phases, "oil"));
+  ASSERT_TRUE(m_setup.setSolver("interFoam"));
+  ASSERT_TRUE(m_setup.setValueJson(items + "/oilColumn/values/alpha.water", "0"));
+  found = regions();
+  EXPECT_EQ(found["waterColumn"].value("phase").toString(), QStringLiteral("water"));
+  EXPECT_EQ(found["oilColumn"].value("phase").toString(), QStringLiteral("air"));
+  EXPECT_EQ(found["oilColumn"].value("colour").toString(), QStringLiteral("#dfe6ee"));
+}
+
+// A phase setting offers the phases by name, its value their fraction: the refinement and
+// the interface height only those solved (not interFoam's air), the Phase Inlet every one
+TEST_F(PhysicsSetupTest, APhaseSettingOffersThePhases) {
+  ASSERT_TRUE(m_setup.setSolver("interFoam"));
+  const QString phases = "regions/fluid/phases";
+  ASSERT_TRUE(m_setup.addItem(phases, "water"));
+  ASSERT_TRUE(m_setup.addItem(phases, "air"));
+  const auto labels = [](const QVariantMap &param) {
+    QStringList list;
+    for (const QVariant &choice : param.value("choices").toList())
+      list << choice.toMap().value("label").toString() + "=" + choice.toMap().value("value").toString();
+    return list;
+  };
+  const auto find = [](const QVariantList &list, const QString &key) {
+    for (const QVariant &item : list) {
+      if (item.toMap().value("key").toString() == key)
+        return item.toMap();
+    }
+    return QVariantMap{};
+  };
+  QVariantMap view = m_setup.regionView("fluid");
+  QVariantMap refine = find(view.value("options").toList(), "refinePhase");
+  EXPECT_EQ(labels(refine), (QStringList{"water=alpha.water"}));
+  EXPECT_EQ(refine.value("value").toString(), "alpha.water");
+  QVariantMap inlet;
+  for (const QVariant &preset : view.value("presets").toList()) {
+    if (preset.toMap().value("id").toString() == "phaseInlet")
+      inlet = find(preset.toMap().value("inputs").toList(), "phase");
+  }
+  EXPECT_EQ(labels(inlet), (QStringList{"water=alpha.water", "air=alpha.air"}));
+  EXPECT_EQ(inlet.value("default").toString(), "alpha.water");
+
+  ASSERT_TRUE(m_setup.setSolver("multiphaseInterFoam"));
+  ASSERT_TRUE(m_setup.addItem(phases, "oil"));
+  view = m_setup.regionView("fluid");
+  EXPECT_EQ(labels(find(view.value("options").toList(), "refinePhase")),
+            (QStringList{"water=alpha.water", "air=alpha.air", "oil=alpha.oil"}));
+}
+
 TEST_F(PhysicsSetupTest, ARegionIsDrawnWithItsArrowsAndDraggingThemChangesIt) {
   const QVariantMap box = m_setup.selectorScene(R"({"type":"box","min":[0,0,0],"max":[1,2,3]})");
   EXPECT_EQ(box.value("type").toString(), "box");
@@ -673,4 +785,98 @@ TEST_F(PhysicsSetupTest, ASplitMeshsRegionsAreTheCasesRegions) {
       errors << issue.toMap().value("message").toString();
   }
   EXPECT_TRUE(errors.isEmpty()) << errors.join('\n').toStdString();
+}
+
+// Volume of fluid: Run offers the interface's Courant number and the largest step, which
+// reach controlDict; Numerics' Interface shows the fraction solver's MULES controls, apart
+// from its linear solver's, and an override of one reaches fvSolution
+TEST_F(PhysicsSetupTest, VolumeOfFluidOffersTheInterfacesCourantNumberAndMulesControls) {
+  ASSERT_TRUE(m_setup.setSolver("interFoam"));
+  m_setup.syncPatches({"walls", "atmosphere"}, {{"walls", "wall"}, {"atmosphere", "patch"}});
+  ASSERT_TRUE(m_setup.addItem("regions/fluid/phases", "water"));
+  ASSERT_TRUE(m_setup.addItem("regions/fluid/phases", "air"));
+  QStringList keys;
+  for (const QVariant &control : m_setup.runControls())
+    keys << control.toMap().value("key").toString();
+  EXPECT_EQ(keys, (QStringList{"endTime", "deltaT", "writeInterval", "maxCo", "maxAlphaCo", "maxDeltaT"}));
+  const QVariantMap view = m_setup.numerics();
+  QStringList interfaceKeys;
+  for (const QVariant &control : view.value("interfaceControls").toList())
+    interfaceKeys << control.toMap().value("key").toString();
+  // cAlpha where the fork's interFoam reads it (vof:cAlpha)
+  interfaceKeys.removeAll("cAlpha");
+  EXPECT_EQ(interfaceKeys, (QStringList{"nAlphaCorr", "nAlphaSubCycles", "MULESCorr", "nLimiterIter"})) << interfaceKeys.join(' ').toStdString();
+  const QVariantMap correctors = find(view.value("interfaceControls").toList(), "key", "nAlphaCorr");
+  EXPECT_EQ(correctors.value("value").toInt(), 2);
+  // Not repeated in the fraction's linear solver
+  for (const QVariant &solver : view.value("solvers").toList()) {
+    if (!solver.toMap().value("key").toString().startsWith("\"alpha"))
+      continue;
+    for (const QVariant &entry : solver.toMap().value("entries").toList())
+      EXPECT_NE(entry.toMap().value("key").toString(), QStringLiteral("nAlphaCorr"));
+  }
+  ASSERT_TRUE(m_setup.setValueJson(correctors.value("path").toString(), "3"));
+  EXPECT_EQ(find(m_setup.numerics().value("interfaceControls").toList(), "key", "nAlphaCorr").value("value").toInt(), 3);
+
+  // simpleFoam has neither
+  ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
+  EXPECT_TRUE(m_setup.numerics().value("interfaceControls").toList().isEmpty());
+  EXPECT_TRUE(find(m_setup.runControls(), "key", "maxAlphaCo").isEmpty());
+}
+
+// A fluid's viscosity model decides which of its material's properties show: a power law's
+// consistency and index, not ν, and none of them for a Newtonian fluid or a solver with no
+// model to choose. A VoF phase has a model of its own (ESI), shown with its material's
+// properties; the database's materials say what they are and where their values come from
+TEST_F(PhysicsSetupTest, AViscosityModelShowsTheMaterialPropertiesItReads) {
+  const auto keys = [](const QVariantList &properties) {
+    QStringList list;
+    for (const QVariant &property : properties)
+      list << property.toMap().value("key").toString();
+    return list;
+  };
+  ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/material", "LDPE"));
+  const auto shown = [&] { return keys(m_setup.regionView().value("material").toMap().value("properties").toList()); };
+  EXPECT_TRUE(shown().contains("nu"));
+  EXPECT_FALSE(shown().contains("K"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/modules/rheology/model", "powerLaw"));
+  EXPECT_TRUE(shown().contains("K"));
+  EXPECT_TRUE(shown().contains("etaMax"));
+  EXPECT_FALSE(shown().contains("nu"));
+  EXPECT_FALSE(shown().contains("lambda"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/modules/rheology/model", "BirdCarreau"));
+  EXPECT_TRUE(shown().contains("lambda"));
+  EXPECT_FALSE(shown().contains("K"));
+  ASSERT_TRUE(m_setup.setSolver("icoFoam"));
+  EXPECT_TRUE(shown().contains("nu"));
+  EXPECT_FALSE(shown().contains("eta0"));
+
+  ASSERT_TRUE(m_setup.setSolver("multiphaseInterFoam"));
+  const QString phases = "regions/fluid/phases";
+  ASSERT_TRUE(m_setup.addItem(phases, "skin"));
+  ASSERT_TRUE(m_setup.addItem(phases, "core"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/skin/material", "LDPE"));
+  const auto item = [this](int i) {
+    return m_setup.regionView().value("collections").toList().first().toMap().value("items").toList()[i].toMap();
+  };
+  const QVariantMap viscosity = find(item(0).value("options").toList(), "key", "viscosity");
+  ASSERT_FALSE(viscosity.isEmpty());
+  EXPECT_EQ(viscosity.value("value").toString(), "Newtonian");
+  EXPECT_EQ(viscosity.value("path").toString(), "regions/fluid/phases/skin/viscosity");
+  EXPECT_TRUE(keys(item(0).value("properties").toList()).contains("nu"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/skin/viscosity", "powerLaw"));
+  EXPECT_EQ(keys(item(0).value("properties").toList()), (QStringList{"rho", "K", "n", "etaMin", "etaMax"}));
+  EXPECT_DOUBLE_EQ(find(item(0).value("properties").toList(), "key", "n").value("value").toDouble(), 0.4);
+  EXPECT_FALSE(item(0).value("userMaterial").toBool());
+  // Editing one makes the phase's material the user's
+  ASSERT_TRUE(m_setup.setMaterialProperty("regions/fluid/phases/skin", "n", 0.35));
+  EXPECT_EQ(item(0).value("material").toString(), "LDPE (custom)");
+  EXPECT_TRUE(item(0).value("userMaterial").toBool());
+  EXPECT_DOUBLE_EQ(find(item(0).value("properties").toList(), "key", "n").value("value").toDouble(), 0.35);
+
+  const QVariantMap ldpe = find(m_setup.materials("incompressibleFluid"), "name", "LDPE");
+  EXPECT_EQ(ldpe.value("category").toString(), "polymerMelt");
+  EXPECT_DOUBLE_EQ(ldpe.value("T").toDouble(), 463.15);
+  EXPECT_FALSE(ldpe.value("source").toString().isEmpty());
 }
