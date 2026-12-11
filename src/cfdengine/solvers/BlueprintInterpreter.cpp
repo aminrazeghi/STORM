@@ -61,9 +61,10 @@ QJsonObject enumEntry(const QJsonArray &values, const QString &value) {
 
 // A parameter's default, with the placeholders of bcTypes.json filled in: ${default} is
 // the field's value for the patch's role, ${internal} its internal value, ${materialRho}
-// the density of the region's material
+// the density of the region's material, ${firstFraction} the first phase's fraction
+// (alpha.water: interFoam's solved one)
 QJsonValue resolveDefault(const QJsonValue &given, const QJsonValue &roleDefault, const QJsonValue &internal,
-                          const QString &regionType, const QJsonObject &material) {
+                          const QString &regionType, const QJsonObject &material, const QString &firstFraction = {}) {
   if (!given.isString())
     return given;
   const QString text = given.toString();
@@ -74,6 +75,7 @@ QJsonValue resolveDefault(const QJsonValue &given, const QJsonValue &roleDefault
   if (text == QLatin1String("${materialRho}"))
     return material.value(QStringLiteral("rho")).toDouble(1);
   QString filled = text;
+  filled.replace(QStringLiteral("${firstFraction}"), firstFraction);
   return filled.replace(QStringLiteral("${regionType}"), regionType);
 }
 
@@ -705,6 +707,8 @@ EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &
   const QJsonValue roleDefault = field.spec.value(QStringLiteral("roleDefaults")).toObject().value(role);
   // The field's own defaults for this condition, such as k's fixed value
   const QJsonObject fieldDefaults = field.spec.value(QStringLiteral("bcDefaults")).toObject().value(bc.type).toObject();
+  const EffectiveCollection *phases = region.collection(QStringLiteral("phases"));
+  const QString firstFraction = phases && !phases->items.isEmpty() ? QStringLiteral("alpha.") + phases->items.first().name : QString();
   for (const QJsonValue &paramValue : type.value(QStringLiteral("parameters")).toArray()) {
     const QJsonObject param = paramValue.toObject();
     const QString key = param.value(QStringLiteral("key")).toString();
@@ -713,7 +717,7 @@ EffectiveBc Run::condition(const EffectiveRegion &region, const EffectivePatch &
     const QJsonValue value = stored(path);
     bc.params.insert(key, value.isUndefined()
                               ? resolveDefault(fieldDefaults.contains(key) ? fieldDefaults.value(key) : param.value(QStringLiteral("default")),
-                                               roleDefault, field.internal, region.type, region.material)
+                                               roleDefault, field.internal, region.type, region.material, firstFraction)
                               : value);
   }
   return bc;
@@ -1035,7 +1039,12 @@ bool BlueprintInterpreter::presetFits(const QString &presetId, const EffectiveRe
   const QString role = preset.value(QStringLiteral("role")).toString();
   const QJsonObject fields = preset.value(QStringLiteral("fields")).toObject();
   for (const QString &needed : strings(preset.value(QStringLiteral("needs")))) {
+    // By name, else by its id in fields.json (alpha: interFoam's one solved fraction)
     const EffectiveField *field = region->field(needed);
+    for (const EffectiveField &candidate : region->fields) {
+      if (!field && candidate.id == needed)
+        field = &candidate;
+    }
     if (!field)
       return false;
     QJsonValue choices = fields.value(field->id);

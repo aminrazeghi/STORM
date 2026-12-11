@@ -5,6 +5,7 @@
 #include "cfdengine/DictRenderer.h"
 #include "cfdengine/FoamJobRunner.h"
 #include "cfdengine/InitializationSurfaces.h"
+#include "cfdengine/PolyMeshFiles.h"
 #include "cfdengine/StlFile.h"
 #include "cfdengine/solvers/Selector.h"
 #include "cfdengine/solvers/BlueprintInterpreter.h"
@@ -382,14 +383,6 @@ CaseSetup shortTransientPitzDaily() {
   setup.values.set("case/time/endTime", 5e-5);
   setup.values.set("case/time/writeInterval", 5e-5);
   return setup;
-}
-
-// A welcome screen example's setup, as its project file has it
-CaseSetup example(const QString &id) {
-  QFile file(QStringLiteral(STORM_EXAMPLES_DIR "/") + id + QStringLiteral("/project.json"));
-  if (!file.open(QIODevice::ReadOnly))
-    return {};
-  return CaseSetup::fromJson(QJsonDocument::fromJson(file.readAll()).object().value("physics").toObject());
 }
 
 CaseSetup vortexShed() { return example(QStringLiteral("vortexShed")); }
@@ -1093,6 +1086,11 @@ CaseSetup damBreakShapes(const QString &projectDirectory) {
 
 CaseSetup shortDamBreak4phase() {
   CaseSetup setup = damBreak4phase();
+  // A contact angle on the floor, every phase's (multiphaseContactAngle)
+  for (const char *phase : {"water", "oil", "mercury", "air"}) {
+    setup.values.set(QStringLiteral("regions/fluid/patches/lowerWall/alpha.") + phase + "/type", "multiphaseContactAngle");
+    setup.values.set(QStringLiteral("regions/fluid/patches/lowerWall/alpha.") + phase + "/theta0", 70);
+  }
   setup.values.set("case/time/endTime", 0.005);
   setup.values.set("case/time/writeInterval", 0.005);
   return setup;
@@ -1132,6 +1130,10 @@ void runVoFExamples(const QString &bashrc, FoamEnvironment::Variant variant) {
       {"risingBubble", 0.005, (2 - M_PI * 0.0625) * 0.0125, 0.03},
       // The pool, 40 x 10 mm, and the drop, 2 mm across, 0.25 mm deep
       {"dropletImpact", 5e-05, (0.04 * 0.01 + M_PI * 4e-06) * 0.00025, 0.03},
+      // A box of water 18 m by 20 m behind the weir, 1 m deep, under k-epsilon
+      {"weirOverflow", 0.01, 18 * 20 * 1, 0.03},
+      // A block of water 0.6 x 0.1875 x 0.75 m in a 1 m cube of 32^3 cells, refined as it runs
+      {"damBreak3D", 0.005, 0.6 * 0.1875 * 0.75, 0.06},
   };
   for (const auto &example : examples) {
     CaseSetup setup = ::example(QLatin1String(example.name));
@@ -1174,6 +1176,17 @@ void runVoFExamples(const QString &bashrc, FoamEnvironment::Variant variant) {
       break;
     }
     EXPECT_NEAR(volume, example.volume, example.tolerance * example.volume) << readFile(dat).left(400).toStdString();
+    // Refined at the free surface: the last time has a mesh of its own, with more cells
+    if (QLatin1String(example.name) == QLatin1String("damBreak3D")) {
+      QStringList times = QDir(run.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+      times.removeIf([](const QString &time) { bool number = false; time.toDouble(&number); return !number || time == "0"; });
+      std::sort(times.begin(), times.end(), [](const QString &a, const QString &b) { return a.toDouble() < b.toDouble(); });
+      ASSERT_FALSE(times.isEmpty());
+      const QString polyMesh = run.filePath(times.last() + QStringLiteral("/polyMesh"));
+      const QString owner = polyMesh + QStringLiteral("/owner");
+      ASSERT_TRUE(QFile::exists(owner)) << times.join(' ').toStdString();
+      EXPECT_GT(PolyMeshFiles::cells(polyMesh), 32 * 32 * 32);
+    }
   }
 }
 
@@ -1660,6 +1673,37 @@ TEST(CaseSliceTest, ConjugateHeatTransferWritesEachRegionsCaseOnEsi) {
   EXPECT_EQ(entry(foundationPreview, "0/fluid/T", {"boundaryField", "fluid_to_solid"}, "type"), QStringLiteral("coupledTemperature"));
 }
 
+// multiphaseInterFoam's contact angle: one angle between every pair, as ESI's thetaProperties
+// of every pair on each fraction, Foundation's contactAngleProperties of each other phase
+TEST(CaseSliceTest, AMultiphaseWallTakesAContactAngleBetweenEveryPair) {
+  CaseSetup setup = damBreak4phase();
+  for (const char *phase : {"water", "oil", "mercury", "air"}) {
+    setup.values.set(QStringLiteral("regions/fluid/patches/lowerWall/alpha.") + phase + "/type", "multiphaseContactAngle");
+    setup.values.set(QStringLiteral("regions/fluid/patches/lowerWall/alpha.") + phase + "/theta0", 70);
+  }
+  SolverRegistry registry;
+  for (const auto &adapter : {cases::esi(), cases::foundation()}) {
+    const auto solver = registry.createSolver("multiphaseInterFoam", *adapter);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(solver->interpret(setup), builder);
+    ASSERT_FALSE(hasErrors(issues)) << errorsOf(issues).join('\n').toStdString();
+    const QStringList floor{"boundaryField", "lowerWall"};
+    EXPECT_EQ(entry(builder, "0.orig/alpha.oil", floor, "type"), "alphaContactAngle");
+    if (adapter->forkKey() == QLatin1String("esi")) {
+      const QString pairs = entry(builder, "0.orig/alpha.oil", floor, "thetaProperties");
+      for (const char *pair : {"(water oil) 70 0 0 0", "(water air) 70 0 0 0", "(mercury air) 70 0 0 0"})
+        EXPECT_TRUE(pairs.contains(QLatin1String(pair))) << pair << " in " << pairs.toStdString();
+    } else {
+      const QStringList angles{"boundaryField", "lowerWall", "contactAngleProperties"};
+      // Through oil: against water, listed before it, 180 - 70; against air, after it, 70
+      EXPECT_EQ(entry(builder, "0.orig/alpha.oil", angles + QStringList{"water"}, "theta0"), "110");
+      EXPECT_EQ(entry(builder, "0.orig/alpha.oil", angles + QStringList{"air"}, "theta0"), "70");
+      EXPECT_EQ(entry(builder, "0.orig/alpha.water", angles + QStringList{"oil"}, "theta0"), "70");
+      EXPECT_TRUE(entry(builder, "0.orig/alpha.oil", angles + QStringList{"oil"}, "theta0").isEmpty());
+    }
+  }
+}
+
 // The atmosphere of a free surface: offered with volume of fluid only; what flows back in
 // is the gas, the last phase (interFoam's fraction 0 there, multiphaseInterFoam's air 1)
 TEST(CaseSliceTest, AnAtmosphereLetsTheGasBackIn) {
@@ -1696,7 +1740,8 @@ TEST(CaseSliceTest, AnAtmosphereLetsTheGasBackIn) {
 // own velocity, the interface's Courant number, phase volumes, and a rotating zone
 TEST(CaseSliceTest, TheVolumeOfFluidExamplesGenerateTheirCases) {
   for (const QString &name : {QStringLiteral("damBreak"), QStringLiteral("sloshingTank"), QStringLiteral("risingBubble"),
-                              QStringLiteral("dropletImpact"), QStringLiteral("mixingTank")}) {
+                              QStringLiteral("dropletImpact"), QStringLiteral("mixingTank"), QStringLiteral("weirOverflow"),
+                              QStringLiteral("damBreak3D")}) {
     const CaseSetup setup = example(name);
     ASSERT_FALSE(setup.values.isEmpty()) << name.toStdString();
     for (const auto &adapter : {cases::esi(), cases::foundation()}) {
@@ -1710,7 +1755,7 @@ TEST(CaseSliceTest, TheVolumeOfFluidExamplesGenerateTheirCases) {
       const QString fields = builder.find("system/setFieldsDict") ? QString::fromUtf8(renderFoamDictionary(*builder.find("system/setFieldsDict")))
                                                                   : QString();
       const QString control = QString::fromUtf8(renderFoamDictionary(*builder.find("system/controlDict")));
-      EXPECT_TRUE(control.contains(QRegularExpression(QStringLiteral(R"(maxAlphaCo\s+(1|0\.5);)")))) << name.toStdString();
+      EXPECT_TRUE(control.contains(QRegularExpression(QStringLiteral(R"(maxAlphaCo\s+(1|0\.5|0\.2);)")))) << name.toStdString();
       // Phase volumes: the solved fraction's integral
       EXPECT_TRUE(control.contains(QStringLiteral("volIntegrate"))) << name.toStdString();
       EXPECT_TRUE(control.contains(QRegularExpression(QStringLiteral(R"(fields\s+\(alpha\.(water|liquid)\);)"))))
@@ -1729,6 +1774,42 @@ TEST(CaseSliceTest, TheVolumeOfFluidExamplesGenerateTheirCases) {
       if (name == QLatin1String("risingBubble")) {
         const QString phases = adapter->forkKey() == QLatin1String("esi") ? "constant/transportProperties" : "constant/phaseProperties";
         EXPECT_EQ(entry(builder, phases, {}, "sigma"), "24.5");
+      }
+      // Refinement at the free surface: ESI's dynamicRefineFvMesh, Foundation's refiner
+      if (name == QLatin1String("damBreak3D")) {
+        ASSERT_TRUE(builder.find("constant/dynamicMeshDict")) << adapter->forkKey().toStdString();
+        // In parallel ESI rebuilds each time's mesh before its fields (reconstructParMesh);
+        // 12's reconstructPar does both
+        QStringList programs;
+        for (const Command &step : solver->runSteps(effective))
+          programs << step.program;
+        const qsizetype mesh = programs.indexOf("reconstructParMesh");
+        if (adapter->forkKey() == QLatin1String("esi")) {
+          ASSERT_GE(mesh, 0) << programs.join(' ').toStdString();
+          EXPECT_EQ(programs.indexOf("reconstructPar"), mesh + 1);
+        } else {
+          EXPECT_LT(mesh, 0);
+        }
+        if (adapter->forkKey() == QLatin1String("esi")) {
+          EXPECT_EQ(entry(builder, "constant/dynamicMeshDict", {}, "dynamicFvMesh"), "dynamicRefineFvMesh");
+          EXPECT_EQ(entry(builder, "constant/dynamicMeshDict", {}, "field"), "alpha.water");
+          EXPECT_EQ(entry(builder, "constant/dynamicMeshDict", {}, "maxRefinement"), "1");
+          EXPECT_TRUE(entry(builder, "constant/dynamicMeshDict", {}, "correctFluxes").contains("(alphaPhi0.water none)"));
+        } else {
+          EXPECT_EQ(entry(builder, "constant/dynamicMeshDict", {"topoChanger"}, "type"), "refiner");
+          EXPECT_EQ(entry(builder, "constant/dynamicMeshDict", {"topoChanger"}, "field"), "alpha.water");
+          EXPECT_EQ(entry(builder, "constant/dynamicMeshDict", {"topoChanger"}, "maxCells"), "200000");
+        }
+      } else {
+        EXPECT_FALSE(builder.find("constant/dynamicMeshDict")) << name.toStdString();
+      }
+      // The free-surface inlet: the liquid's flow rate, its fraction between bounds
+      if (name == QLatin1String("weirOverflow")) {
+        EXPECT_EQ(entry(builder, "0.orig/U", {"boundaryField", "inlet"}, "type"), "variableHeightFlowRateInletVelocity");
+        EXPECT_EQ(entry(builder, "0.orig/U", {"boundaryField", "inlet"}, "flowRate"), "75");
+        EXPECT_EQ(entry(builder, "0.orig/U", {"boundaryField", "inlet"}, "alpha"), "alpha.water");
+        EXPECT_EQ(entry(builder, "0.orig/alpha.water", {"boundaryField", "inlet"}, "type"), "variableHeightFlowRate");
+        EXPECT_EQ(entry(builder, "0.orig/p_rgh", {"boundaryField", "outlet"}, "type"), "zeroGradient");
       }
       if (name == QLatin1String("mixingTank")) {
         EXPECT_TRUE(builder.find("constant/MRFProperties")) << name.toStdString();

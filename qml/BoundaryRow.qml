@@ -23,6 +23,13 @@ Rectangle {
             return "U"
         if (preset === "massFlowInlet")
             return "M"
+        // Volume of fluid: a free-surface inlet or outlet, and the atmosphere above a free surface
+        if (preset === "freeSurfaceInlet" || preset === "freeSurfaceOutlet")
+            return "F"
+        if (preset === "atmosphere")
+            return "A"
+        if (patch.role === "inlet")
+            return "U"
         if (preset.indexOf("ressure") >= 0 || preset === "opening" || patch.role === "outlet" || patch.role === "opening")
             return "P"
         if (preset === "heatFluxWall" || preset === "heatPowerWall" || preset === "convectiveWall")

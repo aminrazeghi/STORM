@@ -41,6 +41,25 @@ def box2d(title, x0, x1, z0, z1, nx, nz, thickness, patches):
     text += ");\n\nmergePatchPairs\n(\n);\n\n// ************************************************************************* //\n"
     return text
 
+def box3d(title, low, high, cells, patches):
+    """A 3-D box of hexahedra; patches maps each side (xMin ... zMax) to its patch name and type"""
+    (x0, y0, z0), (x1, y1, z1) = low, high
+    v = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
+         (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+    faces = {"xMin": "(0 4 7 3)", "xMax": "(1 2 6 5)", "yMin": "(0 1 5 4)", "yMax": "(3 7 6 2)",
+             "zMin": "(0 3 2 1)", "zMax": "(4 5 6 7)"}
+    text = HEADER % title + "scale   1;\n\nvertices\n(\n"
+    text += "".join("    (%.9g %.9g %.9g)\n" % q for q in v) + ");\n\n"
+    text += "blocks\n(\n    hex (0 1 2 3 4 5 6 7) (%d %d %d) simpleGrading (1 1 1)\n);\n\nedges\n(\n);\n\nboundary\n(\n" % tuple(cells)
+    grouped = {}
+    for side, (name, kind) in patches.items():
+        grouped.setdefault((name, kind), []).append(faces[side])
+    for (name, kind), fs in grouped.items():
+        text += "    %s\n    {\n        type %s;\n        faces\n        (\n%s        );\n    }\n" % (
+            name, kind, "".join("            %s\n" % f for f in fs))
+    text += ");\n\nmergePatchPairs\n(\n);\n\n// ************************************************************************* //\n"
+    return text
+
 def phases(v, region, first, second, sigma):
     """interFoam's two phases: first is the one whose fraction is solved"""
     v["regions/%s/phases/%s/material" % (region, first[0])] = first[1]
@@ -190,6 +209,68 @@ write_example("dropletImpact",
                         {"phases": ["water", "air"], "initialization": ["pool", "drop"], "addons.phaseVolume": ["phaseVolumes"]}, v)},
     box2d("Droplet Impact", -0.02, 0.02, 0, 0.03, 160, 120, 0.00025,
           {"xMin": ("walls", "wall"), "xMax": ("walls", "wall"), "zMin": ("walls", "wall"), "zMax": ("atmosphere", "patch")}))
+
+# ── Weir overflow: OpenFOAM's interFoam/RAS/weirOverflow, a free-surface inlet and outlet ──
+v = {"case/run/processors": 1, "case/time/endTime": 60, "case/time/deltaT": 0.001, "case/time/writeInterval": 1,
+     "case/time/maxCo": 0.2, "case/time/maxAlphaCo": 0.2, "case/time/maxDeltaT": 1,
+     "regions/fluid/modules/turbulence/model": "kEpsilon", "regions/fluid/modules/gravity/g": [0, -9.81, 0],
+     "regions/fluid/initialFields/k": 0.00414, "regions/fluid/initialFields/epsilon": 4.39e-05}
+phases(v, R, ("water", "Water"), ("air", "Air"), 0.07)
+inlet = "regions/fluid/patches/inlet/"
+v[inlet + "role"] = "inlet"
+v[inlet + "preset/kind"] = "freeSurfaceInlet"
+v[inlet + "preset/flowRate"] = 75
+v[inlet + "U/type"] = "variableHeightFlowRateInletVelocity"
+v[inlet + "U/flowRate"] = 75
+v[inlet + "alpha.water/type"] = "variableHeightFlowRate"
+v[inlet + "alpha.water/lowerBound"] = 0
+v[inlet + "alpha.water/upperBound"] = 1
+v[inlet + "p_rgh/type"] = "fixedFluxPressure"
+v[inlet + "k/type"] = "fixedValue"
+v[inlet + "k/value"] = 0.00414
+v[inlet + "epsilon/type"] = "fixedValue"
+v[inlet + "epsilon/value"] = 4.39e-05
+outlet = "regions/fluid/patches/outlet/"
+v[outlet + "role"] = "outlet"
+v[outlet + "preset/kind"] = "freeSurfaceOutlet"
+v[outlet + "U/type"] = "inletOutlet"
+v[outlet + "U/inletValue"] = [0, 0, 0]
+v[outlet + "p_rgh/type"] = "zeroGradient"
+v[outlet + "alpha.water/type"] = "zeroGradient"
+wall(v, R, "lowerWall")
+atmosphere(v, R, "atmosphere", "water")
+empty(v, R, "defaultFaces")
+region_item(v, R, "initialization", "upstream", {"type": "box", "min": [-18, 0, -0.5], "max": [0, 20, 0.5]}, {"alpha.water": 1})
+weir = open(os.path.join(TUTORIALS, "multiphase/interFoam/RAS/weirOverflow/system/blockMeshDict")).read()
+write_example("weirOverflow",
+    {"title": "Weir Overflow", "description": "75 m³/s of water flows over a weir and down a spillway into a channel, k-ε interFoam with a free-surface inlet and outlet",
+     "source": "OpenFOAM-v2606 tutorials: multiphase/interFoam/RAS/weirOverflow", "mesh": "blockMesh"},
+    {"solver": "interFoam",
+     "physics": physics(R, ["inlet", "outlet", "lowerWall", "atmosphere", "defaultFaces"],
+                        {"phases": ["water", "air"], "initialization": ["upstream"], "addons.phaseVolume": ["phaseVolumes"]}, v)},
+    weir)
+
+# ── Dam break in 3-D, the mesh refined at the free surface as it runs ──
+# One level: with two, the splash off the far wall (at about 0.35 s) took steps of 0.14 ms on
+# 340,000 cells, hours for the whole run
+v = {"case/run/processors": 4, "case/time/endTime": 0.6, "case/time/deltaT": 0.001, "case/time/writeInterval": 0.02,
+     "case/time/maxCo": 0.5, "case/time/maxAlphaCo": 0.5, "case/time/maxDeltaT": 0.01,
+     "regions/fluid/modules/turbulence/model": "laminar",
+     "regions/fluid/modules/vof/refineInterface": True, "regions/fluid/modules/vof/maxRefinement": 1,
+     "regions/fluid/modules/vof/maxCells": 200000}
+phases(v, R, ("water", "Water"), ("air", "Air"), 0.07)
+wall(v, R, "walls")
+atmosphere(v, R, "atmosphere", "water")
+region_item(v, R, "initialization", "waterColumn", {"type": "box", "min": [0, 0, 0], "max": [0.6, 0.1875, 0.75]}, {"alpha.water": 1})
+write_example("damBreak3D",
+    {"title": "Dam Break 3D", "description": "A block of water collapses in a 1 m tank open at the top, the mesh refined at the free surface as it moves, laminar interFoam",
+     "source": "STORM: a 32 x 32 x 32 block, the water block of OpenFOAM-12's incompressibleVoF/damBreak3D", "mesh": "blockMesh"},
+    {"solver": "interFoam",
+     "physics": physics(R, ["walls", "atmosphere"],
+                        {"phases": ["water", "air"], "initialization": ["waterColumn"], "addons.phaseVolume": ["phaseVolumes"]}, v)},
+    box3d("Dam Break 3D", (0, 0, 0), (1, 1, 1), (32, 32, 32),
+          {"xMin": ("walls", "wall"), "xMax": ("walls", "wall"), "yMin": ("walls", "wall"), "yMax": ("walls", "wall"),
+           "zMin": ("walls", "wall"), "zMax": ("atmosphere", "patch")}))
 
 # ── Mixing tank: half full of water, a flat-blade impeller at 200 rpm in a rotating zone ──
 v = {"case/run/processors": 8, "case/time/endTime": 3, "case/time/deltaT": 0.0005, "case/time/writeInterval": 0.05,

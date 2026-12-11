@@ -96,6 +96,38 @@
       },
       "_source": "The atmosphere of v2606 multiphase/interFoam/laminar/damBreak and multiphaseInterFoam/laminar/damBreak4phase (12 incompressibleVoF/damBreakLaminar): p_rgh totalPressure p0 0, U pressureInletOutletVelocity, each fraction inletOutlet with the air's backflow"
     },
+    "freeSurfaceInlet": {
+      "label": "Free-Surface Inlet",
+      "role": "inlet",
+      "regionTypes": ["fluid"],
+      "modules": ["vof"],
+      "needs": ["alpha"],
+      "description": "A river or channel coming in: the liquid's flow rate through the part of the inlet it fills, the level finding its own height",
+      "inputs": [ { "key": "flowRate", "type": "number", "label": "Liquid flow rate", "unit": "m³/s", "default": 0.01, "min": 0, "level": "basic" } ],
+      "fields": {
+        "U": { "bc": "variableHeightFlowRateInletVelocity", "params": { "flowRate": "${flowRate}" } },
+        "alpha": { "bc": "variableHeightFlowRate", "params": { "lowerBound": 0, "upperBound": 1 } },
+        "p_rgh": { "bc": "fixedFluxPressure" },
+        "*": { "bc": "@roleDefault" }
+      },
+      "_source": "The inlet of v2606 multiphase/interFoam/RAS/weirOverflow (12 incompressibleVoF/weirOverflow): U variableHeightFlowRateInletVelocity, alpha variableHeightFlowRate 0 to 1; p_rgh fixedFluxPressure for the tutorial's zeroGradient, as an inlet whose velocity is set"
+    },
+    "freeSurfaceOutlet": {
+      "label": "Free-Surface Outlet",
+      "role": "outlet",
+      "regionTypes": ["fluid"],
+      "modules": ["vof"],
+      "description": "A channel leaving at any level: nothing fixed but what flows back in, which is still; the Atmosphere fixes the pressure",
+      "inputs": [],
+      "fields": {
+        "U": { "bc": "inletOutlet", "params": { "inletValue": [0, 0, 0], "value": [0, 0, 0] } },
+        "p_rgh": { "bc": "zeroGradient" },
+        "alpha": { "bc": "zeroGradient" },
+        "alpha_multiphase": { "bc": "zeroGradient" },
+        "*": { "bc": "@roleDefault" }
+      },
+      "_source": "The outlet of 12 incompressibleVoF/weirOverflow: U inletOutlet, p_rgh and alpha zeroGradient (v2606's has U zeroGradient)"
+    },
     "wall": {
       "label": "Wall",
       "role": "wall",

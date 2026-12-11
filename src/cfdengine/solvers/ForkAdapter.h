@@ -4,6 +4,7 @@
 #include "../FoamEnvironment.h"
 #include "Command.h"
 
+#include <QJsonObject>
 #include <QList>
 #include <QPair>
 #include <QString>
@@ -13,6 +14,7 @@
 #include <memory>
 
 struct SolverDefinition;
+class DictNode;
 
 // A name that differs between forks or versions
 enum class ForkName {
@@ -95,6 +97,15 @@ public:
   // The entries a fork keyword of the catalogs ("@scalarTransport.D") stands for in this
   // fork, given its value: one key in one fork, several or another in the next
   virtual QList<QPair<QString, QString>> keywordEntries(const QString &symbol, const QString &value) const;
+  // multiphaseInterFoam's contact angle on a wall, theta degrees between every pair of
+  // phases, through the phase listed first (180 - theta through the other), written into the
+  // condition of phase's fraction (alphaContactAngle): ESI's thetaProperties of every pair,
+  // Foundation's contactAngleProperties of every other phase
+  virtual void writeContactAngles(DictNode &, const QString &, const QStringList &, double) const {}
+  // Refinement where field lies between its lower and upper levels (dynamicMeshDict), from
+  // the vof module's options: ESI's dynamicRefineFvMesh, with the fluxes it re-interpolates
+  // (fluxes: "none" for each), Foundation's topoChanger refiner
+  virtual void writeRefinement(DictNode &, const QString &, const QJsonObject &, const QStringList &) const {}
   // The file an addon contributes to: controlDict, fvSchemes, fvSolution,
   // MRFProperties, or fvModels; empty for an unknown target
   QString targetFile(const QString &target) const;
@@ -117,6 +128,9 @@ public:
   // renumberMesh's option that leaves the fields alone, as STORM's 0/ files are uniform
   // and hash-protected; empty where it has none, and the fields are renumbered too
   virtual QString renumberMeshNoFields() const { return {}; }
+  // decomposePar's switch to decompose the mesh alone: meshing's decomposition must not read
+  // 0/, whose fields name the finished mesh's patches, not the background block's
+  virtual QString decomposeMeshOnly() const { return {}; }
 
   // ── Importing meshes ──
   // The program that converts a mesh format of MeshImport ("gmsh", "star3") into the

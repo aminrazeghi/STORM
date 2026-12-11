@@ -103,7 +103,7 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
 
 ## Examples
 
-The start screen opens thirteen examples as new projects, meshed and ready to run. Each is described
+The start screen opens fifteen examples as new projects, meshed and ready to run. Each is described
 in detail, with what it was checked against, in [examples/README.md](examples/README.md).
 
 | | | |
@@ -117,9 +117,11 @@ in detail, with what it was checked against, in [examples/README.md](examples/RE
 | <img src="examples/flange/preview.png" width="200" alt="Flange" /> | **[Flange](examples/README.md#flange)** | OpenFOAM's `laplacianFoam/flange`: heat conducted through a flange from its bore at 573 K, its mesh imported from an ANSYS file. |
 | <img src="examples/vortexShed/preview.png" width="200" alt="Vortex Shedding" /> | **[Vortex Shedding](examples/README.md#vortex-shedding)** | OpenFOAM's `pimpleFoam/LES/vortexShed`: a cylinder at Re 100 shedding vortices, Spalart-Allmaras DDES. |
 | <img src="examples/damBreak/preview.png" width="200" alt="Dam Break" /> | **[Dam Break](examples/README.md#dam-break)** | OpenFOAM's `interFoam/laminar/damBreak`: a column of water collapses onto an obstacle in a tank open to the atmosphere. |
+| <img src="examples/damBreak3D/preview.png" width="200" alt="Dam Break 3D" /> | **[Dam Break 3D](examples/README.md#dam-break-3d)** | A block of water collapses in a 1 m tank, the mesh refined at the free surface as it moves (`dynamicRefineFvMesh`, or the Foundation's `refiner`), on 4 processes. |
 | <img src="examples/sloshingTank/preview.png" width="200" alt="Sloshing Tank" /> | **[Sloshing Tank](examples/README.md#sloshing-tank)** | Water released with its surface tilted 10° sloshes in a closed tank, at the period linear theory gives. |
 | <img src="examples/risingBubble/preview.png" width="200" alt="Rising Bubble" /> | **[Rising Bubble](examples/README.md#rising-bubble)** | Hysing's benchmark, test case 1: a bubble rises and deforms in a heavier liquid, to within 2% of the reference. |
 | <img src="examples/dropletImpact/preview.png" width="200" alt="Droplet Impact" /> | **[Droplet Impact](examples/README.md#droplet-impact)** | A 4 mm drop hits a pool at 2 m/s and throws up a crown: a pool filled to a level and a moving drop as its start. |
+| <img src="examples/weirOverflow/preview.png" width="200" alt="Weir Overflow" /> | **[Weir Overflow](examples/README.md#weir-overflow)** | OpenFOAM's `interFoam/RAS/weirOverflow`: 75 m³/s of water over a weir and down a spillway, through a free-surface inlet and outlet, k-ε. |
 | <img src="examples/mixingTank/preview.png" width="200" alt="Mixing Tank" /> | **[Mixing Tank](examples/README.md#mixing-tank)** | A tank half full of water stirred by an impeller made in FreeCAD at 200 rpm (MRF): the free surface dips at the shaft. |
 
 ![STORM's start screen: New Project, Open, the examples with their pictures, and recent projects](docs/screenshots/start.png)

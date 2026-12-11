@@ -127,7 +127,23 @@
       "scope": "region",
       "regionTypes": ["fluid"],
       "fields": [],
-      "options": []
+      "options": [
+        { "key": "refineInterface", "type": "bool", "label": "Refine the mesh at the free surface while it runs", "default": false, "level": "basic",
+          "description": "Splits the cells the interface crosses, and joins them again once it has passed: a sharp surface on a coarse mesh. A 3-D mesh of hexahedra (a block mesh) only, and interFoam's two phases" },
+        { "key": "maxRefinement", "type": "integer", "label": "Levels", "default": 2, "min": 1, "max": 5, "level": "basic",
+          "visibleIf": { "refineInterface": [true] }, "description": "Each level halves a cell's size: 2 makes cells a quarter of the mesh's at the interface" },
+        { "key": "maxCells", "type": "integer", "label": "At most", "unit": "cells", "default": 1000000, "min": 1000, "level": "basic",
+          "visibleIf": { "refineInterface": [true] }, "description": "Refinement stops at this many cells" },
+        { "key": "refineInterval", "type": "integer", "label": "Every", "unit": "time steps", "default": 1, "min": 1, "level": "advanced",
+          "visibleIf": { "refineInterface": [true] } },
+        { "key": "lowerRefineLevel", "type": "number", "label": "Interface from fraction", "default": 0.001, "min": 0, "max": 1, "level": "expert",
+          "visibleIf": { "refineInterface": [true] } },
+        { "key": "upperRefineLevel", "type": "number", "label": "Interface to fraction", "default": 0.999, "min": 0, "max": 1, "level": "expert",
+          "visibleIf": { "refineInterface": [true] } },
+        { "key": "nBufferLayers", "type": "integer", "label": "Buffer layers", "default": 1, "min": 0, "level": "expert",
+          "visibleIf": { "refineInterface": [true] }, "description": "Cells refined around the interface's, so it does not leave the fine cells within a step" }
+      ],
+      "_source": "Refinement: v2606 multiphase/interFoam/laminar/damBreakWithObstacle (dynamicRefineFvMesh), 12 incompressibleVoF/damBreak3D (topoChanger refiner)"
     },
     "solidThermo": {
       "label": "Heat conduction",

@@ -36,7 +36,7 @@ ColumnLayout {
             required property int index
             Layout.fillWidth: true
             phase: modelData
-            index: index
+            position: index
             count: root.items.length
             collectionPath: root.collection.path
             materialKind: root.collection.materialKind || "incompressibleFluid"

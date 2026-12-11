@@ -27,6 +27,7 @@ QString boundary() { return QStringLiteral("constant/polyMesh/boundary"); }
 QString setFieldsDict() { return QStringLiteral("system/setFieldsDict"); }
 QString topoSetDict() { return QStringLiteral("system/topoSetDict"); }
 QString g() { return QStringLiteral("constant/g"); }
+QString dynamicMeshDict() { return QStringLiteral("constant/dynamicMeshDict"); }
 QString triSurface(const QString &name) { return QStringLiteral("constant/triSurface/") + name + QStringLiteral(".stl"); }
 QString selectorSurface(const QString &name) { return QStringLiteral("constant/triSurface/selectors/") + name + QStringLiteral(".stl"); }
 QString field(const QString &name) { return QStringLiteral("0/") + name; }

@@ -1,6 +1,7 @@
 #include "FieldWriter.h"
 
 #include "DictTemplate.h"
+#include "ForkAdapter.h"
 #include "ICaseLayout.h"
 #include "catalog/Catalog.h"
 
@@ -26,9 +27,16 @@ QList<Issue> write(const EffectiveRegion &region, const Catalog &catalog, const 
         issues << Issue::error(QStringLiteral("Unknown condition %1 on %2.").arg(bc.type, patch.name), field.name);
         continue;
       }
-      for (Issue issue : DictTemplate::renderBoundaryCondition(bc, type, adapter, boundary.sub(patch.name))) {
+      DictNode &condition = boundary.sub(patch.name);
+      for (Issue issue : DictTemplate::renderBoundaryCondition(bc, type, adapter, condition)) {
         issue.target = field.name;
         issues << issue;
+      }
+      // multiphaseInterFoam's contact angle names every phase, which only the region knows
+      if (bc.type == QLatin1String("multiphaseContactAngle")) {
+        const EffectiveCollection *phases = region.collection(QStringLiteral("phases"));
+        if (phases)
+          adapter.writeContactAngles(condition, field.item, phases->itemNames(), bc.params.value(QStringLiteral("theta0")).toDouble(90));
       }
     }
   }

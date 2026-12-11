@@ -13,6 +13,15 @@ ColumnLayout {
 
     readonly property var info: PhysicsSetup.solverInfo
     // Newtonian or not: a property of the fluid, so with its transport properties
+    // A module's options by key, for a visibleIf that reads another of them
+    function moduleValues(module) {
+        const values = {}
+        for (const option of (view.options || [])) {
+            if (option.module === module)
+                values[option.key] = option.value
+        }
+        return values
+    }
     readonly property var rheology: (view.options || []).filter(function(option) { return option.module === "rheology" })
     // How a compressible fluid's density follows p and T, which decides its properties
     readonly property var density: (view.options || []).filter(function(option) { return option.module === "compressibleFlow" })
@@ -99,7 +108,7 @@ ColumnLayout {
                     SectionTitle { title: qsTr("Turbulence") }
                     Repeater {
                         model: (root.view.options || []).filter(function(option) { return option.module === "turbulence" })
-                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
+                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData; siblings: root.moduleValues(modelData.module || "") }
                     }
                     Label {
                         Layout.fillWidth: true
@@ -118,12 +127,12 @@ ColumnLayout {
                     SectionTitle { title: qsTr("Density"); visible: root.density.length > 0 }
                     Repeater {
                         model: root.density
-                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
+                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData; siblings: root.moduleValues(modelData.module || "") }
                     }
                     SectionTitle { title: qsTr("Viscosity model"); visible: root.rheology.length > 0 }
                     Repeater {
                         model: root.rheology
-                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
+                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData; siblings: root.moduleValues(modelData.module || "") }
                     }
                     SectionTitle { title: qsTr("Properties"); Layout.topMargin: 4 }
                     MaterialEditor {
@@ -162,7 +171,7 @@ ColumnLayout {
                     SectionTitle { title: qsTr("Gravity") }
                     Repeater {
                         model: (root.view.options || []).filter(function(option) { return option.module === "gravity" })
-                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData }
+                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData; siblings: root.moduleValues(modelData.module || "") }
                     }
                     Label {
                         Layout.fillWidth: true
@@ -188,6 +197,13 @@ ColumnLayout {
                     Repeater {
                         model: root.view.collections || []
                         PhaseCollection { required property var modelData; Layout.fillWidth: true; collection: modelData }
+                    }
+                    // Volume of fluid's own options: refinement at the free surface
+                    readonly property var vofOptions: (root.view.options || []).filter(function(option) { return option.module === "vof" })
+                    SectionTitle { title: qsTr("Refinement at the free surface"); visible: parent.vofOptions.length > 0; Layout.topMargin: 6 }
+                    Repeater {
+                        model: parent.vofOptions
+                        ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData; siblings: root.moduleValues(modelData.module || "") }
                     }
                 }
 

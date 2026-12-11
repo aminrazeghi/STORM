@@ -160,6 +160,8 @@ rm boundary.new owner.new stage.new
 const char *const kFakeDecomposePar = R"SH(test -f system/decomposeParDict || exit 3
 test -f constant/polyMesh/boundary || exit 4
 test "$1" = "-force" || exit 5
+# The mesh alone: the case's 0/ names the finished mesh's patches, not the block's
+test "$2" = "-no-fields" || exit 6
 echo decomposePar >> ran
 )SH";
 

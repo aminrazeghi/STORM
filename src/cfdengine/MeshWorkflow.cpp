@@ -2034,6 +2034,11 @@ void MeshWorkflow::appendSnappyJobs(bool reconstruct, const QString &copyTo, con
     decompose.step = Step::Decompose;
     decompose.program = QStringLiteral("decomposePar");
     decompose.arguments = {QStringLiteral("-force")};
+    // The mesh alone: the case's 0/ fields, once written, name the finished mesh's patches,
+    // which the background block has not (v2412: "Cannot find patchField entry for xMin")
+    const QString meshOnly = IForkAdapter::create(FoamEnvironment::Variant::Esi)->decomposeMeshOnly();
+    if (!meshOnly.isEmpty())
+      decompose.arguments << meshOnly;
     m_jobs.append(decompose);
   }
   // Into constant, with no time directory for a solver to mistake for a result

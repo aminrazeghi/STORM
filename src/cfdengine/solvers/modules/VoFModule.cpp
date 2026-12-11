@@ -26,6 +26,33 @@ QList<Issue> VoFModule::validate(const EffectiveRegion &region) const {
   const EffectiveCollection *phases = region.collection(QStringLiteral("phases"));
   if (!phases)
     return issues;
+  // What an opening lets back in is the last phase (the Atmosphere preset's gasFraction): it
+  // should be the gas, the lightest, or the opening floods the domain with a liquid
+  if (phases->items.size() >= 2) {
+    const EffectiveItem &last = phases->items.last();
+    const double lastDensity = last.material.value(QStringLiteral("rho")).toDouble();
+    const EffectiveItem *lighter = nullptr;
+    for (const EffectiveItem &phase : phases->items) {
+      const double density = phase.material.value(QStringLiteral("rho")).toDouble();
+      if (&phase != &last && density > 0 && density < lastDensity && (!lighter || density < lighter->material.value(QStringLiteral("rho")).toDouble()))
+        lighter = &phase;
+    }
+    QString opening;
+    for (const EffectivePatch &patch : region.patches) {
+      if (patch.role == QLatin1String("opening")) {
+        opening = patch.name;
+        break;
+      }
+    }
+    if (lighter && !opening.isEmpty())
+      issues << Issue::warning(QStringLiteral("%1 lets the last phase, %2 (%3 kg/m³), back in, but %4 (%5 kg/m³) is lighter: put the gas "
+                                              "last in Physics → Phases, or the opening lets a liquid in.")
+                                   .arg(opening, last.name)
+                                   .arg(lastDensity)
+                                   .arg(lighter->name)
+                                   .arg(lighter->material.value(QStringLiteral("rho")).toDouble()),
+                               ScopePath::region(region.name) + QStringLiteral("/phases"));
+  }
   // Every pair's surface tension: both forks' solvers stop without one (v2606
   // multiphaseMixture::surfaceTensionForce, 12 incompressibleMultiphaseVoFMixture)
   for (auto it = phases->pairs.cbegin(); it != phases->pairs.cend(); ++it) {
@@ -133,6 +160,21 @@ QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
       .sub(adapter.algorithmDict(QStringLiteral("pimple")))
       .set(QStringLiteral("momentumPredictor"), QStringLiteral("no"))
       .set(QStringLiteral("nCorrectors"), everyFraction ? 2 : 3);
+  // Refinement at the interface, on the first phase's fraction (interFoam's solved one)
+  if (region.option(QStringLiteral("vof"), QStringLiteral("refineInterface")).toBool()) {
+    if (everyFraction)
+      return {Issue::notImplemented(QStringLiteral("refinement at the interface for multiphaseInterFoam"))};
+    QJsonObject options;
+    for (const QString &key : {QStringLiteral("maxRefinement"), QStringLiteral("maxCells"), QStringLiteral("refineInterval"),
+                               QStringLiteral("lowerRefineLevel"), QStringLiteral("upperRefineLevel"), QStringLiteral("nBufferLayers")})
+      options.insert(key, region.option(QStringLiteral("vof"), key));
+    const QString fraction = QStringLiteral("alpha.") + names.first();
+    // The fluxes ESI's interFoam keeps on faces (damBreakWithObstacle's correctFluxes)
+    adapter.writeRefinement(context.file(CaseFile::dynamicMeshDict()).root, fraction, options,
+                            {QStringLiteral("phi"), QStringLiteral("nHatf"), QStringLiteral("rhoPhi"),
+                             QStringLiteral("alphaPhi0.") + names.first(), QStringLiteral("ghf"), QStringLiteral("alphaPhiUn")});
+  }
+
   // The interface's Courant number bounds the step as the flow's does (damBreak: 1), and
   // the step never grows past maxDeltaT; both are Run's controls
   context.caseFile(CaseFile::controlDict())

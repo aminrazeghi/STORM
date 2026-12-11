@@ -472,6 +472,14 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
   else
     solver.parallelizable = false;
   steps.add({QStringLiteral("solve"), QStringLiteral("solve"), solver, files.paths(), {}});
+  // A mesh refined as it runs changes from time to time: each time's mesh first, where the
+  // fork's reconstructPar does not rebuild it
+  bool meshChanges = false;
+  for (const EffectiveRegion &region : effective.regions)
+    meshChanges = meshChanges || region.option(QStringLiteral("vof"), QStringLiteral("refineInterface")).toBool();
+  if (count > 1 && meshChanges && m_adapter.supports(QStringLiteral("reconstruct:changingMesh")))
+    steps.add({QStringLiteral("reconstructParMesh"), QStringLiteral("post"),
+               Command{QStringLiteral("reconstructParMesh"), allRegions, {}, false}, {}, {}});
   if (count > 1)
     steps.add({QStringLiteral("reconstructPar"), QStringLiteral("post"), Command{QStringLiteral("reconstructPar"), allRegions, {}, false},
                {}, {}});

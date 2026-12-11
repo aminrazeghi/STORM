@@ -70,6 +70,26 @@
       ],
       "render": { "uniform": { "type": "flowRateInletVelocity", "massFlowRate": "${massFlowRate}", "rhoInlet": "${rhoInlet}", "value": "uniform (0 0 0)" } }
     },
+    "variableHeightFlowRateInletVelocity": {
+      "label": "Free-Surface Flow Rate Inlet Velocity", "fieldKinds": ["vector"], "fields": ["U"], "roles": ["inlet"], "constrains": "value",
+      "_note": "A flow rate of the liquid through the part of the inlet it fills: the velocity follows the fraction there, so the level finds its own height",
+      "parameters": [
+        { "key": "flowRate", "type": "function1", "label": "Liquid flow rate", "unit": "m³/s", "default": 0.01, "level": "basic" },
+        { "key": "alpha", "type": "word", "label": "Of the fraction", "default": "${firstFraction}", "level": "expert" }
+      ],
+      "render": { "uniform": { "type": "variableHeightFlowRateInletVelocity", "flowRate": "${flowRate}", "alpha": "${alpha}", "value": "uniform (0 0 0)" } },
+      "_source": "v2606 multiphase/interFoam/RAS/weirOverflow and 12 incompressibleVoF/weirOverflow: flowRate, alpha, value"
+    },
+    "variableHeightFlowRate": {
+      "label": "Free-Surface Fraction", "fieldKinds": ["scalar"], "roles": ["inlet", "outlet"], "constrains": "mixed",
+      "_note": "The fraction kept between its bounds as the liquid comes and goes, beside a free-surface flow rate inlet",
+      "parameters": [
+        { "key": "lowerBound", "type": "number", "label": "Lowest", "default": 0, "min": 0, "max": 1, "level": "expert" },
+        { "key": "upperBound", "type": "number", "label": "Highest", "default": 1, "min": 0, "max": 1, "level": "expert" }
+      ],
+      "render": { "uniform": { "type": "variableHeightFlowRate", "lowerBound": "${lowerBound}", "upperBound": "${upperBound}", "value": "uniform 0" } },
+      "_source": "v2606 and 12 weirOverflow: lowerBound 0, upperBound 1"
+    },
     "surfaceNormalFixedValue": {
       "label": "Surface Normal Fixed Value", "fieldKinds": ["vector"], "fields": ["U"], "roles": ["inlet"], "constrains": "value",
       "parameters": [ { "key": "speed", "type": "number", "label": "Speed into the domain", "unit": "m/s", "default": 10, "min": 0, "level": "basic",
@@ -178,6 +198,12 @@
       "label": "Constant Contact Angle", "fieldKinds": ["scalar"], "roles": ["wall"], "constrains": "gradient",
       "parameters": [ { "key": "theta0", "type": "number", "label": "Contact angle", "unit": "°", "default": 90, "min": 0, "max": 180, "level": "basic" } ],
       "render": { "uniform": { "type": "constantAlphaContactAngle", "theta0": "${theta0}", "limit": "gradient", "value": "uniform 0" } }
+    },
+    "multiphaseContactAngle": {
+      "label": "Contact Angle (All Phases)", "fieldKinds": ["scalar"], "roles": ["wall"], "constrains": "gradient",
+      "parameters": [ { "key": "theta0", "type": "number", "label": "Contact angle", "unit": "°", "default": 90, "min": 0, "max": 180, "level": "basic" } ],
+      "render": { "uniform": { "type": "alphaContactAngle", "value": "uniform 0" } },
+      "_note": "multiphaseInterFoam's alphaContactAngle, the same angle between every pair of phases; the pairs are written by the fork adapter (writeContactAngles): v2606 multiphaseInterFoam/laminar/damBreak4phase, 12 incompressibleMultiphaseVoF/damBreak4phaseLaminar"
     },
     "compressible::turbulentTemperatureCoupledBaffleMixed": {
       "label": "Coupled Temperature", "fieldKinds": ["scalar"], "fields": ["T"], "roles": ["interface"], "constrains": "mixed",

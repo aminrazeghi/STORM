@@ -73,6 +73,7 @@ private:
   void onReadyRead();
   void onErrorOccurred(QProcess::ProcessError error);
   void onFinished(int exitCode, QProcess::ExitStatus status);
+  QString crashMessage() const;
   void emitOutput(const QString &text);
   void finish(State state, const QString &status, const QString &error = {});
   bool openLogFile(const QString &workingDirectory, const QString &program);
@@ -89,6 +90,8 @@ private:
   QString m_logFilePath;
   QString m_program;
   bool m_cancelRequested = false;
+  bool m_wroteOutput = false; // whether the program printed anything
+  int m_processors = 1;
 };
 
 #endif // !FOAMJOBRUNNER_H

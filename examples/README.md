@@ -6,10 +6,10 @@ and leaves it on the Run tab, set up and ready to run; the bundled copy never ch
 
 | | | | |
 |:-:|:-:|:-:|:-:|
-| [<img src="damBreak/preview.png" width="200" alt="Dam Break" />](#dam-break)<br />[Dam Break](#dam-break) | [<img src="dropletImpact/preview.png" width="200" alt="Droplet Impact" />](#droplet-impact)<br />[Droplet Impact](#droplet-impact) | [<img src="flange/preview.png" width="200" alt="Flange" />](#flange)<br />[Flange](#flange) | [<img src="valve/preview.png" width="200" alt="Globe Valve" />](#globe-valve)<br />[Globe Valve](#globe-valve) |
-| [<img src="gyroidLattice/preview.png" width="200" alt="Gyroid Lattice" />](#gyroid-lattice)<br />[Gyroid Lattice](#gyroid-lattice) | [<img src="heatSinkEnclosure/preview.png" width="200" alt="Heat Sink in an Enclosure" />](#heat-sink-in-an-enclosure)<br />[Heat Sink in an Enclosure](#heat-sink-in-an-enclosure) | [<img src="mixingTank/preview.png" width="200" alt="Mixing Tank" />](#mixing-tank)<br />[Mixing Tank](#mixing-tank) | [<img src="motorBike/preview.png" width="200" alt="Motorbike" />](#motorbike)<br />[Motorbike](#motorbike) |
-| [<img src="risingBubble/preview.png" width="200" alt="Rising Bubble" />](#rising-bubble)<br />[Rising Bubble](#rising-bubble) | [<img src="shellAndTube/preview.png" width="200" alt="Shell and Tube" />](#shell-and-tube)<br />[Shell and Tube](#shell-and-tube) | [<img src="simpleHeatSink/preview.png" width="200" alt="Simple Heat Sink" />](#simple-heat-sink)<br />[Simple Heat Sink](#simple-heat-sink) | [<img src="sloshingTank/preview.png" width="200" alt="Sloshing Tank" />](#sloshing-tank)<br />[Sloshing Tank](#sloshing-tank) |
-| [<img src="vortexShed/preview.png" width="200" alt="Vortex Shedding" />](#vortex-shedding)<br />[Vortex Shedding](#vortex-shedding) |  |  |  |
+| [<img src="damBreak/preview.png" width="200" alt="Dam Break" />](#dam-break)<br />[Dam Break](#dam-break) | [<img src="damBreak3D/preview.png" width="200" alt="Dam Break 3D" />](#dam-break-3d)<br />[Dam Break 3D](#dam-break-3d) | [<img src="dropletImpact/preview.png" width="200" alt="Droplet Impact" />](#droplet-impact)<br />[Droplet Impact](#droplet-impact) | [<img src="flange/preview.png" width="200" alt="Flange" />](#flange)<br />[Flange](#flange) |
+| [<img src="valve/preview.png" width="200" alt="Globe Valve" />](#globe-valve)<br />[Globe Valve](#globe-valve) | [<img src="gyroidLattice/preview.png" width="200" alt="Gyroid Lattice" />](#gyroid-lattice)<br />[Gyroid Lattice](#gyroid-lattice) | [<img src="heatSinkEnclosure/preview.png" width="200" alt="Heat Sink in an Enclosure" />](#heat-sink-in-an-enclosure)<br />[Heat Sink in an Enclosure](#heat-sink-in-an-enclosure) | [<img src="mixingTank/preview.png" width="200" alt="Mixing Tank" />](#mixing-tank)<br />[Mixing Tank](#mixing-tank) |
+| [<img src="motorBike/preview.png" width="200" alt="Motorbike" />](#motorbike)<br />[Motorbike](#motorbike) | [<img src="risingBubble/preview.png" width="200" alt="Rising Bubble" />](#rising-bubble)<br />[Rising Bubble](#rising-bubble) | [<img src="shellAndTube/preview.png" width="200" alt="Shell and Tube" />](#shell-and-tube)<br />[Shell and Tube](#shell-and-tube) | [<img src="simpleHeatSink/preview.png" width="200" alt="Simple Heat Sink" />](#simple-heat-sink)<br />[Simple Heat Sink](#simple-heat-sink) |
+| [<img src="sloshingTank/preview.png" width="200" alt="Sloshing Tank" />](#sloshing-tank)<br />[Sloshing Tank](#sloshing-tank) | [<img src="vortexShed/preview.png" width="200" alt="Vortex Shedding" />](#vortex-shedding)<br />[Vortex Shedding](#vortex-shedding) | [<img src="weirOverflow/preview.png" width="200" alt="Weir Overflow" />](#weir-overflow)<br />[Weir Overflow](#weir-overflow) |   |
 
 The times below were measured on a 32-core desktop with OpenCFD's OpenFOAM v2606 (v2412 for
 some); a laptop takes longer. The process counts are fixed when a project is created, and MPI
@@ -33,6 +33,27 @@ A column of water collapses onto a small obstacle in a tank open at the top: Ope
 | Monitors | Phase volumes (the water's) |
 | Checked | Preview Starting Fields gives 324 of 2,268 cells of water, 646.1 cm³; the water's fraction goes from 0.1302 to 0.1275 by 1 s as spray leaves through the top, as the tutorial's own run gives (0.1302 to 0.1274, v2606) |
 | Source | OpenFOAM-v2606, OpenCFD Ltd, GPL-3.0-or-later |
+
+## Dam Break 3D
+
+<img src="damBreak3D/preview.png" width="320" alt="The free surface at 0.3 s, coloured by velocity" />
+
+A block of water collapses in a 1 m tank open at the top, and the mesh is refined at the free
+surface as it moves: the water block of OpenFOAM-12's `incompressibleVoF/damBreak3D`, in STORM's
+own cube.
+
+| | |
+|---|---|
+| Solver | interFoam, laminar, with refinement at the free surface (Physics → Phases): v2606's `dynamicRefineFvMesh`, 12's `refiner` |
+| Geometry and mesh | STORM's `blockMeshDict`: a 1 m cube of 32 × 32 × 32 = 32,768 hexahedra; patches `walls` (the sides and bottom) and `atmosphere` (the top) |
+| Phases | water and air, σ 0.07 N/m; g (0 0 −9.81) |
+| Conditions | The walls no slip; the top the Atmosphere preset |
+| Start | setFields: a box of water 0.6 × 0.1875 × 0.75 m in a corner (84.4 L) |
+| Refinement | One level where 0.001 < α < 0.999, every step, at most 200,000 cells: 53,418 cells at 0.3 s, 101,032 at 0.6 s |
+| Run | 0.6 s, Co 0.5, interface Co 0.5, written every 0.02 s, on 4 processes: about 2 min; then `reconstructParMesh` and `reconstructPar`, as the mesh differs at each time |
+| Monitors | Phase volumes |
+| Checked | In the app (v2606): the water 83.49 L at 0.3 s (the picture: the free surface, climbing the far wall) and 83.36 L at 0.6 s, as some spray leaves through the top. Two levels reached about 340,000 cells by 0.5 s and steps of 0.14 ms after the splash, too slow for an example |
+| Source | STORM |
 
 ## Droplet Impact
 
@@ -266,6 +287,25 @@ tutorial.
 | Run | 200 s written every second (the last 50 kept), on 4 processes |
 | Monitors | The cylinder's forces and coefficients, a probe in the wake |
 | Checked | Δt about 0.0115 s at Co 0.6; the tutorial's Courant number (0.57 at t = 0.1 s) |
+| Source | OpenFOAM-v2606, OpenCFD Ltd, GPL-3.0-or-later |
+
+## Weir Overflow
+
+<img src="weirOverflow/preview.png" width="320" alt="Velocity over the weir at 60 s" />
+
+Water flows over a weir and down a spillway into a channel: OpenFOAM's
+`multiphase/interFoam/RAS/weirOverflow` tutorial, with STORM's free-surface inlet and outlet.
+
+| | |
+|---|---|
+| Solver | interFoam, k-ε |
+| Geometry and mesh | The tutorial's `blockMeshDict` (a 108 × 54 m section, 1 m deep, 2-D): 5,080 cells; patches `inlet`, `outlet`, `lowerWall`, `atmosphere`, `defaultFaces` (empty) |
+| Phases | water and air, σ 0.07 N/m; g (0 −9.81 0) |
+| Conditions | `inlet` the Free-Surface Inlet, 75 m³/s of water per metre of width (U `variableHeightFlowRateInletVelocity`, α `variableHeightFlowRate`), k 4.14e-3 and ε 4.39e-5 fixed; `outlet` the Free-Surface Outlet; `atmosphere` the Atmosphere; `lowerWall` no slip with wall functions |
+| Start | setFields: a box of water 18 × 20 m upstream of the weir |
+| Run | 60 s, Co 0.2, interface Co 0.2, written every second, serial: about 4.5 min |
+| Monitors | Phase volumes |
+| Checked | The water's fraction goes from 0.0717 to 0.2378 at 60 s; the tutorial's own run on v2606, 0.0717 to 0.2357. STORM's case differs in the convection of U (linear upwind for the tutorial's linear), the inlet's p_rgh (fixed flux for zero gradient), and semi-implicit MULES |
 | Source | OpenFOAM-v2606, OpenCFD Ltd, GPL-3.0-or-later |
 
 ## What a folder holds

@@ -1,0 +1,106 @@
+{
+ "solver": "interFoam",
+ "physics": {
+  "format": 3,
+  "tree": {
+   "regions": [
+    {
+     "name": "fluid",
+     "type": "fluid",
+     "patches": [
+      "inlet",
+      "outlet",
+      "lowerWall",
+      "atmosphere",
+      "defaultFaces"
+     ],
+     "collections": {
+      "phases": [
+       "water",
+       "air"
+      ],
+      "initialization": [
+       "upstream"
+      ],
+      "addons.phaseVolume": [
+       "phaseVolumes"
+      ]
+     }
+    }
+   ],
+   "collections": {}
+  },
+  "materials": [],
+  "values": {
+   "case/run/processors": 1,
+   "case/time/endTime": 60,
+   "case/time/deltaT": 0.001,
+   "case/time/writeInterval": 1,
+   "case/time/maxCo": 0.2,
+   "case/time/maxAlphaCo": 0.2,
+   "case/time/maxDeltaT": 1,
+   "regions/fluid/modules/turbulence/model": "kEpsilon",
+   "regions/fluid/modules/gravity/g": [
+    0,
+    -9.81,
+    0
+   ],
+   "regions/fluid/initialFields/k": 0.00414,
+   "regions/fluid/initialFields/epsilon": 4.39e-05,
+   "regions/fluid/phases/water/material": "Water",
+   "regions/fluid/phases/air/material": "Air",
+   "regions/fluid/pairs/phases/air+water/sigma": 0.07,
+   "regions/fluid/patches/inlet/role": "inlet",
+   "regions/fluid/patches/inlet/preset/kind": "freeSurfaceInlet",
+   "regions/fluid/patches/inlet/preset/flowRate": 75,
+   "regions/fluid/patches/inlet/U/type": "variableHeightFlowRateInletVelocity",
+   "regions/fluid/patches/inlet/U/flowRate": 75,
+   "regions/fluid/patches/inlet/alpha.water/type": "variableHeightFlowRate",
+   "regions/fluid/patches/inlet/alpha.water/lowerBound": 0,
+   "regions/fluid/patches/inlet/alpha.water/upperBound": 1,
+   "regions/fluid/patches/inlet/p_rgh/type": "fixedFluxPressure",
+   "regions/fluid/patches/inlet/k/type": "fixedValue",
+   "regions/fluid/patches/inlet/k/value": 0.00414,
+   "regions/fluid/patches/inlet/epsilon/type": "fixedValue",
+   "regions/fluid/patches/inlet/epsilon/value": 4.39e-05,
+   "regions/fluid/patches/outlet/role": "outlet",
+   "regions/fluid/patches/outlet/preset/kind": "freeSurfaceOutlet",
+   "regions/fluid/patches/outlet/U/type": "inletOutlet",
+   "regions/fluid/patches/outlet/U/inletValue": [
+    0,
+    0,
+    0
+   ],
+   "regions/fluid/patches/outlet/p_rgh/type": "zeroGradient",
+   "regions/fluid/patches/outlet/alpha.water/type": "zeroGradient",
+   "regions/fluid/patches/lowerWall/role": "wall",
+   "regions/fluid/patches/lowerWall/preset/kind": "wall",
+   "regions/fluid/patches/lowerWall/preset/mode": "noSlip",
+   "regions/fluid/patches/lowerWall/U/type": "noSlip",
+   "regions/fluid/patches/atmosphere/role": "opening",
+   "regions/fluid/patches/atmosphere/preset/kind": "atmosphere",
+   "regions/fluid/patches/atmosphere/preset/pressure": 0,
+   "regions/fluid/patches/atmosphere/U/type": "pressureInletOutletVelocity",
+   "regions/fluid/patches/atmosphere/p_rgh/type": "totalPressure",
+   "regions/fluid/patches/atmosphere/p_rgh/p0": 0,
+   "regions/fluid/patches/atmosphere/alpha.water/type": "inletOutlet",
+   "regions/fluid/patches/atmosphere/alpha.water/inletValue": 0,
+   "regions/fluid/patches/atmosphere/alpha.water/value": 0,
+   "regions/fluid/patches/defaultFaces/role": "empty",
+   "regions/fluid/initialization/upstream/selector": {
+    "type": "box",
+    "min": [
+     -18,
+     0,
+     -0.5
+    ],
+    "max": [
+     0,
+     20,
+     0.5
+    ]
+   },
+   "regions/fluid/initialization/upstream/values/alpha.water": 1
+  }
+ }
+}

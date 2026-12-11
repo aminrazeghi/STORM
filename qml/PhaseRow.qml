@@ -10,7 +10,8 @@ ColumnLayout {
     id: root
 
     property var phase: ({})
-    property int index: 0
+    // Its place in the solver's order (not index, which a Repeater's delegate has of its own)
+    property int position: 0
     property int count: 1
     property string collectionPath: ""
     property string materialKind: "incompressibleFluid"
@@ -21,17 +22,17 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 4
-        Text { text: (root.index + 1) + "."; color: Style.mutedText; font.pixelSize: 12 }
+        Text { text: (root.position + 1) + "."; color: Style.mutedText; font.pixelSize: 12 }
         Text { Layout.fillWidth: true; text: root.phase.name || ""; color: Style.white; font.pixelSize: 12; font.bold: true }
         ToolButton {
-            text: "↑"; implicitWidth: 22; implicitHeight: 22; enabled: root.index > 0
+            text: "↑"; implicitWidth: 22; implicitHeight: 22; enabled: root.position > 0
             ToolTip.text: qsTr("Move up"); ToolTip.visible: hovered; ToolTip.delay: 400
-            onClicked: PhysicsSetup.moveItem(root.collectionPath, root.phase.name, root.index - 1)
+            onClicked: PhysicsSetup.moveItem(root.collectionPath, root.phase.name, root.position - 1)
         }
         ToolButton {
-            text: "↓"; implicitWidth: 22; implicitHeight: 22; enabled: root.index < root.count - 1
+            text: "↓"; implicitWidth: 22; implicitHeight: 22; enabled: root.position < root.count - 1
             ToolTip.text: qsTr("Move down"); ToolTip.visible: hovered; ToolTip.delay: 400
-            onClicked: PhysicsSetup.moveItem(root.collectionPath, root.phase.name, root.index + 1)
+            onClicked: PhysicsSetup.moveItem(root.collectionPath, root.phase.name, root.position + 1)
         }
         ToolButton {
             text: "×"; implicitWidth: 22; implicitHeight: 22; enabled: root.removable

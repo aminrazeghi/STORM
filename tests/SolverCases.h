@@ -10,6 +10,7 @@
 
 #include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
 
 #include <array>
 
@@ -155,6 +156,14 @@ inline CaseSetup damBreak4phase() {
   }
   region.collections.insert(QStringLiteral("initialization"), items);
   return setup;
+}
+
+// A welcome screen example's setup, as its project file has it
+inline CaseSetup example(const QString &id) {
+  QFile file(QStringLiteral(STORM_EXAMPLES_DIR "/") + id + QStringLiteral("/project.json"));
+  if (!file.open(QIODevice::ReadOnly))
+    return {};
+  return CaseSetup::fromJson(QJsonDocument::fromJson(file.readAll()).object().value("physics").toObject());
 }
 
 // A closed box as an ASCII STL, its faces outward

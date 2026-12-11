@@ -4,6 +4,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QStorageInfo>
 #include <QTimer>
 
 namespace {
@@ -57,6 +58,8 @@ bool FoamJobRunner::run(const QString &program, const QStringList &arguments,
   m_errorString.clear();
   m_logFilePath.clear();
   m_cancelRequested = false;
+  m_wroteOutput = false;
+  m_processors = processors;
 
   if (!m_foam)
     m_foam = std::make_unique<FoamEnvironment>(m_foamBashrc);
@@ -117,7 +120,9 @@ void FoamJobRunner::cancel() {
 }
 
 void FoamJobRunner::onReadyRead() {
-  emitOutput(QString::fromLocal8Bit(m_process->readAllStandardOutput()));
+  const QString text = QString::fromLocal8Bit(m_process->readAllStandardOutput());
+  m_wroteOutput = m_wroteOutput || !text.trimmed().isEmpty();
+  emitOutput(text);
 }
 
 void FoamJobRunner::onErrorOccurred(QProcess::ProcessError error) {
@@ -136,13 +141,31 @@ void FoamJobRunner::onFinished(int exitCode, QProcess::ExitStatus status) {
   if (m_cancelRequested) {
     finish(State::Cancelled, QStringLiteral("─── cancelled\n"));
   } else if (status == QProcess::CrashExit) {
-    finish(State::Failed, {}, QStringLiteral("%1 crashed.").arg(m_program));
+    finish(State::Failed, {}, crashMessage());
   } else if (exitCode != 0) {
     finish(State::Failed, QStringLiteral("─── exit %1\n").arg(exitCode),
            QStringLiteral("%1 failed with exit code %2.").arg(m_program).arg(exitCode));
   } else {
     finish(State::Completed, QStringLiteral("─── exit 0\n"));
   }
+}
+
+QString FoamJobRunner::crashMessage() const {
+  if (m_wroteOutput)
+    return QStringLiteral("%1 crashed.").arg(m_program);
+  // Nothing at all, not even OpenFOAM's banner: it died as it started. Through MPI that is
+  // most often Open MPI unable to make its session files in the temporary folder, as when
+  // that disk is full (both an 8-process snappyHexMesh and interFoam, with /tmp full)
+  QString message = QStringLiteral("%1 crashed before writing anything.").arg(m_program);
+  if (m_processors > 1) {
+    const QString temp = QDir::tempPath();
+    const QStorageInfo storage(temp);
+    message += QStringLiteral(" MPI may not have started: it keeps its files in %1").arg(temp);
+    if (storage.isValid() && storage.bytesAvailable() >= 0)
+      message += QStringLiteral(", which has %1 MB free").arg(storage.bytesAvailable() / (1024 * 1024));
+    message += QStringLiteral(".");
+  }
+  return message;
 }
 
 void FoamJobRunner::emitOutput(const QString &text) {

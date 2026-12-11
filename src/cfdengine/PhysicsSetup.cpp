@@ -2,6 +2,7 @@
 
 #include "../ProjectManager.h"
 #include "InitializationSurfaces.h"
+#include "VoFChecks.h"
 #include "solvers/BlueprintInterpreter.h"
 #include "solvers/Selector.h"
 #include "solvers/catalog/Catalog.h"
@@ -638,7 +639,9 @@ QVariantList PhysicsSetup::issues() const {
     return {};
   QVariantList list;
   const EffectiveCase effective = instance->interpret(m_project->caseModel().setup);
-  for (const Issue &issue : instance->validate(effective) + InitializationSurfaces::check(effective, m_project->projectDirectory()))
+  const QList<Issue> meshChecks = m_project->hasCase() ? VoFChecks::check(effective, VoFChecks::latestMeshReport(m_project->caseDirectory()))
+                                                     : QList<Issue>{};
+  for (const Issue &issue : instance->validate(effective) + InitializationSurfaces::check(effective, m_project->projectDirectory()) + meshChecks)
     list.append(QVariantMap{{QStringLiteral("severity"), severityName(issue.severity)},
                             {QStringLiteral("message"), issue.message},
                             {QStringLiteral("target"), issue.target}});

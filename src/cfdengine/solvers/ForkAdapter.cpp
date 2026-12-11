@@ -1,5 +1,7 @@
 #include "ForkAdapter.h"
 
+#include "DictBuilder.h"
+
 #include "SolverDefinition.h"
 
 #include <QHash>
@@ -7,11 +9,46 @@
 namespace {
 
 // OpenCFD/ESI releases (vNNNN)
+// The settings both forks' refinement reads alike
+void writeRefinementLevels(DictNode &node, const QString &field, const QJsonObject &options) {
+  node.set(QStringLiteral("refineInterval"), options.value(QStringLiteral("refineInterval")).toInt(1))
+      .set(QStringLiteral("field"), field)
+      .set(QStringLiteral("lowerRefineLevel"), options.value(QStringLiteral("lowerRefineLevel")).toDouble(0.001))
+      .set(QStringLiteral("upperRefineLevel"), options.value(QStringLiteral("upperRefineLevel")).toDouble(0.999))
+      .set(QStringLiteral("nBufferLayers"), options.value(QStringLiteral("nBufferLayers")).toInt(1))
+      .set(QStringLiteral("maxRefinement"), options.value(QStringLiteral("maxRefinement")).toInt(2))
+      .set(QStringLiteral("maxCells"), options.value(QStringLiteral("maxCells")).toInt(1000000));
+}
+
 class EsiAdapter : public IForkAdapter {
 public:
   explicit EsiAdapter(const QVersionNumber &version) { m_version = version; }
 
   QString unsupportedReason() const override { return {}; }
+  // multiphaseMixture::correctContactAngle looks each pair up on either fraction's
+  // condition (v2606 multiphaseInterFoam/laminar/damBreak4phase: on alpha.air, every pair,
+  // theta0 thetaA thetaR uTheta), so each fraction gets every pair; "(a b) theta" is theta
+  // through a, 180 - theta through b (correctBoundaryContactAngle's matched)
+  void writeContactAngles(DictNode &condition, const QString &, const QStringList &phases, double theta) const override {
+    QStringList pairs;
+    for (int i = 0; i < phases.size(); ++i) {
+      for (int j = i + 1; j < phases.size(); ++j)
+        pairs << QStringLiteral("(%1 %2) %3 0 0 0").arg(phases[i], phases[j]).arg(theta);
+    }
+    condition.set(QStringLiteral("thetaProperties"), QStringLiteral("(%1)").arg(pairs.join(QLatin1Char(' '))));
+  }
+  // v2606 multiphase/interFoam/laminar/damBreakWithObstacle: dynamicRefineFvMesh, its
+  // settings at the top level, correctFluxes with none for each flux it need not re-interpolate
+  void writeRefinement(DictNode &root, const QString &field, const QJsonObject &options, const QStringList &fluxes) const override {
+    root.set(QStringLiteral("dynamicFvMesh"), QStringLiteral("dynamicRefineFvMesh"));
+    writeRefinementLevels(root, field, options);
+    root.set(QStringLiteral("unrefineLevel"), 10);
+    QStringList pairs;
+    for (const QString &flux : fluxes)
+      pairs << QStringLiteral("(%1 none)").arg(flux);
+    root.set(QStringLiteral("correctFluxes"), QStringLiteral("(%1)").arg(pairs.join(QLatin1Char(' '))));
+    root.set(QStringLiteral("dumpLevel"), QStringLiteral("true"));
+  }
   QStringList requiredPrograms() const override {
     return {QStringLiteral("blockMesh"), QStringLiteral("snappyHexMesh"), QStringLiteral("surfaceFeatureExtract"),
             QStringLiteral("surfaceCheck"), QStringLiteral("surfaceTransformPoints"), QStringLiteral("surfacePatch"),
@@ -131,6 +168,11 @@ public:
     // compression flux
     if (feature == QLatin1String("vof:cAlpha"))
       return true;
+    // A parallel run whose mesh changes (refinement) leaves each time's mesh per processor
+    // without the addressing reconstructPar needs: reconstructParMesh first, as v2606's
+    // multiphase/interFoam/laminar/oscillatingBox does (12's reconstructPar does both)
+    if (feature == QLatin1String("reconstruct:changingMesh"))
+      return true;
     // Monitors Foundation has no function object for: present in the sources of v2306
     // to v2606, and run on v2606 (MonitorsInstallTest) but for heatTransferCoeff, as no
     // solver STORM writes solves energy yet. surfaceFieldValue's uniformity and
@@ -143,6 +185,9 @@ public:
     const auto it = kSince.constFind(feature);
     return it != kSince.cend() && (m_version.isNull() || m_version >= *it);
   }
+
+  // decomposePar.C: -no-fields in v2306 to v2606
+  QString decomposeMeshOnly() const override { return QStringLiteral("-no-fields"); }
 
   QString renumberMeshNoFields() const override {
     // renumberMesh.C: -no-fields from v2406 (v2406, v2512, v2606); v2306 has none
@@ -184,6 +229,28 @@ public:
 
   // Meshing still uses ESI's utilities, such as surfaceFeatureExtract, so the
   // workflow cannot run here yet; names below serve case generation
+  // 12 incompressibleVoF/damBreak3D: a topoChanger of type refiner, from libfvMeshTopoChangers;
+  // it re-interpolates fluxes itself
+  void writeRefinement(DictNode &root, const QString &field, const QJsonObject &options, const QStringList &) const override {
+    DictNode &changer = root.sub(QStringLiteral("topoChanger"));
+    changer.set(QStringLiteral("type"), QStringLiteral("refiner"))
+        .set(QStringLiteral("libs"), QStringLiteral("(\"libfvMeshTopoChangers.so\")"))
+        .set(QStringLiteral("mover"), QStringLiteral("none"));
+    writeRefinementLevels(changer, field, options);
+    changer.set(QStringLiteral("dumpLevel"), QStringLiteral("true"));
+  }
+  // Each fraction's angle against every other phase, through itself (12
+  // incompressibleMultiphaseVoF/damBreak4phaseLaminar: contactAngleProperties { air { theta0
+  // 90; } ... }); correctContactAngle requires a pair's two to be each other's reverse, 180
+  // less, so theta, through the phase listed first, is 180 - theta from the later one
+  void writeContactAngles(DictNode &condition, const QString &phase, const QStringList &phases, double theta) const override {
+    DictNode &angles = condition.sub(QStringLiteral("contactAngleProperties"));
+    const qsizetype own = phases.indexOf(phase);
+    for (qsizetype i = 0; i < phases.size(); ++i) {
+      if (i != own)
+        angles.sub(phases[i]).set(QStringLiteral("theta0"), own < i ? theta : 180 - theta);
+    }
+  }
   QString unsupportedReason() const override {
     return QStringLiteral("STORM does not support OpenFOAM Foundation releases yet. "
                           "Choose an OpenCFD/ESI release (vNNNN).");
@@ -326,6 +393,8 @@ public:
 
   // renumberMesh.C of 12 and 13
   QString renumberMeshNoFields() const override { return QStringLiteral("-noFields"); }
+  // decomposePar.C of 12: -noFields
+  QString decomposeMeshOnly() const override { return QStringLiteral("-noFields"); }
 
   QString meshConverter(const QString &format) const override {
     // applications/utilities/mesh/conversion of 12 and 13, each but ccm26ToFoam run on 12

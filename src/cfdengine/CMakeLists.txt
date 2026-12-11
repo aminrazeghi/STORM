@@ -64,6 +64,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/StlFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/InitializationSurfaces.h
     ${CMAKE_CURRENT_SOURCE_DIR}/InitializationSurfaces.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VoFChecks.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/VoFChecks.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SurfaceCheckReport.h
     ${CMAKE_CURRENT_SOURCE_DIR}/SurfaceCheckReport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/VtmReader.h
