@@ -180,6 +180,8 @@ signals:
 
 private:
   std::unique_ptr<ISolver> createSolver() const;
+  // A facet's tags the solver supports here: its own, and its ◐ ones the installation has
+  QStringList supportedTags(const SolverDefinition &definition, const QString &facet) const;
   QStringList allowedModels(const SolverDefinition &definition, const QString &module) const;
   // Why an addon cannot be added to a region, or empty
   QString addonReason(const QString &addonId, const EffectiveRegion &region) const;

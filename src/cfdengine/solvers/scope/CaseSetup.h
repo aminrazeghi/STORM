@@ -11,7 +11,7 @@
 
 /**
  * Material — a material the user defined in this project, beside the catalog's
- * starter set (materials.json). properties follow the kind's schema there.
+ * database (fluids.json, solids.json). properties follow the kind's schema in materials.json.
  */
 struct Material {
   QString name;

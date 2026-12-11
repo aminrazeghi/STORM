@@ -17,8 +17,41 @@ ColumnLayout {
     property var properties: []
 
     readonly property var materials: kind !== "" ? PhysicsSetup.materials(kind) : []
-    // STORM's own materials of the kind: air and water for a fluid
+    // The database's materials of the kind (fluids.json, solids.json)
     readonly property var database: materials.filter(function(material) { return !material.user })
+    readonly property var current: database.find(function(material) { return material.name === root.name })
+    // The database's rows for the menu: each category's heading, then its materials
+    readonly property var menuRows: {
+        var order = ["gas", "liquid", "nonNewtonianLiquid", "polymerMelt", "metal", "polymer", "other", ""]
+        var rows = []
+        order.forEach(function(category) {
+            var inCategory = root.database.filter(function(material) {
+                return (material.category || "") === category || (category === "" && order.indexOf(material.category || "") < 0)
+            })
+            if (inCategory.length === 0)
+                return
+            rows.push({ heading: root.categoryLabel(category) })
+            inCategory.forEach(function(material) { rows.push({ material: material }) })
+        })
+        return rows
+    }
+
+    function categoryLabel(category) {
+        switch (category) {
+        case "gas": return qsTr("Gases")
+        case "liquid": return qsTr("Liquids")
+        case "nonNewtonianLiquid": return qsTr("Non-Newtonian liquids")
+        case "polymerMelt": return qsTr("Polymer melts")
+        case "metal": return qsTr("Metals")
+        case "polymer": return qsTr("Polymers")
+        case "other": return qsTr("Other solids")
+        default: return qsTr("Other")
+        }
+    }
+    // "190 °C" for a melt's values
+    function temperature(material) {
+        return material && material.T !== undefined ? qsTr("%1 °C").arg(Math.round((material.T - 273.15) * 10) / 10) : ""
+    }
 
     spacing: 4
 
@@ -43,16 +76,33 @@ ColumnLayout {
         Menu {
             id: databaseMenu
             Repeater {
-                model: root.database
+                model: root.menuRows
                 MenuItem {
                     required property var modelData
-                    text: modelData.name
-                    checkable: true
-                    checked: modelData.name === root.name
-                    onTriggered: PhysicsSetup.setValueJson(root.ownerPath + "/material", JSON.stringify(modelData.name))
+                    readonly property var material: modelData.material
+                    text: material ? (root.temperature(material) ? material.name + "  ·  " + root.temperature(material) : material.name)
+                                   : modelData.heading
+                    font.bold: !material
+                    enabled: !!material
+                    checkable: !!material
+                    checked: !!material && material.name === root.name
+                    ToolTip.text: material ? (material.note || material.source || "") : ""
+                    ToolTip.visible: hovered && ToolTip.text !== ""
+                    ToolTip.delay: 500
+                    onTriggered: PhysicsSetup.setValueJson(root.ownerPath + "/material", JSON.stringify(material.name))
                 }
             }
         }
+    }
+    // What the database says of the material in use: its temperature and its source
+    Label {
+        Layout.fillWidth: true
+        visible: !!root.current && text !== ""
+        wrapMode: Text.Wrap
+        font.pixelSize: 10
+        color: Style.mutedText
+        text: root.current ? [root.temperature(root.current) ? qsTr("At %1").arg(root.temperature(root.current)) : "",
+                              root.current.source || ""].filter(function(part) { return part !== "" }).join(" · ") : ""
     }
     Repeater {
         model: root.properties

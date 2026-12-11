@@ -1,5 +1,7 @@
 #include "VoFModule.h"
 
+#include "RheologyModule.h"
+
 #include "../ForkAdapter.h"
 #include "../ICaseLayout.h"
 #include "../scope/ScopePath.h"
@@ -80,10 +82,21 @@ QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
 
   const QString perPhase = adapter.name(ForkName::PhasePropertiesDict);
   DictNode &phasesDict = context.file(adapter.name(ForkName::VoFPhasesDict)).root;
+  // Each phase's viscosity model, its own (ESI's transportModel and <model>Coeffs, as a
+  // single fluid's; Foundation's VoF has none per phase, so its phases are Newtonian, the
+  // interpreter offering nothing else there)
+  QList<Issue> issues;
   const auto writeTransport = [&](const EffectiveItem &phase, DictNode &properties) {
-    properties.set(adapter.name(ForkName::ViscosityModelKey), adapter.name(ForkName::NewtonianViscosity))
-        .set(QStringLiteral("nu"), phase.material.value(QStringLiteral("nu")).toDouble())
-        .set(QStringLiteral("rho"), phase.material.value(QStringLiteral("rho")).toDouble());
+    const QString model = phase.values.value(QStringLiteral("viscosity")).toString(QStringLiteral("Newtonian"));
+    issues << RheologyModule::check(model, phase.material, phase.materialName.isEmpty() ? phase.name : phase.materialName,
+                                    ScopePath::item(region.name, QStringLiteral("phases"), phase.name) + QStringLiteral("/material"));
+    if (model == QLatin1String("Newtonian")) {
+      properties.set(adapter.name(ForkName::ViscosityModelKey), adapter.name(ForkName::NewtonianViscosity))
+          .set(QStringLiteral("nu"), phase.material.value(QStringLiteral("nu")).toDouble());
+    } else {
+      RheologyModule::writeEsiModel(properties, model, phase.material);
+    }
+    properties.set(QStringLiteral("rho"), phase.material.value(QStringLiteral("rho")).toDouble());
   };
   if (!everyFraction) {
     // ESI: transportProperties holds the phases, each one's transport, and sigma
@@ -187,5 +200,5 @@ QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
   context.caseFile(CaseFile::controlDict())
       .root.set(QStringLiteral("maxAlphaCo"), context.effective.caseValue(QStringLiteral("time/maxAlphaCo"), 1).toDouble())
       .set(QStringLiteral("maxDeltaT"), context.effective.caseValue(QStringLiteral("time/maxDeltaT"), 1).toDouble());
-  return {};
+  return issues;
 }

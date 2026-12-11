@@ -164,9 +164,11 @@ public:
         {QStringLiteral("buoyantPimpleFoam:rheology:non-newtonian"), QVersionNumber(2306)},
         {QStringLiteral("rhoSimpleFoam:rheology:non-newtonian"), QVersionNumber(2306)},
         {QStringLiteral("rhoPimpleFoam:rheology:non-newtonian"), QVersionNumber(2306)},
-        // TODO(verify): multiphaseInterFoam's phases take a viscosityModel each
-        // (applications/solvers/multiphase/multiphaseInterFoam/multiphaseMixture/phase);
-        // not yet run with a non-Newtonian one
+        // A VoF phase's own viscosity model: viscosityModel::New of each phase's
+        // dictionary (incompressibleTwoPhaseMixture; multiphaseInterFoam's
+        // multiphaseMixture/phase.C), v2306 to v2606
+        {QStringLiteral("interFoam:rheology:non-newtonian"), QVersionNumber(2306)},
+        {QStringLiteral("multiphaseInterFoam:rheology:non-newtonian"), QVersionNumber(2306)},
     };
     // damBreak's fvSolution: cAlpha in "alpha.water.*", and div(phirb,alpha) for the
     // compression flux
@@ -377,13 +379,19 @@ public:
         // momentumTransportModel::readModelDict, viscosityModelNew.C; incompressibleFluid/cavity
         // has simulationType laminar), where ESI's icoFoam reads transportProperties' nu alone
         QStringLiteral("incompressibleFlow:laminarDefaults"),
+        // A generalised Newtonian viscosity is momentumTransport's laminar model, with the
+        // constant viscosity its nu0 (12: incompressibleFluid/offsetCylinder; the models in
+        // MomentumTransportModels/momentumTransportModels/laminar/generalisedNewtonian),
+        // where ESI's is transportProperties' transportModel
+        QStringLiteral("rheology:laminarModel"),
         // makeLaminarModel(generalisedNewtonian) in
         // src/MomentumTransportModels/compressible/compressibleMomentumTransportModels.C, 12
         QStringLiteral("buoyantSimpleFoam:rheology:non-newtonian"),
         QStringLiteral("buoyantPimpleFoam:rheology:non-newtonian"),
         QStringLiteral("rhoSimpleFoam:rheology:non-newtonian"),
         QStringLiteral("rhoPimpleFoam:rheology:non-newtonian"),
-        // TODO(verify): incompressibleMultiphaseVoF with a generalisedNewtonian phase
+        // Not interFoam's or multiphaseInterFoam's non-Newtonian phases: 12's VoF modules
+        // have one momentum transport for the mixture, not a viscosity model per phase
         // damBreakLaminar's fvSchemes: div(phi,alpha) Gauss interfaceCompression vanLeer 1
         QStringLiteral("vof:interfaceCompression"),
     };

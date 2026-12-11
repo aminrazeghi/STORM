@@ -12,6 +12,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 using namespace cases;
 
 namespace {
@@ -38,7 +40,7 @@ TEST(CatalogTest, EveryFileMatchesItsSchema) {
   EXPECT_TRUE(solverErrors.isEmpty()) << solverErrors.join('\n').toStdString();
   // Each catalog against its own, which refer to common.schema.json
   const QMap<QString, QJsonObject> schemas = catalogSchemas();
-  for (const QString &name : {"modules", "fields", "bcTypes", "bcPresets", "addons", "materials"}) {
+  for (const QString &name : {"modules", "fields", "bcTypes", "bcPresets", "addons", "materials", "fluids", "solids"}) {
     const QString file = QStringLiteral("catalog/%1.json").arg(name);
     const QJsonObject data = sourceJson(file);
     ASSERT_FALSE(data.isEmpty()) << file.toStdString();
@@ -56,8 +58,43 @@ TEST(CatalogTest, TheRegistryAndCatalogLoadWithoutErrors) {
   // What is not verified is listed, not hidden
   EXPECT_FALSE(catalog.todos().isEmpty());
   EXPECT_FALSE(registry.todos().isEmpty());
-  EXPECT_EQ(catalog.materialNames("solid"), (QStringList{"Aluminium", "Copper", "Steel"}));
+  for (const char *solid : {"Aluminium", "Copper", "Steel", "Stainless steel 316", "Tool steel H13", "PTFE"})
+    EXPECT_TRUE(catalog.materialNames("solid").contains(solid)) << solid;
   EXPECT_EQ(catalog.material("Water", "incompressibleFluid").value("properties").toObject().value("rho").toDouble(), 1000);
+}
+
+// The database's fluids are starter materials of each kind they have the properties for:
+// a tutorial's values where given ("as"), else derived; a melt with its rheology
+TEST(CatalogTest, TheDatabaseGivesEachKindItsMaterials) {
+  const Catalog &catalog = Catalog::bundled();
+  const QJsonObject water = catalog.material("Water", "thermoFluid").value("properties").toObject();
+  EXPECT_DOUBLE_EQ(water.value("rho0").toDouble(), 998.2);
+  EXPECT_DOUBLE_EQ(water.value("Pr").toDouble(), 7.01);
+  EXPECT_DOUBLE_EQ(catalog.material("Air", "incompressibleFluid").value("properties").toObject().value("rho").toDouble(), 1);
+
+  const QJsonObject ldpe = catalog.material("LDPE", "incompressibleFluid");
+  EXPECT_EQ(ldpe.value("category").toString(), "polymerMelt");
+  EXPECT_DOUBLE_EQ(ldpe.value("T").toDouble(), 463.15);
+  const QJsonObject melt = ldpe.value("properties").toObject();
+  EXPECT_DOUBLE_EQ(melt.value("nu").toDouble(), 6000.0 / 760);
+  EXPECT_DOUBLE_EQ(melt.value("n").toDouble(), 0.4);
+  EXPECT_DOUBLE_EQ(melt.value("etaMax").toDouble(), 6000);
+  // Its heat transfer: Pr from mu, Cp, and kappa
+  const QJsonObject hot = catalog.material("LDPE", "thermoFluid").value("properties").toObject();
+  EXPECT_NEAR(hot.value("Pr").toDouble(), 6000.0 * 2600 / 0.24, 1);
+  // Every polymer melt's power law meets its Bird-Carreau high-shear asymptote
+  for (const QString &name : catalog.materialNames("incompressibleFluid")) {
+    const QJsonObject material = catalog.material(name, "incompressibleFluid");
+    if (material.value("category").toString() != QLatin1String("polymerMelt"))
+      continue;
+    const QJsonObject p = material.value("properties").toObject();
+    EXPECT_NEAR(p.value("K").toDouble(), p.value("eta0").toDouble() * std::pow(p.value("lambda").toDouble(), p.value("n").toDouble() - 1),
+                1e-3 * p.value("K").toDouble())
+        << name.toStdString();
+  }
+  // Solids are solids only
+  EXPECT_TRUE(catalog.material("Copper", "incompressibleFluid").isEmpty());
+  EXPECT_DOUBLE_EQ(catalog.material("Stainless steel 316", "solid").value("properties").toObject().value("kappa").toDouble(), 13.4);
 }
 
 TEST(CatalogTest, TheSchemaCheckCatchesWhatIsWrong) {

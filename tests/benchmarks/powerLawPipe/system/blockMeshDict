@@ -1,0 +1,45 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  A pipe of radius 10 mm and length 200 mm, as a 5° wedge about the x axis: the
+  power-law benchmark of CaseSliceInstallTest.PowerLawFlowInAPipe*. Cells are
+  numbered along x first, then out from the axis (blockMesh's order).
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      blockMeshDict;
+}
+
+scale   1;
+
+// R cos 2.5° and R sin 2.5°, R = 0.01 (numbers, as the forks' #eval and #calc differ)
+L       0.2;
+c       0.00999048221581858;
+s       0.000436193873653360;
+ms      -0.000436193873653360;
+
+vertices
+(
+    (0  0  0)
+    ($L 0  0)
+    ($L $c $ms)
+    (0  $c $ms)
+    ($L $c $s)
+    (0  $c $s)
+);
+
+blocks
+(
+    hex (0 1 2 3 0 1 4 5) (100 30 1) simpleGrading (1 1 1)
+);
+
+boundary
+(
+    inlet  { type patch; faces ((0 0 5 3)); }
+    outlet { type patch; faces ((1 2 4 1)); }
+    wall   { type wall;  faces ((3 5 4 2)); }
+    front  { type wedge; faces ((0 3 2 1)); }
+    back   { type wedge; faces ((0 1 4 5)); }
+    axis   { type empty; faces ((0 1 1 0)); }
+);

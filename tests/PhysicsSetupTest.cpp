@@ -823,3 +823,60 @@ TEST_F(PhysicsSetupTest, VolumeOfFluidOffersTheInterfacesCourantNumberAndMulesCo
   EXPECT_TRUE(m_setup.numerics().value("interfaceControls").toList().isEmpty());
   EXPECT_TRUE(find(m_setup.runControls(), "key", "maxAlphaCo").isEmpty());
 }
+
+// A fluid's viscosity model decides which of its material's properties show: a power law's
+// consistency and index, not ν, and none of them for a Newtonian fluid or a solver with no
+// model to choose. A VoF phase has a model of its own (ESI), shown with its material's
+// properties; the database's materials say what they are and where their values come from
+TEST_F(PhysicsSetupTest, AViscosityModelShowsTheMaterialPropertiesItReads) {
+  const auto keys = [](const QVariantList &properties) {
+    QStringList list;
+    for (const QVariant &property : properties)
+      list << property.toMap().value("key").toString();
+    return list;
+  };
+  ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/material", "LDPE"));
+  const auto shown = [&] { return keys(m_setup.regionView().value("material").toMap().value("properties").toList()); };
+  EXPECT_TRUE(shown().contains("nu"));
+  EXPECT_FALSE(shown().contains("K"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/modules/rheology/model", "powerLaw"));
+  EXPECT_TRUE(shown().contains("K"));
+  EXPECT_TRUE(shown().contains("etaMax"));
+  EXPECT_FALSE(shown().contains("nu"));
+  EXPECT_FALSE(shown().contains("lambda"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/modules/rheology/model", "BirdCarreau"));
+  EXPECT_TRUE(shown().contains("lambda"));
+  EXPECT_FALSE(shown().contains("K"));
+  ASSERT_TRUE(m_setup.setSolver("icoFoam"));
+  EXPECT_TRUE(shown().contains("nu"));
+  EXPECT_FALSE(shown().contains("eta0"));
+
+  ASSERT_TRUE(m_setup.setSolver("multiphaseInterFoam"));
+  const QString phases = "regions/fluid/phases";
+  ASSERT_TRUE(m_setup.addItem(phases, "skin"));
+  ASSERT_TRUE(m_setup.addItem(phases, "core"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/skin/material", "LDPE"));
+  const auto item = [this](int i) {
+    return m_setup.regionView().value("collections").toList().first().toMap().value("items").toList()[i].toMap();
+  };
+  const QVariantMap viscosity = find(item(0).value("options").toList(), "key", "viscosity");
+  ASSERT_FALSE(viscosity.isEmpty());
+  EXPECT_EQ(viscosity.value("value").toString(), "Newtonian");
+  EXPECT_EQ(viscosity.value("path").toString(), "regions/fluid/phases/skin/viscosity");
+  EXPECT_TRUE(keys(item(0).value("properties").toList()).contains("nu"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/skin/viscosity", "powerLaw"));
+  EXPECT_EQ(keys(item(0).value("properties").toList()), (QStringList{"rho", "K", "n", "etaMin", "etaMax"}));
+  EXPECT_DOUBLE_EQ(find(item(0).value("properties").toList(), "key", "n").value("value").toDouble(), 0.4);
+  EXPECT_FALSE(item(0).value("userMaterial").toBool());
+  // Editing one makes the phase's material the user's
+  ASSERT_TRUE(m_setup.setMaterialProperty("regions/fluid/phases/skin", "n", 0.35));
+  EXPECT_EQ(item(0).value("material").toString(), "LDPECustom");
+  EXPECT_TRUE(item(0).value("userMaterial").toBool());
+  EXPECT_DOUBLE_EQ(find(item(0).value("properties").toList(), "key", "n").value("value").toDouble(), 0.35);
+
+  const QVariantMap ldpe = find(m_setup.materials("incompressibleFluid"), "name", "LDPE");
+  EXPECT_EQ(ldpe.value("category").toString(), "polymerMelt");
+  EXPECT_DOUBLE_EQ(ldpe.value("T").toDouble(), 463.15);
+  EXPECT_FALSE(ldpe.value("source").toString().isEmpty());
+}

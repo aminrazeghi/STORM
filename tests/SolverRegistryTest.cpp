@@ -36,7 +36,7 @@ const ExpectedTags kTable[] = {
     {"chtMultiRegionFoam", {"fluid,solid", "compressible", "low-mach", "transient", "single-phase", "heat-transfer", "buoyant", "laminar,rans,les", "newtonian", "multi-region"}},
     {"laplacianFoam", {"solid", "", "", "transient", "", "heat-transfer", "", "", "", "single-region"}},
     {"rhoCentralFoam", {"fluid", "compressible", "transonic,supersonic", "transient", "single-phase", "heat-transfer", "no-gravity", "laminar,rans,les", "newtonian", "single-region"}},
-    {"interFoam", {"fluid", "incompressible", "", "transient", "vof", "isothermal", "buoyant", "laminar,rans,les", "newtonian,non-newtonian", "single-region"}},
+    {"interFoam", {"fluid", "incompressible", "", "transient", "vof", "isothermal", "buoyant", "laminar,rans,les", "newtonian", "single-region"}},
     {"multiphaseInterFoam", {"fluid", "incompressible", "", "transient", "vof-multi", "isothermal", "buoyant", "laminar,rans,les", "newtonian", "single-region"}},
     {"compressibleInterFoam", {"fluid", "compressible", "low-mach", "transient", "vof", "heat-transfer", "buoyant", "laminar,rans,les", "newtonian", "single-region"}},
     {"driftFluxFoam", {"fluid", "incompressible", "", "transient", "drift-flux", "isothermal", "buoyant", "laminar,rans", "non-newtonian", "single-region"}},
@@ -112,6 +112,8 @@ TEST(SolverRegistryTest, TagsAreThoseOfTheTables) {
   // ◐ and the roles and tiers of §2.2, and note 1: icoFoam and pisoFoam offered too
   EXPECT_EQ(registry.definition("rhoSimpleFoam")->limited.value("rheology"), QStringList{"non-newtonian"});
   EXPECT_EQ(registry.definition("multiphaseInterFoam")->limited.value("rheology"), QStringList{"non-newtonian"});
+  // A phase's own viscosity model: ESI's VoF only (note 3)
+  EXPECT_EQ(registry.definition("interFoam")->limited.value("rheology"), QStringList{"non-newtonian"});
   EXPECT_EQ(registry.definition("potentialFoam")->role, QStringLiteral("init"));
   // icoFoam and pisoFoam are offered like pimpleFoam
   EXPECT_FALSE(registry.definition("pisoFoam")->hidden);

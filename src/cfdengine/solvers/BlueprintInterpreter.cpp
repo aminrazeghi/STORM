@@ -167,7 +167,23 @@ QJsonObject Run::parameters(const QJsonArray &params, const QString &prefix) {
     const QString path = prefix + QLatin1Char('/') + key;
     use(path);
     const QJsonValue value = stored(path);
-    values.insert(key, value.isUndefined() ? param.value(QStringLiteral("default")) : value);
+    QJsonValue effective = value.isUndefined() ? param.value(QStringLiteral("default")) : value;
+    // A choice the solver cannot take (a phase's non-Newtonian viscosity on Foundation)
+    // is its default, the stored value kept
+    const QString facet = param.value(QStringLiteral("filterBySolverTag")).toString();
+    if (!facet.isEmpty()) {
+      const QStringList tags = supportedTags(facet);
+      QStringList allowed;
+      for (const QJsonValue &entry : param.value(QStringLiteral("enum")).toArray()) {
+        if (tags.isEmpty() || tags.contains(entry.toObject().value(QStringLiteral("tag")).toString()))
+          allowed << enumValue(entry);
+      }
+      if (!allowed.isEmpty() && !allowed.contains(effective.toString())) {
+        const QString fallback = param.value(QStringLiteral("default")).toString();
+        effective = allowed.contains(fallback) ? fallback : allowed.first();
+      }
+    }
+    values.insert(key, effective);
   }
   return values;
 }

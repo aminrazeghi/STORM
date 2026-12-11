@@ -124,16 +124,20 @@ EffectiveCase PhysicsSetup::effective() const {
   return found;
 }
 
-QStringList PhysicsSetup::allowedModels(const SolverDefinition &definition, const QString &module) const {
-  if (!definition.modules().contains(module))
-    return {};
-  const QJsonObject option = m_registry.catalog().module(module).value(QStringLiteral("options")).toArray().first().toObject();
-  const QString facet = option.value(QStringLiteral("filterBySolverTag")).toString();
+QStringList PhysicsSetup::supportedTags(const SolverDefinition &definition, const QString &facet) const {
   QStringList tags = definition.tags.value(facet);
   for (const QString &tag : definition.limited.value(facet)) {
     if (m_adapter->supports(definition.limitedFeature(facet, tag)))
       tags << tag;
   }
+  return tags;
+}
+
+QStringList PhysicsSetup::allowedModels(const SolverDefinition &definition, const QString &module) const {
+  if (!definition.modules().contains(module))
+    return {};
+  const QJsonObject option = m_registry.catalog().module(module).value(QStringLiteral("options")).toArray().first().toObject();
+  const QStringList tags = supportedTags(definition, option.value(QStringLiteral("filterBySolverTag")).toString());
   QStringList models;
   for (const QJsonValue &entry : option.value(QStringLiteral("enum")).toArray()) {
     if (tags.contains(entry.toObject().value(QStringLiteral("tag")).toString()))

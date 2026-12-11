@@ -88,6 +88,7 @@ target_compile_definitions(stormTests PRIVATE
     STORM_TEST_LOGS_DIR="${CMAKE_SOURCE_DIR}/tests/logs"
     STORM_TEST_MONITORS_DIR="${CMAKE_SOURCE_DIR}/tests/monitors"
     STORM_TEST_MESHES_DIR="${CMAKE_SOURCE_DIR}/tests/meshes"
+    STORM_TEST_BENCHMARKS_DIR="${CMAKE_SOURCE_DIR}/tests/benchmarks"
     STORM_TEST_CAD_DIR="${CMAKE_SOURCE_DIR}/data/cad"
     STORM_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     STORM_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples")

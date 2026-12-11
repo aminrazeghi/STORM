@@ -111,13 +111,13 @@
           "level": "basic",
           "default": "Newtonian",
           "filterBySolverTag": "rheology",
+          "description": "How the viscosity depends on the shear rate; a model's parameters are the material's",
           "enum": [
-            { "value": "Newtonian", "tag": "newtonian" },
-            { "value": "powerLaw", "label": "Power law", "tag": "non-newtonian" },
-            { "value": "CrossPowerLaw", "label": "Cross power law", "tag": "non-newtonian" },
-            { "value": "BirdCarreau", "label": "Bird-Carreau", "tag": "non-newtonian" },
-            { "value": "HerschelBulkley", "label": "Herschel-Bulkley", "tag": "non-newtonian" },
-            { "value": "Casson", "tag": "non-newtonian" }
+            { "value": "Newtonian", "tag": "newtonian", "materialProperties": ["nu"] },
+            { "value": "powerLaw", "label": "Power law", "tag": "non-newtonian", "materialProperties": ["K", "n", "etaMin", "etaMax"] },
+            { "value": "CrossPowerLaw", "label": "Cross", "tag": "non-newtonian", "materialProperties": ["eta0", "etaInf", "lambda", "n"] },
+            { "value": "BirdCarreau", "label": "Bird-Carreau", "tag": "non-newtonian", "materialProperties": ["eta0", "etaInf", "lambda", "n"] },
+            { "value": "HerschelBulkley", "label": "Herschel-Bulkley", "tag": "non-newtonian", "materialProperties": ["tau0", "K", "n", "eta0"] }
           ]
         }
       ]
@@ -188,7 +188,16 @@
   },
   "itemSchemas": {
     "phase": [
-      { "key": "material", "type": "material", "label": "Material", "level": "basic" }
+      { "key": "material", "type": "material", "label": "Material", "level": "basic" },
+      { "key": "viscosity", "type": "enum", "label": "Viscosity model", "level": "basic", "default": "Newtonian", "filterBySolverTag": "rheology",
+        "description": "How the phase's viscosity depends on the shear rate; a model's parameters are its material's",
+        "enum": [
+          { "value": "Newtonian", "tag": "newtonian", "materialProperties": ["nu"] },
+          { "value": "powerLaw", "label": "Power law", "tag": "non-newtonian", "materialProperties": ["K", "n", "etaMin", "etaMax"] },
+          { "value": "CrossPowerLaw", "label": "Cross", "tag": "non-newtonian", "materialProperties": ["eta0", "etaInf", "lambda", "n"] },
+          { "value": "BirdCarreau", "label": "Bird-Carreau", "tag": "non-newtonian", "materialProperties": ["eta0", "etaInf", "lambda", "n"] },
+          { "value": "HerschelBulkley", "label": "Herschel-Bulkley", "tag": "non-newtonian", "materialProperties": ["tau0", "K", "n", "eta0"] }
+        ] }
     ]
   },
   "steps": {

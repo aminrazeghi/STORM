@@ -29,7 +29,8 @@
         "required": { "type": "boolean", "description": "An empty value is an error" },
         "fieldKinds": { "type": "array", "items": { "enum": ["scalar", "vector"] }, "description": "For field and fields: the kinds of field offered" },
         "solvedOnly": { "type": "boolean", "description": "For phase: only the phases whose fraction is solved (not interFoam's second, which is 1 minus the first)" },
-        "filterBySolverTag": { "type": "string", "description": "A facet of solvers.json: only values whose tag the solver supports there are offered" }
+        "filterBySolverTag": { "type": "string", "description": "A facet of solvers.json: only values whose tag the solver supports there are offered" },
+        "optional": { "type": "boolean", "description": "A material property not every material has: one a model reads, such as a power law's consistency" }
       }
     },
     "enumValue": {

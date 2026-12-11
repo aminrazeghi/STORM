@@ -20,6 +20,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
+#include <functional>
+#include <iostream>
 
 using namespace cases;
 
@@ -299,7 +302,7 @@ namespace {
 // meshCommands, where given, make the mesh instead (no blockMeshDict is copied then)
 void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QString &solverId, const CaseSetup &setup,
              const QString &tutorial, const QString &expected, const QString &projectDirectory = {},
-             const QList<Command> &meshCommands = {}) {
+             const QList<Command> &meshCommands = {}, const std::function<void(const QDir &)> &check = {}) {
   FoamEnvironment environment(bashrc);
   ASSERT_TRUE(environment.found()) << environment.error().toStdString();
   ASSERT_EQ(environment.variant(), variant);
@@ -342,6 +345,8 @@ void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QStr
         << step.program.toStdString() << ": " << readFile(runner.logFilePath()).right(2000).toStdString();
   }
   EXPECT_TRUE(QFile::exists(dir.filePath(expected))) << expected.toStdString();
+  if (check)
+    check(QDir(dir.path()));
   // A mesh written with a time: refined as it ran, so more cells than it started with
   if (expected.endsWith(QLatin1String("/polyMesh/owner"))) {
     const qint64 before = PolyMeshFiles::cells(dir.filePath("constant/polyMesh"));
@@ -353,7 +358,8 @@ void runCase(const QString &bashrc, FoamEnvironment::Variant variant, const QStr
     for (const char *output : {"postProcessing/core/0/T", "postProcessing/meanT/0"})
       EXPECT_TRUE(QFileInfo::exists(dir.filePath(output))) << output << " in " << QDir(dir.filePath("postProcessing")).entryList().join(' ').toStdString();
   }
-  if (solverId == QLatin1String("simpleFoam")) {
+  // (pitzDaily's monitors; a case checked by its own check has others)
+  if (solverId == QLatin1String("simpleFoam") && !check) {
     for (const char *output : {"postProcessing/probes1/0/p", "postProcessing/wallForces/0", "postProcessing/midPlane/5",
                                "5/static(p)"})
       EXPECT_TRUE(QFileInfo::exists(dir.filePath(output))) << output << " in " << QDir(dir.filePath("postProcessing")).entryList().join(' ').toStdString();
@@ -1154,6 +1160,33 @@ void runVoFCases(const QString &bashrc, FoamEnvironment::Variant variant) {
             esi ? "multiphase/multiphaseInterFoam/laminar/damBreak4phase" : "incompressibleMultiphaseVoF/damBreak4phaseLaminar",
             "0.005/nut");
   }
+  if (!esi)
+    return;
+  // A phase of its own viscosity model (ESI's VoF only): the solver reads each, as its
+  // log says, and runs
+  const auto selects = [](const QStringList &models) {
+    return [models](const QDir &dir) {
+      QString log;
+      for (const QString &name : QDir(dir.filePath("logs")).entryList({"*Foam-*.log"}))
+        log += QString::fromUtf8(readFile(dir.filePath("logs/" + name)));
+      for (const QString &model : models)
+        EXPECT_TRUE(log.contains("Selecting incompressible transport model " + model)) << model.toStdString();
+    };
+  };
+  CaseSetup carreau = damBreakShapes(project.path());
+  carreau.materials.append({"Syrup", "incompressibleFluid",
+                            QJsonObject{{"nu", 1e-3}, {"rho", 1300}, {"eta0", 5}, {"etaInf", 0.01}, {"lambda", 0.5}, {"n", 0.5}}});
+  carreau.values.set("regions/fluid/phases/water/material", "Syrup");
+  carreau.values.set("regions/fluid/phases/water/viscosity", "BirdCarreau");
+  runCase(bashrc, variant, "interFoam", carreau, "multiphase/interFoam/laminar/damBreak/damBreak", "0.005/alpha.water", project.path(),
+          {}, selects({"BirdCarreau", "Newtonian"}));
+  CaseSetup melt = shortDamBreak4phase();
+  melt.materials.append({"Melt", "incompressibleFluid",
+                         QJsonObject{{"nu", 1e-3}, {"rho", 500}, {"K", 10}, {"n", 0.4}, {"etaMin", 0.01}, {"etaMax", 100}}});
+  melt.values.set("regions/fluid/phases/oil/material", "Melt");
+  melt.values.set("regions/fluid/phases/oil/viscosity", "powerLaw");
+  runCase(bashrc, variant, "multiphaseInterFoam", melt, "multiphase/multiphaseInterFoam/laminar/damBreak4phase", "0.005/alpha.mercury", {},
+          {}, selects({"powerLaw", "Newtonian"}));
 }
 
 } // namespace
@@ -1991,4 +2024,197 @@ TEST(CaseSliceTest, TheVolumeOfFluidExamplesGenerateTheirCases) {
       }
     }
   }
+}
+
+namespace {
+
+struct Generated {
+  DictBuilder builder;
+  QList<Issue> issues;
+};
+
+Generated generate(const QString &solverId, const CaseSetup &setup, const IForkAdapter &adapter) {
+  SolverRegistry registry;
+  Generated generated;
+  const auto solver = registry.createSolver(solverId, adapter);
+  generated.issues = solver->generate(solver->interpret(setup), generated.builder);
+  return generated;
+}
+
+QString firstError(const QList<Issue> &issues) {
+  for (const Issue &issue : issues) {
+    if (issue.severity == Issue::Severity::Error)
+      return issue.message;
+  }
+  return {};
+}
+
+} // namespace
+
+// A single fluid's non-Newtonian viscosity, its parameters the material's in dynamic
+// units, written divided by the density: ESI's transportModel and <model>Coeffs, with
+// nu0; Foundation's laminar generalisedNewtonian, its nu0 physicalProperties' nu
+TEST(CaseSliceTest, ANonNewtonianFluidWritesItsModelOnBothForks) {
+  const auto esiAdapter = esi();
+  Generated power = generate("simpleFoam", powerLawPipe(), *esiAdapter);
+  ASSERT_FALSE(hasErrors(power.issues)) << firstError(power.issues).toStdString();
+  EXPECT_EQ(entry(power.builder, "constant/transportProperties", {}, "transportModel"), "powerLaw");
+  EXPECT_EQ(entry(power.builder, "constant/transportProperties", {"powerLawCoeffs"}, "k"), "0.001");
+  EXPECT_EQ(entry(power.builder, "constant/transportProperties", {"powerLawCoeffs"}, "n"), "0.5");
+  EXPECT_EQ(entry(power.builder, "constant/transportProperties", {"powerLawCoeffs"}, "nuMin"), "1e-06");
+  EXPECT_EQ(entry(power.builder, "constant/transportProperties", {"powerLawCoeffs"}, "nuMax"), "1");
+
+  // Cross: OpenFOAM's exponent is 1 minus the power-law index
+  Generated cross = generate("simpleFoam", powerLawPipe("CrossPowerLaw"), *esiAdapter);
+  ASSERT_FALSE(hasErrors(cross.issues)) << firstError(cross.issues).toStdString();
+  EXPECT_EQ(entry(cross.builder, "constant/transportProperties", {"CrossPowerLawCoeffs"}, "nu0"), "0.1");
+  EXPECT_EQ(entry(cross.builder, "constant/transportProperties", {"CrossPowerLawCoeffs"}, "m"), "100");
+  EXPECT_EQ(entry(cross.builder, "constant/transportProperties", {"CrossPowerLawCoeffs"}, "n"), "0.5");
+  Generated carreau = generate("pimpleFoam", powerLawPipe("BirdCarreau"), *esiAdapter);
+  ASSERT_FALSE(hasErrors(carreau.issues)) << firstError(carreau.issues).toStdString();
+  EXPECT_EQ(entry(carreau.builder, "constant/transportProperties", {"BirdCarreauCoeffs"}, "k"), "100");
+  EXPECT_EQ(entry(carreau.builder, "constant/transportProperties", {"BirdCarreauCoeffs"}, "nuInf"), "0");
+
+  const auto foundationAdapter = foundation();
+  Generated twelve = generate("simpleFoam", powerLawPipe("BirdCarreau"), *foundationAdapter);
+  ASSERT_FALSE(hasErrors(twelve.issues)) << firstError(twelve.issues).toStdString();
+  EXPECT_EQ(entry(twelve.builder, "constant/physicalProperties", {}, "viscosityModel"), "constant");
+  EXPECT_EQ(entry(twelve.builder, "constant/physicalProperties", {}, "nu"), "0.1");
+  EXPECT_EQ(entry(twelve.builder, "constant/momentumTransport", {"laminar"}, "model"), "generalisedNewtonian");
+  EXPECT_EQ(entry(twelve.builder, "constant/momentumTransport", {"laminar"}, "viscosityModel"), "BirdCarreau");
+  EXPECT_EQ(entry(twelve.builder, "constant/momentumTransport", {"laminar", "BirdCarreauCoeffs"}, "k"), "100");
+  EXPECT_TRUE(entry(twelve.builder, "constant/momentumTransport", {"laminar", "BirdCarreauCoeffs"}, "nu0").isEmpty());
+
+  // Foundation's is a laminar model; a parameter the model reads must be there
+  CaseSetup turbulent = powerLawPipe();
+  turbulent.values.set("regions/fluid/modules/turbulence/model", "kEpsilon");
+  EXPECT_TRUE(firstError(generate("simpleFoam", turbulent, *foundationAdapter).issues).contains("laminar"));
+  EXPECT_FALSE(hasErrors(generate("simpleFoam", turbulent, *esiAdapter).issues));
+  CaseSetup incomplete = powerLawPipe("HerschelBulkley");
+  EXPECT_TRUE(firstError(generate("simpleFoam", incomplete, *esiAdapter).issues).contains("yield stress"));
+  incomplete.materials.first().properties.insert("tau0", 5);
+  Generated bulkley = generate("simpleFoam", incomplete, *esiAdapter);
+  ASSERT_FALSE(hasErrors(bulkley.issues)) << firstError(bulkley.issues).toStdString();
+  EXPECT_EQ(entry(bulkley.builder, "constant/transportProperties", {"HerschelBulkleyCoeffs"}, "tau0"), "0.005");
+  // icoFoam has no viscosity model to choose
+  EXPECT_EQ(entry(generate("icoFoam", powerLawPipe(), *esiAdapter).builder, "constant/transportProperties", {}, "transportModel"), "");
+}
+
+// A VoF phase's own model on ESI; Foundation's phases stay Newtonian, as its VoF has no
+// viscosity model per phase
+TEST(CaseSliceTest, EachVoFPhaseHasItsOwnViscosityOnEsi) {
+  CaseSetup setup = damBreak();
+  setup.materials.append({"Melt", "incompressibleFluid",
+                          QJsonObject{{"nu", 1e-3}, {"rho", 900}, {"K", 900}, {"n", 0.4}, {"etaMin", 1}, {"etaMax", 5000}}});
+  setup.values.set("regions/fluid/phases/water/material", "Melt");
+  setup.values.set("regions/fluid/phases/water/viscosity", "powerLaw");
+  const auto esiAdapter = esi();
+  Generated two = generate("interFoam", setup, *esiAdapter);
+  ASSERT_FALSE(hasErrors(two.issues)) << firstError(two.issues).toStdString();
+  EXPECT_EQ(entry(two.builder, "constant/transportProperties", {"water"}, "transportModel"), "powerLaw");
+  EXPECT_EQ(entry(two.builder, "constant/transportProperties", {"water", "powerLawCoeffs"}, "k"), "1");
+  EXPECT_EQ(entry(two.builder, "constant/transportProperties", {"water"}, "rho"), "900");
+  EXPECT_EQ(entry(two.builder, "constant/transportProperties", {"air"}, "transportModel"), "Newtonian");
+
+  const auto foundationAdapter = foundation();
+  Generated twelve = generate("interFoam", setup, *foundationAdapter);
+  ASSERT_FALSE(hasErrors(twelve.issues)) << firstError(twelve.issues).toStdString();
+  EXPECT_EQ(entry(twelve.builder, "constant/physicalProperties.water", {}, "viscosityModel"), "constant");
+
+  // A model without its parameters is refused
+  setup.values.set("regions/fluid/phases/water/viscosity", "BirdCarreau");
+  EXPECT_TRUE(firstError(generate("interFoam", setup, *esiAdapter).issues).contains("zero-shear viscosity"));
+}
+
+namespace {
+
+// The latest time directory of a case
+QString latestTime(const QDir &dir) {
+  QString latest;
+  double newest = -1;
+  for (const QString &entry : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    bool number = false;
+    const double time = entry.toDouble(&number);
+    if (number && time > newest) {
+      newest = time;
+      latest = entry;
+    }
+  }
+  return latest;
+}
+
+// An ASCII field's internal values: a scalar's, or a vector's x component
+QVector<double> internalValues(const QString &path, bool vector) {
+  const QString text = QString::fromUtf8(readFile(path));
+  const qsizetype at = text.indexOf(QStringLiteral("internalField"));
+  const qsizetype open = text.indexOf(QLatin1Char('('), text.indexOf(QLatin1Char('\n'), at));
+  const qsizetype close = text.indexOf(QStringLiteral("\n)"), open);
+  QVector<double> values;
+  if (at < 0 || open < 0 || close < 0)
+    return values;
+  const QStringList lines = text.mid(open + 1, close - open - 1).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+  for (QString line : lines) {
+    line.remove(QLatin1Char('(')).remove(QLatin1Char(')'));
+    const QStringList parts = line.simplified().split(QLatin1Char(' '));
+    if (!parts.isEmpty() && !parts.first().isEmpty())
+      values << parts.first().toDouble();
+  }
+  Q_UNUSED(vector);
+  return values;
+}
+
+// The fully developed flow of a power-law fluid in a pipe (Bird, Stewart and Lightfoot;
+// Chhabra and Richardson, Non-Newtonian Flow, §3): u(r) = U (3n+1)/(n+1) (1 − (r/R)^((n+1)/n)),
+// and a wall shear stress τw = K ((3n+1)/(4n) 8U/D)ⁿ, so a pressure gradient 2τw/R. The
+// wedge's cells are 100 along x and 30 out from the axis, numbered along x first
+void checkPowerLawPipe(const QDir &dir) {
+  const QString time = latestTime(dir);
+  ASSERT_FALSE(time.isEmpty());
+  ASSERT_NE(time, QStringLiteral("0")) << "simpleFoam wrote no solution";
+  const QVector<double> u = internalValues(dir.filePath(time + "/U"), true);
+  const QVector<double> p = internalValues(dir.filePath(time + "/p"), false);
+  constexpr int axial = 100;
+  constexpr int radial = 30;
+  ASSERT_EQ(u.size(), axial * radial) << time.toStdString();
+  ASSERT_EQ(p.size(), axial * radial);
+  const double n = kPipeN;
+  const double umax = kPipeSpeed * (3 * n + 1) / (n + 1);
+  double worst = 0;
+  // Developed from about one diameter on: the cells between 120 and 180 mm
+  for (int i = 60; i < 90; ++i) {
+    for (int j = 0; j < radial; ++j) {
+      const double r = (j + 0.5) / radial;
+      const double exact = umax * (1 - std::pow(r, (n + 1) / n));
+      worst = std::max(worst, std::abs(u[i + axial * j] - exact) / umax);
+    }
+  }
+  EXPECT_LT(worst, 0.01) << "largest difference from the exact profile, as a fraction of its peak";
+  // The pressure gradient (kinematic) between x = 100 and 180 mm, at mid-radius
+  const double tauW = kPipeK * std::pow((3 * n + 1) / (4 * n) * 8 * kPipeSpeed / (2 * kPipeRadius), n);
+  const double exactGradient = 2 * tauW / kPipeRadius / kPipeRho;
+  const int j = radial / 2;
+  const double gradient = (p[50 + axial * j] - p[90 + axial * j]) / (0.08);
+  EXPECT_NEAR(gradient / exactGradient, 1, 0.01) << "gradient " << gradient << ", exact " << exactGradient;
+  std::cout << "[ power law in a pipe ] " << time.toStdString() << " iterations; largest difference "
+            << worst * 100 << "% of the peak; pressure gradient " << gradient << " m/s², exact " << exactGradient << "\n";
+}
+
+} // namespace
+
+// The power-law benchmark with the real simpleFoam: the profile and pressure gradient of
+// the fully developed flow against the exact ones, on ESI and on Foundation 12
+TEST(CaseSliceInstallTest, PowerLawFlowInAPipeOnEsi) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
+  runCase(bashrc, FoamEnvironment::Variant::Esi, "simpleFoam", powerLawPipe(), STORM_TEST_BENCHMARKS_DIR "/powerLawPipe", "system/controlDict",
+          {}, {}, checkPowerLawPipe);
+}
+
+TEST(CaseSliceInstallTest, PowerLawFlowInAPipeOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
+  runCase(bashrc, FoamEnvironment::Variant::Foundation, "simpleFoam", powerLawPipe(), STORM_TEST_BENCHMARKS_DIR "/powerLawPipe",
+          "system/controlDict", {}, {}, checkPowerLawPipe);
 }

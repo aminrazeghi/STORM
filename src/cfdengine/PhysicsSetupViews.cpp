@@ -208,6 +208,7 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
   // The material, and what its kind has, less what the options chosen do not read (a
   // perfect gas has no reference density): enum values' materialProperties
   QSet<QString> unread;
+  QSet<QString> readByChoice;
   for (const QString &module : region->modules) {
     for (const QJsonValue &optionValue : catalog.module(module).value(QStringLiteral("options")).toArray()) {
       const QJsonObject option = optionValue.toObject();
@@ -228,13 +229,15 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
       }
       if (listed)
         unread.subtract(read);
+      readByChoice.unite(read);
     }
   }
   QVariantList properties;
   for (const QJsonValue &spec : catalog.materialKind(region->materialKind).value(QStringLiteral("properties")).toArray()) {
     const QJsonObject property = spec.toObject();
     const QString key = property.value(QStringLiteral("key")).toString();
-    if (unread.contains(key))
+    // An optional property (a viscosity model's) only where a choice reads it
+    if (unread.contains(key) || (property.value(QStringLiteral("optional")).toBool() && !readByChoice.contains(key)))
       continue;
     properties.append(parameter(property, region->material.value(key), regionPath + QStringLiteral("/material/") + key));
   }
@@ -358,8 +361,51 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
       }
       if (solvedFraction.isEmpty())
         solvedFraction = fraction;
+      // Its settings but the material (a phase's viscosity model), enums narrowed to what
+      // the solver supports, and its material's properties those settings read
+      const QString itemPath = ScopePath::item(region->name, collection.name, item.name);
+      QVariantList itemOptions;
+      QSet<QString> itemUnread;
+      QSet<QString> itemRead;
+      for (const QJsonValue &paramValue : spec ? catalog.itemSchema(spec->itemSchemaRef) : QJsonArray()) {
+        QJsonObject param = paramValue.toObject();
+        const QString key = param.value(QStringLiteral("key")).toString();
+        if (key == QLatin1String("material"))
+          continue;
+        const QString chosen = item.values.value(key).toString();
+        QSet<QString> read;
+        QJsonArray narrowed;
+        const QStringList tags = supportedTags(*definition, param.value(QStringLiteral("filterBySolverTag")).toString());
+        for (const QJsonValue &entryValue : param.value(QStringLiteral("enum")).toArray()) {
+          const QJsonObject entry = entryValue.toObject();
+          for (const QJsonValue &property : entry.value(QStringLiteral("materialProperties")).toArray())
+            (entry.value(QStringLiteral("value")).toString() == chosen ? read : itemUnread).insert(property.toString());
+          if (!param.contains(QStringLiteral("filterBySolverTag")) || tags.contains(entry.value(QStringLiteral("tag")).toString()))
+            narrowed.append(entry);
+        }
+        itemUnread.subtract(read);
+        itemRead.unite(read);
+        if (param.contains(QStringLiteral("enum")))
+          param.insert(QStringLiteral("enum"), narrowed);
+        // An option with one choice is not one
+        if (param.contains(QStringLiteral("enum")) && narrowed.size() < 2)
+          continue;
+        itemOptions.append(parameter(param, item.values.value(key), itemPath + QLatin1Char('/') + key));
+      }
+      QVariantList itemProperties;
+      if (spec) {
+        for (const QJsonValue &propertyValue : catalog.materialKind(spec->materialKind).value(QStringLiteral("properties")).toArray()) {
+          const QJsonObject property = propertyValue.toObject();
+          const QString key = property.value(QStringLiteral("key")).toString();
+          if (!itemUnread.contains(key) && (!property.value(QStringLiteral("optional")).toBool() || itemRead.contains(key)))
+            itemProperties.append(parameter(property, item.material.value(key), itemPath + QStringLiteral("/material/") + key));
+        }
+      }
       items.append(QVariantMap{{QStringLiteral("name"), item.name},
-                               {QStringLiteral("path"), ScopePath::item(region->name, collection.name, item.name)},
+                               {QStringLiteral("path"), itemPath},
+                               {QStringLiteral("options"), itemOptions},
+                               {QStringLiteral("properties"), itemProperties},
+                               {QStringLiteral("userMaterial"), setup.material(item.materialName) != nullptr},
                                {QStringLiteral("material"), item.materialName},
                                {QStringLiteral("fraction"), fraction},
                                // A phase without its own field: 1 minus the others'
@@ -842,13 +888,19 @@ QVariantList PhysicsSetup::materials(const QString &kind) const {
                               {QStringLiteral("user"), true},
                               {QStringLiteral("properties"), material.properties.toVariantMap()}});
   }
+  // The database's, with what it says of each: its category (polymer melt, metal, ...),
+  // the temperature its values are for, and where they come from
   for (const QString &name : catalog.materialNames(kind)) {
     if (setup.material(name))
       continue;
+    const QJsonObject material = catalog.material(name, kind);
     list.append(QVariantMap{{QStringLiteral("name"), name},
                             {QStringLiteral("user"), false},
-                            {QStringLiteral("properties"),
-                             catalog.material(name, kind).value(QStringLiteral("properties")).toObject().toVariantMap()}});
+                            {QStringLiteral("category"), material.value(QStringLiteral("category")).toString()},
+                            {QStringLiteral("T"), material.value(QStringLiteral("T")).toVariant()},
+                            {QStringLiteral("note"), material.value(QStringLiteral("note")).toString()},
+                            {QStringLiteral("source"), material.value(QStringLiteral("source")).toString()},
+                            {QStringLiteral("properties"), material.value(QStringLiteral("properties")).toObject().toVariantMap()}});
   }
   return list;
 }

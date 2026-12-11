@@ -254,6 +254,54 @@ inline CaseSetup heatedPipe() {
   return setup;
 }
 
+// A power-law fluid through a pipe of radius 10 mm at a mean speed of 10 mm/s, on the
+// 5° wedge of tests/benchmarks/powerLawPipe: K 1 Pa sⁿ, n 0.5, ρ 1000 (Re about 0.45),
+// laminar and steady, run until converged and written in ASCII for its profile to be read
+constexpr double kPipeRadius = 0.01;
+constexpr double kPipeSpeed = 0.01;
+constexpr double kPipeK = 1;
+constexpr double kPipeN = 0.5;
+constexpr double kPipeRho = 1000;
+
+inline CaseSetup powerLawPipe(const QString &model = QStringLiteral("powerLaw")) {
+  CaseSetup setup;
+  RegionScope &region = setup.tree.regions.first();
+  const QString name = region.name;
+  region.patches = {QStringLiteral("inlet"), QStringLiteral("outlet"), QStringLiteral("wall"), QStringLiteral("front"),
+                    QStringLiteral("back"), QStringLiteral("axis")};
+  setRole(setup, name, QStringLiteral("inlet"), QStringLiteral("inlet"));
+  setRole(setup, name, QStringLiteral("outlet"), QStringLiteral("outlet"));
+  setRole(setup, name, QStringLiteral("wall"), QStringLiteral("wall"));
+  setRole(setup, name, QStringLiteral("front"), QStringLiteral("wedge"));
+  setRole(setup, name, QStringLiteral("back"), QStringLiteral("wedge"));
+  setRole(setup, name, QStringLiteral("axis"), QStringLiteral("empty"));
+  const QString inlet = ScopePath::patch(name, QStringLiteral("inlet"));
+  setup.values.set(inlet + QStringLiteral("/U/type"), QStringLiteral("fixedValue"));
+  setup.values.set(inlet + QStringLiteral("/U/value"), QJsonArray{kPipeSpeed, 0, 0});
+  // Bounds far outside the shear rates of the flow but at the axis
+  setup.materials.append({QStringLiteral("Melt"), QStringLiteral("incompressibleFluid"),
+                          QJsonObject{{QStringLiteral("nu"), 1e-3},
+                                      {QStringLiteral("rho"), kPipeRho},
+                                      {QStringLiteral("K"), kPipeK},
+                                      {QStringLiteral("n"), kPipeN},
+                                      {QStringLiteral("etaMin"), 1e-3},
+                                      {QStringLiteral("etaMax"), 1e3},
+                                      {QStringLiteral("eta0"), 100},
+                                      {QStringLiteral("etaInf"), 0},
+                                      {QStringLiteral("lambda"), 100}}});
+  setup.values.set(ScopePath::region(name) + QStringLiteral("/material"), QStringLiteral("Melt"));
+  setup.values.set(ScopePath::moduleOption(name, QStringLiteral("turbulence"), QStringLiteral("model")), QStringLiteral("laminar"));
+  setup.values.set(ScopePath::moduleOption(name, QStringLiteral("rheology"), QStringLiteral("model")), model);
+  const QString residuals = ScopePath::region(name) + QStringLiteral("/numerics/fvSolution/SIMPLE/residualControl/");
+  setup.values.set(residuals + QStringLiteral("p"), 1e-7);
+  setup.values.set(residuals + QStringLiteral("U"), 1e-8);
+  setup.values.set(QStringLiteral("case/time/endTime"), 4000);
+  setup.values.set(QStringLiteral("case/time/writeInterval"), 4000);
+  setup.values.set(QStringLiteral("case/write/writeFormat"), QStringLiteral("ascii"));
+  setup.values.set(QStringLiteral("case/write/writePrecision"), 10);
+  return setup;
+}
+
 inline const DictNode *node(const DictBuilder &builder, const QString &file, const QStringList &keys) {
   const DictFile *found = builder.find(file);
   const DictNode *current = found ? &found->root : nullptr;

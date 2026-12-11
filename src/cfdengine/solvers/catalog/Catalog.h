@@ -13,7 +13,8 @@
  * Catalog — what STORM knows about physics as data, from the JSON files in
  * :/storm/solvers/catalog/: modules (their options and fields), fields (with the
  * conditions each patch role may take), boundary-condition types, patch presets,
- * addons, materials, and the selector schema. Each file is checked against its schema
+ * addons, materials (the kinds, and the database of fluids and solids each kind's
+ * starter materials come from), and the selector schema. Each file is checked against its schema
  * when loaded, and the files against each other (a field a module names must exist,
  * and so on); errors() lists everything wrong. It holds no case state: one instance
  * serves every case.
@@ -63,7 +64,9 @@ public:
   QStringList addonIds() const { return m_addons.keys(); }
 
   QJsonObject materialKind(const QString &kind) const { return m_materialKinds.value(kind).toObject(); }
-  // A starter material of this kind, or empty
+  // A starter material of this kind, or empty: the database's (fluids.json, solids.json)
+  // as that kind, with its properties, and its category, temperature (T), colour, note,
+  // and source where it has them
   QJsonObject material(const QString &name, const QString &kind) const;
   QStringList materialNames(const QString &kind) const;
 
