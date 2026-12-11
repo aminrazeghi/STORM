@@ -1,5 +1,7 @@
 #include "MonitorPlot.h"
 
+#include "cfdengine/PlotPath.h"
+
 #include "cfdengine/AxisLabels.h"
 
 #include "cfdengine/MonitorView.h"
@@ -133,17 +135,15 @@ void MonitorPlot::paint(QPainter *painter) {
     if (!m_shown.contains(curve.name))
       continue;
     const QColor colour(m_source->curveColor(i));
-    QPainterPath path;
-    bool started = false;
+    // Reduced to what each pixel column shows, as a long run has many values
+    PlotPath reduced;
     for (const QPointF &point : curve.points) {
-      if (!std::isfinite(point.y()))
-        continue;
-      const QPointF at(x(point.x()), y(point.y()));
-      started ? path.lineTo(at) : path.moveTo(at);
-      started = true;
+      if (std::isfinite(point.y()))
+        reduced.add(QPointF(x(point.x()), y(point.y())));
     }
+    const QVector<QPointF> points = reduced.points();
     painter->setPen(QPen(colour, 1.5));
-    painter->drawPath(path);
+    painter->drawPolyline(points.constData(), int(points.size()));
     // A single value, as after one step, is a dot
     if (curve.points.size() == 1) {
       painter->setBrush(colour);

@@ -24,6 +24,7 @@ qt_standard_project_setup()
 # the main app target.
 qt_add_executable(stormTests
     ShellRunnerTest.cpp
+    PlotPathTest.cpp
     GeometryConverterTest.cpp
     PackagingTest.cpp
     UpdateCheckTest.cpp

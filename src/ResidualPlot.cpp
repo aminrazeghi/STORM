@@ -2,6 +2,7 @@
 
 #include "cfdengine/FieldSymbols.h"
 #include "cfdengine/PlotPalette.h"
+#include "cfdengine/PlotPath.h"
 
 #include "cfdengine/SimulationRunner.h"
 
@@ -13,6 +14,9 @@
 ResidualPlot::ResidualPlot(QQuickItem *parent) : QQuickPaintedItem(parent) {
   setAntialiasing(true);
   connect(this, &ResidualPlot::styleChanged, this, [this] { update(); });
+  m_repaint.setSingleShot(true);
+  m_repaint.setInterval(250);
+  connect(&m_repaint, &QTimer::timeout, this, [this] { update(); });
 }
 
 QObject *ResidualPlot::source() const { return m_source; }
@@ -25,7 +29,10 @@ void ResidualPlot::setSource(QObject *source) {
     disconnect(m_source, nullptr, this, nullptr);
   m_source = runner;
   if (m_source)
-    connect(m_source, &SimulationRunner::residualsChanged, this, [this] { update(); });
+    connect(m_source, &SimulationRunner::residualsChanged, this, [this] {
+      if (!m_repaint.isActive())
+        m_repaint.start();
+    });
   emit sourceChanged();
   update();
 }
@@ -87,17 +94,15 @@ void ResidualPlot::paint(QPainter *painter) {
   }
 
   for (int i = 0; i < fields.size(); ++i) {
-    QPainterPath path;
-    bool started = false;
+    // Reduced to what each pixel column shows: a long run has hundreds of thousands
+    PlotPath reduced;
     for (const QPointF &point : parser->series(fields[i])) {
-      if (point.y() <= 0)
-        continue;
-      const QPointF at(x(point.x()), y(point.y()));
-      started ? path.lineTo(at) : path.moveTo(at);
-      started = true;
+      if (point.y() > 0)
+        reduced.add(QPointF(x(point.x()), y(point.y())));
     }
+    const QVector<QPointF> points = reduced.points();
     painter->setPen(QPen(seriesColor(i), 1.5));
-    painter->drawPath(path);
+    painter->drawPolyline(points.constData(), int(points.size()));
     // The legend, top right
     const QRectF key(area.right() - 70, area.top() + 4 + i * 13, 66, 12);
     painter->fillRect(QRectF(key.left(), key.center().y() - 1, 10, 2), seriesColor(i));
