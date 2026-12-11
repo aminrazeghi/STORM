@@ -19,6 +19,8 @@ ColumnLayout {
     property string formatId: isImported ? imported.format : "fluent"
     readonly property var format: formats.find(function(entry) { return entry.id === root.formatId }) || ({})
     readonly property bool available: format.available === true
+    // A dictionary copied into the case for its program (blockMeshDict), not a file converted
+    readonly property bool isDictionary: format.input === "caseFile"
     property double scale: format.defaultScale !== undefined ? format.defaultScale : 1
     // Option values the user set, by key; the rest keep their defaults
     property var values: ({})
@@ -98,7 +100,10 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 10
         color: Style.mutedText
-        text: qsTr("Converted with %1.").arg(root.format.program || "")
+        text: root.isDictionary
+              ? qsTr("Copied into the case as %1 and meshed with %2, which can be run on it again outside STORM.")
+                    .arg(root.format.caseFile || "").arg(root.format.program || "")
+              : qsTr("Converted with %1.").arg(root.format.program || "")
     }
     Label {
         Layout.fillWidth: true
@@ -124,7 +129,7 @@ ColumnLayout {
     }
     Label {
         Layout.fillWidth: true
-        visible: root.available && root.format.scales === false
+        visible: root.available && root.format.scales === false && !root.isDictionary
         wrapMode: Text.Wrap
         font.pixelSize: 10
         color: Style.mutedText
@@ -148,16 +153,22 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 11
         color: Style.textColor
-        text: visible ? qsTr("Imported from %1 (%2), scale %3").arg(root.imported.file)
-                                .arg(root.imported.formatLabel).arg(root.imported.scale) : ""
+        text: !visible ? ""
+              : root.imported.format === "blockMesh"
+                ? qsTr("Meshed by blockMesh from the imported %1, now system/blockMeshDict in the case").arg(root.imported.file)
+                : qsTr("Imported from %1 (%2), scale %3").arg(root.imported.file)
+                      .arg(root.imported.formatLabel).arg(root.imported.scale)
     }
 
     FileDialog {
         id: fileDialog
-        title: qsTr("Choose a %1 mesh").arg(root.format.label || "")
+        title: root.isDictionary ? qsTr("Choose a %1").arg(root.format.label || "")
+                                 : qsTr("Choose a %1 mesh").arg(root.format.label || "")
         nameFilters: {
             const extensions = root.format.extensions || []
             const all = qsTr("All files (*)")
+            if (root.isDictionary)
+                return [qsTr("%1 files (%1*)").arg(root.format.label), all]
             if (extensions.length === 0)
                 return [all]
             // A set's files may be gzipped, as OpenFOAM reads them so

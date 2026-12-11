@@ -321,9 +321,7 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
   for (auto changed : {&ProjectManager::geometryChanged, &ProjectManager::cadChanged})
     connect(m_project, changed, this, &MeshWorkflow::updateGeometryRegions, Qt::QueuedConnection);
   connect(m_project, &ProjectManager::exampleCreated, this, [this](const QString &mesh) {
-    if (mesh == QLatin1String("blockMesh")) {
-      meshFromCaseBlockMeshDict();
-    } else if (mesh == kMethodSnappy) {
+    if (mesh == kMethodSnappy) {
       m_exampleMeshWaiting = true;
       emit availabilityChanged();
       startExampleMesh();
@@ -2348,36 +2346,6 @@ void MeshWorkflow::generateMesh(bool overwrite) {
   emit availabilityChanged();
 }
 
-bool MeshWorkflow::meshFromCaseBlockMeshDict() {
-  if (isBusy() || m_runner->isRunning() || !m_project->hasCase()
-      || !QFile::exists(QDir(m_project->caseDirectory()).filePath(QStringLiteral("system/blockMeshDict"))))
-    return false;
-  m_pendingSnappy = false;
-  m_pendingCfMesh = false;
-  beginOperation(std::make_unique<BlockMeshOperation>());
-  // blockMesh reads controlDict: STORM's placeholder until the solver's case is written
-  if (!writeSupportingFiles()) {
-    endOperation(false);
-    return false;
-  }
-  clearSnappyResults();
-  setReport({});
-  m_jobCase = m_project->caseDirectory();
-  Job block;
-  block.step = Step::BlockMesh;
-  block.program = QStringLiteral("blockMesh");
-  block.showView = kViewCurrent;
-  m_jobs = {block};
-  appendRenumberJob(1);
-  Job check;
-  check.step = Step::CheckMesh;
-  check.program = QStringLiteral("checkMesh");
-  m_jobs.append(check);
-  startNextJob();
-  emit availabilityChanged();
-  return true;
-}
-
 void MeshWorkflow::checkMesh() {
   if (isBusy() || !hasMesh())
     return;
@@ -2470,8 +2438,10 @@ void MeshWorkflow::importMesh(const QString &formatId, const QString &file, doub
   // The converter reads every file of a set, so any path it cannot read moves them all
   const QStringList files = MeshImport::inputFiles(*format, absolute);
   QString source = absolute;
-  const bool unreadable = std::any_of(files.cbegin(), files.cend(),
-                                      [](const QString &path) { return !foamPathProblem(path).isEmpty(); });
+  // A CaseFile is copied into the case anyway
+  const bool unreadable = format->input != MeshImport::Format::Input::CaseFile
+                          && std::any_of(files.cbegin(), files.cend(),
+                                         [](const QString &path) { return !foamPathProblem(path).isEmpty(); });
   if (unreadable) {
     for (const QString &path : files) {
       // A gzipped file keeps both extensions, as the converter finds it by them
@@ -2508,7 +2478,49 @@ void MeshWorkflow::importMesh(const QString &formatId, const QString &file, doub
   beginOperation(std::make_unique<ImportMeshOperation>(
       QJsonObject{{QStringLiteral("file"), m_importing.file}, {QStringLiteral("scale"), m_importing.scale},
                   {QStringLiteral("format"), format->id}}));
+  // A dictionary goes where its program reads it, after the operation's snapshot of
+  // system/, which an undo brings back; a failure puts back the file it replaced
+  m_caseFileBefore = {};
+  if (format->input == MeshImport::Format::Input::CaseFile) {
+    const QString target = caseDirectory.filePath(format->caseFile);
+    QFile previous(target);
+    m_caseFileBefore = {format->caseFile, previous.exists(), {},
+                        m_project->caseModel().generatedFiles.value(format->caseFile)};
+    if (previous.exists() && previous.open(QIODevice::ReadOnly))
+      m_caseFileBefore.contents = previous.readAll();
+    previous.close();
+    if (QFileInfo(target).canonicalFilePath() != QFileInfo(absolute).canonicalFilePath()) {
+      QDir().mkpath(QFileInfo(target).path());
+      QFile::remove(target);
+      if (!QFile::copy(absolute, target)) {
+        caseDirectory.rename(kPolyMeshBackup, kPolyMesh);
+        restoreCaseFile();
+        emit errorOccurred(tr("Cannot copy %1 into the case: %2").arg(QFileInfo(absolute).fileName(), target));
+        endOperation(false);
+        m_step = Step::None;
+        emit availabilityChanged();
+        return;
+      }
+      QFile(target).setPermissions(QFile(target).permissions() | QFileDevice::WriteOwner);
+    }
+    // The user's dictionary now, not one STORM wrote: Box Domain asks before replacing it
+    m_project->recordGeneratedFile(format->caseFile, QString());
+  }
   m_runner->run(program, arguments, m_jobCase);
+}
+
+void MeshWorkflow::restoreCaseFile() {
+  if (m_caseFileBefore.path.isEmpty())
+    return;
+  const QString target = QDir(m_jobCase).filePath(m_caseFileBefore.path);
+  QFile::remove(target);
+  if (m_caseFileBefore.existed) {
+    QFile file(target);
+    if (file.open(QIODevice::WriteOnly))
+      file.write(m_caseFileBefore.contents);
+  }
+  m_project->recordGeneratedFile(m_caseFileBefore.path, m_caseFileBefore.hash);
+  m_caseFileBefore = {};
 }
 
 void MeshWorkflow::finishImport() {
@@ -2521,6 +2533,7 @@ void MeshWorkflow::finishImport() {
   if (!completed || !hasCells || m_jobCase != m_project->caseDirectory()) {
     QDir(caseDirectory.filePath(kPolyMesh)).removeRecursively();
     caseDirectory.rename(kPolyMeshBackup, kPolyMesh);
+    restoreCaseFile();
     emit availabilityChanged();
     if (state == FoamJobRunner::State::Failed)
       emit errorOccurred(tr("%1 See the Console or the log: %2")
@@ -2539,6 +2552,7 @@ void MeshWorkflow::finishImport() {
   }
 
   QDir(caseDirectory.filePath(kPolyMeshBackup)).removeRecursively();
+  m_caseFileBefore = {};
   removeMeshCopies(kSteps);
   removeProcessorDirectories();
   m_project->setImportedMesh(m_importing);

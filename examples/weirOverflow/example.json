@@ -2,5 +2,9 @@
   "title": "Weir Overflow",
   "description": "75 m³/s of water flows over a weir and down a spillway into a channel, k-ε interFoam with a free-surface inlet and outlet",
   "source": "OpenFOAM-v2606 tutorials: multiphase/interFoam/RAS/weirOverflow",
-  "mesh": "blockMesh"
+  "mesh": "import",
+  "meshImport": {
+    "format": "blockMesh",
+    "file": "system/blockMeshDict"
+  }
 }

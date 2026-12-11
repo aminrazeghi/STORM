@@ -250,8 +250,11 @@ class MeshWorkflowTest : public ::testing::Test {
 protected:
   void SetUp() override {
     ASSERT_TRUE(m_dir.isValid());
+    // A dictionary saying "no blocks" makes a mesh of no cells, and exits 0, as a converter can
     m_install.addProgram("blockMesh", "test -f system/blockMeshDict && test -f system/controlDict || exit 3\n"
-                                      "mkdir -p constant/polyMesh && touch constant/polyMesh/boundary\n");
+                                      "mkdir -p constant/polyMesh && touch constant/polyMesh/boundary\n"
+                                      "grep -q 'no blocks' system/blockMeshDict && exit 0\n"
+                                      "echo 'note \"nPoints:27  nCells:8  nFaces:36  nInternalFaces:12\";' > constant/polyMesh/owner\n");
     m_install.addProgram("checkMesh", QByteArray("cat <<'EOF'\n") + kCheckMeshOk + "EOF\n");
     m_install.addProgram("fluentMeshToFoam", kFakeFluentMeshToFoam);
     m_install.addProgram("ansysToFoam", kFakeAnsysToFoam);
@@ -849,7 +852,8 @@ TEST_F(MeshWorkflowTest, FileWithNoMeshIsReportedAndKeepsTheCurrentMesh) {
 
   EXPECT_EQ(m_errors.size(), 1);
   EXPECT_TRUE(QFile::exists(polyMesh() + "/marker"));
-  EXPECT_FALSE(QFile::exists(polyMesh() + "/owner"));
+  // blockMesh's owner, not the converter's empty one
+  EXPECT_TRUE(readFile(polyMesh() + "/owner").contains("nCells:8"));
   EXPECT_FALSE(QDir(polyMesh() + ".beforeImport").exists());
   EXPECT_TRUE(m_workflow.importedMesh().isEmpty());
   EXPECT_TRUE(m_meshReady.isEmpty());
@@ -1519,13 +1523,52 @@ TEST_F(MeshWorkflowTest, AnExampleIsMeshedFromItsOwnBlockMeshDict) {
   ASSERT_TRUE(m_workflow.isBusy());
   ASSERT_TRUE(waitForJob());
   ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
-  // The tutorial's dictionary, not one of STORM's, and no STL needed
+  // The tutorial's dictionary, not one of STORM's, imported where it is: no STL needed
   EXPECT_EQ(readFile(dict), before);
   EXPECT_TRUE(m_workflow.hasMesh());
-  EXPECT_EQ(m_workflow.meshMethod(), "blockMesh");
+  EXPECT_EQ(m_project.caseModel().importedMesh.format, "blockMesh");
+  EXPECT_EQ(m_project.caseModel().importedMesh.file, "blockMeshDict");
+  EXPECT_FALSE(m_project.caseModel().generatedFiles.contains("system/blockMeshDict"));
+  EXPECT_TRUE(m_workflow.checkReport()["complete"].toBool());
   EXPECT_EQ(m_meshReady.size(), 1);
   // blockMesh read STORM's placeholder controlDict, which the solver's case replaces
   EXPECT_TRUE(m_project.caseModel().generatedFiles.contains("system/controlDict"));
+}
+
+// Import Mesh's blockMeshDict: copied over the case's (STORM's, which it then no longer is)
+// and run by blockMesh; one that makes no cells leaves the mesh and the dictionary as they
+// were; undone, the dictionary before comes back
+TEST_F(MeshWorkflowTest, ABlockMeshDictIsImportedIntoTheCase) {
+  createProject();
+  importStl();
+  m_workflow.generateMesh();
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  const QByteArray storms = readFile(dictPath());
+  ASSERT_TRUE(m_project.caseModel().generatedFiles.contains("system/blockMeshDict"));
+
+  const QString broken = m_dir.filePath("broken/blockMeshDict");
+  QDir().mkpath(QFileInfo(broken).path());
+  writeFile(broken, "FoamFile {} // no blocks\n");
+  m_workflow.importMesh("blockMesh", broken, 1);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_EQ(m_errors.size(), 1);
+  EXPECT_EQ(readFile(dictPath()), storms);
+  EXPECT_TRUE(m_project.caseModel().generatedFiles.contains("system/blockMeshDict"));
+  EXPECT_TRUE(m_project.caseModel().importedMesh.file.isEmpty());
+  m_errors.clear();
+
+  const QString mine = m_dir.filePath("mine/blockMeshDict");
+  QDir().mkpath(QFileInfo(mine).path());
+  writeFile(mine, "FoamFile {} // the user's blocks\n");
+  m_workflow.importMesh("blockMesh", mine, 1);
+  ASSERT_TRUE(waitForJob());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  EXPECT_EQ(readFile(dictPath()), QByteArray("FoamFile {} // the user's blocks\n"));
+  EXPECT_FALSE(m_project.caseModel().generatedFiles.contains("system/blockMeshDict"));
+  EXPECT_EQ(m_project.caseModel().importedMesh.format, "blockMesh");
+  EXPECT_EQ(m_project.caseModel().importedMesh.file, "blockMeshDict");
+  EXPECT_TRUE(m_workflow.hasMesh());
 }
 
 // The flange: the tutorial's ANSYS file in its case, converted in millimetres by Import

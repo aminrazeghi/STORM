@@ -208,6 +208,7 @@ public:
     // No sammToFoam or star3ToFoam, whose files star4ToFoam does not read (12: "Bad token"
     // at the first line of nacaAirfoil.vrt).
     static const QHash<QString, QString> kConverters = {
+        {QStringLiteral("blockMesh"), QStringLiteral("blockMesh")},
         {QStringLiteral("ansys"), QStringLiteral("ansysToFoam")},
         {QStringLiteral("ccm"), QStringLiteral("ccmToFoam")},
         {QStringLiteral("cfx4"), QStringLiteral("cfx4ToFoam")},
@@ -413,6 +414,7 @@ public:
     // (MeshImportInstallTest). ccm26ToFoam is optional, built only with libccmio. No
     // ensightToFoam or fireToFoam.
     static const QHash<QString, QString> kConverters = {
+        {QStringLiteral("blockMesh"), QStringLiteral("blockMesh")},
         {QStringLiteral("ansys"), QStringLiteral("ansysToFoam")},
         {QStringLiteral("ccm"), QStringLiteral("ccm26ToFoam")},
         {QStringLiteral("cfx4"), QStringLiteral("cfx4ToFoam")},

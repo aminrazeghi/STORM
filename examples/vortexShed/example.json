@@ -2,5 +2,9 @@
   "title": "Vortex Shedding",
   "description": "Flow past a cylinder at Re = 100, with LES (Spalart-Allmaras DDES), pimpleFoam",
   "source": "OpenFOAM-v2606 tutorials: incompressible/pimpleFoam/LES/vortexShed",
-  "mesh": "blockMesh"
+  "mesh": "import",
+  "meshImport": {
+    "format": "blockMesh",
+    "file": "system/blockMeshDict"
+  }
 }

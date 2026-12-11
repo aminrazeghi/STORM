@@ -252,7 +252,8 @@ public:
   QString kind() const override { return QStringLiteral("importMesh"); }
   QString label() const override;
   bool resetsChain() const override { return true; }
-  bool reproducible() const override { return false; }
+  // A converter's file is outside the case; a blockMeshDict is in system/, recorded
+  bool reproducible() const override { return param(QStringLiteral("format")) == QLatin1String("blockMesh"); }
   bool afterRestore(ProjectManager &project, QString *error) const override;
 };
 

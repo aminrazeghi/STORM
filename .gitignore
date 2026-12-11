@@ -68,3 +68,7 @@ vtk_architecture.md
 
 # Packages from packaging/package-*
 dist/
+
+# Python bytecode, from running the scripts
+__pycache__/
+*.py[cod]

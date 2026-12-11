@@ -265,6 +265,8 @@ void importsTheSamples(Importer &importer, const QString &bashrc, bool openCfd) 
       {"fluent", tutorialFile(bashrc, "elbow.msh"), 918, {}},
       {"ansys", tutorialFile(bashrc, "flange.ans"), 5712, {}},
       {"kiva", tutorialFile(bashrc, "otape17"), 27544, {}},
+      // A blockMeshDict, copied into the case for blockMesh: damBreak's tank
+      {"blockMesh", QStringLiteral(STORM_EXAMPLES_DIR) + "/damBreak/case/system/blockMeshDict", 2268, {}},
   };
   for (const Sample &sample : samples) {
     ASSERT_FALSE(sample.file.isEmpty()) << sample.format;

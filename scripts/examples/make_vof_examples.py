@@ -96,6 +96,11 @@ def region_item(v, region, collection, item, selector, values):
     for field, value in values.items():
         v[base + "values/" + field] = value
 
+# A blockMeshDict in the case, brought in by Import Mesh as the user would (its format
+# blockMesh), so it meshes, and shows, as an imported mesh does
+BLOCK_MESH = {"mesh": "import", "meshImport": {"format": "blockMesh", "file": "system/blockMeshDict"}}
+
+
 def write_example(ident, example, project, block_mesh=None, readme=None):
     d = os.path.join(ROOT, ident)
     os.makedirs(d, exist_ok=True)
@@ -133,7 +138,7 @@ region_item(v, R, "initialization", "waterColumn", {"type": "box", "min": [0, 0,
 dam = open(os.path.join(TUTORIALS, "multiphase/interFoam/laminar/damBreak/damBreak/system/blockMeshDict")).read()
 write_example("damBreak",
     {"title": "Dam Break", "description": "A column of water collapses onto an obstacle in a tank open at the top, laminar interFoam",
-     "source": "OpenFOAM-v2606 tutorials: multiphase/interFoam/laminar/damBreak", "mesh": "blockMesh"},
+     "source": "OpenFOAM-v2606 tutorials: multiphase/interFoam/laminar/damBreak", **BLOCK_MESH},
     {"solver": "interFoam",
      "physics": physics(R, ["leftWall", "rightWall", "lowerWall", "atmosphere", "defaultFaces"],
                         {"phases": ["water", "air"], "initialization": ["waterColumn"], "addons.phaseVolume": ["phaseVolumes"]}, v)},
@@ -155,7 +160,7 @@ v["regions/fluid/addons.probes/wallGauges/fields"] = ["alpha.water", "p_rgh"]
 v["regions/fluid/addons.probes/wallGauges/points"] = [[0.01, 0, 0.3], [0.99, 0, 0.3]]
 write_example("sloshingTank",
     {"title": "Sloshing Tank", "description": "Water released with its surface tilted 10° sloshes in a closed tank, laminar interFoam",
-     "source": "STORM: a 1 m × 0.6 m tank, water 0.25 m deep", "mesh": "blockMesh"},
+     "source": "STORM: a 1 m × 0.6 m tank, water 0.25 m deep", **BLOCK_MESH},
     {"solver": "interFoam",
      "physics": physics(R, ["walls", "frontAndBack"],
                         {"phases": ["water", "air"], "initialization": ["water"], "addons.phaseVolume": ["phaseVolumes"],
@@ -182,7 +187,7 @@ mats = [{"name": "Heavy liquid", "kind": "incompressibleFluid", "properties": {"
         {"name": "Light liquid", "kind": "incompressibleFluid", "properties": {"nu": 0.01, "rho": 100}}]
 write_example("risingBubble",
     {"title": "Rising Bubble", "description": "A bubble rises and deforms in a heavier liquid: the Hysing et al. benchmark, test case 1, laminar interFoam",
-     "source": "Hysing et al., Int. J. Numer. Meth. Fluids 60 (2009) 1259-1288, test case 1", "mesh": "blockMesh"},
+     "source": "Hysing et al., Int. J. Numer. Meth. Fluids 60 (2009) 1259-1288, test case 1", **BLOCK_MESH},
     {"solver": "interFoam",
      "physics": physics(R, ["topAndBottom", "sides", "frontAndBack"],
                         {"phases": ["liquid", "bubble"], "initialization": ["bubble"], "addons.phaseVolume": ["phaseVolumes"],
@@ -203,7 +208,7 @@ region_item(v, R, "initialization", "drop", {"type": "sphere", "centre": [0, 0, 
             {"alpha.water": 1, "U": [0, 0, -2]})
 write_example("dropletImpact",
     {"title": "Droplet Impact", "description": "A 4 mm water drop hits a pool at 2 m/s and throws up a crown and a jet, laminar interFoam",
-     "source": "STORM: a 40 mm × 30 mm section, the pool 10 mm deep", "mesh": "blockMesh"},
+     "source": "STORM: a 40 mm × 30 mm section, the pool 10 mm deep", **BLOCK_MESH},
     {"solver": "interFoam",
      "physics": physics(R, ["walls", "atmosphere", "frontAndBack"],
                         {"phases": ["water", "air"], "initialization": ["pool", "drop"], "addons.phaseVolume": ["phaseVolumes"]}, v)},
@@ -244,7 +249,7 @@ region_item(v, R, "initialization", "upstream", {"type": "box", "min": [-18, 0, 
 weir = open(os.path.join(TUTORIALS, "multiphase/interFoam/RAS/weirOverflow/system/blockMeshDict")).read()
 write_example("weirOverflow",
     {"title": "Weir Overflow", "description": "75 m³/s of water flows over a weir and down a spillway into a channel, k-ε interFoam with a free-surface inlet and outlet",
-     "source": "OpenFOAM-v2606 tutorials: multiphase/interFoam/RAS/weirOverflow", "mesh": "blockMesh"},
+     "source": "OpenFOAM-v2606 tutorials: multiphase/interFoam/RAS/weirOverflow", **BLOCK_MESH},
     {"solver": "interFoam",
      "physics": physics(R, ["inlet", "outlet", "lowerWall", "atmosphere", "defaultFaces"],
                         {"phases": ["water", "air"], "initialization": ["upstream"], "addons.phaseVolume": ["phaseVolumes"]}, v)},
@@ -303,7 +308,7 @@ mercury = {"name": "Mercury", "kind": "incompressibleFluid", "properties": {"nu"
 dam4 = open(os.path.join(TUTORIALS, "multiphase/multiphaseInterFoam/laminar/damBreak4phase/system/blockMeshDict")).read()
 write_example("damBreak4phase",
     {"title": "Four-Phase Dam Break", "description": "Columns of water and oil over a pool of mercury collapse in a tank open to the air: four phases, laminar multiphaseInterFoam",
-     "source": "OpenFOAM-v2606 tutorials: multiphase/multiphaseInterFoam/laminar/damBreak4phase", "mesh": "blockMesh"},
+     "source": "OpenFOAM-v2606 tutorials: multiphase/multiphaseInterFoam/laminar/damBreak4phase", **BLOCK_MESH},
     {"solver": "multiphaseInterFoam",
      "physics": physics(R, ["leftWall", "rightWall", "lowerWall", "atmosphere", "defaultFaces"],
                         {"phases": names, "initialization": [b[0] for b in boxes], "addons.phaseVolume": ["phaseVolumes"]}, v,
@@ -349,7 +354,7 @@ mixer = subprocess.run(["m4", os.path.join(TUTORIALS, "multiphase/multiphaseInte
                        check=True, capture_output=True, text=True).stdout
 write_example("mixerVessel2D",
     {"title": "Mixer Vessel", "description": "Water, oil, mercury, and air, a quadrant each, stirred by a rotor in a closed vessel: four phases, laminar multiphaseInterFoam with MRF",
-     "source": "OpenFOAM-v2606 tutorials: multiphase/multiphaseInterFoam/laminar/mixerVessel2D", "mesh": "blockMesh"},
+     "source": "OpenFOAM-v2606 tutorials: multiphase/multiphaseInterFoam/laminar/mixerVessel2D", **BLOCK_MESH},
     {"solver": "multiphaseInterFoam",
      "physics": physics(R, ["rotor", "stator", "front", "back"],
                         {"phases": names, "initialization": [q[0] for q in quadrants], "addons.phaseVolume": ["phaseVolumes"],
@@ -367,7 +372,7 @@ atmosphere(v, R, "atmosphere", "water")
 region_item(v, R, "initialization", "waterColumn", {"type": "box", "min": [0, 0, 0], "max": [0.6, 0.1875, 0.75]}, {"alpha.water": 1})
 write_example("damBreak3D",
     {"title": "Dam Break 3D", "description": "A block of water collapses in a 1 m tank open at the top, the mesh refined at the free surface as it moves, laminar interFoam",
-     "source": "STORM: a 32 x 32 x 32 block, the water block of OpenFOAM-12's incompressibleVoF/damBreak3D", "mesh": "blockMesh"},
+     "source": "STORM: a 32 x 32 x 32 block, the water block of OpenFOAM-12's incompressibleVoF/damBreak3D", **BLOCK_MESH},
     {"solver": "interFoam",
      "physics": physics(R, ["walls", "atmosphere"],
                         {"phases": ["water", "air"], "initialization": ["waterColumn"], "addons.phaseVolume": ["phaseVolumes"]}, v)},

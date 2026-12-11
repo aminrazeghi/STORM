@@ -68,6 +68,7 @@ public:
     void setStlPatches(const QString &id, const QVector<StlPatch> &patches);
     // The case's physics: its scope tree, values, materials, and run steps' state
     void setSetup(const CaseSetup &setup);
+    // An empty hash forgets the file, which is then not STORM's
     void recordGeneratedFile(const QString &relativePath, const QString &hash);
     // The project file as it would be saved
     QJsonObject document() const { return toJson(); }

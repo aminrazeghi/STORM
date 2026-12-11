@@ -359,11 +359,12 @@ written by `scripts/examples/make_vof_examples.py`, and the mixing tank's STLs b
 Each is bundled into the app under `:/storm/examples/<folder>/`:
 
 - `example.json`: its `title`, a one-line `description`, its `source`, and how its mesh
-  is made: `"mesh": "blockMesh"`, from the case's own `system/blockMeshDict`, or
-  `"snappyHexMesh"`, STORM's own from the project's settings and STLs, started once the
-  view has read them, or `"import"`, a mesh file in its `case/` converted by Import Mesh and
-  checked, given by `meshImport`: `{"format": <a MeshImport format>, "file": <in case/>,
-  "scale": <to metres>}`
+  is made: `"snappyHexMesh"`, STORM's own from the project's settings and STLs, started
+  once the view has read them, or `"import"`, a mesh file in its `case/` converted by Import
+  Mesh and checked, given by `meshImport`: `{"format": <a MeshImport format>, "file": <in
+  case/>, "scale": <to metres>}`. A blockMesh example is an import of its dictionary,
+  `{"format": "blockMesh", "file": "system/blockMeshDict"}`, as Import Mesh's blockMeshDict
+  format brings one in: blockMesh runs on it where it is
 - `preview.png`: the card's picture (480 × 285)
 - `project.json`: entries of the project's `.storm` file, laid over a new project's:
   `solver` and `physics` (the solver's settings, conditions, numerics, run controls, and

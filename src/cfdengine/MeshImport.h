@@ -38,7 +38,8 @@ struct Format {
   enum class Input {
     File,       // the file is the converter's argument
     Prefix,     // a set of files of one name: the argument is that name without extension
-    FileOption  // the file goes with -file (kivaToFoam, which otherwise reads otape17)
+    FileOption, // the file goes with -file (kivaToFoam, which otherwise reads otape17)
+    CaseFile    // the file is copied to caseFile in the case, which the program reads (blockMesh)
   };
 
   QString id;
@@ -55,6 +56,8 @@ struct Format {
   QStringList scaleForks;
   double defaultScale = 1;
   QList<Option> options;
+  // For a CaseFile: where in the case the file goes ("system/blockMeshDict")
+  QString caseFile;
 };
 
 // Every format, in the order the panel lists them
@@ -83,7 +86,7 @@ QStringList arguments(const Format &format, const QString &forkKey, const QStrin
                       const QVariantMap &values);
 
 // The format, its converter in this fork, and whether it can be used here, for the panel:
-// id, label, summary, input ("file", "prefix", "fileOption"), extensions, required,
+// id, label, summary, input ("file", "prefix", "fileOption", "caseFile"), extensions, required,
 // optional, scales, defaultScale, options, program, available, and reason when not.
 // installed tells whether the installation has a program; null when it is not known
 QVariantMap describe(const Format &format, const IForkAdapter &adapter,

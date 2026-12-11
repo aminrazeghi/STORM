@@ -47,6 +47,19 @@ QList<Format> makeFormats() {
   using Input = Format::Input;
   const QStringList esi{QStringLiteral("esi")};
 
+  // A blockMesh dictionary, made elsewhere or by hand: copied into the case, where
+  // blockMesh reads it, so the case meshes itself again as any blockMesh case does
+  {
+    Format f;
+    f.id = QStringLiteral("blockMesh");
+    f.label = QStringLiteral("blockMeshDict");
+    f.summary = tr("A blockMesh dictionary: copied into the case as system/blockMeshDict and meshed by blockMesh. "
+                   "Its blocks, grading, and patches are the dictionary's, and so is its scale "
+                   "(scale or convertToMeters).");
+    f.input = Input::CaseFile;
+    f.caseFile = QStringLiteral("system/blockMeshDict");
+    add(f);
+  }
   // Arguments and options as each program's -help gives them in v2606 and 12, and
   // each converted with them (MeshImportInstallTest), but cfx4 and ccm, for want of a file
   {
@@ -376,6 +389,8 @@ QStringList arguments(const Format &format, const QString &forkKey, const QStrin
   case Format::Input::FileOption:
     list << QStringLiteral("-file") << input;
     break;
+  case Format::Input::CaseFile:
+    break;
   }
   return list;
 }
@@ -401,7 +416,7 @@ QVariantMap describe(const Format &format, const IForkAdapter &adapter,
                               {QStringLiteral("defaultValue"), option.defaultValue},
                               {QStringLiteral("choices"), option.choices}};
   }
-  static const char *const kInputs[] = {"file", "prefix", "fileOption"};
+  static const char *const kInputs[] = {"file", "prefix", "fileOption", "caseFile"};
   return {{QStringLiteral("id"), format.id},
           {QStringLiteral("label"), format.label},
           {QStringLiteral("summary"), format.summary},
@@ -412,6 +427,7 @@ QVariantMap describe(const Format &format, const IForkAdapter &adapter,
           {QStringLiteral("scales"), scales(format, fork)},
           {QStringLiteral("defaultScale"), format.defaultScale},
           {QStringLiteral("options"), optionList},
+          {QStringLiteral("caseFile"), format.caseFile},
           {QStringLiteral("program"), program},
           {QStringLiteral("available"), reason.isEmpty()},
           {QStringLiteral("reason"), reason}};

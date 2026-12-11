@@ -31,7 +31,8 @@ TEST(ExampleProjectsTest, TheVortexSheddingExampleIsListedWithItsPicture) {
       vortex = example.toMap();
   ASSERT_FALSE(vortex.isEmpty());
   EXPECT_EQ(vortex.value("title").toString(), "Vortex Shedding");
-  EXPECT_EQ(vortex.value("mesh").toString(), "blockMesh");
+  // Its blockMeshDict, imported as Import Mesh brings one in
+  EXPECT_EQ(vortex.value("mesh").toString(), "import");
   EXPECT_TRUE(vortex.value("preview").toString().endsWith("/vortexShed/preview.png"));
   // Only the setup: no mesh or results to copy
   EXPECT_FALSE(QFileInfo::exists(kExamples + "/vortexShed/case/constant/polyMesh"));
@@ -60,7 +61,10 @@ TEST(ExampleProjectsTest, OpeningAnExampleMakesAProjectOfACopy) {
 
   ASSERT_TRUE(project.newProjectFromExample(dir.path(), "vortexShed"));
   ASSERT_EQ(opened, 1);
-  EXPECT_EQ(created, QStringList{"blockMesh"});
+  EXPECT_EQ(created, QStringList{"import"});
+  const QVariantMap dict = project.exampleMeshImport();
+  EXPECT_EQ(dict.value("format").toString(), "blockMesh");
+  EXPECT_EQ(dict.value("file").toString(), project.caseDirectory() + "/system/blockMeshDict");
   EXPECT_EQ(project.projectName(), "vortexShed");
   const QString caseDir = project.caseDirectory();
   EXPECT_EQ(caseDir, dir.path() + "/vortexShed/case");
@@ -135,7 +139,7 @@ TEST(ExampleProjectsTest, TheFlangeExampleImportsItsMeshFile) {
   EXPECT_EQ(setup.values.value("regions/solid/patches/patch4/T/value").toDouble(), 573);
 
   // Another example's mesh is not imported
-  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "vortexShed"));
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "valve"));
   EXPECT_TRUE(project.exampleMeshImport().isEmpty());
 }
 
