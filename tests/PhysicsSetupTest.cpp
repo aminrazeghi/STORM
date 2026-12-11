@@ -564,6 +564,51 @@ TEST_F(PhysicsSetupTest, EachFractionIsDrawnInItsPhasesColours) {
   EXPECT_EQ(colours.value("alpha.air").toStringList(), (QStringList{oil[1], "#dfe6ee"}));
 }
 
+// Each setFields region is drawn, and its card marked, in its main phase's colour: the
+// largest fraction there, one it does not set at its starting value, interFoam's unsolved
+// phase 1 less the other
+TEST_F(PhysicsSetupTest, EachSetFieldsRegionHasItsMainPhasesColour) {
+  ASSERT_TRUE(m_setup.setSolver("multiphaseInterFoam"));
+  const QString phases = "regions/fluid/phases";
+  for (const char *phase : {"water", "oil", "air"})
+    ASSERT_TRUE(m_setup.addItem(phases, phase));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/water/material", "Water"));
+  ASSERT_TRUE(m_setup.setValue("regions/fluid/phases/air/material", "Air"));
+  const QString items = "regions/fluid/initialization";
+  ASSERT_TRUE(m_setup.addItem(items, "waterColumn"));
+  ASSERT_TRUE(m_setup.addItem(items, "oilColumn"));
+  ASSERT_TRUE(m_setup.setValueJson(items + "/waterColumn/values/alpha.water", "1"));
+  ASSERT_TRUE(m_setup.setValueJson(items + "/waterColumn/values/alpha.air", "0"));
+  ASSERT_TRUE(m_setup.setValueJson(items + "/oilColumn/values/alpha.oil", "1"));
+  ASSERT_TRUE(m_setup.setValueJson(items + "/oilColumn/values/alpha.air", "0"));
+
+  QMap<QString, QString> phaseColour;
+  for (const QVariant &phase : m_setup.phaseList())
+    phaseColour.insert(phase.toMap().value("name").toString(), phase.toMap().value("colour").toString());
+  const auto regions = [this] {
+    QMap<QString, QVariantMap> found;
+    for (const QVariant &item : m_setup.regionView().value("initialization").toList())
+      found.insert(item.toMap().value("name").toString(), item.toMap());
+    return found;
+  };
+  QMap<QString, QVariantMap> found = regions();
+  ASSERT_EQ(found.size(), 2);
+  EXPECT_EQ(found["waterColumn"].value("phase").toString(), QStringLiteral("water"));
+  EXPECT_EQ(found["waterColumn"].value("colour").toString(), QStringLiteral("#1f6fd1"));
+  EXPECT_EQ(found["oilColumn"].value("phase").toString(), QStringLiteral("oil"));
+  EXPECT_EQ(found["oilColumn"].value("colour").toString(), phaseColour.value("oil"));
+  EXPECT_NE(found["oilColumn"].value("colour"), found["waterColumn"].value("colour"));
+
+  // interFoam: a region setting α.water to 0 is air's
+  ASSERT_TRUE(m_setup.removeItem(phases, "oil"));
+  ASSERT_TRUE(m_setup.setSolver("interFoam"));
+  ASSERT_TRUE(m_setup.setValueJson(items + "/oilColumn/values/alpha.water", "0"));
+  found = regions();
+  EXPECT_EQ(found["waterColumn"].value("phase").toString(), QStringLiteral("water"));
+  EXPECT_EQ(found["oilColumn"].value("phase").toString(), QStringLiteral("air"));
+  EXPECT_EQ(found["oilColumn"].value("colour").toString(), QStringLiteral("#dfe6ee"));
+}
+
 // A phase setting offers the phases by name, its value their fraction: the refinement and
 // the interface height only those solved (not interFoam's air), the Phase Inlet every one
 TEST_F(PhysicsSetupTest, APhaseSettingOffersThePhases) {

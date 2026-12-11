@@ -468,15 +468,55 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
                                   {QStringLiteral("instances"), instances}});
   }
 
+  // Each region's colour, as the view draws it: its main phase's (the largest fraction
+  // there, a fraction it does not set at its starting value, an unsolved one 1 less the
+  // others), else one of its own
+  static const QStringList kRegionPalette = {QStringLiteral("#e0a030"), QStringLiteral("#3fae6a"), QStringLiteral("#9a6fd0"),
+                                             QStringLiteral("#d0534f"), QStringLiteral("#4fc3c8"), QStringLiteral("#c8c04f")};
+  const QVariantList phases = phaseList();
   QVariantList initialization;
+  int ownColours = 0;
   for (const InitializationItem &item : region->initialization) {
     QVariantMap values;
     for (auto it = item.values.cbegin(); it != item.values.cend(); ++it)
       values.insert(it.key(), it.value().toVariant());
+    QString mainPhase;
+    QString colour;
+    double largest = -1;
+    double solvedSum = 0;
+    int unsolved = -1;
+    for (int i = 0; i < phases.size(); ++i) {
+      const QVariantMap phase = phases.at(i).toMap();
+      if (!phase.value(QStringLiteral("solved")).toBool()) {
+        unsolved = i;
+        continue;
+      }
+      const QString fraction = phase.value(QStringLiteral("fraction")).toString();
+      double value = 0;
+      if (item.values.contains(fraction))
+        value = item.values.value(fraction).toDouble();
+      else if (const EffectiveField *field = region->field(fraction))
+        value = field->internal.toDouble();
+      solvedSum += value;
+      if (value > largest) {
+        largest = value;
+        mainPhase = phase.value(QStringLiteral("name")).toString();
+        colour = phase.value(QStringLiteral("colour")).toString();
+      }
+    }
+    if (unsolved >= 0 && 1.0 - solvedSum > largest) {
+      const QVariantMap phase = phases.at(unsolved).toMap();
+      mainPhase = phase.value(QStringLiteral("name")).toString();
+      colour = phase.value(QStringLiteral("colour")).toString();
+    }
+    if (colour.isEmpty())
+      colour = kRegionPalette.at(ownColours++ % kRegionPalette.size());
     initialization.append(QVariantMap{{QStringLiteral("name"), item.name},
                                       {QStringLiteral("path"), ScopePath::item(region->name, kInitialization, item.name)},
                                       {QStringLiteral("selector"), item.selector.toVariantMap()},
-                                      {QStringLiteral("values"), values}});
+                                      {QStringLiteral("values"), values},
+                                      {QStringLiteral("phase"), mainPhase},
+                                      {QStringLiteral("colour"), colour}});
   }
   // Items the solver does not take stay listed, so they can be removed
   QStringList initializationItems;

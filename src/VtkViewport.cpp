@@ -4176,14 +4176,20 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
       } else {
         continue;
       }
-      vtkActor *actor = add(shape, active ? 0.35 : 0.18, true);
+      // Each region in its colour (its main phase's, from Initial Conditions), else the
+      // active one in cyan and the others muted; the active one more opaque and outlined
+      // more strongly
+      const QColor own(region.value(QStringLiteral("colour")).toString());
+      double rgb[3] = {active ? 0.30 : 0.60, active ? 0.80 : 0.65, active ? 0.95 : 0.75};
+      if (own.isValid()) {
+        rgb[0] = own.redF();
+        rgb[1] = own.greenF();
+        rgb[2] = own.blueF();
+      }
+      vtkActor *actor = add(shape, active ? 0.45 : (own.isValid() ? 0.28 : 0.18), true);
       if (placement)
         actor->SetUserTransform(placement);
-      // The active region in cyan, the others muted
-      if (active)
-        actor->GetProperty()->SetColor(0.30, 0.80, 0.95);
-      else
-        actor->GetProperty()->SetColor(0.60, 0.65, 0.75);
+      actor->GetProperty()->SetColor(rgb);
       // Its outline, so a see-through shape keeps its edges
       vtkNew<vtkFeatureEdges> edges;
       edges->SetInputData(shape);
@@ -4195,8 +4201,8 @@ void VtkViewport::setRegionMarkers(const QVariantList &regions) {
       vtkActor *outline = add(output(edges), active ? 0.9 : 0.5, false);
       if (placement)
         outline->SetUserTransform(placement);
-      outline->GetProperty()->SetColor(active ? 0.30 : 0.60, active ? 0.80 : 0.65, active ? 0.95 : 0.75);
-      outline->GetProperty()->SetLineWidth(active ? 2 : 1);
+      outline->GetProperty()->SetColor(rgb);
+      outline->GetProperty()->SetLineWidth(active ? 3 : 1);
       double bounds[6];
       actor->GetBounds(bounds);
       reach.AddBounds(bounds);

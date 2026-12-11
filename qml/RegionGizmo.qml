@@ -55,6 +55,8 @@ Item {
             if (!scene.type)
                 continue
             scene.active = target !== null && item.name === target.name
+            if (item.colour)
+                scene.colour = item.colour
             scenes.push(scene)
         }
         viewport.setRegionMarkers(scenes)
