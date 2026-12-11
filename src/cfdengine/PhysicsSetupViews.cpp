@@ -936,9 +936,11 @@ bool PhysicsSetup::setMaterialProperty(const QString &ownerPath, const QString &
   if (!own) {
     const QJsonObject properties =
         m_registry.catalog().material(current, kind).value(QStringLiteral("properties")).toObject();
-    QString name = current.isEmpty() ? QStringLiteral("Fluid") : current + QStringLiteral("Custom");
+    // "LDPE (custom)", then "LDPE (custom 2)": a database name may end in brackets already
+    const QString base = current.isEmpty() ? QStringLiteral("Fluid") : current + QStringLiteral(" (custom)");
+    QString name = base;
     for (int i = 2; setup.material(name); ++i)
-      name = QStringLiteral("%1%2").arg(current.isEmpty() ? QStringLiteral("Fluid") : current + QStringLiteral("Custom")).arg(i);
+      name = current.isEmpty() ? QStringLiteral("Fluid %1").arg(i) : current + QStringLiteral(" (custom %1)").arg(i);
     setup.materials.append({name, kind, properties});
     own = &setup.materials.last();
     setup.values.set(materialPath, name);

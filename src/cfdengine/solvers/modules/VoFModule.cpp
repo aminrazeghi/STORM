@@ -150,14 +150,17 @@ QList<Issue> VoFModule::contribute(const ModuleContext &context) const {
     // nAlphaSubCycles and cAlpha), as damBreak4phase has them; no linear solver
     context.linearSolver(QStringLiteral("\"alpha.*\"")).set(QStringLiteral("nAlphaSubCycles"), 4).set(QStringLiteral("cAlpha"), 1);
   }
+  // GAMG, as the steady solvers' p: the tutorials' PCG with DIC took about 930 iterations a
+  // solve on a 1.6M-cell mesh, where GAMG takes 2 to 20 (v2606 damBreakWithObstacle's
+  // p_rgh is GAMG too); on a tutorial's few thousand cells either is quick
   context.linearSolver(QStringLiteral("\"pcorr.*\""))
-      .set(QStringLiteral("solver"), QStringLiteral("PCG"))
-      .set(QStringLiteral("preconditioner"), QStringLiteral("DIC"))
+      .set(QStringLiteral("solver"), QStringLiteral("GAMG"))
+      .set(QStringLiteral("smoother"), QStringLiteral("GaussSeidel"))
       .set(QStringLiteral("tolerance"), 1e-05)
       .set(QStringLiteral("relTol"), 0);
   context.linearSolver(QStringLiteral("p_rgh"))
-      .set(QStringLiteral("solver"), QStringLiteral("PCG"))
-      .set(QStringLiteral("preconditioner"), QStringLiteral("DIC"))
+      .set(QStringLiteral("solver"), QStringLiteral("GAMG"))
+      .set(QStringLiteral("smoother"), QStringLiteral("GaussSeidel"))
       .set(QStringLiteral("tolerance"), 1e-07)
       .set(QStringLiteral("relTol"), 0.05);
   // damBreak's, in place of the single fluid's

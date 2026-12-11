@@ -637,6 +637,15 @@ QString PhysicsSetup::dragSelector(const QString &selectorJson, int handle, doub
   return QString::fromUtf8(QJsonDocument(Selector::dragged(selector, handle, distance, centre, half, step)).toJson(QJsonDocument::Compact));
 }
 
+QVariantList PhysicsSetup::issuesUnder(const QString &prefix) const {
+  QVariantList list;
+  for (const QVariant &issue : issues()) {
+    if (issue.toMap().value(QStringLiteral("target")).toString().startsWith(prefix))
+      list.append(issue);
+  }
+  return list;
+}
+
 QVariantList PhysicsSetup::issues() const {
   const auto instance = createSolver();
   if (!instance)

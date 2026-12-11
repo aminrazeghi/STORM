@@ -13,7 +13,12 @@ ColumnLayout {
     property string tool: "discretization"
 
     property var view: ({})
-    function refresh() { view = PhysicsSetup.hasSolver ? PhysicsSetup.numerics() : ({}) }
+    // Warnings about the numerics, such as VoF's momentum predictor for very viscous phases
+    property var issues: []
+    function refresh() {
+        view = PhysicsSetup.hasSolver ? PhysicsSetup.numerics() : ({})
+        issues = PhysicsSetup.hasSolver && view.region ? PhysicsSetup.issuesUnder("regions/" + view.region + "/numerics") : []
+    }
     Component.onCompleted: refresh()
     onVisibleChanged: if (visible) refresh()
     Connections {
@@ -47,6 +52,8 @@ ColumnLayout {
                     color: Style.textColor
                     text: qsTr("STORM cannot generate this solver's numerics yet.")
                 }
+
+                IssueList { Layout.fillWidth: true; issues: root.issues }
 
                 // ── Discretization: each fvSchemes dictionary ──
                 Repeater {

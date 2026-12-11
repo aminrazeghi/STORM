@@ -1677,6 +1677,23 @@ TEST_F(MeshWorkflowTest, FailedOrInvalidCleanLeavesTheStlAlone) {
   EXPECT_EQ(readFile(m_project.geometryFiles().first()), QByteArray("failclean"));
 }
 
+// A suppressed STL is not meshed, so another may take its patch names; unsuppressed, the
+// clash stops generation rather than merging the two patches
+TEST_F(MeshWorkflowTest, ASuppressedStlsPatchNamesAreFreeButAClashBlocksMeshing) {
+  createProject();
+  addStl(kPartedStl, "whole.stl");
+  addStl(kPartedStl, "half.stl");
+  m_workflow.setStlBounds({{"whole", boundsList(0, 1, 0, 1, 0, 1)}, {"half", boundsList(0, 1, 0, 1, 0, 1)}});
+  ASSERT_TRUE(m_workflow.createStlPatch("whole", "inlet", {"a"}));
+  EXPECT_FALSE(m_workflow.createStlPatch("half", "inlet", {"a"}));
+  m_project.setSuppressed("whole", true);
+  m_errors.clear();
+  ASSERT_TRUE(m_workflow.createStlPatch("half", "inlet", {"a"})) << m_errors.join('\n').toStdString();
+  EXPECT_FALSE(m_workflow.snappyBlockedReason().contains("both have a patch named"));
+  m_project.setSuppressed("whole", false);
+  EXPECT_TRUE(m_workflow.snappyBlockedReason().contains("both have a patch named inlet")) << m_workflow.snappyBlockedReason().toStdString();
+}
+
 TEST_F(MeshWorkflowTest, SubsetKeepsWhatIsInTheBoxAndDropsLostPartsFromPatches) {
   createProject();
   addStl(kPartedStl);

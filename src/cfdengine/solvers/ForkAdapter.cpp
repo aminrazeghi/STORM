@@ -107,6 +107,9 @@ public:
     // listed in nonRotatingPatches (multiphaseInterFoam/laminar/mixerVessel2D's rotor: noSlip)
     if (symbol == QLatin1String("rotatingWall"))
       return {{QStringLiteral("type"), QStringLiteral("noSlip")}};
+    // interFoam's contact angle at a wall (multiphase/interFoam/laminar/capillaryRise's walls)
+    if (symbol == QLatin1String("contactAngle"))
+      return {{QStringLiteral("type"), QStringLiteral("constantAlphaContactAngle")}};
     // multiRegionHeaterRadiation's changeDictionaryDicts: kappaMethod fluidThermo or solidThermo
     if (symbol == QLatin1String("coupledTemperature"))
       return {{QStringLiteral("type"), QStringLiteral("compressible::turbulentTemperatureCoupledBaffleMixed")},
@@ -319,6 +322,10 @@ public:
     // MRF zone stops (MRFZone::checkMRFBCs)
     if (symbol == QLatin1String("rotatingWall"))
       return {{QStringLiteral("type"), QStringLiteral("MRFnoSlip")}};
+    // 12 has no constantAlphaContactAngle: incompressibleVoF/capillaryRise's walls are
+    // contactAngle, with the same theta0 and limit
+    if (symbol == QLatin1String("contactAngle"))
+      return {{QStringLiteral("type"), QStringLiteral("contactAngle")}};
     // multiRegion/CHT/heatedDuct's 0/*/T: the thermal conductivity comes from each region
     if (symbol == QLatin1String("coupledTemperature"))
       return {{QStringLiteral("type"), QStringLiteral("coupledTemperature")}};

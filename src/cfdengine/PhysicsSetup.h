@@ -111,6 +111,9 @@ public:
   Q_INVOKABLE QString importSelectorSurface(const QString &path);
   // {severity: "error"|"warning"|"info", message, target}
   Q_INVOKABLE QVariantList issues() const;
+  // The issues whose target starts with this path, such as "case/time" (Run's controls) or
+  // "regions/fluid/numerics" (Numerics), which no region view lists
+  Q_INVOKABLE QVariantList issuesUnder(const QString &prefix) const;
   // What the viewport draws of a selector, given as JSON text: the selector's own keys,
   // and for a surface the STL's file (stl), the middle of its bounding box (stlCentre);
   // and the arrows that move and resize it (Selector::handles), handles: [{origin,

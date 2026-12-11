@@ -176,7 +176,7 @@ QVariantList SimulationRunner::steps() const {
     // A patch's type reads better as what it does, and the copy of 0.orig is no program
     const QString label = step.command.restoresInitialFields() ? tr("Copy 0.orig to 0, the starting fields as written")
                           : step.stage == QLatin1String("patches")
-                              ? tr("%1 becomes a %2 patch").arg(step.id.section(QLatin1Char(':'), 1), step.command.arguments.value(4))
+                              ? tr("Set %1's type to %2").arg(step.id.section(QLatin1Char(':'), 1), step.command.arguments.value(4))
                               : (QStringList{step.command.program} + step.command.arguments).join(QLatin1Char(' '));
     list.append(QVariantMap{{QStringLiteral("id"), step.id},
                             {QStringLiteral("label"), label},

@@ -375,12 +375,12 @@ TEST_F(PhysicsSetupTest, ChangingAStarterMaterialMakesItTheUsers) {
   ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
   ASSERT_TRUE(m_setup.setMaterialProperty("regions/fluid", "rho", 1.2));
   const QVariantMap material = m_setup.regionView().value("material").toMap();
-  EXPECT_EQ(material.value("name").toString(), QStringLiteral("AirCustom"));
+  EXPECT_EQ(material.value("name").toString(), QStringLiteral("Air (custom)"));
   EXPECT_TRUE(material.value("user").toBool());
   EXPECT_DOUBLE_EQ(find(material.value("properties").toList(), "key", "rho").value("value").toDouble(), 1.2);
   // Its other properties came along
   EXPECT_DOUBLE_EQ(find(material.value("properties").toList(), "key", "nu").value("value").toDouble(), 1.48e-05);
-  EXPECT_FALSE(find(m_setup.materials("incompressibleFluid"), "name", "AirCustom").isEmpty());
+  EXPECT_FALSE(find(m_setup.materials("incompressibleFluid"), "name", "Air (custom)").isEmpty());
   EXPECT_EQ(m_setup.runControls().first().toMap().value("key").toString(), QStringLiteral("endTime"));
 }
 
@@ -871,7 +871,7 @@ TEST_F(PhysicsSetupTest, AViscosityModelShowsTheMaterialPropertiesItReads) {
   EXPECT_FALSE(item(0).value("userMaterial").toBool());
   // Editing one makes the phase's material the user's
   ASSERT_TRUE(m_setup.setMaterialProperty("regions/fluid/phases/skin", "n", 0.35));
-  EXPECT_EQ(item(0).value("material").toString(), "LDPECustom");
+  EXPECT_EQ(item(0).value("material").toString(), "LDPE (custom)");
   EXPECT_TRUE(item(0).value("userMaterial").toBool());
   EXPECT_DOUBLE_EQ(find(item(0).value("properties").toList(), "key", "n").value("value").toDouble(), 0.35);
 

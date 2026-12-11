@@ -672,15 +672,17 @@ QString MeshWorkflow::stlPatchNameProblem(const QString &id, const QString &name
     if (patch.name == name)
       return tr("%1 already has a patch named %2.").arg(id, name);
   }
+  // A suppressed STL is not meshed, so its names are free (generating refuses a clash
+  // should it be unsuppressed, snappyBlockedReason)
   for (auto it = model.stlPatches.cbegin(); it != model.stlPatches.cend(); ++it) {
-    if (it.key() == id)
+    if (it.key() == id || m_project->isSuppressed(it.key()))
       continue;
     for (const StlPatch &patch : it.value()) {
       if (patch.name == name)
         return tr("%1 already has a patch named %2.").arg(it.key(), name);
     }
   }
-  const QStringList files = m_project->geometryFiles();
+  const QStringList files = m_project->meshedGeometryFiles();
   const QStringList names = surfaceNames(files, model.blockMesh);
   const QString file = stlFile(id);
   for (int i = 0; i < files.size(); ++i) {
@@ -1503,10 +1505,17 @@ QString MeshWorkflow::snappyBlockedReason() const {
   const CaseModel &model = m_project->caseModel();
   if (m_project->meshedGeometryFiles().isEmpty())
     return tr("snappyHexMesh needs an STL stored in the project.");
+  // Patches of one name would be merged into one; a suppressed STL's are not meshed
+  QHash<QString, QString> owner;
   for (auto it = model.stlPatches.cbegin(); it != model.stlPatches.cend(); ++it) {
+    if (m_project->isSuppressed(it.key()))
+      continue;
     for (const StlPatch &patch : it.value()) {
       if (std::find(model.blockMesh.patches.cbegin(), model.blockMesh.patches.cend(), patch.name) != model.blockMesh.patches.cend())
         return tr("The block and %1 both have a patch named %2. Rename one.").arg(it.key(), patch.name);
+      if (const QString other = owner.value(patch.name); !other.isEmpty() && other != it.key())
+        return tr("%1 and %2 both have a patch named %3. Rename one, or suppress one of them.").arg(other, it.key(), patch.name);
+      owner.insert(patch.name, it.key());
     }
   }
   return meshingSnappy().validationError(model.blockMesh);

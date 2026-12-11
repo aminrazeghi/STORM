@@ -202,7 +202,8 @@
     "constantAlphaContactAngle": {
       "label": "Constant Contact Angle", "fieldKinds": ["scalar"], "roles": ["wall"], "constrains": "gradient",
       "parameters": [ { "key": "theta0", "type": "number", "label": "Contact angle", "unit": "°", "default": 90, "min": 0, "max": 180, "level": "basic" } ],
-      "render": { "uniform": { "type": "constantAlphaContactAngle", "theta0": "${theta0}", "limit": "gradient", "value": "uniform 0" } }
+      "render": { "uniform": { "@contactAngle": "", "theta0": "${theta0}", "limit": "gradient", "value": "uniform 0" } },
+      "_note": "interFoam's contact angle at a wall: ESI's constantAlphaContactAngle, Foundation's contactAngle (capillaryRise in each), through the fork keyword"
     },
     "multiphaseContactAngle": {
       "label": "Contact Angle (All Phases)", "fieldKinds": ["scalar"], "roles": ["wall"], "constrains": "gradient",

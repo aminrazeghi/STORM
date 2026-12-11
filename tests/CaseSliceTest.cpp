@@ -1160,6 +1160,16 @@ void runVoFCases(const QString &bashrc, FoamEnvironment::Variant variant) {
             esi ? "multiphase/multiphaseInterFoam/laminar/damBreak4phase" : "incompressibleMultiphaseVoF/damBreak4phaseLaminar",
             "0.005/nut");
   }
+  // interFoam with a contact angle on the floor (constantAlphaContactAngle) and a passive
+  // scalar carried by the mixture's flux: both run, and the scalar is written
+  CaseSetup wetting = damBreakShapes(project.path());
+  wetting.values.set("regions/fluid/patches/lowerWall/alpha.water/type", "constantAlphaContactAngle");
+  wetting.values.set("regions/fluid/patches/lowerWall/alpha.water/theta0", 70);
+  wetting.tree.regions.first().collections["addons.passiveScalar"] = {"dye"};
+  runCase(bashrc, variant, "interFoam", wetting, esi ? "multiphase/interFoam/laminar/damBreak/damBreak" : "incompressibleVoF/damBreakLaminar",
+          "0.005/dye", project.path(), {}, [esi](const QDir &dir) {
+            EXPECT_TRUE(readFile(dir.filePath("0.orig/alpha.water")).contains(esi ? "constantAlphaContactAngle;" : "contactAngle;"));
+          });
   if (!esi)
     return;
   // A phase of its own viscosity model (ESI's VoF only): the solver reads each, as its
@@ -2124,6 +2134,31 @@ TEST(CaseSliceTest, EachVoFPhaseHasItsOwnViscosityOnEsi) {
   // A model without its parameters is refused
   setup.values.set("regions/fluid/phases/water/viscosity", "BirdCarreau");
   EXPECT_TRUE(firstError(generate("interFoam", setup, *esiAdapter).issues).contains("zero-shear viscosity"));
+}
+
+// p_rgh and pcorr are GAMG, which a large mesh needs; the momentum predictor stays off even
+// for a melt (on, a coextrusion of melts ran away within three steps where off it did not)
+TEST(CaseSliceTest, PressureIsGamgAndAViscousPhaseKeepsThePredictorOff) {
+  const auto esiAdapter = esi();
+  CaseSetup setup = damBreak();
+  Generated water = generate("interFoam", setup, *esiAdapter);
+  EXPECT_EQ(entry(water.builder, "system/fvSolution", {"PIMPLE"}, "momentumPredictor"), "no");
+  EXPECT_EQ(entry(water.builder, "system/fvSolution", {"solvers", "p_rgh"}, "solver"), "GAMG");
+  EXPECT_EQ(entry(water.builder, "system/fvSolution", {"solvers", "p_rgh"}, "smoother"), "GaussSeidel");
+  EXPECT_EQ(entry(water.builder, "system/fvSolution", {"solvers", "\"pcorr.*\""}, "solver"), "GAMG");
+  EXPECT_EQ(entry(water.builder, "system/fvSolution", {"solvers", "p_rghFinal"}, "relTol"), "0");
+
+  // A melt of η0 2000 Pa s (ν 2.2 m²/s), Bird-Carreau
+  setup.materials.append({"Melt", "incompressibleFluid",
+                          QJsonObject{{"nu", 1e-3}, {"rho", 900}, {"eta0", 2000}, {"etaInf", 0}, {"lambda", 1}, {"n", 0.4}}});
+  setup.values.set("regions/fluid/phases/water/material", "Melt");
+  setup.values.set("regions/fluid/phases/water/viscosity", "BirdCarreau");
+  Generated melt = generate("interFoam", setup, *esiAdapter);
+  ASSERT_FALSE(hasErrors(melt.issues)) << firstError(melt.issues).toStdString();
+  EXPECT_EQ(entry(melt.builder, "system/fvSolution", {"PIMPLE"}, "momentumPredictor"), "no");
+  // The user's choice is written
+  setup.values.set("regions/fluid/numerics/fvSolution/PIMPLE/momentumPredictor", true);
+  EXPECT_EQ(entry(generate("interFoam", setup, *esiAdapter).builder, "system/fvSolution", {"PIMPLE"}, "momentumPredictor"), "yes");
 }
 
 namespace {
