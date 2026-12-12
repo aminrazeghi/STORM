@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds STORM and packages it for Linux x86_64 as an AppImage and a tar.gz, with Qt, VTK,
+# Builds STORM and packages it for Linux x86_64 as an AppImage (with its .zsync, for updates) and a tar.gz, with Qt, VTK,
 # the OpenFOAM tools it runs (blockMesh, snappyHexMesh, the solver) and Open MPI for parallel
 # runs shipped with it.
 #
@@ -12,6 +12,11 @@
 #   APPIMAGETOOL   appimagetool to use (default: downloaded once into dist/.cache)
 #   OPENMPI_DIR    Open MPI prefix built by packaging/build-openmpi.sh (default: built once
 #                  into dist/.cache; OPENMPI_VERSION picks the release)
+#   STORM_UPDATE_INFORMATION
+#                  the AppImage's update information, which AppImageUpdate reads (default:
+#                  gh-releases-zsync|<owner>|<repo>|latest|storm-*-x86_64.AppImage.zsync, from the
+#                  build's STORM_GITHUB_REPOSITORY; "none" for none); appimagetool then also
+#                  writes the .zsync file the release must carry next to the AppImage
 #
 # The result runs on distributions with glibc >= the build machine's (see the summary at the end).
 set -euo pipefail
@@ -556,10 +561,28 @@ if [ "$MAKE_APPIMAGE" -eq 1 ]; then
             chmod +x "$APPIMAGETOOL"
         fi
     fi
-    # --appimage-extract-and-run: works without FUSE on the build machine.
-    ARCH="$ARCH" VERSION="$VERSION" "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream "$APPDIR" "$APPIMAGE" >"$WORK/appimagetool.log" 2>&1 \
+    # Where updates come from (Help, Update in the title bar: AppImageUpdate): the latest
+    # release of the repository the app checks, its .zsync found by name
+    repository="$(sed -n 's/^STORM_GITHUB_REPOSITORY:STRING=//p' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null || true)"
+    [ -n "$repository" ] || repository="$(sed -n 's/^set(STORM_GITHUB_REPOSITORY "\([^"]*\)".*/\1/p' "$ROOT/CMakeLists.txt")"
+    update_information="${STORM_UPDATE_INFORMATION:-gh-releases-zsync|${repository%%/*}|${repository#*/}|latest|$PKG_NAME-*-$ARCH.AppImage.zsync}"
+    update_arguments=()
+    if [ "$update_information" != none ]; then
+        command -v zsyncmake >/dev/null || die "zsyncmake not found, which writes the AppImage's .zsync (Debian/Ubuntu: apt install zsync); or set STORM_UPDATE_INFORMATION=none"
+        update_arguments=(--updateinformation "$update_information")
+        info "update information: $update_information"
+    fi
+    rm -f "$APPIMAGE.zsync"
+    # --appimage-extract-and-run: works without FUSE on the build machine. The .zsync is
+    # written in the working directory
+    (cd "$OUT_DIR" && ARCH="$ARCH" VERSION="$VERSION" "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream "${update_arguments[@]}" \
+        "$APPDIR" "$APPIMAGE") >"$WORK/appimagetool.log" 2>&1 \
         || { cat "$WORK/appimagetool.log" >&2; die "appimagetool failed"; }
     info "$(du -h "$APPIMAGE" | cut -f1)  $APPIMAGE"
+    if [ "$update_information" != none ]; then
+        [ -f "$APPIMAGE.zsync" ] || die "appimagetool wrote no $(basename "$APPIMAGE").zsync (see $WORK/appimagetool.log)"
+        info "$(du -h "$APPIMAGE.zsync" | cut -f1)  $APPIMAGE.zsync"
+    fi
 fi
 
 glibc="$(find "$USR" -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'for f; do objdump -T "$f" 2>/dev/null; done' _ {} + \

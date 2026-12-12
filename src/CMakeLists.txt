@@ -37,6 +37,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/TerminalLauncher.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/UpdateCheck.h
     ${CMAKE_CURRENT_SOURCE_DIR}/UpdateCheck.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/AppImageUpdate.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/AppImageUpdate.cpp
 )
 
 set(STORM_GUI_SOURCES

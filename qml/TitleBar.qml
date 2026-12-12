@@ -192,7 +192,8 @@ Rectangle {
         function onChecked(manual) {
             if (manual)
                 root.noticeRequested(qsTr("Check for Updates"),
-                                     Updates.available ? Updates.message + " " + qsTr("Click Update in the title bar to open its release page.")
+                                     Updates.available ? Updates.message + " " + (Updates.canInstall ? qsTr("Click Update in the title bar to install it.")
+                                                                                                     : qsTr("Click Update in the title bar for its release page."))
                                                        : Updates.message)
         }
     }
