@@ -15,9 +15,9 @@ namespace UpdateCheck {
 QString repository();
 // https://api.github.com/repos/<repository>/releases/latest: the newest release that is
 // neither a draft nor a prerelease
-QString latestReleaseApi(const QString &repository = repository());
+QString latestReleaseApi(const QString &ownerAndName = repository());
 // https://github.com/<repository>/releases, for when the release has no page of its own
-QString releasesPage(const QString &repository = repository());
+QString releasesPage(const QString &ownerAndName = repository());
 
 struct Release {
   // Its version without a leading v ("0.1.5" for tag v0.1.5), its title, and its page

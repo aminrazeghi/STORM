@@ -22,11 +22,11 @@ namespace UpdateCheck {
 
 QString repository() { return QStringLiteral(STORM_GITHUB_REPOSITORY); }
 
-QString latestReleaseApi(const QString &repository) {
-  return QStringLiteral("https://api.github.com/repos/%1/releases/latest").arg(repository);
+QString latestReleaseApi(const QString &ownerAndName) {
+  return QStringLiteral("https://api.github.com/repos/%1/releases/latest").arg(ownerAndName);
 }
 
-QString releasesPage(const QString &repository) { return QStringLiteral("https://github.com/%1/releases").arg(repository); }
+QString releasesPage(const QString &ownerAndName) { return QStringLiteral("https://github.com/%1/releases").arg(ownerAndName); }
 
 Release parseLatestRelease(const QByteArray &json) {
   Release release;
