@@ -22,11 +22,24 @@ TEST(UpdateCheckTest, TheLatestReleaseIsReadFromGitHubsReply) {
   const UpdateCheck::Release release = UpdateCheck::parseLatestRelease(R"({
     "url": "https://api.github.com/repos/owner/STORM/releases/1",
     "html_url": "https://github.com/owner/STORM/releases/tag/v0.1.5",
-    "tag_name": "v0.1.5", "name": "STORM 0.1.5", "draft": false, "prerelease": false })");
+    "tag_name": "v0.1.5", "name": "STORM 0.1.5", "draft": false, "prerelease": false,
+    "assets": [
+      { "name": "storm-0.1.5-windows-x86_64-setup.exe", "size": 512000000,
+        "browser_download_url": "https://github.com/owner/STORM/releases/download/v0.1.5/storm-0.1.5-windows-x86_64-setup.exe" },
+      { "name": "SHA256SUMS-windows.txt", "size": 104,
+        "browser_download_url": "https://github.com/owner/STORM/releases/download/v0.1.5/SHA256SUMS-windows.txt" },
+      { "name": "no-url" } ] })");
   EXPECT_TRUE(release.error.isEmpty());
   EXPECT_EQ(release.version, QStringLiteral("0.1.5"));
   EXPECT_EQ(release.name, QStringLiteral("STORM 0.1.5"));
   EXPECT_EQ(release.url, QStringLiteral("https://github.com/owner/STORM/releases/tag/v0.1.5"));
+  // Its files, with where to download them; one without a URL is left out
+  ASSERT_EQ(release.assets.size(), 2);
+  const UpdateCheck::Asset *installer = UpdateCheck::findAsset(release, "storm-0.1.5-windows-x86_64-setup.exe");
+  ASSERT_NE(installer, nullptr);
+  EXPECT_EQ(installer->size, 512000000);
+  EXPECT_EQ(installer->url, QStringLiteral("https://github.com/owner/STORM/releases/download/v0.1.5/storm-0.1.5-windows-x86_64-setup.exe"));
+  EXPECT_EQ(UpdateCheck::findAsset(release, "no-url"), nullptr);
 
   const UpdateCheck::Release none = UpdateCheck::parseLatestRelease(R"({"message": "Not Found", "status": "404"})");
   EXPECT_TRUE(none.version.isEmpty());

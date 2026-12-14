@@ -6,9 +6,10 @@ import FoamJobRunner
 import Updates
 import "."
 
-// Opened from the title bar's Update badge: the release found, and, run as the AppImage,
-// installing it (only what changed is downloaded) and restarting into it; otherwise why it
-// cannot be installed here, and its release page
+// Opened from the title bar's Update badge: the release found, and installing it: run as the
+// AppImage, only what changed is downloaded and STORM restarts into it; installed on Windows,
+// the release's installer is downloaded and checked, and restarting runs it, which starts STORM
+// again. Otherwise why it cannot be installed here, and its release page
 Popup {
     id: root
 
@@ -41,10 +42,12 @@ Popup {
         Label {
             Layout.fillWidth: true
             visible: root.installState !== "installed"
-            text: Updates.canInstall
-                  ? qsTr("This is %1. Updating downloads only what changed, often a tenth of the AppImage, and puts the new version in the same folder.")
+            text: !Updates.canInstall ? qsTr("This is %1. %2").arg(Updates.currentVersion).arg(Updates.installUnavailableReason)
+                  : Updates.updateMethod === "installer"
+                  ? qsTr("This is %1. Updating downloads the new version's installer and checks it; restarting then installs it over this version and starts STORM again.")
                         .arg(Updates.currentVersion)
-                  : qsTr("This is %1. %2").arg(Updates.currentVersion).arg(Updates.installUnavailableReason)
+                  : qsTr("This is %1. Updating downloads only what changed, often a tenth of the AppImage, and puts the new version in the same folder.")
+                        .arg(Updates.currentVersion)
             color: Style.textColor
             wrapMode: Text.Wrap
         }
@@ -114,7 +117,7 @@ Popup {
                 primary: true
                 visible: root.installState === "installed"
                 enabled: !FoamJobRunner.running
-                text: qsTr("Restart Now")
+                text: Updates.updateMethod === "installer" ? qsTr("Restart and Install") : qsTr("Restart Now")
                 onClicked: {
                     // The new version opens the project again, as saved
                     if (ProjectManager.hasProject && ProjectManager.isModified)

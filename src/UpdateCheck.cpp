@@ -1,5 +1,6 @@
 #include "UpdateCheck.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -47,7 +48,23 @@ Release parseLatestRelease(const QByteArray &json) {
   release.version = withoutV(tag);
   release.name = object.value(QStringLiteral("name")).toString();
   release.url = object.value(QStringLiteral("html_url")).toString();
+  for (const QJsonValue &value : object.value(QStringLiteral("assets")).toArray()) {
+    const QJsonObject asset = value.toObject();
+    Asset file;
+    file.name = asset.value(QStringLiteral("name")).toString();
+    file.url = asset.value(QStringLiteral("browser_download_url")).toString();
+    file.size = asset.value(QStringLiteral("size")).toInteger();
+    if (!file.name.isEmpty() && !file.url.isEmpty())
+      release.assets << file;
+  }
   return release;
+}
+
+const Asset *findAsset(const Release &release, const QString &name) {
+  for (const Asset &asset : release.assets)
+    if (asset.name == name)
+      return &asset;
+  return nullptr;
 }
 
 int compareVersions(const QString &a, const QString &b) {

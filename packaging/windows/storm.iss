@@ -4,6 +4,12 @@
 ; Installs per user without administrator rights. OpenFOAM cannot run from a path with spaces
 ; or non-ASCII characters, so the default folder avoids them and the folder page refuses them.
 ; The license page shows the MS-MPI redistributable terms, which users must accept.
+;
+; STORM updates itself with this installer (src/InstallerUpdate.h): it downloads the new one
+; and runs it with /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH=yes and
+; /OPEN=<project>, then quits. The installer keeps the folder and install mode of the
+; installation it updates (UsePreviousAppDir, UsePreviousPrivileges) and, given /RELAUNCH=yes,
+; starts STORM again with that project once it is done.
 
 #ifndef AppVersion
   #error AppVersion is not defined
@@ -54,6 +60,9 @@ Name: "{autodesktop}\STORM"; Filename: "{app}\appSTORM.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\appSTORM.exe"; Description: "Start STORM"; Flags: nowait postinstall skipifsilent
+; After an update STORM started (silent, so the entry above is skipped), as the user, not as an
+; administrator the installer may have become
+Filename: "{app}\appSTORM.exe"; Parameters: "{code:RelaunchParameters}"; Flags: nowait runasoriginaluser; Check: RelaunchAsked
 
 [Code]
 // True when OpenFOAM cannot use Path: spaces or characters outside printable ASCII.
@@ -80,6 +89,24 @@ begin
     Result := ExpandConstant('{localappdata}\Programs\STORM');
   if PathProblem(Result) then
     Result := ExpandConstant('{sd}\STORM');
+end;
+
+// /RELAUNCH=yes: STORM ran this installer to update itself, and is started again after
+function RelaunchAsked: Boolean;
+begin
+  Result := CompareText(ExpandConstant('{param:RELAUNCH|no}'), 'yes') = 0;
+end;
+
+// /OPEN=<project>: the project STORM had open, which it opens again
+function RelaunchParameters(Param: String): String;
+var
+  Project: String;
+begin
+  Project := ExpandConstant('{param:OPEN|}');
+  if Project = '' then
+    Result := ''
+  else
+    Result := AddQuotes(Project);
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;

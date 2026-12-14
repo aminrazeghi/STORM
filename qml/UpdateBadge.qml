@@ -5,7 +5,7 @@ import "."
 
 // In the title bar while a newer STORM is released (Updates): its version, the update's
 // progress once started, then a reminder to restart; a click opens UpdatePopup, which
-// installs it (the AppImage) or links to its release page
+// installs it (the AppImage, or Windows' installer) or links to its release page
 Rectangle {
     id: root
 
@@ -22,7 +22,9 @@ Rectangle {
         anchors.centerIn: parent
         text: root.installState === "installed" ? qsTr("↻ Restart for %1").arg(Updates.latestVersion)
             : (root.installState === "preparing" || root.installState === "updating")
-              ? (Updates.installProgress >= 0 ? qsTr("↓ Updating %1%").arg(Math.round(Updates.installProgress * 100)) : qsTr("↓ Updating…"))
+              ? (Updates.updateMethod === "installer"
+                 ? (Updates.installProgress >= 0 ? qsTr("↓ Downloading %1%").arg(Math.round(Updates.installProgress * 100)) : qsTr("↓ Downloading…"))
+                 : (Updates.installProgress >= 0 ? qsTr("↓ Updating %1%").arg(Math.round(Updates.installProgress * 100)) : qsTr("↓ Updating…")))
             : qsTr("↑ Update %1").arg(Updates.latestVersion)
         color: "white"
         font.pixelSize: 11

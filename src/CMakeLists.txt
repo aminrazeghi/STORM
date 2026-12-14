@@ -39,6 +39,9 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/UpdateCheck.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/AppImageUpdate.h
     ${CMAKE_CURRENT_SOURCE_DIR}/AppImageUpdate.cpp
+    # Qt Network as well, which the tests link for it
+    ${CMAKE_CURRENT_SOURCE_DIR}/InstallerUpdate.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/InstallerUpdate.cpp
 )
 
 set(STORM_GUI_SOURCES

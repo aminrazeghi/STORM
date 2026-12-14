@@ -16,7 +16,7 @@ set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 # ── Qt6 (Core only — no VTK, no Quick needed for unit tests) ─────────────────
-find_package(Qt6 REQUIRED COMPONENTS Core)
+find_package(Qt6 REQUIRED COMPONENTS Core Network)
 qt_standard_project_setup()
 
 # ── Test executable ───────────────────────────────────────────────────────────
@@ -29,6 +29,7 @@ qt_add_executable(stormTests
     PackagingTest.cpp
     UpdateCheckTest.cpp
     AppImageUpdateTest.cpp
+    InstallerUpdateTest.cpp
     VoFChecksTest.cpp
     AnimationFramesTest.cpp
     CadOrientationTest.cpp
@@ -97,6 +98,7 @@ target_compile_definitions(stormTests PRIVATE
 target_link_libraries(stormTests
     PRIVATE GTest::gtest_main
     PRIVATE Qt6::Core
+    PRIVATE Qt6::Network
     PRIVATE pantor::inja
 )
 if(WIN32)
