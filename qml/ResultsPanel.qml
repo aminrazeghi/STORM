@@ -40,6 +40,10 @@ ColumnLayout {
     // Volume of fluid: the phases in order, with their fractions and colours
     property var phases: []
     readonly property bool byPhase: phases.length >= 2 && fractionNames.length > 0
+    // The setup's phases, known before the view has drawn any field: what keeps Phases chosen
+    // on opening the tab (the fields shown are none until the first time is drawn)
+    readonly property bool setupHasPhases: phaseNames.length >= 2
+        && (view.fields || []).some(function(entry) { return entry.name.indexOf("alpha.") === 0 })
     // Colour by: Solid first, then Phases (each cell's main phase) where there are phases,
     // then the fields
     readonly property var colourNames: [":solid"].concat(byPhase ? [":phases"] : []).concat(fieldNames)
@@ -155,7 +159,7 @@ ColumnLayout {
             const names = (view.fields || []).map(function(entry) { return entry.name })
             if (names.length > 0) {
                 for (const key of ["field", "isoField", "contourField"]) {
-                    if (settings[key] !== ":solid" && !(settings[key] === ":phases" && key !== "isoField" && root.byPhase)
+                    if (settings[key] !== ":solid" && !(settings[key] === ":phases" && key !== "isoField" && (root.byPhase || root.setupHasPhases))
                             && names.indexOf(settings[key]) < 0)
                         settings[key] = names[0]
                 }

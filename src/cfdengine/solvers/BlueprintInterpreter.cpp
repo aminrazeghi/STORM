@@ -119,6 +119,7 @@ private:
   QJsonObject resolveMaterial(const QString &name, const QString &kind) const;
   // Settings from a parameter list: stored under prefix, or defaulted; each one used
   QJsonObject parameters(const QJsonArray &params, const QString &prefix);
+  void defaultFieldsOfTheCase(const RegionScope &scope, EffectiveRegion &region);
 
   EffectiveRegion region(const RegionScope &scope, const Blueprint::RegionSpec &spec);
   void options(const RegionScope &scope, EffectiveRegion &region);
@@ -244,6 +245,7 @@ EffectiveRegion Run::region(const RegionScope &scope, const Blueprint::RegionSpe
   collections(scope, region);
   addons(scope, region);
   fields(region);
+  defaultFieldsOfTheCase(scope, region);
   initialization(scope, region);
   // Kept as set: whether an override applies shows when the files are generated
   for (const auto &[name, target] : {std::pair{QStringLiteral("numerics"), &region.numerics},
@@ -407,6 +409,29 @@ void Run::addons(const RegionScope &scope, EffectiveRegion &region) {
         }
       }
       region.addons << instance;
+    }
+  }
+}
+
+// A monitor's fields left at their default (a probe's p and U) keep only those the case has,
+// as interFoam has p_rgh and no p: a new probe was an error before anything was chosen. A list
+// the user chose is kept as it is, and its checks say what is wrong with it
+void Run::defaultFieldsOfTheCase(const RegionScope &scope, EffectiveRegion &region) {
+  for (EffectiveAddon &instance : region.addons) {
+    for (const QJsonValue &paramValue : m_catalog.addon(instance.addon).value(QStringLiteral("params")).toArray()) {
+      const QJsonObject param = paramValue.toObject();
+      if (param.value(QStringLiteral("type")).toString() != QLatin1String("fields"))
+        continue;
+      const QString key = param.value(QStringLiteral("key")).toString();
+      if (!stored(ScopePath::item(scope.name, kAddonPrefix + instance.addon, instance.item) + QLatin1Char('/') + key).isUndefined())
+        continue;
+      QJsonArray kept;
+      for (const QString &name : strings(instance.params.value(key))) {
+        if (region.field(name))
+          kept.append(name);
+      }
+      if (!kept.isEmpty())
+        instance.params.insert(key, kept);
     }
   }
 }
@@ -778,7 +803,9 @@ void Run::checks(const EffectiveRegion &region) {
   const bool hasPressure = region.type != QLatin1String("solid") &&
                            (region.hasField(QStringLiteral("p")) || region.hasField(QStringLiteral("p_rgh")));
   if (hasPressure && !region.patches.isEmpty() && !region.fixesPressure())
-    warning(QStringLiteral("No patch of %1 fixes the pressure, so its level is set in one cell (pRefCell).").arg(region.name),
+    warning(region.operating.contains(QStringLiteral("pRefPoint"))
+                ? QStringLiteral("No patch of %1 fixes the pressure, so its level is set at a point (pRefPoint).").arg(region.name)
+                : QStringLiteral("No patch of %1 fixes the pressure, so its level is set in one cell (pRefCell).").arg(region.name),
             ScopePath::region(region.name));
   if (region.type == QLatin1String("fluid") && !region.patches.isEmpty()) {
     bool inflow = false;

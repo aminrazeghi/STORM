@@ -296,11 +296,14 @@ FloatingPanel {
                 onCreatePatchRequested: root.createPatchRequested()
                 onStlEditRequested: function(kind, id) { root.stlEditRequested(kind, id) }
             }
-            // Which region the setup panels show, in a case of several (conjugate heat transfer)
+            // Which region the setup panels show, in a case of several (conjugate heat transfer);
+            // Run's Monitors too, as each monitor belongs to a region
             UnitButtonRow {
                 Layout.fillWidth: true
                 Layout.margins: 8
-                visible: PhysicsSetup.regions.length > 1 && ["physics", "boundaries", "numerics"].indexOf(root.currentTab) >= 0
+                visible: PhysicsSetup.regions.length > 1
+                         && (["physics", "boundaries", "numerics"].indexOf(root.currentTab) >= 0
+                             || (root.currentTab === "run" && root.currentTool === "monitors"))
                 units: PhysicsSetup.regions.map(function(region) { return { id: region.name, label: region.name } })
                 current: PhysicsSetup.currentRegion
                 onChosen: function(id) { PhysicsSetup.currentRegion = id }

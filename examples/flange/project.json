@@ -7,7 +7,7 @@
         {
           "name": "solid",
           "type": "solid",
-          "patches": ["patch1", "patch2", "patch3", "patch4"],
+          "patches": ["outerSurface", "mountingFace", "boltSeats", "bore"],
           "collections": {
             "addons.probes": ["core"],
             "addons.volumeValue": ["meanT"]
@@ -26,16 +26,16 @@
       "regions/solid/material": "Flange",
       "regions/solid/initialFields/T": 273,
 
-      "regions/solid/patches/patch1/role": "wall",
-      "regions/solid/patches/patch1/T/type": "zeroGradient",
-      "regions/solid/patches/patch2/role": "wall",
-      "regions/solid/patches/patch2/T/type": "fixedValue",
-      "regions/solid/patches/patch2/T/value": 273,
-      "regions/solid/patches/patch3/role": "wall",
-      "regions/solid/patches/patch3/T/type": "zeroGradient",
-      "regions/solid/patches/patch4/role": "wall",
-      "regions/solid/patches/patch4/T/type": "fixedValue",
-      "regions/solid/patches/patch4/T/value": 573,
+      "regions/solid/patches/outerSurface/role": "wall",
+      "regions/solid/patches/outerSurface/T/type": "zeroGradient",
+      "regions/solid/patches/mountingFace/role": "wall",
+      "regions/solid/patches/mountingFace/T/type": "fixedValue",
+      "regions/solid/patches/mountingFace/T/value": 273,
+      "regions/solid/patches/boltSeats/role": "wall",
+      "regions/solid/patches/boltSeats/T/type": "zeroGradient",
+      "regions/solid/patches/bore/role": "wall",
+      "regions/solid/patches/bore/T/type": "fixedValue",
+      "regions/solid/patches/bore/T/value": 573,
 
       "regions/solid/addons.probes/core/fields": ["T"],
       "regions/solid/addons.probes/core/points": [[0.0141, -0.00225, -0.0108]],

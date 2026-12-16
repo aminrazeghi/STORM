@@ -177,11 +177,22 @@ MeshSlice::Cut MeshSlice::cut(const QString &caseDirectory, int axis, double fra
     reader->DisableAllPointArrays();
     reader->DisableAllLagrangianArrays();
     reader->Update();
+    // At the top, or in the block defaultRegion where the case has regions (a split
+    // mesh: constant/<region>/polyMesh beside the whole one)
+    const auto internalOf = [](vtkMultiBlockDataSet *blocks) -> vtkUnstructuredGrid * {
+      for (unsigned int i = 0; blocks && i < blocks->GetNumberOfBlocks(); ++i) {
+        const char *name = blocks->GetMetaData(i)->Get(vtkCompositeDataSet::NAME());
+        if (name && QLatin1String(name) == QLatin1String("internalMesh"))
+          return vtkUnstructuredGrid::SafeDownCast(blocks->GetBlock(i));
+      }
+      return nullptr;
+    };
     vtkMultiBlockDataSet *output = reader->GetOutput();
-    for (unsigned int i = 0; output && i < output->GetNumberOfBlocks(); ++i) {
+    m_cells = internalOf(output);
+    for (unsigned int i = 0; !m_cells && output && i < output->GetNumberOfBlocks(); ++i) {
       const char *name = output->GetMetaData(i)->Get(vtkCompositeDataSet::NAME());
-      if (name && QLatin1String(name) == QLatin1String("internalMesh"))
-        m_cells = vtkUnstructuredGrid::SafeDownCast(output->GetBlock(i));
+      if (name && QLatin1String(name) == QLatin1String("defaultRegion"))
+        m_cells = internalOf(vtkMultiBlockDataSet::SafeDownCast(output->GetBlock(i)));
     }
     if (!m_cells || m_cells->GetNumberOfCells() == 0) {
       m_cells = nullptr;

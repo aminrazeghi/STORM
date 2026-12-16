@@ -125,6 +125,13 @@ def physics(region, patches, collections, values, materials=()):
 
 R = "fluid"
 
+# The tutorials' 2-D meshes leave their front and back to blockMesh's default patch,
+# defaultFaces; the examples name it after what it is, as the other 2-D ones do
+def front_and_back(dict_text):
+    end = dict_text.rstrip().rfind("\n// *")
+    patch = "defaultPatch\n{\n    name frontAndBack;\n    type empty;\n}\n\n"
+    return dict_text[:end + 1] + patch + dict_text[end + 1:] if end >= 0 else dict_text + "\n" + patch
+
 # ── Dam break: OpenFOAM's interFoam/laminar/damBreak ──
 v = {"case/run/processors": 1, "case/time/endTime": 1, "case/time/deltaT": 0.001, "case/time/writeInterval": 0.02,
      "case/time/maxCo": 1, "case/time/maxAlphaCo": 1, "case/time/maxDeltaT": 1,
@@ -133,14 +140,14 @@ phases(v, R, ("water", "Water"), ("air", "Air"), 0.07)
 for w in ("leftWall", "rightWall", "lowerWall"):
     wall(v, R, w)
 atmosphere(v, R, "atmosphere", "water")
-empty(v, R, "defaultFaces")
+empty(v, R, "frontAndBack")
 region_item(v, R, "initialization", "waterColumn", {"type": "box", "min": [0, 0, 0], "max": [0.1461, 0.292, 0.0146]}, {"alpha.water": 1})
-dam = open(os.path.join(TUTORIALS, "multiphase/interFoam/laminar/damBreak/damBreak/system/blockMeshDict")).read()
+dam = front_and_back(open(os.path.join(TUTORIALS, "multiphase/interFoam/laminar/damBreak/damBreak/system/blockMeshDict")).read())
 write_example("damBreak",
     {"title": "Dam Break", "description": "A column of water collapses onto an obstacle in a tank open at the top, laminar interFoam",
      "source": "OpenFOAM-v2606 tutorials: multiphase/interFoam/laminar/damBreak", **BLOCK_MESH},
     {"solver": "interFoam",
-     "physics": physics(R, ["leftWall", "rightWall", "lowerWall", "atmosphere", "defaultFaces"],
+     "physics": physics(R, ["leftWall", "rightWall", "lowerWall", "atmosphere", "frontAndBack"],
                         {"phases": ["water", "air"], "initialization": ["waterColumn"], "addons.phaseVolume": ["phaseVolumes"]}, v)},
     dam)
 
@@ -244,14 +251,14 @@ v[outlet + "p_rgh/type"] = "zeroGradient"
 v[outlet + "alpha.water/type"] = "zeroGradient"
 wall(v, R, "lowerWall")
 atmosphere(v, R, "atmosphere", "water")
-empty(v, R, "defaultFaces")
+empty(v, R, "frontAndBack")
 region_item(v, R, "initialization", "upstream", {"type": "box", "min": [-18, 0, -0.5], "max": [0, 20, 0.5]}, {"alpha.water": 1})
-weir = open(os.path.join(TUTORIALS, "multiphase/interFoam/RAS/weirOverflow/system/blockMeshDict")).read()
+weir = front_and_back(open(os.path.join(TUTORIALS, "multiphase/interFoam/RAS/weirOverflow/system/blockMeshDict")).read())
 write_example("weirOverflow",
     {"title": "Weir Overflow", "description": "75 m³/s of water flows over a weir and down a spillway into a channel, k-ε interFoam with a free-surface inlet and outlet",
      "source": "OpenFOAM-v2606 tutorials: multiphase/interFoam/RAS/weirOverflow", **BLOCK_MESH},
     {"solver": "interFoam",
-     "physics": physics(R, ["inlet", "outlet", "lowerWall", "atmosphere", "defaultFaces"],
+     "physics": physics(R, ["inlet", "outlet", "lowerWall", "atmosphere", "frontAndBack"],
                         {"phases": ["water", "air"], "initialization": ["upstream"], "addons.phaseVolume": ["phaseVolumes"]}, v)},
     weir)
 
@@ -295,7 +302,7 @@ for w in ("leftWall", "rightWall", "lowerWall"):
         v["regions/%s/patches/%s/alpha.%s/type" % (R, w, name)] = "multiphaseContactAngle"
         v["regions/%s/patches/%s/alpha.%s/theta0" % (R, w, name)] = 90
 multiphase_atmosphere(v, R, "atmosphere", names)
-empty(v, R, "defaultFaces")
+empty(v, R, "frontAndBack")
 # The tutorial's three boxes, in its order: mercury's last, under the water
 boxes = [("waterColumn", "water", [0, 0, -1], [0.1461, 0.292, 1]),
          ("oilColumn", "oil", [0.1461, 0, -1], [0.2922, 0.292, 1]),
@@ -305,12 +312,12 @@ for item, phase, low, high in boxes:
                 {"alpha." + n: (1 if n == phase else 0) for n in names})
 oil = {"name": "Oil", "kind": "incompressibleFluid", "properties": {"nu": 1e-06, "rho": 500}}
 mercury = {"name": "Mercury", "kind": "incompressibleFluid", "properties": {"nu": 1.125e-07, "rho": 13529}}
-dam4 = open(os.path.join(TUTORIALS, "multiphase/multiphaseInterFoam/laminar/damBreak4phase/system/blockMeshDict")).read()
+dam4 = front_and_back(open(os.path.join(TUTORIALS, "multiphase/multiphaseInterFoam/laminar/damBreak4phase/system/blockMeshDict")).read())
 write_example("damBreak4phase",
     {"title": "Four-Phase Dam Break", "description": "Columns of water and oil over a pool of mercury collapse in a tank open to the air: four phases, laminar multiphaseInterFoam",
      "source": "OpenFOAM-v2606 tutorials: multiphase/multiphaseInterFoam/laminar/damBreak4phase", **BLOCK_MESH},
     {"solver": "multiphaseInterFoam",
-     "physics": physics(R, ["leftWall", "rightWall", "lowerWall", "atmosphere", "defaultFaces"],
+     "physics": physics(R, ["leftWall", "rightWall", "lowerWall", "atmosphere", "frontAndBack"],
                         {"phases": names, "initialization": [b[0] for b in boxes], "addons.phaseVolume": ["phaseVolumes"]}, v,
                         [oil, mercury])},
     dam4)

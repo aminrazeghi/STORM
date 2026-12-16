@@ -84,7 +84,7 @@ for last; do :; done
 test -f "$last" || exit 1
 echo "ansysToFoam $1 $2 $(basename "$last")" >> ran
 mkdir -p constant/polyMesh
-touch constant/polyMesh/boundary
+printf '4\n(\n    patch1\n    {\n        type patch;\n    }\n    patch2\n    {\n        type patch;\n    }\n    patch3\n    {\n        type patch;\n    }\n    patch4\n    {\n        type patch;\n    }\n)\n' > constant/polyMesh/boundary
 echo 'note "nPoints:27  nCells:8  nFaces:36  nInternalFaces:12";' > constant/polyMesh/owner
 )SH";
 
@@ -1585,6 +1585,12 @@ TEST_F(MeshWorkflowTest, AnExampleWithAMeshFileIsImportedAndChecked) {
   EXPECT_EQ(m_project.caseModel().importedMesh.file, "flange.ans");
   EXPECT_TRUE(m_workflow.checkReport()["complete"].toBool());
   EXPECT_EQ(m_meshReady.size(), 1);
+  // The converter's patch1 to patch4, named after what they are
+  const QByteArray boundary = readFile(m_project.caseDirectory() + "/constant/polyMesh/boundary");
+  for (const char *patch : {"outerSurface", "mountingFace", "boltSeats", "bore"})
+    EXPECT_TRUE(boundary.contains(QByteArray("    ") + patch + "\n    {")) << patch;
+  EXPECT_FALSE(boundary.contains("patch"  "1")) << boundary.toStdString();
+  EXPECT_EQ(m_workflow.meshPatchNames(), (QStringList{"boltSeats", "bore", "mountingFace", "outerSurface"}));
 }
 
 // The valve: STORM's snappyHexMesh from its settings, once the view has read its STL

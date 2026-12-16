@@ -12,7 +12,7 @@
       "rightWall",
       "lowerWall",
       "atmosphere",
-      "defaultFaces"
+      "frontAndBack"
      ],
      "collections": {
       "phases": [
@@ -132,7 +132,7 @@
    "regions/fluid/patches/atmosphere/alpha.air/type": "inletOutlet",
    "regions/fluid/patches/atmosphere/alpha.air/inletValue": 1,
    "regions/fluid/patches/atmosphere/alpha.air/value": 1,
-   "regions/fluid/patches/defaultFaces/role": "empty",
+   "regions/fluid/patches/frontAndBack/role": "empty",
    "regions/fluid/initialization/waterColumn/selector": {
     "type": "box",
     "min": [

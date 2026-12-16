@@ -334,6 +334,37 @@ TEST(MonitorsTest, VolumeOfFluidHasItsOwnMonitors) {
                    .isEmpty());
 }
 
+TEST(MonitorsTest, AProbesDefaultFieldsAreThoseTheCaseHas) {
+  SolverRegistry registry;
+  const auto adapter = esi();
+  const auto solver = registry.createSolver("interFoam", *adapter);
+  CaseSetup setup = damBreak();
+  RegionScope &region = setup.tree.regions.first();
+  region.collections["addons.probes"] = {"aboveBubble", "chosen"};
+  setup.values.set("regions/fluid/addons.probes/aboveBubble/points", QJsonArray{QJsonArray{0.1, 0.1, 0.0073}});
+  setup.values.set("regions/fluid/addons.probes/chosen/points", QJsonArray{QJsonArray{0.1, 0.1, 0.0073}});
+  setup.values.set("regions/fluid/addons.probes/chosen/fields", QJsonArray{"p", "U"});
+  const EffectiveCase effective = solver->interpret(setup);
+  // The default p and U: interFoam has no p, so U alone, and no error
+  const auto params = [&](const QString &item) {
+    for (const EffectiveAddon &addon : effective.regions.first().addons) {
+      if (addon.item == item)
+        return addon.params;
+    }
+    return QJsonObject();
+  };
+  EXPECT_EQ(params("aboveBubble").value("fields").toArray(), (QJsonArray{"U"}));
+  const auto errorAbout = [&](const QString &item) {
+    return std::any_of(effective.issues.cbegin(), effective.issues.cend(), [&](const Issue &issue) {
+      return issue.severity == Issue::Severity::Error && issue.target.contains("/" + item + "/");
+    });
+  };
+  EXPECT_FALSE(errorAbout("aboveBubble"));
+  // Chosen by the user: kept, and said to be wrong
+  EXPECT_EQ(params("chosen").value("fields").toArray(), (QJsonArray{"p", "U"}));
+  EXPECT_TRUE(errorAbout("chosen"));
+}
+
 TEST(MonitorsTest, AMonitorSaysWhyItCannotBeUsed) {
   SolverRegistry registry;
   const Catalog &catalog = registry.catalog();

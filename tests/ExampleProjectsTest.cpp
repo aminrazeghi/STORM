@@ -136,7 +136,7 @@ TEST(ExampleProjectsTest, TheFlangeExampleImportsItsMeshFile) {
   EXPECT_TRUE(project.geometryFiles().isEmpty());
   const CaseSetup &setup = project.caseModel().setup;
   EXPECT_EQ(setup.tree.regions.first().type, "solid");
-  EXPECT_EQ(setup.values.value("regions/solid/patches/patch4/T/value").toDouble(), 573);
+  EXPECT_EQ(setup.values.value("regions/solid/patches/bore/T/value").toDouble(), 573);
 
   // Another example's mesh is not imported
   ASSERT_TRUE(project.newProjectFromExample(dir.path(), "valve"));

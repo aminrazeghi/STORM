@@ -329,10 +329,16 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
       // The example's mesh file, converted, then checked as a made mesh is
       const QVariantMap spec = m_project->exampleMeshImport();
       m_checkAfterImport = true;
+      m_importPatchNames.clear();
+      const QVariantMap names = spec.value(QStringLiteral("patchNames")).toMap();
+      for (auto it = names.cbegin(); it != names.cend(); ++it)
+        m_importPatchNames.insert(it.key(), it.value().toString());
       importMesh(spec.value(QStringLiteral("format")).toString(), spec.value(QStringLiteral("file")).toString(),
                  spec.value(QStringLiteral("scale"), 1.0).toDouble());
-      if (m_step != Step::ImportMesh)
+      if (m_step != Step::ImportMesh) {
         m_checkAfterImport = false;
+        m_importPatchNames.clear();
+      }
     }
   });
   // Another project ends the wait; created ones send exampleCreated after this
@@ -2557,10 +2563,12 @@ void MeshWorkflow::finishImport() {
     }
     endOperation(false);
     m_checkAfterImport = false;
+    m_importPatchNames.clear();
     return;
   }
 
   QDir(caseDirectory.filePath(kPolyMeshBackup)).removeRecursively();
+  renameImportedPatches();
   m_caseFileBefore = {};
   removeMeshCopies(kSteps);
   removeProcessorDirectories();
@@ -2572,6 +2580,32 @@ void MeshWorkflow::finishImport() {
   announceMesh(kViewCurrent);
   if (std::exchange(m_checkAfterImport, false))
     checkMesh();
+}
+
+// The converter names an example's patches after its file's (ansysToFoam's patch1, ...): the
+// example gives them names that say what they are. Only the boundary file names them yet, and
+// the example's settings already use the new names, so they are renamed in place, not as an
+// operation that would carry the old names' settings over
+void MeshWorkflow::renameImportedPatches() {
+  const QMap<QString, QString> names = std::exchange(m_importPatchNames, {});
+  if (names.isEmpty())
+    return;
+  const QString relative = kPolyMesh + QStringLiteral("/boundary");
+  QFile file(QDir(m_jobCase).filePath(relative));
+  if (!file.open(QIODevice::ReadOnly))
+    return;
+  QString text = QString::fromLatin1(file.readAll());
+  file.close();
+  for (auto it = names.cbegin(); it != names.cend(); ++it) {
+    const QRegularExpression entry(QStringLiteral("^(\\s*)") + QRegularExpression::escape(it.key()) + QStringLiteral("(\\s*\\{)"),
+                                   QRegularExpression::MultilineOption);
+    text.replace(entry, QStringLiteral("\\1") + it.value() + QStringLiteral("\\2"));
+  }
+  QString error;
+  if (!writeCaseFile(m_jobCase, relative, text.toLatin1(), &error))
+    emit errorOccurred(error);
+  else
+    Logger::info(QStringLiteral("The example's patches named: %1").arg(QStringList(names.values()).join(QStringLiteral(", "))));
 }
 
 QString MeshWorkflow::stlFile(const QString &id) const {

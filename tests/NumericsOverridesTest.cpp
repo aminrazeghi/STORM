@@ -79,6 +79,12 @@ TEST(NumericsOverridesTest, TheReferencePressureComesFromTheOperatingConditions)
   EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE"}, "pRefPoint"), QStringLiteral("(0.1 0 0)"));
   EXPECT_TRUE(entry(builder, "system/fvSolution", {"SIMPLE"}, "pRefCell").isEmpty());
   EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE"}, "pRefValue"), QStringLiteral("5"));
+  // The warning names where the level is set: the point, not a cell
+  SolverRegistry registry;
+  const auto adapter = esi();
+  const QList<Issue> issues = registry.createSolver("simpleFoam", *adapter)->interpret(setup).issues;
+  EXPECT_TRUE(std::any_of(issues.cbegin(), issues.cend(), [](const Issue &issue) { return issue.message.contains("set at a point (pRefPoint)"); }));
+  EXPECT_FALSE(std::any_of(issues.cbegin(), issues.cend(), [](const Issue &issue) { return issue.message.contains("pRefCell"); }));
 }
 
 namespace {

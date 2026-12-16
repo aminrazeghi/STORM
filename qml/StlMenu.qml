@@ -59,6 +59,14 @@ Item {
         MenuItem { text: qsTr("Clean…"); onTriggered: root.sectionRequested("clean", root.stlId) }
         MenuItem { text: qsTr("Subset…"); onTriggered: root.sectionRequested("subset", root.stlId) }
         MenuSeparator {}
+        // Every part at once, to name them one patch (Ctrl+P): a model of many parts, such as a
+        // motorbike's 67, would otherwise take a Ctrl+click each
+        MenuItem {
+            readonly property var parts: MeshWorkflow.stlParts[root.stlId] || []
+            text: qsTr("Select All Parts")
+            enabled: root.viewport !== null && parts.length > 0
+            onTriggered: root.viewport.selectParts(root.stlId, parts)
+        }
         MenuItem {
             readonly property bool suppressed: ProjectManager.suppressed.indexOf(root.stlId) >= 0
             text: suppressed ? qsTr("Unsuppress") : qsTr("Suppress")

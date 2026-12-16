@@ -26,7 +26,7 @@ A column of water collapses onto a small obstacle in a tank open at the top: Ope
 | | |
 |---|---|
 | Solver | interFoam (two phases, volume of fluid), laminar |
-| Geometry and mesh | The tutorial's `blockMeshDict` (0.584 m square, 14.6 mm deep, 2-D): 2,268 cells, patches `leftWall`, `rightWall`, `lowerWall`, `atmosphere`, and `defaultFaces` (empty) |
+| Geometry and mesh | The tutorial's `blockMeshDict` (0.584 m square, 14.6 mm deep, 2-D): 2,268 cells, patches `leftWall`, `rightWall`, `lowerWall`, `atmosphere`, and `frontAndBack` (empty; blockMesh's default patch, named) |
 | Phases | water (ρ 1000 kg/m³, ν 1e-6 m²/s) and air (ρ 1, ν 1.48e-5), σ 0.07 N/m; g (0 −9.81 0), as y is up in the tutorial |
 | Conditions | The walls no slip; the top the Atmosphere preset (p_rgh total pressure 0, U pressure inlet-outlet, air flowing back in) |
 | Start | setFields: a box of water 0.1461 × 0.292 m in the corner |
@@ -85,9 +85,9 @@ tutorial.
 | | |
 |---|---|
 | Solver | laplacianFoam (transient heat conduction in a solid) |
-| Geometry and mesh | The tutorial's ANSYS mesh `flange.ans` (from `tutorials/resources/geometry`), converted by Import Mesh with `ansysToFoam -scale 0.001`: 5,712 cells, patches `patch1` to `patch4` |
+| Geometry and mesh | The tutorial's ANSYS mesh `flange.ans` (from `tutorials/resources/geometry`), converted by Import Mesh with `ansysToFoam -scale 0.001`: 5,712 cells; its patches `patch1` to `patch4` renamed `outerSurface`, `mountingFace`, `boltSeats`, and `bore` |
 | Material | "Flange": k 160 W/m/K, ρ 8000 kg/m³, Cp 500 J/kg/K, which give the tutorial's DT of 4e-05 m²/s |
-| Conditions | 273 K at the start; `patch2` at 273 K, the bore `patch4` at 573 K, `patch1` and `patch3` insulated |
+| Conditions | 273 K at the start; `mountingFace` at 273 K, the `bore` at 573 K, `outerSurface` and `boltSeats` insulated |
 | Run | 3 s in steps of 5 ms, written every 0.1 s, serial: a few seconds |
 | Monitors | A probe of T in the flange, and its volume average |
 | Checked | The probe at 315.038 K and the mean at 370.801 K at 3 s, as the tutorial's own run gives |
@@ -103,7 +103,7 @@ OpenFOAM's `multiphase/multiphaseInterFoam/laminar/damBreak4phase` tutorial.
 | | |
 |---|---|
 | Solver | multiphaseInterFoam (four phases, each with a fraction), laminar |
-| Geometry and mesh | The tutorial's `blockMeshDict` (damBreak's tank, 2-D): 2,268 cells, patches `leftWall`, `rightWall`, `lowerWall`, `atmosphere`, and `defaultFaces` (empty) |
+| Geometry and mesh | The tutorial's `blockMeshDict` (damBreak's tank, 2-D): 2,268 cells, patches `leftWall`, `rightWall`, `lowerWall`, `atmosphere`, and `frontAndBack` (empty; blockMesh's default patch, named) |
 | Phases | water (ρ 1000 kg/m³, ν 1e-6 m²/s), oil (ρ 500, ν 1e-6), mercury (ρ 13529, ν 1.125e-7), and air (ρ 1, ν 1.48e-5), the last the gas; σ 0.07 N/m for every pair; g (0 −9.81 0) |
 | Conditions | The walls no slip with Contact Angle (All Phases) at 90°; the top the Atmosphere preset (air flowing back in) |
 | Start | setFields, the tutorial's three boxes: water 0.1461 × 0.292 m, oil beside it, then mercury along the bottom 0.1 m under the water |
@@ -285,10 +285,10 @@ base. From a STEP assembly.
 | | |
 |---|---|
 | Solver | chtMultiRegionSimpleFoam: the air (fluid), the heat sink (solid) |
-| Geometry | `simpleHeatSink.step` (also in `data/cad/`), kept as CAD. The air extracted with fluidx, plugs over the channel's ends (`port_0`, `port_1`); the heat sink's bodies as a part of their own. Each converted to STL already |
+| Geometry | `simpleHeatSink.step` (also in `data/cad/`), kept as CAD. The air extracted with fluidx, plugs over the channel's ends (`port_0`, `port_1`, which make the patches `inlet` and `outlet`); the heat sink's bodies as a part of their own. Each converted to STL already |
 | Mesh | snappyHexMesh in two regions from a 50 × 50 × 20 block, level 2 at the surfaces and features, on 4 processes, split by splitMeshRegions: 733,383 cells in under a minute |
 | Materials | Air, laminar, gravity along -z; copper |
-| Conditions | 0.2 m/s at 300 K into `port_0`, `port_1` at 1 bar; the channel walls by convection (h 10 W/m²/K to 293.15 K); 1000 W/m² into the heat sink's base |
+| Conditions | 0.2 m/s at 300 K into the `inlet`, the `outlet` at 1 bar; the channel walls by convection (h 10 W/m²/K to 293.15 K); 1000 W/m² into the heat sink's base |
 | Run | 500 iterations written every 100 (the last two kept), on 4 processes: 3.5 min |
 | Monitors | The interface's mean temperature, the outlet's uniformity of T |
 | Checked | The interface at 311.17 K on average, the copper between 311.0 and 311.3 K |
@@ -341,7 +341,7 @@ Water flows over a weir and down a spillway into a channel: OpenFOAM's
 | | |
 |---|---|
 | Solver | interFoam, k-ε |
-| Geometry and mesh | The tutorial's `blockMeshDict` (a 108 × 54 m section, 1 m deep, 2-D): 5,080 cells; patches `inlet`, `outlet`, `lowerWall`, `atmosphere`, `defaultFaces` (empty) |
+| Geometry and mesh | The tutorial's `blockMeshDict` (a 108 × 54 m section, 1 m deep, 2-D): 5,080 cells; patches `inlet`, `outlet`, `lowerWall`, `atmosphere`, `frontAndBack` (empty; blockMesh's default patch, named) |
 | Phases | water and air, σ 0.07 N/m; g (0 −9.81 0) |
 | Conditions | `inlet` the Free-Surface Inlet, 75 m³/s of water per metre of width (U `variableHeightFlowRateInletVelocity`, α `variableHeightFlowRate`), k 4.14e-3 and ε 4.39e-5 fixed; `outlet` the Free-Surface Outlet; `atmosphere` the Atmosphere; `lowerWall` no slip with wall functions |
 | Start | setFields: a box of water 18 × 20 m upstream of the weir |

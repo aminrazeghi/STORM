@@ -50,6 +50,19 @@ Column {
         return root.viewport.selectedObjects.indexOf(partKey(part)) >= 0
                || (root.viewport.selectedStl === root.stlId && root.viewport.selectedParts.indexOf(part) >= 0)
     }
+    // Ctrl+click while the view holds surfaces of this STL for a patch (the Geometry
+    // tab): the row's surfaces join that selection, or leave it if all are in it, so
+    // several patches can become one. Returns false where there is no such selection.
+    function toggleInPartSelection(parts) {
+        if (!root.viewport || root.viewport.selectedStl !== root.stlId || parts.length === 0)
+            return false
+        const selected = root.viewport.selectedParts.slice()
+        const all = parts.every(function(part) { return selected.indexOf(part) >= 0 })
+        const next = all ? selected.filter(function(part) { return parts.indexOf(part) < 0 })
+                         : selected.concat(parts.filter(function(part) { return selected.indexOf(part) < 0 }))
+        root.viewport.selectParts(root.stlId, next)
+        return true
+    }
     function matches(name) { return root.filter === "" || name.toLowerCase().indexOf(root.filter) >= 0 }
 
     Repeater {
@@ -74,7 +87,10 @@ Column {
                 }
                 root.chosenPart(modelData)
             }
-            onCtrlTapped: if (root.viewport) root.viewport.toggleObjectSelected(root.partKey(modelData))
+            onCtrlTapped: {
+                if (root.viewport && !root.toggleInPartSelection([modelData]))
+                    root.viewport.toggleObjectSelected(root.partKey(modelData))
+            }
             onContextRequested: function(x, y) {
                 if (root.objectMenu)
                     root.objectMenu.openFor(partRow, x, y, [root.partKey(partRow.modelData)], partRow.modelData, root.partShown(partRow.modelData),
@@ -130,7 +146,7 @@ Column {
             // Its parts, as objects: added together, or taken out together
             readonly property var keys: row.modelData.parts.map(root.partKey)
             onCtrlTapped: {
-                if (!root.viewport)
+                if (!root.viewport || root.toggleInPartSelection(row.modelData.parts))
                     return
                 const keys = row.keys
                 const selected = root.viewport.selectedObjects.slice()

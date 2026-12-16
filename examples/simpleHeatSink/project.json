@@ -14,18 +14,18 @@
         "type": "wall"
       },
       {
-        "name": "port_0",
+        "name": "inlet",
         "parts": [
           "port_0"
         ],
-        "type": "patch"
+        "type": "inlet"
       },
       {
-        "name": "port_1",
+        "name": "outlet",
         "parts": [
           "port_1"
         ],
-        "type": "patch"
+        "type": "outlet"
       }
     ]
   },
@@ -240,8 +240,8 @@
           "name": "fluid",
           "patches": [
             "walls",
-            "port_0",
-            "port_1",
+            "inlet",
+            "outlet",
             "fluid_to_simpleHeatSink_bodies"
           ],
           "type": "fluid"
@@ -263,12 +263,12 @@
       "regions/fluid/addons.patchValue/patchValue1/field": "T",
       "regions/fluid/addons.patchValue/patchValue1/patch": "fluid_to_simpleHeatSink_bodies",
       "regions/fluid/addons.uniformity/uniformity1/field": "T",
-      "regions/fluid/addons.uniformity/uniformity1/patch": "port_1",
+      "regions/fluid/addons.uniformity/uniformity1/patch": "outlet",
       "regions/fluid/material": "Air",
       "regions/fluid/modules/turbulence/model": "laminar",
-      "regions/fluid/patches/port_0/U/speed": 0.2,
-      "regions/fluid/patches/port_0/role": "inlet",
-      "regions/fluid/patches/port_1/role": "outlet",
+      "regions/fluid/patches/inlet/U/speed": 0.2,
+      "regions/fluid/patches/inlet/role": "inlet",
+      "regions/fluid/patches/outlet/role": "outlet",
       "regions/fluid/patches/simpleHeatSink_bodies/role": "wall",
       "regions/fluid/patches/walls/T/type": "externalWallConvection",
       "regions/fluid/patches/walls/role": "wall",

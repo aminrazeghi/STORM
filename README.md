@@ -28,6 +28,13 @@
   <a href="https://github.com/aminrazeghi/STORM/stargazers"><img src="https://img.shields.io/github/stars/aminrazeghi/STORM?style=flat" alt="Stars" /></a>
 </p>
 
+![STORM opening the Globe Valve example: snappyHexMesh meshes half a globe valve to 946,215 cells on 4 processes, simpleFoam runs with live residuals and pressure monitors, then Postprocessing shows pressure and velocity on the walls and streamlines through the valve](docs/screenshots/valve-example.gif)
+
+*The Globe Valve example, recorded in STORM 0.2.1 with OpenFOAM v2606: meshed by snappyHexMesh
+to 946,215 cells on 4 processes, then 250 iterations of simpleFoam with k-ω SST, stopped there
+for the recording, and the results in the same window. The meshing and the run are sped up 20×
+and 40×.*
+
 ![STORM showing OpenFOAM's motorbike tutorial after a simpleFoam run, seen from the side: the rider and bike in see-through grey on the y = 0 plane coloured by velocity in sixteen bands, the stagnation point red at the helmet and the slow wake blue behind, a horizontal legend below, and the Colours & Legend section beside the project tree](docs/screenshots/motorbike-results.png)
 
 *OpenFOAM's motorbike tutorial, opened from STORM's examples: meshed by snappyHexMesh to 349,611
@@ -103,7 +110,7 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
 
 ## Examples
 
-The start screen opens fifteen examples as new projects, meshed and ready to run. Each is described
+The start screen opens seventeen examples as new projects, meshed and ready to run. Each is described
 in detail, with what it was checked against, in [examples/README.md](examples/README.md).
 
 | | | |
@@ -123,8 +130,19 @@ in detail, with what it was checked against, in [examples/README.md](examples/RE
 | <img src="examples/dropletImpact/preview.png" width="200" alt="Droplet Impact" /> | **[Droplet Impact](examples/README.md#droplet-impact)** | A 4 mm drop hits a pool at 2 m/s and throws up a crown: a pool filled to a level and a moving drop as its start. |
 | <img src="examples/weirOverflow/preview.png" width="200" alt="Weir Overflow" /> | **[Weir Overflow](examples/README.md#weir-overflow)** | OpenFOAM's `interFoam/RAS/weirOverflow`: 75 m³/s of water over a weir and down a spillway, through a free-surface inlet and outlet, k-ε. |
 | <img src="examples/mixingTank/preview.png" width="200" alt="Mixing Tank" /> | **[Mixing Tank](examples/README.md#mixing-tank)** | A tank half full of water stirred by an impeller made in FreeCAD at 200 rpm (MRF): the free surface dips at the shaft. |
+| <img src="examples/damBreak4phase/preview.png" width="200" alt="Four-Phase Dam Break" /> | **[Four-Phase Dam Break](examples/README.md#four-phase-dam-break)** | OpenFOAM's `multiphaseInterFoam/laminar/damBreak4phase`: water, oil, mercury, and air collapse together, with a contact angle on the walls. |
+| <img src="examples/mixerVessel2D/preview.png" width="200" alt="Mixer Vessel" /> | **[Mixer Vessel](examples/README.md#mixer-vessel)** | OpenFOAM's `multiphaseInterFoam/laminar/mixerVessel2D`: four phases stirred by a rotor turning in its own zone (MRF). |
 
 ![STORM's start screen: New Project, Open, the examples with their pictures, and recent projects](docs/screenshots/start.png)
+
+## Tutorials
+
+Step-by-step tutorials, each a numbered screenshot per action, build a case from nothing in STORM:
+
+- [Flange](docs/tutorials/flange/README.md): heat conduction in a solid, its mesh imported from an ANSYS file.
+- [Motorbike](docs/tutorials/motorbike/README.md): air past a motorbike: an OBJ surface, snappyHexMesh with layers, simpleFoam, and its drag.
+- [Rising Bubble](docs/tutorials/rising-bubble/README.md): two-phase flow with interFoam, checked against Hysing's benchmark.
+- [Heat Sink in an Enclosure](docs/tutorials/heat-sink-enclosure/README.md): conjugate heat transfer from a STEP assembly: the air extracted, three regions, a 100 W CPU.
 
 ## Build from source
 

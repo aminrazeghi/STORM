@@ -91,4 +91,10 @@ mergePatchPairs
 );
 
 
+defaultPatch
+{
+    name frontAndBack;
+    type empty;
+}
+
 // ************************************************************************* //

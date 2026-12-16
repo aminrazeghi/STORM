@@ -625,8 +625,12 @@ CaseSetup shortFlange() {
   return setup;
 }
 
+// The converter's patch1 to patch4, renamed as the example renames them on import
 QList<Command> flangeMesh() {
-  return {{"ansysToFoam", {STORM_EXAMPLES_DIR "/flange/case/flange.ans", "-scale", "0.001"}, {}, false}};
+  return {{"ansysToFoam", {STORM_EXAMPLES_DIR "/flange/case/flange.ans", "-scale", "0.001"}, {}, false},
+          {"sed", {"-i", "-e", "s/^\\( *\\)patch1$/\\1outerSurface/", "-e", "s/^\\( *\\)patch2$/\\1mountingFace/",
+                   "-e", "s/^\\( *\\)patch3$/\\1boltSeats/", "-e", "s/^\\( *\\)patch4$/\\1bore/", "constant/polyMesh/boundary"},
+           {}, false}};
 }
 
 } // namespace
@@ -1640,9 +1644,9 @@ TEST(CaseSliceTest, TheFlangeExampleConductsHeatOnBothForks) {
     EXPECT_EQ(entry(builder, "system/fvSchemes", {"laplacianSchemes"}, "laplacian(DT,T)"), "Gauss linear corrected");
     EXPECT_EQ(entry(builder, "system/fvSolution", {"solvers", "T"}, "solver"), "PCG");
     EXPECT_EQ(entry(builder, "system/fvSolution", {"SIMPLE"}, "nNonOrthogonalCorrectors"), "2");
-    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "patch4"}, "type"), "fixedValue");
-    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "patch4"}, "value"), "uniform 573");
-    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "patch1"}, "type"), "zeroGradient");
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "bore"}, "type"), "fixedValue");
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "bore"}, "value"), "uniform 573");
+    EXPECT_EQ(entry(builder, "0/T", {"boundaryField", "outerSurface"}, "type"), "zeroGradient");
     EXPECT_EQ(entry(builder, "0/T", {}, "internalField"), "uniform 273");
     // Its monitors, and no flow's: a solid has no flux for a Courant number
     EXPECT_NE(node(builder, "system/controlDict", {"functions", "core"}), nullptr);

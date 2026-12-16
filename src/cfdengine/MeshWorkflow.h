@@ -763,6 +763,9 @@ private:
   bool m_exampleMeshWaiting = false;
   // An example's imported mesh is checked once converted
   bool m_checkAfterImport = false;
+  // An example's names for the converted mesh's patches (patch1 → bore), applied before the check
+  QMap<QString, QString> m_importPatchNames;
+  void renameImportedPatches();
   // Starts an example's snappyHexMesh once it can: its STLs read, nothing running
   void startExampleMesh();
   bool m_pendingCfMesh = false;
