@@ -16,37 +16,36 @@ Dialog {
     signal renameAccepted(string id, string newId)
 
     readonly property bool usesVector: kind === "scale" || kind === "translate"
-    readonly property var entries: [xField, yField, zField]
     readonly property bool usesAngle: kind === "rotate"
-    readonly property bool valid: kind === "rename" ? nameField.text.trim() !== ""
-                                : usesAngle ? !isNaN(parseFloat(angleField.text))
-                                : !isNaN(parseFloat(xField.text)) && !isNaN(parseFloat(yField.text)) && !isNaN(parseFloat(zField.text))
+    readonly property bool valid: kind !== "rename" || nameField.text.trim() !== ""
+    // Along x, y, and z, and the angle in degrees
+    property var amounts: [0, 0, 0]
+    property real angle: 0
 
     function start(editKind, id) {
         kind = editKind
         stlId = id
         title = { scale: qsTr("Scale %1"), translate: qsTr("Translate %1"), rotate: qsTr("Rotate %1"), rename: qsTr("Rename %1") }[editKind].arg(id)
-        for (const field of entries)
-            field.text = editKind === "scale" ? "1" : "0"
-        angleField.text = "0"
+        amounts = editKind === "scale" ? [1, 1, 1] : [0, 0, 0]
+        angle = 0
         nameField.text = id
         open()
     }
     onOpened: {
-        const first = kind === "rename" ? nameField : usesAngle ? angleField : xField
+        const first = kind === "rename" ? nameField : usesAngle ? angleField : vectorFields.itemAt(0)
         first.forceActiveFocus()
         first.selectAll()
     }
     function apply() {
         if (!valid)
             return
-        const x = parseFloat(xField.text), y = parseFloat(yField.text), z = parseFloat(zField.text)
+        const x = amounts[0], y = amounts[1], z = amounts[2]
         if (kind === "scale")
             MeshWorkflow.scaleStl(stlId, x, y, z)
         else if (kind === "translate")
             MeshWorkflow.translateStl(stlId, x, y, z)
         else if (kind === "rotate")
-            MeshWorkflow.rotateStl(stlId, axisBox.currentIndex, parseFloat(angleField.text), centreBox.currentIndex === 1)
+            MeshWorkflow.rotateStl(stlId, axisBox.currentIndex, angle, centreBox.currentIndex === 1)
         else
             renameAccepted(stlId, nameField.text.trim())
         close()
@@ -71,15 +70,37 @@ Dialog {
             visible: root.usesVector
             Layout.fillWidth: true
             spacing: 4
-            TextField { id: xField; Layout.fillWidth: true; Layout.preferredWidth: 10; color: Style.white; onAccepted: root.apply(); background: Rectangle { color: Style.consoleBackground; border.color: Style.panelColor; radius: 3 } }
-            TextField { id: yField; Layout.fillWidth: true; Layout.preferredWidth: 10; color: Style.white; onAccepted: root.apply(); background: Rectangle { color: Style.consoleBackground; border.color: Style.panelColor; radius: 3 } }
-            TextField { id: zField; Layout.fillWidth: true; Layout.preferredWidth: 10; color: Style.white; onAccepted: root.apply(); background: Rectangle { color: Style.consoleBackground; border.color: Style.panelColor; radius: 3 } }
+            Repeater {
+                id: vectorFields
+                model: 3
+                NumberField {
+                    required property int index
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 10
+                    hint: ["x", "y", "z"][index]
+                    value: root.amounts[index]
+                    onEdited: function(number) {
+                        const next = root.amounts.slice()
+                        next[index] = number
+                        root.amounts = next
+                    }
+                    // Once the field has reported what was typed
+                    onAccepted: if (problem === "") Qt.callLater(root.apply)
+                }
+            }
         }
         RowLayout {
             visible: root.usesAngle
             Layout.fillWidth: true
             spacing: 4
-            TextField { id: angleField; Layout.fillWidth: true; color: Style.white; onAccepted: root.apply(); background: Rectangle { color: Style.consoleBackground; border.color: Style.panelColor; radius: 3 } }
+            NumberField {
+                id: angleField
+                Layout.fillWidth: true
+                hint: qsTr("Degrees")
+                value: root.angle
+                onEdited: function(number) { root.angle = number }
+                onAccepted: if (problem === "") Qt.callLater(root.apply)
+            }
             ComboBox { id: axisBox; visible: root.kind === "rotate"; Layout.preferredWidth: 80; model: [qsTr("x axis"), qsTr("y axis"), qsTr("z axis")] }
         }
         ComboBox {

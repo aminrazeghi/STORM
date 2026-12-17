@@ -10,6 +10,8 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -114,6 +116,51 @@ TEST_F(SimulationRunnerTest, WritingTheCaseReplacesMeshingsPlaceholdersButAsksBe
   // Undoing the write brings back what was there
   ASSERT_TRUE(m_history.undo());
   EXPECT_TRUE(readFile(casePath("system/fvSolution")).contains("// mine"));
+}
+
+// The case's files refer to the parameters, kept in system/caseParameters; edited there
+// by hand, they are taken into the project when the case is next written
+TEST_F(SimulationRunnerTest, ParametersAreWrittenAsReferencesAndTheirFileEditedByHandIsTakenIn) {
+  ASSERT_TRUE(m_physics.setParametersJson(R"([{"name": "Uin", "expression": "10", "unit": "m/s", "comment": "Inlet"},
+                                              {"name": "Ufar", "expression": "2*Uin", "unit": "m/s"}])").isEmpty());
+  const QString speed = "regions/fluid/patches/inlet/U/speed";
+  ASSERT_TRUE(m_physics.setValueExpression(speed, "", "Uin", "10").isEmpty());
+  ASSERT_TRUE(m_physics.setValueExpression("regions/fluid/initialFields/U", "0", "-Ufar/4", "[0, 0, 0]").isEmpty());
+  ASSERT_TRUE(m_simulation.writeCase());
+  ASSERT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+  const QString u = readFile(casePath("0/U"));
+  EXPECT_TRUE(u.contains("#include \"$FOAM_CASE/system/caseParameters\"")) << u.toStdString();
+  EXPECT_TRUE(u.contains("refValue        uniform #eval \"-($Uin)\"")) << u.toStdString();
+  EXPECT_TRUE(u.contains("internalField   uniform (#eval \"-$Ufar/4\" 0 0)")) << u.toStdString();
+  EXPECT_TRUE(readFile(casePath("system/caseParameters")).contains("Ufar            #eval \"2*$Uin\";"));
+  // Nothing changed: nothing asks or is read
+  ASSERT_TRUE(m_simulation.writeCase());
+  EXPECT_TRUE(m_conflicts.isEmpty());
+
+  // Edited by hand: a value changed, a parameter added; the project follows
+  QStringList adopted;
+  QObject::connect(&m_simulation, &SimulationRunner::parametersAdopted, [&](const QStringList &changes) { adopted = changes; });
+  QString text = QString::fromUtf8(readFile(casePath("system/caseParameters")));
+  text.replace(QRegularExpression("\\nUin +10;"), "\nUin             3;");
+  text.append("H 0.5; // [m] mine\n");
+  ASSERT_TRUE(writeCaseFile(m_project.caseDirectory(), "system/caseParameters", text.toUtf8(), nullptr));
+  ASSERT_TRUE(m_simulation.writeCase());
+  EXPECT_TRUE(m_conflicts.isEmpty()) << m_conflicts.join(' ').toStdString();
+  EXPECT_EQ(adopted.size(), 2) << adopted.join('\n').toStdString();
+  const CaseSetup &setup = m_project.caseModel().setup;
+  EXPECT_EQ(setup.parameter("Uin")->expression, "3");
+  EXPECT_EQ(setup.parameter("Uin")->comment, "Inlet");
+  ASSERT_NE(setup.parameter("H"), nullptr);
+  EXPECT_EQ(setup.values.value(speed).toDouble(), 3);
+  EXPECT_EQ(setup.values.value("regions/fluid/initialFields/U").toArray().at(0).toDouble(), -1.5);
+  // Written again as STORM writes it, with the new parameter
+  EXPECT_TRUE(readFile(casePath("system/caseParameters")).contains("\nH "));
+
+  // A file STORM cannot read is not taken in, and asks before it is replaced
+  ASSERT_TRUE(writeCaseFile(m_project.caseDirectory(), "system/caseParameters",
+                            readFile(casePath("system/caseParameters")) + "weird { a 1; }\n", nullptr));
+  EXPECT_FALSE(m_simulation.writeCase());
+  EXPECT_EQ(m_conflicts, QStringList{"system/caseParameters"});
 }
 
 TEST_F(SimulationRunnerTest, ARunReportsItsResidualsAndCanBeUndone) {

@@ -615,6 +615,19 @@ private:
 
   // The settings snappyHexMesh is written with: regions of suppressed or gone geometry left out
   SnappySettings meshingSnappy() const;
+  SnappySettings meshingSnappy(const CaseModel &model) const;
+  // The largest cell and the cell at the surface, each automatic where it is 0
+  std::pair<double, double> cfMeshSizes(const CfMeshSettings &settings) const;
+  // The dictionary render makes, its settings that follow parameters referring to them
+  QByteArray withParameters(const std::function<QByteArray(const CaseModel &)> &render) const;
+  // Adds the case's parameter file where a dictionary reads it
+  void appendParameterFile(QVector<std::pair<QString, QByteArray>> &dictionaries) const;
+  // What would be lost by writing a dictionary over one edited outside STORM, or empty
+  QString conflictOf(const QString &path, const QByteArray &contents) const;
+  // True to write them; false once the user is asked about those edited outside STORM
+  bool confirmReplacing(const QVector<std::pair<QString, QByteArray>> &dictionaries, bool overwrite);
+  // Parameters edited in the case by hand are the project's before its settings are read
+  void readEditedParameters();
   // Points for geometries' regions that have none yet, from their STLs; regions of
   // geometry that is gone dropped
   void updateGeometryRegions();
@@ -752,6 +765,7 @@ private:
   // empty when not told
   QString m_installation;
   std::shared_ptr<const IForkAdapter> m_foamAdapter;
+  bool m_parametersRead = true;
   QVector<Job> m_jobs;
   QString m_currentSurface;
   // snappyHexMesh's phase from its output: refine, snap, or layers

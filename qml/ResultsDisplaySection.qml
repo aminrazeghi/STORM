@@ -59,6 +59,7 @@ ColumnLayout {
         hint: qsTr("Bands of colour between the minimum and the maximum, each one level, from 2 to 64")
         integer: true
         minimum: 2
+        evaluates: false
         enabled: !root.settings.smoothColours
         value: root.settings.levels
         onEdited: function(n) { root.settings.levels = Math.max(2, Math.min(64, Math.round(n))) }

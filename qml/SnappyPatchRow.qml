@@ -107,6 +107,8 @@ ColumnLayout {
                     Label { Layout.fillWidth: true; text: qsTr("Refinement min"); font.pixelSize: 11; color: Style.textColor; elide: Text.ElideRight }
                     StepField {
                         value: root.patch.levelMin
+                        path: "mesh/snappyHexMesh"
+                        pointer: "patchMesh/" + root.patch.name + "/levelMin"
                         onEdited: function(number) { MeshWorkflow.setPatchLevel(root.patch.name, "min", number) }
                     }
                 }
@@ -114,6 +116,8 @@ ColumnLayout {
                     Label { Layout.fillWidth: true; text: qsTr("Refinement max"); font.pixelSize: 11; color: Style.textColor; elide: Text.ElideRight }
                     StepField {
                         value: root.patch.levelMax
+                        path: "mesh/snappyHexMesh"
+                        pointer: "patchMesh/" + root.patch.name + "/levelMax"
                         onEdited: function(number) { MeshWorkflow.setPatchLevel(root.patch.name, "max", number) }
                     }
                 }
@@ -146,6 +150,8 @@ ColumnLayout {
                     StepField {
                         maximum: 100
                         value: root.patch.layers
+                        path: "mesh/snappyHexMesh"
+                        pointer: "patchMesh/" + root.patch.name + "/layers"
                         onEdited: function(number) { MeshWorkflow.setPatchLayers(root.patch.name, number) }
                     }
                 }

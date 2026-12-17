@@ -4,12 +4,16 @@
 #include "solvers/EffectiveCase.h"
 #include "solvers/ForkAdapter.h"
 #include "solvers/SolverRegistry.h"
+#include "solvers/scope/CaseSetup.h"
 
+#include <QHash>
 #include <QObject>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
 #include <memory>
+#include <optional>
 
 class ProjectManager;
 
@@ -48,6 +52,14 @@ class PhysicsSetup : public QObject {
   // The OpenFOAM the case is set up for, "OpenFOAM v2606": what it offers decides which
   // monitors can be added
   Q_PROPERTY(QString openFoamRelease READ openFoamRelease NOTIFY regionChanged)
+  // The project's parameters (Parameters.h): {name, expression, unit, comment, key, value
+  // (or null), error, unitWarning, users}, in the user's order
+  Q_PROPERTY(QVariantList parameterList READ parameterList NOTIFY regionChanged)
+  // The settings given by an expression: {key, path, pointer, label, expression, value,
+  // error, unitWarning (meshing's), dormant}
+  Q_PROPERTY(QVariantList expressionSettings READ expressionSettings NOTIFY regionChanged)
+  // Counts the changes of the two above, for a binding on expressionAt
+  Q_PROPERTY(int expressionRevision READ expressionRevision NOTIFY regionChanged)
 
 public:
   explicit PhysicsSetup(ProjectManager *project, QObject *parent = nullptr);
@@ -97,7 +109,10 @@ public:
   // Sets a patch, "regions/<r>/patches/<p>", from a preset of bcPresets.json
   Q_INVOKABLE bool applyPreset(const QString &patchPath, const QString &preset, const QVariantMap &inputs = {});
   // applyPreset with its inputs as JSON text, for QML (see setValueJson)
-  Q_INVOKABLE bool applyPresetJson(const QString &patchPath, const QString &preset, const QString &inputs);
+  // expressions gives those of the inputs given by one, by key and pointer, {"velocity/0":
+  // "2*Uin"}: each setting the preset makes of one is given by it too
+  Q_INVOKABLE bool applyPresetJson(const QString &patchPath, const QString &preset, const QString &inputs,
+                                   const QString &expressions = {});
   // Adds or removes an item of a collection, "regions/<r>/<collection>"
   Q_INVOKABLE bool addItem(const QString &collectionPath, const QString &name);
   Q_INVOKABLE bool removeItem(const QString &collectionPath, const QString &name);
@@ -163,6 +178,52 @@ public:
   // A field's or term's name with Greek letters, for display: epsilon → ε (FieldSymbols.h)
   Q_INVOKABLE QString symbol(const QString &name) const;
 
+  // ── Parameters ──
+  QVariantList parameterList() const;
+  QVariantList expressionSettings() const;
+  int expressionRevision() const { return m_expressionRevision; }
+  // The entry of expressionSettings of the number at pointer in a setting, or undefined
+  // The unit a setting of meshing has, "m"; the physics' views give theirs
+  Q_INVOKABLE QString settingUnit(const QString &path, const QString &pointer) const;
+  Q_INVOKABLE QVariant expressionAt(const QString &path, const QString &pointer) const;
+  // A list of parameters as the dialog edits them, worked out without keeping it:
+  // [{name, value, error, unitWarning}] in its order. rows is JSON text, as a script's
+  // array loses its items on the way here.
+  Q_INVOKABLE QVariantList evaluateParameters(const QString &rows) const;
+  // Makes rows the project's parameters: [{name, was, expression, unit, comment, key}],
+  // was the name a row had (renamed, its uses follow) or empty for a new one. Every
+  // setting given by an expression is worked out again. Returns why it cannot, or empty.
+  Q_INVOKABLE QString setParametersJson(const QString &rows);
+  // The parameters and expressions as they are, to go back to (the dialog's Cancel)
+  Q_INVOKABLE void beginParameterEdit();
+  Q_INVOKABLE void cancelParameterEdit();
+  // An expression worked out with the project's parameters: {value, error, unit, unitWarning}
+  Q_INVOKABLE QVariantMap evaluate(const QString &expression) const;
+  // The expressions of a setting, by pointer inside its value ("" for a number, "0" for a
+  // vector's x, "value/1" for a field value's y): {pointer: {expression, value, error}}
+  Q_INVOKABLE QVariantMap expressionsAt(const QString &path) const;
+  // Gives a setting's number, at pointer inside its value, by an expression; a number
+  // alone sets the number and drops any expression. Returns why it cannot, or empty.
+  // current is the value shown (JSON text), for a setting at its default, not stored yet.
+  // path is a scope path, a material's property at "<owner>/material/<property>", or a
+  // meshing setting's group, "mesh/snappyHexMesh" (Parameters.h). A whole setting takes an
+  // expression whose value is a whole number, kept in round().
+  Q_INVOKABLE QString setValueExpression(const QString &path, const QString &pointer, const QString &text,
+                                         const QString &current = {}, bool whole = false, double minimum = -1e300);
+  // A new parameter of the setting's number, which then gives it. Returns why not, or empty.
+  Q_INVOKABLE QString makeParameter(const QString &name, const QString &path, const QString &pointer, const QString &unit,
+                                    const QString &current = {}, bool whole = false);
+  // A free name for a new parameter, from a setting's path ("U_inlet")
+  Q_INVOKABLE QString suggestParameterName(const QString &path, const QString &pointer = {}) const;
+  // Where a parameter is used: [{key, label, path}]
+  Q_INVOKABLE QVariantList parameterUsers(const QString &name) const;
+  // Writes the parameters as CSV or JSON (by the file's extension); returns why not, or empty
+  Q_INVOKABLE QString exportParameters(const QUrl &file) const;
+  // Reads parameters from CSV, JSON, or an OpenFOAM dictionary: {rows, error}
+  Q_INVOKABLE QVariantMap readParametersFile(const QUrl &file) const;
+  // Names and functions an expression can use, for completion
+  Q_INVOKABLE QStringList expressionWords() const;
+
   // The first region's patches, from the mesh; each new one takes its role from its
   // type ("inlet", "outlet", "wall", "symmetry", "empty"; "patch" has none). Values of
   // patches that went stay, dormant.
@@ -189,6 +250,25 @@ private:
   // Why an addon cannot be added to a region, or empty
   QString addonReason(const QString &addonId, const EffectiveRegion &region) const;
   void store(const CaseSetup &setup, bool solverInfoChanged);
+  // Where each setting given by an expression expects its value's unit, from the views
+  QHash<QString, QString> expectedUnits() const;
+  // The expression key of a path as QML gives it: a material's property by its material
+  QString expressionKeyOf(const CaseSetup &setup, const QString &path, const QString &pointer) const;
+  // The user's material of a region or phase, copied from the starter one it has; empty if
+  // it has none
+  QString ownMaterial(CaseSetup &setup, const QString &ownerPath) const;
+  // The key of a setting about to be given a number or an expression, its value stored
+  // first where it is at its default; empty if it has none
+  QString prepareSetting(CaseSetup &setup, const QString &path, const QString &pointer, const QString &current) const;
+  // Read by every number field: worked out once for each change
+  void forgetExpressions();
+  mutable std::optional<QVariantList> m_parameterList;
+  mutable std::optional<QVariantList> m_expressionSettings;
+  int m_expressionRevision = 0;
+  CaseSetup m_parameterSnapshot;
+  bool m_parameterEditing = false;
+  // While expectedUnits() reads the views, which list the issues: they are not worked out
+  mutable bool m_collectingUnits = false;
 
   ProjectManager *m_project;
   SolverRegistry m_registry;

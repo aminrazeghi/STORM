@@ -83,6 +83,7 @@ Rectangle {
             bounds: root.bounds
             step: root.step
             up: root.up
+            path: root.item.path ? root.item.path + "/selector" : ""
             selector: root.item.selector && root.item.selector.type ? root.item.selector : null
             onEdited: function(selector) {
                 root.chooseRequested()
@@ -97,6 +98,7 @@ Rectangle {
                 Layout.fillWidth: true
                 label: PhysicsSetup.symbol(modelData)
                 hint: set ? "" : qsTr("Not set here: the starting value, from Initial values above")
+                path: root.item.path ? root.item.path + "/values/" + modelData : ""
                 value: set ? Number(root.item.values[modelData]) : root.startingValue(modelData)
                 onEdited: function(number) { PhysicsSetup.setValueJson(root.item.path + "/values/" + modelData, JSON.stringify(number) || "") }
             }
@@ -111,6 +113,9 @@ Rectangle {
             Layout.fillWidth: true
             visible: root.hasVelocity && root.velocitySet
             label: qsTr("U (m/s)")
+            unit: "m/s"
+            path: root.item.path && root.velocitySet ? root.item.path + "/values/U" : ""
+            currentJson: JSON.stringify(value)
             value: root.velocitySet ? root.item.values["U"] : [0, 0, 0]
             onEdited: function(v) { PhysicsSetup.setValueJson(root.item.path + "/values/U", JSON.stringify(v)) }
         }

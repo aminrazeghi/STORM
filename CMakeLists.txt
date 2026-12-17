@@ -148,6 +148,7 @@ qt_add_qml_module(appSTORM
         icons/view-eye.svg
         icons/view-eye-off.svg
         icons/tool-list.svg
+        icons/tool-parameters.svg
         icons/tool-patch.svg
         icons/tool-domain.svg
         icons/tool-cells.svg

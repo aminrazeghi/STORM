@@ -13,6 +13,7 @@
 #include "solvers/NumericsOverrides.h"
 #include "solvers/catalog/Catalog.h"
 #include "solvers/modules/SolidEnergyModule.h"
+#include "solvers/scope/Parameters.h"
 #include "solvers/scope/ScopePath.h"
 
 #include <QJsonArray>
@@ -905,13 +906,12 @@ QVariantList PhysicsSetup::materials(const QString &kind) const {
   return list;
 }
 
-bool PhysicsSetup::setMaterialProperty(const QString &ownerPath, const QString &key, double value) {
-  CaseSetup setup = m_project->caseModel().setup;
+QString PhysicsSetup::ownMaterial(CaseSetup &setup, const QString &ownerPath) const {
   const QString materialPath = ownerPath + QStringLiteral("/material");
   const EffectiveCase found = effective();
   const EffectiveRegion *region = found.region(ScopePath::split(ownerPath).value(1));
   if (!region)
-    return false;
+    return {};
   QString kind = region->materialKind;
   QString current = setup.values.value(materialPath).toString();
   if (current.isEmpty())
@@ -927,25 +927,31 @@ bool PhysicsSetup::setMaterialProperty(const QString &ownerPath, const QString &
       }
     }
   }
-  Material *own = nullptr;
-  for (Material &material : setup.materials) {
+  for (const Material &material : setup.materials) {
     if (material.name == current && material.kind == kind)
-      own = &material;
+      return current;
   }
   // A starter material is copied into one of the user's, which then takes the value
-  if (!own) {
-    const QJsonObject properties =
-        m_registry.catalog().material(current, kind).value(QStringLiteral("properties")).toObject();
-    // "LDPE (custom)", then "LDPE (custom 2)": a database name may end in brackets already
-    const QString base = current.isEmpty() ? QStringLiteral("Fluid") : current + QStringLiteral(" (custom)");
-    QString name = base;
-    for (int i = 2; setup.material(name); ++i)
-      name = current.isEmpty() ? QStringLiteral("Fluid %1").arg(i) : current + QStringLiteral(" (custom %1)").arg(i);
-    setup.materials.append({name, kind, properties});
-    own = &setup.materials.last();
-    setup.values.set(materialPath, name);
-  }
-  own->properties.insert(key, value);
+  const QJsonObject properties = m_registry.catalog().material(current, kind).value(QStringLiteral("properties")).toObject();
+  // "LDPE (custom)", then "LDPE (custom 2)": a database name may end in brackets already
+  const QString base = current.isEmpty() ? QStringLiteral("Fluid") : current + QStringLiteral(" (custom)");
+  QString name = base;
+  for (int i = 2; setup.material(name); ++i)
+    name = current.isEmpty() ? QStringLiteral("Fluid %1").arg(i) : current + QStringLiteral(" (custom %1)").arg(i);
+  setup.materials.append({name, kind, properties});
+  setup.values.set(materialPath, name);
+  return name;
+}
+
+bool PhysicsSetup::setMaterialProperty(const QString &ownerPath, const QString &key, double value) {
+  CaseSetup setup = m_project->caseModel().setup;
+  const QString name = ownMaterial(setup, ownerPath);
+  if (name.isEmpty())
+    return false;
+  const QString expressionKey = Parameters::materialKey(name, key);
+  Parameters::setNumber(setup, expressionKey, value);
+  // A number in place of an expression
+  setup.values.setExpression(expressionKey, QString());
   store(setup, true);
   return true;
 }

@@ -144,11 +144,10 @@ ColumnLayout {
         }
         NumberField {
             id: rotateDegrees
-            Layout.preferredWidth: 46
+            Layout.preferredWidth: 52
             value: 90
-            ToolTip.text: qsTr("Degrees")
-            ToolTip.visible: hovered
-            ToolTip.delay: 500
+            hint: qsTr("Degrees")
+            onEdited: function(number) { value = number }
         }
         Label { text: "°"; font.pixelSize: 11; color: Style.textColor }
         AppButton { implicitHeight: 24; text: qsTr("Rotate"); onClicked: SplitPlane.rotate(rotateAxis.currentIndex, rotateDegrees.value) }

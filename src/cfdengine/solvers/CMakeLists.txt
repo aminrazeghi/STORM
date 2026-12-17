@@ -37,6 +37,8 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/ModuleFactory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/NumericsOverrides.h
     ${CMAKE_CURRENT_SOURCE_DIR}/NumericsOverrides.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ParameterReferences.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ParameterReferences.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Selector.h
     ${CMAKE_CURRENT_SOURCE_DIR}/Selector.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SolverBase.h

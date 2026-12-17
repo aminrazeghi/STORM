@@ -42,6 +42,8 @@ QString topoSetDict();
 QString g();
 // A mesh that changes as it runs (refinement at the free surface)
 QString dynamicMeshDict();
+// The project's parameters, which other files #include (ParameterReferences)
+QString caseParameters();
 // A surface of the project as OpenFOAM's tools read it
 QString triSurface(const QString &name);
 // The copy of a project's STL a selector reads (surfaceToCell), apart from meshing's

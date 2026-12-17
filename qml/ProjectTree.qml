@@ -303,6 +303,11 @@ FloatingPanel {
                     onVisibilityChanged: function(names, shown) { root.setPatchesShown(names, shown) }
                 }
 
+                ParameterTreeRows {
+                    Layout.fillWidth: true
+                    chosen: root.chosen
+                    onItemChosen: function(item) { root.itemChosen(item) }
+                }
                 PhysicsTreeRows {
                     Layout.fillWidth: true
                     chosen: root.chosen

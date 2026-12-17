@@ -69,6 +69,7 @@ ColumnLayout {
         hint: qsTr("Degrees between two faces above which their shared edge is a feature (surfaceFeatureEdges -angle)")
         kind: "number"
         value: root.settings.featureAngle
+        path: "featureAngle"
         onEdited: function(number) { MeshWorkflow.setCfMeshField("featureAngle", number) }
     }
     AppButton {

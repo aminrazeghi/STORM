@@ -19,9 +19,19 @@ ColumnLayout {
     property bool showAdvanced: false
     // Written somewhere other than through setValue, such as a preset's inputs
     property bool writes: true
+    // Not a setting yet, such as a preset's input: whether it takes expressions, and those
+    // its user keeps, by pointer inside the value
+    property bool evaluates: true
+    property bool keepsExpressions: false
+    property var keptExpressions: ({})
     signal edited(var value)
+    signal expressionEdited(string pointer, string text)
 
     readonly property string type: spec.type || ""
+    // The setting an expression gives: the project's, or a material's property, which its
+    // editor writes
+    readonly property string settingPath: spec.path && (writes || ofMaterial) ? spec.path : ""
+    property bool ofMaterial: false
     readonly property var value: spec.value
     // A list from C++ arrives as a sequence, not a JavaScript array: a copy as an array,
     // or null for anything else
@@ -67,6 +77,14 @@ ColumnLayout {
         hint: root.spec.description || ""
         integer: root.type === "integer"
         minimum: root.spec.min !== undefined ? root.spec.min : -2147483647
+        path: root.settingPath
+        evaluates: root.evaluates
+        keepsExpression: root.keepsExpressions
+        keptExpression: root.keptExpressions[""] || ""
+        onExpressionEdited: function(text) { root.expressionEdited("", text) }
+        pointer: typeof root.value === "number" || root.value === undefined || root.value === null ? "" : "value"
+        unit: root.spec.unit || ""
+        currentJson: root.value !== undefined && root.value !== null ? JSON.stringify(root.value) : ""
         value: typeof root.value === "number" ? root.value
                : (root.value && typeof root.value.value === "number") ? root.value.value : 0
         onEdited: function(number) { root.write(number) }
@@ -77,6 +95,14 @@ ColumnLayout {
         label: root.title
         hint: root.spec.description || ""
         value: root.valueList !== null && root.valueList.length === 3 ? root.valueList : [0, 0, 0]
+        path: root.settingPath
+        evaluates: root.evaluates
+        keepsExpression: root.keepsExpressions
+        keptExpressions: root.keptExpressions
+        onExpressionEdited: function(index, text) { root.expressionEdited(String(index), text) }
+        pointerPrefix: root.list(root.value) !== null ? "" : "value/"
+        unit: root.spec.unit || ""
+        currentJson: root.value !== undefined && root.value !== null ? JSON.stringify(root.value) : ""
         onEdited: function(vector) { root.write(vector) }
     }
     AppCheckBox {
@@ -112,6 +138,8 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.type === "points"
         title: root.title
+        path: root.settingPath
+        currentJson: root.value !== undefined && root.value !== null ? JSON.stringify(root.value) : ""
         points: root.list(root.value) !== null ? root.list(root.value).map(function(point) { return root.list(point) || [0, 0, 0] }) : []
         onEdited: function(points) { root.write(points) }
     }
@@ -151,6 +179,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.type === "selector"
         title: root.title
+        path: root.settingPath
         selector: root.value && typeof root.value === "object" ? root.value : null
         onEdited: function(selector) { root.write(selector) }
     }

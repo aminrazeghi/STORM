@@ -21,6 +21,17 @@ set(APP_QML_SOURCES
     qml/LoadProgress.qml
     qml/WriteSettingsForm.qml
     qml/ProjectSettingsDialog.qml
+    qml/ParametersDialog.qml
+    qml/ParameterRow.qml
+    qml/ParameterCell.qml
+    qml/ParameterButton.qml
+    qml/ParameterMenu.qml
+    qml/ParameterMenuItem.qml
+    qml/ParameterTableHeader.qml
+    qml/ParameterGroupHeader.qml
+    qml/ExpressionSettingRow.qml
+    qml/ExpressionCompleter.qml
+    qml/ParameterTreeRows.qml
     qml/WelcomeSideItem.qml
     qml/WelcomeCard.qml
     qml/ProjectCard.qml

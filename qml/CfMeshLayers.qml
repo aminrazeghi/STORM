@@ -55,6 +55,7 @@ ColumnLayout {
             hint: qsTr("Layers on every wall. Not used with chosen patches only")
             kind: "integer"
             value: root.layers.nLayers
+            path: "boundaryLayers.nLayers"
             onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryLayers.nLayers", number) }
         }
         CfMeshField {
@@ -63,6 +64,7 @@ ColumnLayout {
             hint: qsTr("Ratio between the thicknesses of successive layers, above 1")
             kind: "number"
             value: root.layers.thicknessRatio
+            path: "boundaryLayers.thicknessRatio"
             onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryLayers.thicknessRatio", number) }
         }
         CfMeshField {
@@ -71,6 +73,7 @@ ColumnLayout {
             hint: qsTr("In metres. 0 is automatic: half the size at the surface")
             kind: "number"
             value: root.layers.maxFirstLayerThickness
+            path: "boundaryLayers.maxFirstLayerThickness"
             onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryLayers.maxFirstLayerThickness", number) }
         }
         CfMeshField {
@@ -106,6 +109,7 @@ ColumnLayout {
                 hint: qsTr("0 is cfMesh's default, 5")
                 kind: "integer"
                 value: root.layers.nSmoothNormals
+                path: "boundaryLayers.nSmoothNormals"
                 onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryLayers.nSmoothNormals", number) }
             }
             CfMeshField {
@@ -114,6 +118,7 @@ ColumnLayout {
                 hint: qsTr("0 is cfMesh's default, 5")
                 kind: "integer"
                 value: root.layers.maxNumIterations
+                path: "boundaryLayers.maxNumIterations"
                 onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryLayers.maxNumIterations", number) }
             }
             CfMeshField {
@@ -122,6 +127,7 @@ ColumnLayout {
                 hint: qsTr("Limits the layer thickness where curvature dominates, between 0 and 1. 0 is cfMesh's default, 0.3")
                 kind: "number"
                 value: root.layers.featureSizeFactor
+                path: "boundaryLayers.featureSizeFactor"
                 onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryLayers.featureSizeFactor", number) }
             }
             CfMeshField {
@@ -130,6 +136,7 @@ ColumnLayout {
                 hint: qsTr("Limits the difference of thickness between neighbouring points. Lower gives more uniform layers. 0 is off")
                 kind: "number"
                 value: root.layers.relThicknessTol
+                path: "boundaryLayers.relThicknessTol"
                 onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryLayers.relThicknessTol", number) }
             }
         }

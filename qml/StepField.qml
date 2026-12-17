@@ -8,6 +8,9 @@ RowLayout {
     id: root
 
     property alias value: field.value
+    // For expressions (NumberField)
+    property alias path: field.path
+    property alias pointer: field.pointer
     property int minimum: 0
     property int maximum: 10
     signal edited(int value)
@@ -16,7 +19,7 @@ RowLayout {
 
     NumberField {
         id: field
-        Layout.preferredWidth: 36
+        Layout.preferredWidth: 42
         integer: true
         minimum: root.minimum
         onEdited: function(number) { root.edited(Math.min(number, root.maximum)) }

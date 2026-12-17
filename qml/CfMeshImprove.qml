@@ -29,6 +29,7 @@ ColumnLayout {
         hint: qsTr("-nLoops. The default is 10")
         kind: "integer"
         value: root.improve.nLoops
+        path: "improve.nLoops"
         onEdited: function(number) { MeshWorkflow.setCfMeshField("improve.nLoops", number) }
     }
     CfMeshField {
@@ -37,6 +38,7 @@ ColumnLayout {
         hint: qsTr("-nIterations. The default is 50")
         kind: "integer"
         value: root.improve.nIterations
+        path: "improve.nIterations"
         onEdited: function(number) { MeshWorkflow.setCfMeshField("improve.nIterations", number) }
     }
     CfMeshField {
@@ -45,6 +47,7 @@ ColumnLayout {
         hint: qsTr("-nSurfaceIterations. The default is 2")
         kind: "integer"
         value: root.improve.nSurfaceIterations
+        path: "improve.nSurfaceIterations"
         onEdited: function(number) { MeshWorkflow.setCfMeshField("improve.nSurfaceIterations", number) }
     }
     CfMeshField {
@@ -53,6 +56,7 @@ ColumnLayout {
         hint: qsTr("-qualityThreshold. The default is 0.1")
         kind: "number"
         value: root.improve.qualityThreshold
+        path: "improve.qualityThreshold"
         onEdited: function(number) { MeshWorkflow.setCfMeshField("improve.qualityThreshold", number) }
     }
     CfMeshField {
@@ -87,6 +91,7 @@ ColumnLayout {
             label: modelData
             kind: "number"
             value: root.settings.qualityLimits[modelData]
+            path: "qualityLimits." + modelData
             onEdited: function(number) { MeshWorkflow.setCfMeshField("qualityLimits." + modelData, number) }
         }
     }

@@ -45,6 +45,7 @@ ColumnLayout {
         Label { text: qsTr("Meshing: number of processors"); color: Style.textColor; font.pixelSize: 11 }
         NumberField {
             id: meshField
+            evaluates: false
             Layout.preferredWidth: 60
             integer: true
             minimum: 1
@@ -56,6 +57,7 @@ ColumnLayout {
         Label { text: qsTr("Solver: number of processors"); color: Style.textColor; font.pixelSize: 11 }
         NumberField {
             id: solverField
+            evaluates: false
             Layout.preferredWidth: 60
             integer: true
             minimum: 1

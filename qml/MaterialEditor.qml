@@ -111,6 +111,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spec: modelData
             writes: false
+            ofMaterial: true
             onEdited: function(value) { PhysicsSetup.setMaterialProperty(root.ownerPath, modelData.key, value) }
         }
     }

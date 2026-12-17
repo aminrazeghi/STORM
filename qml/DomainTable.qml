@@ -55,6 +55,8 @@ GridLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 10
                     integer: modelData.integer
+                    path: root.hasDomain ? "mesh/blockMesh" : ""
+                    pointer: modelData.kind + "/" + axis
                     value: root.hasDomain ? root.domain[modelData.kind][axis] : 0
                     onEdited: function(number) { MeshWorkflow.setDomainValue(modelData.kind, axis, number) }
                 }

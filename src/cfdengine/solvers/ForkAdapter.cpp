@@ -177,6 +177,11 @@ public:
     // compression flux
     if (feature == QLatin1String("vof:cAlpha"))
       return true;
+    // #eval works out an expression in a dictionary without compiling anything
+    // (functionEntries/evalEntry, v1912 on; checked with foamDictionary -expand in v2606),
+    // where #calc compiles C++, which an installation without a compiler cannot
+    if (feature == QLatin1String("dictionary:eval"))
+      return true;
     // A parallel run whose mesh changes (refinement) leaves each time's mesh per processor
     // without the addressing reconstructPar needs: reconstructParMesh first, as v2606's
     // multiphase/interFoam/laminar/oscillatingBox does (12's reconstructPar does both)

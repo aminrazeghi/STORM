@@ -35,6 +35,7 @@ ColumnLayout {
         hint: qsTr("In metres. Automatic: a twentieth of the largest STL. Type a value to set it")
         kind: "number"
         value: root.settings.maxCellSize
+        path: "maxCellSize"
         onEdited: function(number) { MeshWorkflow.setCfMeshField("maxCellSize", number) }
     }
     CfMeshField {
@@ -43,6 +44,7 @@ ColumnLayout {
         hint: qsTr("In metres. The size of the cells on the surfaces. Automatic: half the largest cell")
         kind: "number"
         value: root.settings.boundaryCellSize
+        path: "boundaryCellSize"
         onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryCellSize", number) }
     }
     AppButton {
@@ -69,6 +71,7 @@ ColumnLayout {
             hint: qsTr("Distance from the surface, in metres, within which the size at the surface applies. 0 is off")
             kind: "number"
             value: root.settings.boundaryCellSizeRefinementThickness
+            path: "boundaryCellSizeRefinementThickness"
             onEdited: function(number) { MeshWorkflow.setCfMeshField("boundaryCellSizeRefinementThickness", number) }
         }
         CfMeshField {
@@ -77,6 +80,7 @@ ColumnLayout {
             hint: qsTr("Refines automatically where cells are larger than the features of the geometry, down to this size. 0 is off")
             kind: "number"
             value: root.settings.minCellSize
+            path: "minCellSize"
             onEdited: function(number) { MeshWorkflow.setCfMeshField("minCellSize", number) }
         }
         CfMeshField {

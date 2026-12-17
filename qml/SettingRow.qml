@@ -13,6 +13,18 @@ RowLayout {
     property alias integer: field.integer
     property alias minimum: field.minimum
     property alias blankIfNegative: field.blankIfNegative
+    // The setting's scope path and its number's place in the value, for expressions
+    // (NumberField); its unit, and its value as JSON for one at its default
+    property alias path: field.path
+    property alias pointer: field.pointer
+    property alias unit: field.unit
+    property alias currentJson: field.currentJson
+    // NumberField's, for a number not a setting's: false for one that takes no expression,
+    // and the expression its user keeps
+    property alias evaluates: field.evaluates
+    property alias keepsExpression: field.keepsExpression
+    property alias keptExpression: field.keptExpression
+    signal expressionEdited(string text)
     signal edited(double value)
 
     spacing: 4
@@ -26,10 +38,9 @@ RowLayout {
     }
     NumberField {
         id: field
-        Layout.preferredWidth: 60
-        ToolTip.text: root.hint
-        ToolTip.visible: hovered && root.hint !== ""
-        ToolTip.delay: 500
+        Layout.preferredWidth: 68
+        hint: root.hint
+        onExpressionEdited: function(text) { root.expressionEdited(text) }
         onEdited: function(number) { root.edited(number) }
     }
 }

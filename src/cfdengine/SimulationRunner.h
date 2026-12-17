@@ -102,6 +102,8 @@ signals:
   void caseStatusChanged();
   // initialize() has set the starting fields in 0/
   void initialized();
+  // Parameters edited in system/caseParameters outside STORM were taken into the project
+  void parametersAdopted(const QStringList &changes);
 
 private:
   // controlDict starts from the latest time, so Continue, and a run outside STORM, go on
@@ -110,6 +112,9 @@ private:
   // The residuals earlier runs wrote, up to upTo, for the plot to go on from
   void loadResidualHistory(double upTo = std::numeric_limits<double>::infinity());
   void syncCase();
+  // Takes system/caseParameters into the project where it was edited outside STORM; true
+  // when every line of it was read, so writing it again loses nothing
+  bool adoptEditedParameters();
   void setCaseStatus(const QString &status);
   StepPipeline pipeline(const CaseSetup &setup) const;
   void setState(const QString &state, const QString &message = {});

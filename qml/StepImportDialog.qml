@@ -117,6 +117,7 @@ Dialog {
                 NumberField {
                     Layout.fillWidth: true
                     value: root.deviation
+                    evaluates: false
                     onEdited: function(number) { root.deviation = number }
                 }
                 UnitButtonRow {
@@ -131,6 +132,7 @@ Dialog {
             NumberField {
                 Layout.fillWidth: true
                 value: root.angle
+                evaluates: false
                 onEdited: function(number) { root.angle = number }
             }
         }

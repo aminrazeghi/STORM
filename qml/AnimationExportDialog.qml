@@ -126,6 +126,7 @@ Dialog {
             hint: qsTr("Every saved time (1), every second one (2), ...; the last is always in")
             integer: true
             minimum: 1
+            evaluates: false
             value: root.every
             onEdited: function(n) { root.every = Math.max(1, Math.round(n)) }
         }
@@ -133,6 +134,7 @@ Dialog {
             Layout.fillWidth: true
             enabled: !root.exporting && Animation.ffmpegFound
             label: qsTr("Frames per second")
+            evaluates: false
             minimum: 1
             value: root.fps
             onEdited: function(n) { root.fps = Math.max(1, Math.min(60, n)) }

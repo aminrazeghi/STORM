@@ -7,6 +7,7 @@
 #include "ForkAdapter.h"
 #include "SolverDefinition.h"
 #include "catalog/Catalog.h"
+#include "scope/Parameters.h"
 #include "scope/ScopePath.h"
 
 #include <QHash>
@@ -1090,6 +1091,9 @@ QStringList BlueprintInterpreter::constraintRoles() { return kConstraintRoles; }
 EffectiveCase BlueprintInterpreter::interpret(const SolverDefinition &solver, const CaseSetup &setup) const {
   EffectiveCase result;
   Run(solver, setup, m_catalog, m_adapter, result).interpret();
+  // A parameter or a setting's expression without a value: the number it holds no longer
+  // follows, so nothing is written until it does
+  result.issues += Parameters::problems(setup);
   return result;
 }
 

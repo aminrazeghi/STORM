@@ -37,6 +37,7 @@ FloatingPanel {
         // An input is there when the chosen solver has a module for it
         const modules = PhysicsSetup.solverInfo.modules || []
         const uses = function(ids) { return ids.some(function(id) { return modules.indexOf(id) >= 0 }) }
+        const parameters = root.parametersTool(icon)
         return {
             "physics": [
                 { id: "solver", label: qsTr("Solver"), icon: icon("tool-solver"), enabled: true },
@@ -46,24 +47,28 @@ FloatingPanel {
                 { id: "operating", label: qsTr("Operating"), icon: icon("tool-location"), enabled: uses(["incompressibleFlow", "compressibleFlow"]) },
                 { id: "phases", label: qsTr("Phases"), icon: icon("tool-phases"), enabled: uses(["vof", "driftFlux", "multiphaseEuler"]) },
                 { id: "energy", label: qsTr("Energy"), icon: icon("tool-energy"), enabled: uses(["energy", "solidEnergy"]) },
-                { id: "regions", label: qsTr("Regions"), icon: icon("tool-regions"), enabled: PhysicsSetup.solverInfo.family === "multiRegion" }
+                { id: "regions", label: qsTr("Regions"), icon: icon("tool-regions"), enabled: PhysicsSetup.solverInfo.family === "multiRegion" },
+                parameters
             ],
             "boundaries": [
                 { id: "patches", label: qsTr("Patches"), icon: icon("tool-patch"), enabled: true },
-                { id: "initial", label: qsTr("Initial Conditions"), icon: icon("tool-fields"), enabled: true }
+                { id: "initial", label: qsTr("Initial Conditions"), icon: icon("tool-fields"), enabled: true },
+                parameters
             ],
             "numerics": [
                 { id: "discretization", label: qsTr("Discretization"), icon: icon("tool-numerics"), enabled: true },
                 { id: "solution", label: qsTr("Solution"), icon: icon("tool-solver"), enabled: true },
                 { id: "relaxation", label: qsTr("Relaxation"), icon: icon("tool-turbulence"), enabled: true },
-                { id: "advanced", label: qsTr("Advanced"), icon: icon("tool-list"), enabled: true }
+                { id: "advanced", label: qsTr("Advanced"), icon: icon("tool-list"), enabled: true },
+                parameters
             ],
             "run": [
                 { id: "controls", label: qsTr("Controls"), icon: icon("tool-numerics"), enabled: true },
                 { id: "monitors", label: qsTr("Monitors"), icon: icon("tool-location"), enabled: true, separatorBefore: true },
                 { id: "run", label: qsTr("Run"), icon: icon("tool-run"), enabled: true, separatorBefore: true },
                 { id: "monitor-graphs", label: root.graphsShown ? qsTr("Hide Graphs") : qsTr("Show Graphs"), icon: icon("tool-graphs"),
-                  action: true, enabled: true, separatorBefore: true }
+                  action: true, enabled: true, separatorBefore: true },
+                parameters
             ],
             "results": [
                 { id: "fields", label: qsTr("Fields"), icon: icon("tool-fields"), enabled: true },
@@ -90,6 +95,12 @@ FloatingPanel {
             ],
             "mesh": root.meshTools(icon)
         }
+    }
+    // The project's parameters, in every tab whose settings they can give
+    function parametersTool(icon) {
+        return { id: "parameters", label: qsTr("Parameters"), icon: icon("tool-parameters"), action: true, enabled: true,
+                 separatorBefore: true, caption: qsTr("Configure"),
+                 hint: qsTr("Named values and expressions that give the project's settings (Ctrl+E)") }
     }
     // Meshing reads as a workflow: the method, the mesh's actions (Generate Mesh the main
     // one), then the method's sections, numbered in their order, the optional ones, and
@@ -138,12 +149,21 @@ FloatingPanel {
                 list.push(index > 0 ? tool : Object.assign({}, tool, { caption: group.caption, separatorBefore: list.length > 0 }))
             })
         }
+        if (ProjectManager.hasCase)
+            list.push(root.parametersTool(icon))
         return list
     }
     readonly property var allCommands: {
         var all = []
+        var once = {}
         for (const tab of tabs) {
             for (const tool of tools[tab.id] || []) {
+                // An action in several tabs is one command
+                if (tool.action && tool.id === "parameters") {
+                    if (once[tool.id])
+                        continue
+                    once[tool.id] = true
+                }
                 if (tool.kind === "method") {
                     // One command per other method
                     for (const method of MeshWorkflow.meshingMethods)

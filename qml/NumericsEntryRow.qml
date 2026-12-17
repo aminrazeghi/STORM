@@ -47,6 +47,10 @@ RowLayout {
         Layout.fillWidth: true
         visible: root.numeric
         value: Number(root.entry.value) || 0
+        path: root.numeric && root.entry.path ? root.entry.path : ""
+        // Counts: nCorrectors, nAlphaSubCycles, maxIter
+        integer: /^(n[A-Z]|maxIter|minIter|pRefCell)/.test(root.entry.key || "")
+        minimum: 0
         onEdited: function(number) { PhysicsSetup.setValueJson(root.entry.path, JSON.stringify(number) || "") }
     }
     TextField {

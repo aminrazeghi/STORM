@@ -56,6 +56,8 @@ qt_add_executable(stormTests
     CaseLayoutTest.cpp
     StepPipelineTest.cpp
     CaseSliceTest.cpp
+    ParametersTest.cpp
+    MeshParametersTest.cpp
     SelectorTest.cpp
     HistoryTest.cpp
     NumericsOverridesTest.cpp

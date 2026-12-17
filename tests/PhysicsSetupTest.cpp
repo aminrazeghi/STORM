@@ -880,3 +880,86 @@ TEST_F(PhysicsSetupTest, AViscosityModelShowsTheMaterialPropertiesItReads) {
   EXPECT_DOUBLE_EQ(ldpe.value("T").toDouble(), 463.15);
   EXPECT_FALSE(ldpe.value("source").toString().isEmpty());
 }
+
+// The Parameters window: parameters, settings given by them, renames, Cancel, and files
+TEST_F(PhysicsSetupTest, ParametersGiveSettingsAndFollowEveryEdit) {
+  ASSERT_TRUE(m_setup.setSolver("simpleFoam"));
+  m_setup.syncPatches({"inlet", "outlet", "walls"}, {{"inlet", "inlet"}, {"outlet", "outlet"}, {"walls", "wall"}});
+  ASSERT_TRUE(m_setup.setParametersJson(R"([{"name": "Uin", "expression": "10", "unit": "m/s"},
+                                            {"name": "L", "expression": "0.2", "unit": "m"}])").isEmpty());
+  const QString speed = "regions/fluid/patches/inlet/U/speed";
+  const QString value = "regions/fluid/patches/inlet/U/value";
+  // A setting at its default, given by an expression; a number alone is a number
+  EXPECT_TRUE(m_setup.setValueExpression(speed, "", "2*Uin", "10").isEmpty());
+  EXPECT_EQ(m_setup.value(speed).toDouble(), 20);
+  EXPECT_EQ(m_setup.expressionsAt(speed).value("").toMap().value("expression").toString(), "2*Uin");
+  EXPECT_FALSE(m_setup.setValueExpression(speed, "", "2*nothing").isEmpty());
+  EXPECT_FALSE(m_setup.setValueExpression(speed, "", "2*").isEmpty());
+  EXPECT_TRUE(m_setup.setValueExpression(value, "1", "Uin/10", "[10, 0, 0]").isEmpty());
+  // (dormant under the inlet's default condition, so read from the store)
+  const auto stored = [this](const QString &path) { return m_project.caseModel().setup.values.value(path); };
+  EXPECT_EQ(stored(value), QJsonValue(QJsonArray{10, 1, 0}));
+
+  // Units: a length given to a speed is warned of, not refused
+  EXPECT_TRUE(m_setup.setValueExpression(speed, "", "L").isEmpty());
+  const auto warned = [this](const QString &path) {
+    for (const QVariant &issue : m_setup.issues()) {
+      const QVariantMap map = issue.toMap();
+      if (map.value("target").toString() == path && map.value("message").toString().contains("unit"))
+        return map.value("severity").toString();
+    }
+    return QString();
+  };
+  EXPECT_EQ(warned(speed), "warning");
+  EXPECT_TRUE(m_setup.setValueExpression(speed, "", "Uin*3").isEmpty());
+  EXPECT_TRUE(warned(speed).isEmpty());
+  EXPECT_EQ(m_setup.value(speed).toDouble(), 30);
+
+  // A parameter changed: its settings follow
+  m_setup.beginParameterEdit();
+  ASSERT_TRUE(m_setup.setParametersJson(R"([{"name": "Uin", "was": "Uin", "expression": "4", "unit": "m/s"},
+                                            {"name": "L", "was": "L", "expression": "0.2", "unit": "m"}])").isEmpty());
+  EXPECT_EQ(m_setup.value(speed).toDouble(), 12);
+  EXPECT_EQ(stored(value).toArray().at(1).toDouble(), 0.4);
+  // Two parameters that swap names: their uses follow each
+  ASSERT_TRUE(m_setup.setParametersJson(R"([{"name": "L", "was": "Uin", "expression": "4", "unit": "m/s"},
+                                            {"name": "Uin", "was": "L", "expression": "0.2", "unit": "m"}])").isEmpty());
+  EXPECT_EQ(m_setup.expressionsAt(speed).value("").toMap().value("expression").toString(), "L*3");
+  EXPECT_EQ(m_setup.value(speed).toDouble(), 12);
+  // Cancel brings back the parameters and expressions, and the numbers
+  m_setup.cancelParameterEdit();
+  EXPECT_EQ(m_setup.expressionsAt(speed).value("").toMap().value("expression").toString(), "Uin*3");
+  EXPECT_EQ(m_setup.value(speed).toDouble(), 30);
+  const QVariantList users = m_setup.parameterUsers("Uin");
+  ASSERT_EQ(users.size(), 2);
+  EXPECT_EQ(users.first().toMap().value("label").toString(), "fluid › inlet › U › speed");
+  EXPECT_FALSE(m_setup.setParametersJson(R"([{"name": "endTime", "expression": "1"}])").isEmpty());
+  EXPECT_FALSE(m_setup.setParametersJson(R"([{"name": "a", "expression": "1"}, {"name": "a", "expression": "2"}])").isEmpty());
+
+  // Typing a number over a setting drops its expression
+  EXPECT_TRUE(m_setup.setValueJson(speed, "7"));
+  EXPECT_TRUE(m_setup.expressionsAt(speed).isEmpty());
+  // Name a setting's number
+  EXPECT_EQ(m_setup.suggestParameterName(speed), "speed_U");
+  EXPECT_TRUE(m_setup.makeParameter("Vin", speed, "", "m/s").isEmpty());
+  EXPECT_EQ(m_setup.expressionsAt(speed).value("").toMap().value("expression").toString(), "Vin");
+  EXPECT_EQ(m_setup.parameterList().last().toMap().value("value").toDouble(), 7);
+
+  // Kept with the project
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(m_project.filePath()));
+  EXPECT_EQ(reopened.caseModel().setup.parameters.size(), 3);
+  EXPECT_EQ(reopened.caseModel().setup.values.expression(speed), "Vin");
+
+  // Written and read back as CSV, JSON, and an OpenFOAM dictionary
+  for (const char *name : {"p.csv", "p.json", "caseParameters"}) {
+    const QUrl file = QUrl::fromLocalFile(m_dir.filePath(name));
+    ASSERT_TRUE(m_setup.exportParameters(file).isEmpty()) << name;
+    const QVariantMap read = m_setup.readParametersFile(file);
+    EXPECT_TRUE(read.value("error").toString().isEmpty()) << name << read.value("error").toString().toStdString();
+    const QVariantList rows = read.value("rows").toList();
+    ASSERT_EQ(rows.size(), 3) << name;
+    EXPECT_EQ(rows.first().toMap().value("name").toString(), "Uin");
+    EXPECT_EQ(rows.first().toMap().value("unit").toString(), "m/s") << name;
+  }
+}

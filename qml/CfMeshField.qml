@@ -21,6 +21,8 @@ ColumnLayout {
     property var value: 0
     property var choices: []
     property string emptyLabel: ""
+    // The setting's path in cfMesh's, "boundaryLayers.nLayers", for expressions (NumberField)
+    property string path: ""
     signal edited(var value)
 
     spacing: 6
@@ -44,6 +46,8 @@ ColumnLayout {
         integer: root.kind !== "number"
         blankIfNegative: root.kind === "count"
         minimum: 0
+        path: root.path !== "" ? "mesh/cfMesh" : ""
+        pointer: root.path.replace(/\./g, "/")
         value: Number(root.shown)
         onEdited: function(number) { root.edited(number) }
     }
@@ -52,6 +56,8 @@ ColumnLayout {
         Layout.fillWidth: true
         label: root.label
         hint: root.hint
+        path: root.path !== "" ? "mesh/cfMesh" : ""
+        pointerPrefix: root.path.replace(/\./g, "/") + "/"
         value: root.shown
         onEdited: function(vector) { root.edited(vector) }
     }

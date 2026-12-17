@@ -33,6 +33,10 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/GeometryConverter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshImport.h
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshImport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/MeshParameters.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/MeshParameters.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ParameterFile.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/ParameterFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.h
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshWorkflow.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PlaneSplit.h
@@ -44,6 +48,7 @@ list(APPEND STORM_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetup.h
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetup.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetupViews.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhysicsSetupParameters.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PlotPalette.h
     ${CMAKE_CURRENT_SOURCE_DIR}/PlotPath.h
     ${CMAKE_CURRENT_SOURCE_DIR}/PlotPath.cpp

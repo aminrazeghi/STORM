@@ -5,6 +5,7 @@
 #include "Logger.h"
 #include "TerminalLauncher.h"
 #include "cfdengine/CadOrientation.h"
+#include "cfdengine/MeshParameters.h"
 #include "cfdengine/history/History.h"
 #include "cfdengine/history/Operations.h"
 #include "cfdengine/history/Snapshot.h"
@@ -388,11 +389,29 @@ void ProjectManager::setSetup(const CaseSetup &setup) {
     if (setup.tree.regions.isEmpty() || m_case.setup == setup)
         return;
     m_case.setup = setup;
+    const bool followed = MeshParameters::resolve(m_case);
     markModified();
+    if (followed)
+        emit meshSettingsFollowed();
+}
+
+void ProjectManager::setMeshNumber(const QString &key, double value) {
+    const CaseModel before = m_case;
+    MeshParameters::setNumber(m_case, key, value);
+    followMeshSettings(before);
+    markModified();
+    emit meshSettingsFollowed();
+}
+
+void ProjectManager::followMeshSettings(const CaseModel &before) {
+    if (MeshParameters::follow(m_case, before))
+        emit expressionsChanged();
 }
 
 void ProjectManager::setBlockMesh(const BlockMeshSettings &settings) {
+    const CaseModel before = m_case;
     m_case.blockMesh = settings;
+    followMeshSettings(before);
     markModified();
 }
 
@@ -402,12 +421,16 @@ void ProjectManager::setImportedMesh(const ImportedMesh &mesh) {
 }
 
 void ProjectManager::setSnappy(const SnappySettings &settings) {
+    const CaseModel before = m_case;
     m_case.snappy = settings;
+    followMeshSettings(before);
     markModified();
 }
 
 void ProjectManager::setCfMesh(const CfMeshSettings &settings) {
+    const CaseModel before = m_case;
     m_case.cfMesh = settings;
+    followMeshSettings(before);
     markModified();
 }
 
@@ -473,8 +496,10 @@ bool ProjectManager::restoreDocument(const QStringList &paths, const QJsonObject
         Snapshot::setValueAt(document, path, entries.contains(path) ? entries.value(path) : QJsonValue(QJsonValue::Undefined));
     m_case = CaseModel::fromJson(document);
     m_document = document;
+    MeshParameters::reconcile(m_case);
     markModified();
     const bool saved = saveProject();
+    emit expressionsChanged();
     emit geometryChanged();
     emit cadChanged();
     return saved;

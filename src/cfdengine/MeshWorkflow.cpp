@@ -9,6 +9,9 @@
 #include "GeometryConverter.h"
 #include "FoamEnvironment.h"
 #include "FoamJobRunner.h"
+#include "MeshParameters.h"
+#include "ParameterFile.h"
+#include "solvers/ParameterReferences.h"
 #include "MeshImport.h"
 #include "MeshRegionReport.h"
 #include "../Logger.h"
@@ -261,6 +264,12 @@ MeshWorkflow::MeshWorkflow(ProjectManager *project, FoamJobRunner *runner, QObje
     : QObject(parent), m_project(project), m_runner(runner) {
   connect(m_project, &ProjectManager::projectOpened, this, &MeshWorkflow::onProjectOpened);
   connect(m_runner, &FoamJobRunner::stateChanged, this, &MeshWorkflow::onJobStateChanged);
+  // Settings given by expressions took new values with their parameters
+  connect(m_project, &ProjectManager::meshSettingsFollowed, this, [this] {
+    emit domainChanged();
+    emit cfMeshChanged();
+    emit availabilityChanged();
+  });
   // The automatic location and the checks of the location follow the domain
   connect(this, &MeshWorkflow::domainChanged, this, &MeshWorkflow::snappyChanged);
   connect(this, &MeshWorkflow::meshReady, this, &MeshWorkflow::patchMergingChanged);
@@ -383,7 +392,11 @@ void MeshWorkflow::setAutosizePercent(int percent) {
 
 QString MeshWorkflow::domainError() const {
   const BlockMeshSettings &settings = m_project->caseModel().blockMesh;
-  return settings.hasDomain ? settings.validationError() : QString();
+  if (!settings.hasDomain)
+    return {};
+  if (const QString problem = MeshParameters::problem(m_project->caseModel(), kMethodBlockMesh); !problem.isEmpty())
+    return problem;
+  return settings.validationError();
 }
 
 QVariantMap MeshWorkflow::preview() const {
@@ -1524,6 +1537,8 @@ QString MeshWorkflow::snappyBlockedReason() const {
       owner.insert(patch.name, it.key());
     }
   }
+  if (const QString problem = MeshParameters::problem(model, kMethodSnappy); !problem.isEmpty())
+    return problem;
   return meshingSnappy().validationError(model.blockMesh);
 }
 
@@ -1913,33 +1928,77 @@ void MeshWorkflow::setPatchName(int side, const QString &name) {
   emit availabilityChanged();
 }
 
+void MeshWorkflow::readEditedParameters() { m_parametersRead = ParameterFile::adoptEdits(*m_project); }
+
+QByteArray MeshWorkflow::withParameters(const std::function<QByteArray(const CaseModel &)> &render) const {
+  return MeshParameters::referring(m_project->caseModel(), render,
+                                   ParameterReferences::syntaxFor(m_foamAdapter ? *m_foamAdapter : defaultFoamAdapter()));
+}
+
+void MeshWorkflow::appendParameterFile(QVector<std::pair<QString, QByteArray>> &dictionaries) const {
+  for (const auto &[path, contents] : dictionaries) {
+    if (!contents.contains(ParameterReferences::kInclude.toUtf8()))
+      continue;
+    dictionaries.append({ParameterReferences::kFile,
+                         ParameterReferences::parametersFile(m_project->caseModel().setup,
+                                                             ParameterReferences::syntaxFor(m_foamAdapter ? *m_foamAdapter
+                                                                                                          : defaultFoamAdapter()))});
+    return;
+  }
+}
+
+QString MeshWorkflow::conflictOf(const QString &path, const QByteArray &contents) const {
+  // Its edits are the project's already (readEditedParameters)
+  if (path == ParameterReferences::kFile && m_parametersRead)
+    return {};
+  return overwriteConflict(m_project->caseDirectory(), path, contents, m_project->caseModel().generatedFiles.value(path));
+}
+
 bool MeshWorkflow::writeDictionaries(bool overwrite) {
   const QString caseDirectory = m_project->caseDirectory();
-  const CaseModel &model = m_project->caseModel();
-  const QByteArray dict = renderBlockMeshDict(model.blockMesh);
-
-  if (!overwrite) {
-    const QString conflict = overwriteConflict(caseDirectory, kBlockMeshDict, dict,
-                                               model.generatedFiles.value(kBlockMeshDict));
-    if (!conflict.isEmpty()) {
-      emit overwriteConfirmationRequired(kBlockMeshDict, conflict);
-      return false;
-    }
-  }
+  QVector<std::pair<QString, QByteArray>> dictionaries = {
+      {kBlockMeshDict, withParameters([](const CaseModel &model) { return renderBlockMeshDict(model.blockMesh); })}};
+  appendParameterFile(dictionaries);
+  if (!confirmReplacing(dictionaries, overwrite))
+    return false;
 
   QString error;
-  if (!writeCaseFile(caseDirectory, kBlockMeshDict, dict, &error)) {
-    emit errorOccurred(error);
-    return false;
+  for (const auto &[path, contents] : dictionaries) {
+    if (!writeCaseFile(caseDirectory, path, contents, &error)) {
+      emit errorOccurred(error);
+      return false;
+    }
   }
   if (!writeSupportingFiles())
     return false;
 
   // The hash must reach the disk with the file, or a reopened project would
   // report its own dictionary as edited
-  m_project->recordGeneratedFile(kBlockMeshDict, contentHash(dict));
+  for (const auto &[path, contents] : dictionaries)
+    m_project->recordGeneratedFile(path, contentHash(contents));
   m_project->setMeshMethod(kMethodBlockMesh);
   return m_project->saveProject();
+}
+
+bool MeshWorkflow::confirmReplacing(const QVector<std::pair<QString, QByteArray>> &dictionaries, bool overwrite) {
+  if (overwrite)
+    return true;
+  QStringList files, conflicts;
+  for (const auto &[path, contents] : dictionaries) {
+    const QString conflict = conflictOf(path, contents);
+    if (!conflict.isEmpty()) {
+      files << path;
+      conflicts << conflict;
+    }
+  }
+  if (files.isEmpty())
+    return true;
+  if (files.size() > 1) {
+    for (int i = 0; i < files.size(); ++i)
+      conflicts[i].prepend(files[i] + QStringLiteral(":\n"));
+  }
+  emit overwriteConfirmationRequired(files.join(QStringLiteral(", ")), conflicts.join(QStringLiteral("\n\n")));
+  return false;
 }
 
 bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
@@ -1955,27 +2014,19 @@ bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
     patches[names[i]] = model.stlPatches.value(QFileInfo(files[i]).completeBaseName());
 
   QVector<std::pair<QString, QByteArray>> dictionaries = {
-      {kBlockMeshDict, renderBlockMeshDict(model.blockMesh)},
-      {kSnappyHexMeshDict, renderSnappyHexMeshDict(meshingSnappy(), model.blockMesh, names, stage, patches)}};
+      {kBlockMeshDict, withParameters([](const CaseModel &of) { return renderBlockMeshDict(of.blockMesh); })},
+      {kSnappyHexMeshDict, withParameters([&](const CaseModel &of) {
+         return renderSnappyHexMeshDict(meshingSnappy(of), of.blockMesh, names, stage, patches);
+       })}};
   if (model.snappy.extractFeatures)
-    dictionaries.append({variant->featureExtractDict(), renderSurfaceFeatureExtractDict(model.snappy, names)});
+    dictionaries.append({variant->featureExtractDict(), withParameters([&](const CaseModel &of) {
+                           return renderSurfaceFeatureExtractDict(of.snappy, names);
+                         })});
   if (model.snappy.processors > 1)
     dictionaries.append({kDecomposeParDict, renderDecomposeParDict(model.snappy.processors, model.blockMesh)});
-
-  if (!overwrite) {
-    QStringList conflictFiles, conflicts;
-    for (const auto &[path, contents] : dictionaries) {
-      const QString conflict = overwriteConflict(caseDirectory.path(), path, contents, model.generatedFiles.value(path));
-      if (!conflict.isEmpty()) {
-        conflictFiles << path;
-        conflicts << path + QStringLiteral(":\n") + conflict;
-      }
-    }
-    if (!conflicts.isEmpty()) {
-      emit overwriteConfirmationRequired(conflictFiles.join(QStringLiteral(", ")), conflicts.join(QStringLiteral("\n\n")));
-      return false;
-    }
-  }
+  appendParameterFile(dictionaries);
+  if (!confirmReplacing(dictionaries, overwrite))
+    return false;
 
   QString error;
   for (const auto &[path, contents] : dictionaries) {
@@ -2003,6 +2054,7 @@ bool MeshWorkflow::writeSnappyFiles(bool overwrite, SnappyStage stage) {
 bool MeshWorkflow::canStartSnappy() {
   if (isBusy())
     return false;
+  readEditedParameters();
   if (const QString reason = snappyBlockedReason(); !reason.isEmpty()) {
     emit errorOccurred(reason);
     return false;
@@ -2327,6 +2379,7 @@ bool MeshWorkflow::writeSupportingFiles() {
 void MeshWorkflow::generateMesh(bool overwrite) {
   if (isBusy())
     return;
+  readEditedParameters();
   if (const QString reason = blockedReason(); !reason.isEmpty()) {
     emit errorOccurred(reason);
     return;
@@ -3550,10 +3603,14 @@ void MeshWorkflow::setReport(const QVariantMap &report) {
 
 // The settings as they are saved, with the two cell sizes worked out where they are
 // automatic (maxAutomatic and boundaryAutomatic say which)
+std::pair<double, double> MeshWorkflow::cfMeshSizes(const CfMeshSettings &settings) const {
+  const double maxCell = settings.maxCellSize > 0 ? settings.maxCellSize : largestStlExtent() / 20;
+  return {maxCell, settings.boundaryCellSize > 0 ? settings.boundaryCellSize : maxCell / 2};
+}
+
 QVariantMap MeshWorkflow::cfMesh() const {
   const CfMeshSettings &settings = m_project->caseModel().cfMesh;
-  const double maxCell = settings.maxCellSize > 0 ? settings.maxCellSize : largestStlExtent() / 20;
-  const double boundaryCell = settings.boundaryCellSize > 0 ? settings.boundaryCellSize : maxCell / 2;
+  const auto [maxCell, boundaryCell] = cfMeshSizes(settings);
   QVariantMap map = settings.toJson().toVariantMap();
   map[QStringLiteral("maxCellSize")] = maxCell;
   map[QStringLiteral("boundaryCellSize")] = boundaryCell;
@@ -3743,6 +3800,8 @@ QString MeshWorkflow::cfMeshProblem(bool wait) const {
     return tr("cfMesh needs an STL in the project. Import one first.");
   if (m_project->caseModel().importedMesh.exists())
     return tr("The case holds an imported mesh. Delete it before meshing with cfMesh.");
+  if (const QString problem = MeshParameters::problem(m_project->caseModel(), kMethodCfMesh); !problem.isEmpty())
+    return problem;
   if (const QString problem = m_project->caseModel().cfMesh.validationError(); !problem.isEmpty())
     return problem;
   const QVariantMap sizes = cfMesh();
@@ -3878,18 +3937,13 @@ void MeshWorkflow::pickCfMeshPart(const QString &stl, const QString &part) {
 // of their own, and the meshDict that points at it
 bool MeshWorkflow::writeCfMeshFiles(bool overwrite) {
   const QString caseDirectory = m_project->caseDirectory();
-  const QVariantMap sizes = cfMesh();
-  const QByteArray dict = renderCfMeshDict(m_project->caseModel().cfMesh, kCfMeshSurface,
-                                           sizes[QStringLiteral("maxCellSize")].toDouble(),
-                                           sizes[QStringLiteral("boundaryCellSize")].toDouble());
-  if (!overwrite) {
-    const QString conflict = overwriteConflict(caseDirectory, kCfMeshDict, dict,
-                                               m_project->caseModel().generatedFiles.value(kCfMeshDict));
-    if (!conflict.isEmpty()) {
-      emit overwriteConfirmationRequired(kCfMeshDict, conflict);
-      return false;
-    }
-  }
+  QVector<std::pair<QString, QByteArray>> dictionaries = {{kCfMeshDict, withParameters([this](const CaseModel &model) {
+                                                             const auto [largest, boundary] = cfMeshSizes(model.cfMesh);
+                                                             return renderCfMeshDict(model.cfMesh, kCfMeshSurface, largest, boundary);
+                                                           })}};
+  appendParameterFile(dictionaries);
+  if (!confirmReplacing(dictionaries, overwrite))
+    return false;
 
   QString error;
   if (!QDir(caseDirectory).mkpath(kTriSurface)) {
@@ -3912,21 +3966,29 @@ bool MeshWorkflow::writeCfMeshFiles(bool overwrite) {
     if (!surface.endsWith('\n'))
       surface += '\n';
   }
-  if (!writeCaseFile(caseDirectory, kCfMeshSurface, surface, &error) || !writeCaseFile(caseDirectory, kCfMeshDict, dict, &error)) {
+  if (!writeCaseFile(caseDirectory, kCfMeshSurface, surface, &error)) {
     emit errorOccurred(error);
     return false;
+  }
+  for (const auto &[path, contents] : dictionaries) {
+    if (!writeCaseFile(caseDirectory, path, contents, &error)) {
+      emit errorOccurred(error);
+      return false;
+    }
   }
   if (!writeSupportingFiles())
     return false;
 
   // The hash must reach the disk with the file, as for blockMeshDict
-  m_project->recordGeneratedFile(kCfMeshDict, contentHash(dict));
+  for (const auto &[path, contents] : dictionaries)
+    m_project->recordGeneratedFile(path, contentHash(contents));
   return m_project->saveProject();
 }
 
 void MeshWorkflow::generateCfMesh(bool overwrite) {
   if (isBusy())
     return;
+  readEditedParameters();
   if (const QString reason = cfMeshProblem(true); !reason.isEmpty()) {
     emit errorOccurred(reason);
     return;
@@ -4402,8 +4464,10 @@ QVariantMap MeshWorkflow::geometryColors() const {
   return colors;
 }
 
-SnappySettings MeshWorkflow::meshingSnappy() const {
-  SnappySettings settings = m_project->caseModel().snappy;
+SnappySettings MeshWorkflow::meshingSnappy() const { return meshingSnappy(m_project->caseModel()); }
+
+SnappySettings MeshWorkflow::meshingSnappy(const CaseModel &model) const {
+  SnappySettings settings = model.snappy;
   QStringList meshed;
   for (const QString &file : m_project->meshedGeometryFiles())
     meshed << QFileInfo(file).completeBaseName();

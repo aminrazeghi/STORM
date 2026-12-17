@@ -103,6 +103,8 @@ ColumnLayout {
             hint: qsTr("Split this many times along the feature edges")
             integer: true; minimum: 0
             value: root.settings.featureLevel
+            path: "mesh/snappyHexMesh"
+            pointer: "featureLevel"
             onEdited: function(number) { MeshWorkflow.setSnappyValue("featureLevel", number) }
         }
         Note {
@@ -116,6 +118,8 @@ ColumnLayout {
                 label: qsTr("Included angle")
                 hint: qsTr("Degrees. An edge is a feature where its faces meet at less than this: 180 selects every edge. Edges between an STL's solids always count")
                 value: root.settings.featureAngle
+                path: "mesh/snappyHexMesh"
+                pointer: "featureAngle"
                 onEdited: function(number) { MeshWorkflow.setSnappyValue("featureAngle", number) }
             }
             SettingRow {
@@ -123,6 +127,8 @@ ColumnLayout {
                 label: qsTr("Min length")
                 hint: qsTr("A connected feature shorter than this is dropped. 0 keeps all")
                 value: root.settings.featureMinLength
+                path: "mesh/snappyHexMesh"
+                pointer: "featureMinLength"
                 onEdited: function(number) { MeshWorkflow.setSnappyValue("featureMinLength", number) }
             }
             SettingRow {
@@ -131,6 +137,8 @@ ColumnLayout {
                 hint: qsTr("A connected feature with fewer edges than this is dropped. 0 keeps all")
                 integer: true; minimum: 0
                 value: root.settings.featureMinEdges
+                path: "mesh/snappyHexMesh"
+                pointer: "featureMinEdges"
                 onEdited: function(number) { MeshWorkflow.setSnappyValue("featureMinEdges", number) }
             }
             SnappyOption {
@@ -177,9 +185,9 @@ ColumnLayout {
                     Layout.preferredWidth: 10
                     enabled: root.hasDomain
                     value: (MeshWorkflow.snappyMarkers.location || root.settings.location)[index]
-                    ToolTip.text: root.axisNames[index]
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
+                    hint: root.axisNames[index]
+                    path: root.hasDomain ? "mesh/snappyHexMesh" : ""
+                    pointer: (MeshWorkflow.activeRegion >= 0 ? "regions/" + MeshWorkflow.activeRegion + "/" : "") + "location/" + index
                     onEdited: function(number) { MeshWorkflow.setLocationInMesh(index, number) }
                 }
             }
@@ -275,12 +283,16 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 10
                     value: root.settings.regionMin[regionRow.index]
+                    path: "mesh/snappyHexMesh"
+                    pointer: "regionMin/" + regionRow.index
                     onEdited: function(number) { MeshWorkflow.setRefinementBox("min", regionRow.index, number) }
                 }
                 NumberField {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 10
                     value: root.settings.regionMax[regionRow.index]
+                    path: "mesh/snappyHexMesh"
+                    pointer: "regionMax/" + regionRow.index
                     onEdited: function(number) { MeshWorkflow.setRefinementBox("max", regionRow.index, number) }
                 }
             }
@@ -291,6 +303,8 @@ ColumnLayout {
             label: qsTr("Level")
             integer: true
             value: root.settings.regionLevel
+            path: "mesh/snappyHexMesh"
+            pointer: "regionLevel"
             onEdited: function(number) { MeshWorkflow.setSnappyValue("regionLevel", number) }
         }
         Note {
@@ -312,6 +326,8 @@ ColumnLayout {
             hint: qsTr("Cells next to the surface are split this many times at least")
             integer: true; minimum: 0
             value: root.settings.surfaceLevelMin
+            path: "mesh/snappyHexMesh"
+            pointer: "surfaceLevelMin"
             onEdited: function(number) { MeshWorkflow.setSnappyValue("surfaceLevelMin", number) }
         }
         SettingRow {
@@ -320,6 +336,8 @@ ColumnLayout {
             hint: qsTr("Split up to this many times where the surface curves sharply")
             integer: true; minimum: 0
             value: root.settings.surfaceLevelMax
+            path: "mesh/snappyHexMesh"
+            pointer: "surfaceLevelMax"
             onEdited: function(number) { MeshWorkflow.setSnappyValue("surfaceLevelMax", number) }
         }
         Note {
@@ -396,6 +414,8 @@ ColumnLayout {
                 hint: qsTr("Cells of each size before the next level, so sizes change gradually")
                 integer: true
                 value: root.settings.cellsBetweenLevels
+                path: "mesh/snappyHexMesh"
+                pointer: "cellsBetweenLevels"
                 onEdited: function(number) { MeshWorkflow.setSnappyValue("cellsBetweenLevels", number) }
             }
             SettingRow {
@@ -404,6 +424,8 @@ ColumnLayout {
                 hint: qsTr("The count every wall grows, and where a patch's layers start")
                 integer: true
                 value: root.settings.layers
+                path: "mesh/snappyHexMesh"
+                pointer: "layers"
                 onEdited: function(number) { MeshWorkflow.setSnappyValue("layers", number) }
             }
             SettingRow {
@@ -411,6 +433,8 @@ ColumnLayout {
                 label: qsTr("Expansion ratio")
                 hint: qsTr("Each layer's thickness over the one below it")
                 value: root.settings.expansionRatio
+                path: "mesh/snappyHexMesh"
+                pointer: "expansionRatio"
                 onEdited: function(number) { MeshWorkflow.setSnappyValue("expansionRatio", number) }
             }
             SettingRow {
@@ -418,6 +442,8 @@ ColumnLayout {
                 label: qsTr("Final thickness")
                 hint: qsTr("Of the layer furthest from the wall, relative to the cell beside it")
                 value: root.settings.finalLayerThickness
+                path: "mesh/snappyHexMesh"
+                pointer: "finalLayerThickness"
                 onEdited: function(number) { MeshWorkflow.setSnappyValue("finalLayerThickness", number) }
             }
             SettingRow {
@@ -425,6 +451,8 @@ ColumnLayout {
                 label: qsTr("Min thickness")
                 hint: qsTr("Layers are not added where they would be thinner than this")
                 value: root.settings.minThickness
+                path: "mesh/snappyHexMesh"
+                pointer: "minThickness"
                 onEdited: function(number) { MeshWorkflow.setSnappyValue("minThickness", number) }
             }
         }

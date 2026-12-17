@@ -229,6 +229,10 @@ ApplicationWindow {
     function runAction(action) {
         switch (action) {
         case "import-stl": titleBar.chooseStl(); break
+        case "parameters":
+            if (ProjectManager.hasCase)
+                parametersDialog.open()
+            break
         case "convert-cad":
             declinedConversion = ""
             offerCadConversion()
@@ -271,6 +275,9 @@ ApplicationWindow {
             break
         case "bcPatch":
             showTool("boundaries", "patches")
+            break
+        case "parameters":
+            parametersDialog.open()
             break
         }
     }
@@ -583,6 +590,19 @@ ApplicationWindow {
 
     ExportDialog {
         id: exportDialog
+    }
+
+    Shortcut { sequence: "Ctrl+E"; enabled: ProjectManager.hasCase; onActivated: parametersDialog.open() }
+    ParametersDialog {
+        id: parametersDialog
+        onSectionRequested: function(tab, tool, region, patch) {
+            if (region !== "")
+                PhysicsSetup.currentRegion = region
+            if (patch !== "")
+                chooseItem({ kind: "bcPatch", id: patch })
+            else
+                showTool(tab, tool)
+        }
     }
 
     ConfirmDialog {

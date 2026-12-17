@@ -61,6 +61,8 @@ public:
     void setImportedMesh(const ImportedMesh &mesh);
     void setSnappy(const SnappySettings &settings);
     void setCfMesh(const CfMeshSettings &settings);
+    // One meshing setting, by its expression key (MeshParameters)
+    void setMeshNumber(const QString &key, double value);
     void setMeshMethod(const QString &method);
     void setMeshingMethod(MeshingMethod method);
     void setRenumberMesh(bool renumber);
@@ -209,6 +211,11 @@ signals:
     void projectSaved();
     void geometryChanged();
     void cadChanged();
+    // Meshing settings given by expressions of parameters took new values
+    void meshSettingsFollowed();
+    // Expressions or parameters changed other than through PhysicsSetup: an edited meshing
+    // setting dropped its own, an undo, or the case's parameter file edited by hand
+    void expressionsChanged();
     // A STEP file imported as the CAD item id (not one an example brings): MeshWorkflow
     // turns it if its program's up is not STORM's
     void cadImported(const QString &id);
@@ -223,6 +230,8 @@ private:
     bool        fromJson(const QJsonObject &obj);
     bool        writeToFile(const QString &path);
     void        markModified();
+    // The expressions of meshing settings follow an edit of them
+    void        followMeshSettings(const CaseModel &before);
     // commit: save the project and emit geometryChanged; a batch does that once after
     // cadHash's, by its files' paths, sizes, and times
     mutable QHash<QString, QString> m_cadHashes;

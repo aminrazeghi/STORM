@@ -21,10 +21,14 @@ ColumnLayout {
     }
     property string chosen: defaultChoice()
     property var inputs: ({})
+    // The expressions inputs were given by, {key or key/index: text}: the settings the
+    // preset makes of them follow them too
+    property var expressions: ({})
     // The form is shared by every patch: another patch starts from its own preset and the
     // inputs' defaults, not from what was typed for the one before
     onPatchPathChanged: {
         inputs = ({})
+        expressions = ({})
         chosen = Qt.binding(defaultChoice)
     }
 
@@ -53,6 +57,7 @@ ColumnLayout {
         onEdited: function(label) {
             root.chosen = root.presets.find(function(entry) { return entry.label === label }).id
             root.inputs = ({})
+            root.expressions = ({})
         }
     }
     Repeater {
@@ -63,6 +68,24 @@ ColumnLayout {
             spec: Object.assign({}, modelData, { value: root.inputValue(modelData) })
             siblings: root.values()
             writes: false
+            keepsExpressions: true
+            keptExpressions: {
+                const kept = {}
+                for (const key in root.expressions) {
+                    if (key === modelData.key || key.startsWith(modelData.key + "/"))
+                        kept[key.slice(modelData.key.length + 1)] = root.expressions[key]
+                }
+                return kept
+            }
+            onExpressionEdited: function(pointer, text) {
+                const next = Object.assign({}, root.expressions)
+                const key = pointer === "" ? modelData.key : modelData.key + "/" + pointer
+                if (text === "")
+                    delete next[key]
+                else
+                    next[key] = text
+                root.expressions = next
+            }
             onEdited: function(value) {
                 const next = Object.assign({}, root.inputs)
                 next[modelData.key] = value
@@ -73,6 +96,7 @@ ColumnLayout {
     AppButton {
         text: qsTr("Apply preset")
         implicitHeight: 26
-        onClicked: PhysicsSetup.applyPresetJson(root.patchPath, root.chosen, JSON.stringify(root.values()))
+        onClicked: PhysicsSetup.applyPresetJson(root.patchPath, root.chosen, JSON.stringify(root.values()),
+                                                  JSON.stringify(root.expressions))
     }
 }

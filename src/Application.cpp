@@ -8,6 +8,9 @@
 #include <QStandardItemModel>
 
 #include <QVTKRenderWindowAdapter.h>
+#include <string_view>
+
+#include <vtkLogger.h>
 #include <vtkNew.h>
 #include <vtkObjectFactory.h>
 #include <vtkOutputWindow.h>
@@ -103,6 +106,14 @@ class StdErrOutputWindow : public vtkOutputWindow {
 public:
   static StdErrOutputWindow *New();
   vtkTypeMacro(StdErrOutputWindow, vtkOutputWindow);
+  // VTK's OpenFOAM reader does not know #eval and #calc, which the fields STORM writes in
+  // 0/ use for parameters: it leaves that field out at time 0, and nothing is wrong
+  void DisplayErrorText(const char *text) override {
+    const std::string_view message(text);
+    if (message.find("Unsupported directive eval") == std::string_view::npos &&
+        message.find("Unsupported directive calc") == std::string_view::npos)
+      vtkOutputWindow::DisplayErrorText(text);
+  }
 };
 vtkStandardNewMacro(StdErrOutputWindow);
 
@@ -112,6 +123,8 @@ void Application::setupGraphicsApi() {
   vtkNew<StdErrOutputWindow> output;
   output->SetDisplayModeToAlwaysStdErr();
   vtkOutputWindow::SetInstance(output);
+  // The same messages once more, past the window above
+  vtkLogger::SetStderrVerbosity(vtkLogger::VERBOSITY_OFF);
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
   QQuickWindow::setSceneGraphBackend(QSGRendererInterface::OpenGLRhi);

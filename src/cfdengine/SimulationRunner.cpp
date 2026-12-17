@@ -6,6 +6,7 @@
 #include "CaseWriter.h"
 #include "DictRenderer.h"
 #include "FoamJobRunner.h"
+#include "ParameterFile.h"
 #include "ResidualHistory.h"
 #include "../Logger.h"
 #include "../ProjectManager.h"
@@ -13,6 +14,7 @@
 #include "history/Operations.h"
 #include "solvers/ForkAdapter.h"
 #include "solvers/ICaseLayout.h"
+#include "solvers/ParameterReferences.h"
 #include "solvers/SolverRegistry.h"
 
 #include <QDir>
@@ -200,6 +202,14 @@ void SimulationRunner::setCaseStatus(const QString &status) {
   emit caseStatusChanged();
 }
 
+bool SimulationRunner::adoptEditedParameters() {
+  QStringList changes;
+  const bool read = ParameterFile::adoptEdits(*m_project, &changes);
+  if (!changes.isEmpty())
+    emit parametersAdopted(changes);
+  return read;
+}
+
 void SimulationRunner::setAutoSync(bool enabled) {
   m_autoSync = enabled;
   if (enabled)
@@ -240,6 +250,8 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
   const auto solver = registry.createSolver(m_project->solver(), *adapter);
   if (!solver)
     return refuse(tr("%1 cannot run on this OpenFOAM.").arg(m_project->solver()));
+  // Parameters edited in the case outside STORM are the project's from now on
+  const bool parametersRead = adoptEditedParameters();
   const CaseSetup &setup = m_project->caseModel().setup;
   DictBuilder builder;
   const EffectiveCase effective = solver->interpret(setup);
@@ -272,8 +284,15 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
   QStringList conflicts;
   QStringList changes;
   QMap<QString, QByteArray> contents;
-  for (const QString &path : builder.paths()) {
-    const QByteArray rendered = renderFoamDictionary(*builder.find(path));
+  // Settings given by an expression of parameters refer to them, and the parameters are a
+  // file of their own
+  const Expression::Syntax syntax = ParameterReferences::syntaxFor(*adapter);
+  QMap<QString, QByteArray> texts = ParameterReferences::render(*solver, setup, builder, syntax);
+  if (ParameterReferences::any(setup))
+    texts.insert(ParameterReferences::kFile, ParameterReferences::parametersFile(setup, syntax));
+  for (auto text = texts.cbegin(); text != texts.cend(); ++text) {
+    const QString &path = text.key();
+    const QByteArray &rendered = text.value();
     // Only what changed is written
     QFile onDisk(QDir(caseDirectory).filePath(path));
     const bool unchanged = onDisk.open(QIODevice::ReadOnly) && onDisk.readAll() == rendered;
@@ -286,6 +305,9 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
     if (unchanged)
       continue;
     contents.insert(path, rendered);
+    // Taken into the project whole, so STORM's writing it is that edit
+    if (path == ParameterReferences::kFile && parametersRead)
+      continue;
     const QString change =
         overwriteConflict(caseDirectory, path, contents.value(path), m_project->caseModel().generatedFiles.value(path));
     if (change.isEmpty())

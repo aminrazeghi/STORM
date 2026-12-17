@@ -214,6 +214,7 @@ ColumnLayout {
                     choices: modelData.choices || []
                     emptyLabel: modelData.emptyLabel || ""
                     value: entry.modelData[modelData.key]
+                    path: root.path + "." + entry.index + "." + modelData.key
                     onEdited: function(v) { root.changeItem(entry.index, modelData.key, v) }
                 }
             }

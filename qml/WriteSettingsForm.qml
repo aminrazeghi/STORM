@@ -44,6 +44,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spec: modelData
             writes: root.writes
+            evaluates: root.writes
             onEdited: function(value) {
                 if (root.writes)
                     return

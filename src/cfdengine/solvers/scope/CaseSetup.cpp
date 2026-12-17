@@ -108,6 +108,37 @@ const Material *CaseSetup::material(const QString &name) const {
   return nullptr;
 }
 
+const Parameter *CaseSetup::parameter(const QString &name) const {
+  for (const Parameter &parameter : parameters) {
+    if (parameter.name == name)
+      return &parameter;
+  }
+  return nullptr;
+}
+
+QJsonObject Parameter::toJson() const {
+  QJsonObject obj{{QStringLiteral("name"), name}, {QStringLiteral("expression"), expression}};
+  if (!unit.isEmpty())
+    obj.insert(QStringLiteral("unit"), unit);
+  if (!comment.isEmpty())
+    obj.insert(QStringLiteral("comment"), comment);
+  if (key)
+    obj.insert(QStringLiteral("key"), true);
+  return obj;
+}
+
+Parameter Parameter::fromJson(const QJsonObject &obj) {
+  Parameter parameter;
+  parameter.name = obj.value(QStringLiteral("name")).toString();
+  // A number written as a number reads as its text
+  const QJsonValue expression = obj.value(QStringLiteral("expression"));
+  parameter.expression = expression.isDouble() ? QString::number(expression.toDouble(), 'g', 17) : expression.toString();
+  parameter.unit = obj.value(QStringLiteral("unit")).toString();
+  parameter.comment = obj.value(QStringLiteral("comment")).toString();
+  parameter.key = obj.value(QStringLiteral("key")).toBool();
+  return parameter;
+}
+
 QJsonObject CaseSetup::toJson() const {
   QJsonArray materialArray;
   for (const Material &material : materials)
@@ -117,11 +148,22 @@ QJsonObject CaseSetup::toJson() const {
   QJsonObject pipelineObj;
   for (auto it = pipeline.cbegin(); it != pipeline.cend(); ++it)
     pipelineObj.insert(it.key(), it.value());
-  return {{QStringLiteral("format"), kFormat},
-          {QStringLiteral("tree"), tree.toJson()},
-          {QStringLiteral("values"), values.toJson()},
-          {QStringLiteral("materials"), materialArray},
-          {QStringLiteral("pipeline"), pipelineObj}};
+  QJsonObject obj{{QStringLiteral("format"), kFormat},
+                  {QStringLiteral("tree"), tree.toJson()},
+                  {QStringLiteral("values"), values.toJson()},
+                  {QStringLiteral("materials"), materialArray},
+                  {QStringLiteral("pipeline"), pipelineObj}};
+  // Only where there are any, so a project without them reads as before
+  if (!parameters.isEmpty()) {
+    QJsonArray parameterArray;
+    for (const Parameter &parameter : parameters)
+      parameterArray.append(parameter.toJson());
+    obj.insert(QStringLiteral("parameters"), parameterArray);
+  }
+  const QJsonObject expressions = values.expressionsToJson();
+  if (!expressions.isEmpty())
+    obj.insert(QStringLiteral("expressions"), expressions);
+  return obj;
 }
 
 // Before format 3 an inlet's U, k, ε, and ω defaulted to fixedValue; they now default to
@@ -151,6 +193,9 @@ CaseSetup CaseSetup::fromJson(const QJsonObject &physics) {
   }
   setup.tree = ScopeTree::fromJson(physics.value(QStringLiteral("tree")).toObject());
   setup.values = ValueStore::fromJson(physics.value(QStringLiteral("values")).toObject());
+  setup.values.setExpressionsFromJson(physics.value(QStringLiteral("expressions")).toObject());
+  for (const QJsonValue &entry : physics.value(QStringLiteral("parameters")).toArray())
+    setup.parameters.append(Parameter::fromJson(entry.toObject()));
   for (const QJsonValue &entry : physics.value(QStringLiteral("materials")).toArray()) {
     const QJsonObject obj = entry.toObject();
     setup.materials.append({obj.value(QStringLiteral("name")).toString(), obj.value(QStringLiteral("kind")).toString(),

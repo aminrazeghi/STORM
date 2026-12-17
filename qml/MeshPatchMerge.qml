@@ -55,6 +55,7 @@ ColumnLayout {
             Layout.preferredWidth: 70
             integer: true
             value: root.merging.faces || 100
+            evaluates: false
             onEdited: function(value) { MeshWorkflow.setMergeSmallWalls(root.merging.enabled === true, value) }
         }
         Label { text: qsTr("faces"); font.pixelSize: 11; color: Style.textColor }

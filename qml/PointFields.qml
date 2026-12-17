@@ -9,6 +9,10 @@ RowLayout {
 
     // [x, y, z], or null when not set
     property var point: null
+    // For expressions (NumberField): what comes before each coordinate's index
+    property string path: ""
+    property string pointerPrefix: ""
+    property string currentJson: ""
     signal edited(int axis, double value)
 
     spacing: 4
@@ -20,11 +24,13 @@ RowLayout {
             Layout.fillWidth: true
             Layout.preferredWidth: 10
             value: root.point ? root.point[index] : 0
-            text: root.point ? format(value) : ""
+            blank: root.point === null || root.point === undefined
+            path: root.path
+            pointer: root.path !== "" ? root.pointerPrefix + index : ""
+            currentJson: root.currentJson
+            unit: "m"
+            hint: ["x", "y", "z"][index] + " (m)"
             placeholderText: ["x", "y", "z"][index]
-            ToolTip.text: ["x", "y", "z"][index] + " (m)"
-            ToolTip.visible: hovered
-            ToolTip.delay: 500
             onEdited: function(number) { root.edited(index, number) }
         }
     }

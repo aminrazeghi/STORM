@@ -57,6 +57,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     label: modelData === "sigma" ? qsTr("Surface tension (N/m)") : modelData
                     value: Number(pair.modelData.values[modelData]) || 0
+                    path: pair.modelData.path + "/" + modelData
+                    unit: modelData === "sigma" ? "N/m" : ""
                     onEdited: function(number) { PhysicsSetup.setValueJson(pair.modelData.path + "/" + modelData, JSON.stringify(number) || "") }
                 }
             }

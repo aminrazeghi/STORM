@@ -6,6 +6,8 @@
 #include "solvers/BlueprintInterpreter.h"
 #include "solvers/Selector.h"
 #include "solvers/catalog/Catalog.h"
+#include "solvers/scope/Parameters.h"
+#include "solvers/ParameterReferences.h"
 #include "solvers/scope/ScopePath.h"
 
 #include <QDir>
@@ -14,6 +16,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <cmath>
+#include <functional>
 
 namespace {
 
@@ -60,8 +64,12 @@ QString starterMaterial(const Catalog &catalog, const QString &kind) {
 PhysicsSetup::PhysicsSetup(ProjectManager *project, QObject *parent)
     : QObject(parent), m_project(project), m_adapter(IForkAdapter::create(FoamEnvironment::Variant::Esi)) {
   m_registry.setForkAdapter(m_adapter.get());
+  // First, so whatever reads them after a change works them out again
+  connect(this, &PhysicsSetup::regionChanged, this, &PhysicsSetup::forgetExpressions);
+  connect(m_project, &ProjectManager::solverChanged, this, &PhysicsSetup::forgetExpressions);
   connect(m_project, &ProjectManager::solverChanged, this, &PhysicsSetup::solverChanged);
   connect(m_project, &ProjectManager::projectOpened, this, &PhysicsSetup::regionChanged);
+  connect(m_project, &ProjectManager::expressionsChanged, this, &PhysicsSetup::regionChanged);
 }
 
 void PhysicsSetup::setInstallation(const QString &path) {
@@ -251,8 +259,12 @@ QStringList PhysicsSetup::matchingSolvers(const QVariantMap &selectedTags) const
   return m_registry.matchingSolvers(selectedTags);
 }
 
-void PhysicsSetup::store(const CaseSetup &setup, bool solverInfoChanged) {
+void PhysicsSetup::store(const CaseSetup &given, bool solverInfoChanged) {
+  // Settings given by an expression follow their parameters
+  CaseSetup setup = given;
+  Parameters::resolve(setup);
   m_project->setSetup(setup);
+  forgetExpressions();
   if (m_project->hasProject())
     m_project->saveProject();
   emit regionChanged();
@@ -468,8 +480,52 @@ bool PhysicsSetup::setValueJson(const QString &path, const QString &json) {
   return true;
 }
 
-bool PhysicsSetup::applyPresetJson(const QString &patchPath, const QString &preset, const QString &inputs) {
-  return applyPreset(patchPath, preset, QJsonDocument::fromJson(inputs.toUtf8()).object().toVariantMap());
+bool PhysicsSetup::applyPresetJson(const QString &patchPath, const QString &preset, const QString &inputs,
+                                   const QString &expressions) {
+  const QJsonObject numbers = QJsonDocument::fromJson(inputs.toUtf8()).object();
+  if (!applyPreset(patchPath, preset, numbers.toVariantMap()))
+    return false;
+  const QJsonObject given = QJsonDocument::fromJson(expressions.toUtf8()).object();
+  if (given.isEmpty())
+    return true;
+  // Where each input went: the preset again on a copy, with numbers no setting has
+  QMap<QString, QString> byKey;
+  for (auto it = given.begin(); it != given.end(); ++it)
+    byKey.insert(it.key(), it.value().toString());
+  const QHash<qint64, QString> marks = ParameterReferences::sentinels(byKey.keys());
+  QJsonValue marked = numbers;
+  for (auto it = marks.cbegin(); it != marks.cend(); ++it)
+    marked = ValueStore::withNumberAt(marked, it.value(), double(it.key()));
+  CaseSetup setup = m_project->caseModel().setup;
+  CaseSetup copy = setup;
+  const QStringList segments = ScopePath::split(patchPath);
+  if (hasErrors(BlueprintInterpreter(m_registry.catalog(), m_adapter.get())
+                    .applyPreset(*m_registry.definition(solver()), copy, segments[1], segments[3], preset, marked.toObject())))
+    return true;
+  const std::function<void(const QString &, const QJsonValue &, const QString &)> find =
+      [&](const QString &path, const QJsonValue &value, const QString &pointer) {
+        const QString prefix = pointer.isEmpty() ? QString() : pointer + QLatin1Char('/');
+        if (value.isArray()) {
+          for (int i = 0; i < value.toArray().size(); ++i)
+            find(path, value.toArray().at(i), prefix + QString::number(i));
+        } else if (value.isObject()) {
+          const QJsonObject object = value.toObject();
+          for (auto it = object.begin(); it != object.end(); ++it)
+            find(path, it.value(), prefix + it.key());
+        } else if (value.isDouble()) {
+          const QString input = marks.value(qint64(std::llround(std::abs(value.toDouble()))));
+          if (!input.isEmpty())
+            setup.values.setExpression(ValueStore::expressionKey(path, pointer),
+                                       value.toDouble() < 0 ? QStringLiteral("-(%1)").arg(byKey.value(input)) : byKey.value(input));
+        }
+      };
+  for (const QString &path : copy.values.paths()) {
+    // The preset's own inputs are a record of it, not settings
+    if (path.startsWith(patchPath + QLatin1Char('/')) && !path.startsWith(patchPath + QStringLiteral("/preset/")))
+      find(path, copy.values.value(path), {});
+  }
+  store(setup, true);
+  return true;
 }
 
 bool PhysicsSetup::isDormant(const QString &path) const {
@@ -648,13 +704,17 @@ QVariantList PhysicsSetup::issuesUnder(const QString &prefix) const {
 
 QVariantList PhysicsSetup::issues() const {
   const auto instance = createSolver();
-  if (!instance)
+  if (!instance || m_collectingUnits)
     return {};
   QVariantList list;
   const EffectiveCase effective = instance->interpret(m_project->caseModel().setup);
   const QList<Issue> meshChecks = m_project->hasCase() ? VoFChecks::check(effective, VoFChecks::latestMeshReport(m_project->caseDirectory()))
                                                      : QList<Issue>{};
-  for (const Issue &issue : instance->validate(effective) + InitializationSurfaces::check(effective, m_project->projectDirectory()) + meshChecks)
+  // A value given by an expression in units other than the setting's: a warning, as the
+  // number is used as it is
+  const QList<Issue> unitWarnings = Parameters::unitWarnings(m_project->caseModel().setup, expectedUnits());
+  for (const Issue &issue : instance->validate(effective) + InitializationSurfaces::check(effective, m_project->projectDirectory()) +
+                                meshChecks + unitWarnings)
     list.append(QVariantMap{{QStringLiteral("severity"), severityName(issue.severity)},
                             {QStringLiteral("message"), issue.message},
                             {QStringLiteral("target"), issue.target}});

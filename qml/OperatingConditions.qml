@@ -35,6 +35,7 @@ ColumnLayout {
         integer: true
         minimum: 0
         value: root.operating.pRefCell || 0
+        path: root.operating.path ? root.operating.path + "/pRefCell" : ""
         onEdited: function(number) { PhysicsSetup.setValueJson(root.operating.path + "/pRefCell", JSON.stringify(number) || "") }
     }
     VectorSettingRow {
@@ -42,6 +43,9 @@ ColumnLayout {
         visible: root.byPoint
         label: qsTr("Point (m)")
         value: root.byPoint ? root.operating.pRefPoint : [0, 0, 0]
+        path: root.byPoint ? root.operating.path + "/pRefPoint" : ""
+        currentJson: JSON.stringify(value)
+        unit: "m"
         onEdited: function(point) { PhysicsSetup.setValueJson(root.operating.path + "/pRefPoint", JSON.stringify(point) || "") }
     }
     SettingRow {
@@ -49,6 +53,7 @@ ColumnLayout {
         label: qsTr("Value there")
         hint: qsTr("Kinematic (m²/s²) for incompressible solvers")
         value: root.operating.pRefValue || 0
+        path: root.operating.path ? root.operating.path + "/pRefValue" : ""
         onEdited: function(number) { PhysicsSetup.setValueJson(root.operating.path + "/pRefValue", JSON.stringify(number) || "") }
     }
 }

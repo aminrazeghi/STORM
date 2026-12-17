@@ -9,6 +9,9 @@ ColumnLayout {
 
     property string title: ""
     property var points: []
+    // The setting's scope path and its value as JSON, for expressions (NumberField)
+    property string path: ""
+    property string currentJson: ""
     signal edited(var points)
 
     function replaced(index, axis, number) {
@@ -33,6 +36,9 @@ ColumnLayout {
             PointFields {
                 Layout.fillWidth: true
                 point: pointRow.modelData
+                path: root.path
+                pointerPrefix: pointRow.index + "/"
+                currentJson: root.currentJson
                 onEdited: function(axis, number) { root.edited(root.replaced(pointRow.index, axis, number)) }
             }
             ToolButton {
