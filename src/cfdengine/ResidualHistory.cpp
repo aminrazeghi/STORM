@@ -54,8 +54,10 @@ Series parse(const QString &text) {
   return series;
 }
 
-Series read(const QString &caseDirectory, double upTo) {
-  const QDir directory(QDir(caseDirectory).filePath(QStringLiteral("postProcessing/") + functionName()));
+namespace {
+
+// One function object's runs, each field named with prefix before it
+Series readRuns(const QDir &directory, const QString &prefix, double upTo) {
   // Each run's start, in order
   QList<QPair<double, QString>> starts;
   for (const QString &name : directory.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
@@ -81,13 +83,34 @@ Series read(const QString &caseDirectory, double upTo) {
       const Series part = parse(QString::fromUtf8(file.readAll()));
       cut(start);
       for (const QString &field : part.order) {
-        if (!series.points.contains(field))
-          series.order << field;
-        series.points[field] += part.points.value(field);
+        const QString named = prefix + field;
+        if (!series.points.contains(named))
+          series.order << named;
+        series.points[named] += part.points.value(field);
       }
     }
   }
   cut(upTo);
+  return series;
+}
+
+} // namespace
+
+Series read(const QString &caseDirectory, double upTo) {
+  const QDir postProcessing(QDir(caseDirectory).filePath(QStringLiteral("postProcessing")));
+  Series series = readRuns(QDir(postProcessing.filePath(functionName())), {}, upTo);
+  // A multi-region case's, postProcessing/<region>/residuals_<region>/, as <region>/<field>
+  // as the log names them
+  for (const QString &region : postProcessing.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    const QDir directory(postProcessing.filePath(region + QLatin1Char('/') + functionName() + QLatin1Char('_') + region));
+    if (!directory.exists())
+      continue;
+    const Series part = readRuns(directory, region + QLatin1Char('/'), upTo);
+    for (const QString &field : part.order) {
+      series.order << field;
+      series.points.insert(field, part.points.value(field));
+    }
+  }
   return series;
 }
 

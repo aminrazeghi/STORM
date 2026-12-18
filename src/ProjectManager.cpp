@@ -13,6 +13,7 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QThread>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -99,7 +100,11 @@ QVariantList ProjectManager::examples() const {
     return ExampleProjects::list(m_examplesRoot);
 }
 
-bool ProjectManager::newProjectFromExample(const QString &parentDir, const QString &id) {
+int ProjectManager::processorCount() const {
+    return qMax(1, QThread::idealThreadCount());
+}
+
+bool ProjectManager::newProjectFromExample(const QString &parentDir, const QString &id, int meshProcessors, int solverProcessors) {
     const QString folder = ExampleProjects::folder(id, m_examplesRoot);
     if (folder.isEmpty()) {
         emit errorOccurred(tr("There is no example %1.").arg(id));
@@ -109,7 +114,7 @@ bool ProjectManager::newProjectFromExample(const QString &parentDir, const QStri
         emit errorOccurred(tr("Cannot create the folder %1").arg(parentDir));
         return false;
     }
-    if (!createProject(parentDir, ExampleProjects::freeName(parentDir, id), {}, 1, 1, {}, folder))
+    if (!createProject(parentDir, ExampleProjects::freeName(parentDir, id), {}, meshProcessors, solverProcessors, {}, folder))
         return false;
     // Its mesh file is in the case, copied with it
     m_exampleMeshImport = ExampleProjects::meshImport(id, m_examplesRoot);
@@ -165,9 +170,6 @@ bool ProjectManager::createProject(const QString &parentDir,
 
     m_projectName = projectName;
     m_case        = CaseModel{solver, kCaseDirectoryName, {}, {}, {}};
-    m_case.snappy.processors = qMax(1, meshProcessors);
-    if (solverProcessors > 1)
-        m_case.setup.values.set(QStringLiteral("case/run/processors"), solverProcessors);
     WriteSettings::apply(m_case.setup.values, writeSettings);
     m_createdAt   = QDateTime::currentDateTimeUtc();
     m_document    = QJsonObject();
@@ -181,6 +183,13 @@ bool ProjectManager::createProject(const QString &parentDir,
         m_case     = CaseModel::fromJson(document);
         m_document = document;
     }
+    // The process counts chosen, over an example's; 0 keeps the example's (or 1)
+    if (meshProcessors > 0)
+        m_case.snappy.processors = meshProcessors;
+    if (solverProcessors > 1)
+        m_case.setup.values.set(QStringLiteral("case/run/processors"), solverProcessors);
+    else if (solverProcessors == 1)
+        m_case.setup.values.remove(QStringLiteral("case/run/processors"));
 
     const QString path = QDir(projectDir).filePath(projectName + QLatin1Char('.') + kProjectSuffix);
     if (!writeToFile(path)) {

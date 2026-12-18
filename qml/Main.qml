@@ -441,7 +441,7 @@ ApplicationWindow {
             width: Math.max(minWidth, Math.min(mainWindow.graphsWidth, rightLimit - leftLimit))
             x: Math.max(Math.min(leftLimit, rightLimit - width), rightLimit - width - mainWindow.graphsRight)
             y: topLimit + Math.max(0, Math.min(mainWindow.graphsTop, bottomLimit - topLimit - minHeight))
-            height: Math.max(minHeight, mainWindow.graphsHeight > 0 ? Math.min(mainWindow.graphsHeight, bottomLimit - y) : bottomLimit - y)
+            height: Math.max(minHeight, Math.min(mainWindow.graphsHeight > 0 ? mainWindow.graphsHeight : fittedHeight, bottomLimit - y))
             collapsed: mainWindow.graphsCollapsed
             curveChoices: mainWindow.graphsCurves
             onCollapseChanged: function(name, folded) {

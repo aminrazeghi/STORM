@@ -89,6 +89,31 @@ TEST(ExampleProjectsTest, OpeningAnExampleMakesAProjectOfACopy) {
   EXPECT_FALSE(project.newProjectFromExample(dir.path(), "noSuchExample"));
 }
 
+// The process counts chosen as it opens replace the example's own; the list says them
+TEST(ExampleProjectsTest, AnExampleOpensOnTheProcessesChosen) {
+  QVariantMap valve;
+  for (const QVariant &example : ExampleProjects::list(kExamples))
+    if (example.toMap().value("id") == "valve")
+      valve = example.toMap();
+  EXPECT_EQ(valve.value("meshProcessors").toInt(), 4);
+  EXPECT_EQ(valve.value("solverProcessors").toInt(), 4);
+
+  QTemporaryDir dir;
+  ProjectManager project;
+  project.setExamplesRoot(kExamples);
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "valve", 2, 6));
+  EXPECT_EQ(project.caseModel().snappy.processors, 2);
+  EXPECT_EQ(project.caseModel().setup.values.value("case/run/processors").toInt(), 6);
+  // Serial: no count at all, as a new project's
+  ASSERT_TRUE(project.newProjectFromExample(dir.path(), "valve", 1, 1));
+  EXPECT_EQ(project.caseModel().snappy.processors, 1);
+  EXPECT_FALSE(project.caseModel().setup.values.contains("case/run/processors"));
+  // And saved so: the project read back has them
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(project.filePath()));
+  EXPECT_EQ(reopened.caseModel().snappy.processors, 1);
+}
+
 TEST(ExampleProjectsTest, TheValveExampleBringsItsStlWithItsPatches) {
   QTemporaryDir dir;
   ProjectManager project;

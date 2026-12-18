@@ -4,6 +4,8 @@
 #include <QColor>
 #include <QPointer>
 #include <QQuickPaintedItem>
+
+class QPainter;
 #include <QStringList>
 
 class MonitorView;
@@ -33,6 +35,10 @@ public:
 
   // Round steps for an axis from low to high, about count of them
   static QVector<double> ticks(double low, double high, int count);
+  // The time axis under area: a line and a label at each round time, as many as fit
+  // without touching, every label inside width
+  static void drawTimeAxis(QPainter *painter, const QRectF &area, double tMin, double tMax, double width,
+                           const QColor &textColor, const QColor &gridColor);
 
 signals:
   void sourceChanged();

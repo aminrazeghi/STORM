@@ -74,12 +74,19 @@ QVariantList list(const QString &root) {
     if (about.isEmpty() || !QFileInfo(QDir(folder).filePath(QStringLiteral("case"))).isDir())
       continue;
     const QString preview = QDir(folder).filePath(QStringLiteral("preview.png"));
+    const QJsonObject settings = projectSettings(folder);
     examples.append(QVariantMap{
         {QStringLiteral("id"), id},
         {QStringLiteral("title"), about.value(QStringLiteral("title")).toString(id)},
         {QStringLiteral("description"), about.value(QStringLiteral("description")).toString()},
         {QStringLiteral("source"), about.value(QStringLiteral("source")).toString()},
         {QStringLiteral("mesh"), about.value(QStringLiteral("mesh")).toString()},
+        // The process counts it was set up with
+        {QStringLiteral("meshProcessors"), qMax(1, settings.value(QStringLiteral("snappyHexMesh")).toObject()
+                                                       .value(QStringLiteral("processors")).toInt(1))},
+        {QStringLiteral("solverProcessors"), qMax(1, settings.value(QStringLiteral("physics")).toObject()
+                                                         .value(QStringLiteral("values")).toObject()
+                                                         .value(QStringLiteral("case/run/processors")).toInt(1))},
         {QStringLiteral("preview"), QFile::exists(preview) ? urlOf(preview) : QString()}});
   }
   std::sort(examples.begin(), examples.end(), [](const QVariant &a, const QVariant &b) {

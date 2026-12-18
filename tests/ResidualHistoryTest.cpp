@@ -61,3 +61,20 @@ TEST(ResidualHistoryTest, AContinuedRunReplacesWhatTheEarlierOneWroteAfterItsSta
   EXPECT_EQ(ResidualHistory::read(dir.path(), 3).points.value("p"), (QVector<QPointF>{{1, 0.5}, {2, 0.4}, {3, 0.25}}));
   EXPECT_TRUE(ResidualHistory::read(dir.filePath("nothing")).points.isEmpty());
 }
+
+// A multi-region case's residuals, a function object per region, named as the log names
+// them: <region>/<field>
+TEST(ResidualHistoryTest, EachRegionsResidualsAreNamedAfterIt) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  write(dir.filePath("postProcessing/Fluid/residuals_Fluid/0/solverInfo.dat"),
+        "# Time\th_solver\th_initial\tp_rgh_solver\tp_rgh_initial\n1\tPBiCGStab\t0.5\tGAMG\t0.6\n2\tPBiCGStab\t0.1\tGAMG\t0.2\n");
+  write(dir.filePath("postProcessing/Copper/residuals_Copper/0/solverInfo.dat"),
+        "# Time\th_solver\th_initial\n1\tGAMG\t0.9\n2\tGAMG\t0.3\n");
+  // A monitor's directory is not a region's residuals
+  write(dir.filePath("postProcessing/Fluid/cpuT/0/surfaceFieldValue.dat"), "# Time\tareaAverage(T)\n1\t300\n");
+  const ResidualHistory::Series series = ResidualHistory::read(dir.path());
+  EXPECT_EQ(series.order, (QStringList{"Copper/h", "Fluid/h", "Fluid/p_rgh"}));
+  EXPECT_EQ(series.points.value("Fluid/p_rgh"), (QVector<QPointF>{{1, 0.6}, {2, 0.2}}));
+  EXPECT_EQ(series.points.value("Copper/h").last(), QPointF(2, 0.3));
+}

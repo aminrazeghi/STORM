@@ -173,8 +173,12 @@ public:
     // The bundled examples (ExampleProjects::list), for the welcome screen
     Q_INVOKABLE QVariantList examples() const;
     // A new project in parentDir named after the example (vortexShed, vortexShed_2, ...),
-    // its case a copy of the example's; exampleCreated follows projectOpened
-    Q_INVOKABLE bool newProjectFromExample(const QString &parentDir, const QString &id);
+    // its case a copy of the example's; exampleCreated follows projectOpened. Its meshing
+    // and solver process counts, 0 keeping the example's own
+    Q_INVOKABLE bool newProjectFromExample(const QString &parentDir, const QString &id, int meshProcessors = 0,
+                                           int solverProcessors = 0);
+    // The processor cores of this machine, as Qt counts them
+    Q_INVOKABLE int processorCount() const;
     // Where the examples are read from: tests use a folder of their own
     void setExamplesRoot(const QString &root) { m_examplesRoot = root; }
     // The last example created whose mesh is imported: {format, file (absolute), scale},

@@ -58,12 +58,21 @@ Rectangle {
         ProjectManager.newProject(ConfigManager.projectsDirectory, name, "", options.meshProcessors, options.solverProcessors, options.writeSettings)
     }
 
+    // Asks how many processes it uses, then makes the project
     function openExample(id) {
+        for (let i = 0; i < root.examples.length; ++i) {
+            if (root.examples[i].id === id) {
+                exampleDialog.ask(root.examples[i])
+                return
+            }
+        }
+    }
+    function createFromExample(id, meshProcessors, solverProcessors) {
         if (!ConfigManager.ensureProjectsDirectory()) {
             ProjectManager.errorOccurred(qsTr("Cannot create the folder %1").arg(ConfigManager.projectsDirectory))
             return
         }
-        ProjectManager.newProjectFromExample(ConfigManager.projectsDirectory, id)
+        ProjectManager.newProjectFromExample(ConfigManager.projectsDirectory, id, meshProcessors, solverProcessors)
     }
 
     Component.onCompleted: show()
@@ -282,6 +291,12 @@ Rectangle {
             deleteForGoodDialog.file = file
             deleteForGoodDialog.open()
         }
+    }
+
+    ExampleOpenDialog {
+        id: exampleDialog
+        anchors.centerIn: parent
+        onChosen: function(id, meshProcessors, solverProcessors) { root.createFromExample(id, meshProcessors, solverProcessors) }
     }
 
     Dialog {

@@ -1,12 +1,11 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import STORM 1.0
 import Simulation
 import "."
 
-// Writing and running the case: its steps and their states, the residuals as the solver
-// runs, and how it ended
+// Writing and running the case: its steps and their states, where the run is, and how it
+// ended; the residuals are in the graphs panel
 ColumnLayout {
     id: root
 
@@ -77,13 +76,13 @@ ColumnLayout {
         }
     }
 
-    SectionTitle { title: qsTr("Residuals") }
-    ResidualPlot {
+    SectionTitle { title: qsTr("Progress") }
+    Label {
         Layout.fillWidth: true
-        Layout.preferredHeight: 220
-        source: Simulation
-        textColor: Style.textColor
-        gridColor: Style.handleColor
+        wrapMode: Text.Wrap
+        font.pixelSize: 10
+        color: Style.mutedText
+        text: qsTr("The residuals and the monitors are drawn in the graphs panel at the right (Show Graphs in the ribbon).")
     }
     Label {
         Layout.fillWidth: true

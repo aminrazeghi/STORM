@@ -36,6 +36,7 @@ set(APP_QML_SOURCES
     qml/WelcomeCard.qml
     qml/ProjectCard.qml
     qml/ExampleCard.qml
+    qml/ExampleOpenDialog.qml
     qml/CfMeshPanel.qml
     qml/TextSettingRow.qml
     qml/ChoiceSettingRow.qml

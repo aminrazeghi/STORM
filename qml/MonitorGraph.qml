@@ -22,7 +22,8 @@ ColumnLayout {
     signal curveToggled(string curve, bool shown)
 
     readonly property var info: { Monitors.revision; return residuals ? ({}) : Monitors.monitor(root.name) }
-    readonly property var curves: info.curves || []
+    // The residuals' curves are the plot's, one per equation
+    readonly property var curves: residuals ? residualPlot.legend : (info.curves || [])
     function isShown(curve) { return curveChoices[curve.name] !== undefined ? curveChoices[curve.name] : curve.shown }
     readonly property var shownCurves: curves.filter(function(curve) { return root.isShown(curve) })
     // A vector's components are listed on request, or while one is shown
@@ -71,6 +72,7 @@ ColumnLayout {
                 message: root.info.message || ""
             }
             Text {
+                id: title
                 text: root.residuals ? qsTr("Residuals") : root.name
                 color: Style.white
                 font.pixelSize: 12
@@ -78,14 +80,20 @@ ColumnLayout {
                 elide: Text.ElideRight
                 Layout.maximumWidth: root.width * 0.45
             }
+            // The kind gives way first, then the values
             Text {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 0
                 text: root.residuals ? "" : (root.info.label || "")
                 color: Style.mutedText
                 font.pixelSize: 10
                 elide: Text.ElideRight
             }
             Text {
+                // On a narrow panel the values are cut short; the legend has them whole
+                Layout.maximumWidth: Math.max(40, root.width - title.width - 60)
+                elide: Text.ElideRight
                 text: root.summary
                 color: Style.textColor
                 font.pixelSize: 11
@@ -102,10 +110,12 @@ ColumnLayout {
     }
 
     ResidualPlot {
+        id: residualPlot
         Layout.fillWidth: true
         Layout.preferredHeight: 170
         visible: root.residuals && !root.collapsed
         source: Simulation
+        hidden: root.curves.filter(function(curve) { return !root.isShown(curve) }).map(function(curve) { return curve.name })
         textColor: Style.textColor
         gridColor: Style.handleColor
     }
@@ -125,13 +135,14 @@ ColumnLayout {
     // The legend: a curve each, its latest value, and where a minimum or maximum is
     Flow {
         Layout.fillWidth: true
-        visible: !root.residuals && !root.collapsed && root.curves.length > 0
+        visible: !root.collapsed && root.curves.length > 0
         spacing: 4
         Repeater {
             model: root.legendCurves
             MonitorLegendEntry {
                 required property var modelData
                 curve: modelData
+                maximumWidth: root.width
                 shown: root.isShown(modelData)
                 value: root.number(modelData.latest)
                 onClicked: root.curveToggled(modelData.name, !shown)

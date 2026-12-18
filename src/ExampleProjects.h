@@ -12,7 +12,8 @@ namespace ExampleProjects {
 
 inline constexpr char kRoot[] = ":/storm/examples";
 
-// Each example as {id, title, description, source, mesh, preview (a URL)}, by title
+// Each example as {id, title, description, source, mesh, meshProcessors, solverProcessors
+// (the counts it was set up with), preview (a URL)}, by title
 QVariantList list(const QString &root = QString::fromLatin1(kRoot));
 // The example's folder, or an empty string if there is no such example
 QString folder(const QString &id, const QString &root = QString::fromLatin1(kRoot));

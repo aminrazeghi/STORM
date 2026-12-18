@@ -9,6 +9,7 @@
 #include <QPainter>
 #include <QPainterPath>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -48,6 +49,29 @@ QVector<double> MonitorPlot::ticks(double low, double high, int count) {
   for (double value = std::ceil(low / step) * step; value <= high + step * 1e-9; value += step)
     list << (std::abs(value) < step * 1e-9 ? 0.0 : value);
   return list;
+}
+
+void MonitorPlot::drawTimeAxis(QPainter *painter, const QRectF &area, double tMin, double tMax, double width,
+                               const QColor &textColor, const QColor &gridColor) {
+  const QFontMetrics metrics(painter->font());
+  const QVector<double> times = ticks(tMin, tMax, std::max(2, int(area.width() / 70)));
+  const double step = times.size() > 1 ? times[1] - times[0] : 0;
+  const double reach = std::max(std::abs(tMin), std::abs(tMax));
+  double lastRight = -1e9;
+  for (const double time : times) {
+    const double at = area.left() + (time - tMin) / (tMax - tMin) * area.width();
+    painter->setPen(QPen(gridColor, 1, Qt::DotLine));
+    if (at > area.left() + 1 && at < area.right() - 1)
+      painter->drawLine(QPointF(at, area.top()), QPointF(at, area.bottom()));
+    const QString text = step > 0 ? AxisLabels::label(time, reach, step) : QString::number(time, 'g', 5);
+    const double textWidth = metrics.horizontalAdvance(text);
+    const double left = std::clamp(at - textWidth / 2, 0.0, std::max(0.0, width - textWidth - 1));
+    if (left < lastRight + 6)
+      continue;
+    painter->setPen(textColor);
+    painter->drawText(QRectF(left, area.bottom() + 3, textWidth + 1, metrics.height()), Qt::AlignLeft | Qt::AlignTop, text);
+    lastRight = left + textWidth;
+  }
 }
 
 void MonitorPlot::paint(QPainter *painter) {
@@ -105,7 +129,7 @@ void MonitorPlot::paint(QPainter *painter) {
   };
   for (const double tick : valueTicks)
     labelWidth = std::max(labelWidth, metrics.horizontalAdvance(tickLabel(tick)));
-  const QRectF area(labelWidth + 8, 6, width() - labelWidth - 14, height() - 22);
+  const QRectF area(labelWidth + 8, 8, width() - labelWidth - 16, height() - 10 - metrics.height() - 6);
   if (area.width() < 20 || area.height() < 20)
     return;
   const auto x = [&](double t) { return area.left() + (t - tMin) / (tMax - tMin) * area.width(); };
@@ -120,9 +144,8 @@ void MonitorPlot::paint(QPainter *painter) {
   }
   painter->setPen(QPen(m_gridColor, 1));
   painter->drawRect(area);
+  drawTimeAxis(painter, area, tMin, tMax, width(), m_textColor, m_gridColor);
   painter->setPen(m_textColor);
-  painter->drawText(QRectF(area.left(), area.bottom() + 3, area.width(), 14), Qt::AlignLeft, QString::number(tMin, 'g', 5));
-  painter->drawText(QRectF(area.left(), area.bottom() + 3, area.width(), 14), Qt::AlignRight, QString::number(tMax, 'g', 5));
   if (!any) {
     painter->drawText(area, Qt::AlignCenter | Qt::TextWordWrap,
                       series && !series->isEmpty() ? tr("Every curve is hidden") : tr("Values appear here as the solver runs"));

@@ -7,7 +7,7 @@ import "."
 // The Run tab's monitor graphs, on the right of the view: the residuals, then a graph per
 // monitor, each folding on its own. Its header moves it (the grip, or anywhere on the
 // title), its left and bottom edges and corner resize it, and ✕ hides it; Main keeps
-// where it is and its size for the session.
+// where it is and its size for the session. Until resized it is as tall as its graphs.
 FloatingPanel {
     id: root
 
@@ -23,6 +23,9 @@ FloatingPanel {
     signal closeRequested()
 
     readonly property var names: Monitors.names
+    // As tall as its graphs, so it floats over the view rather than reaching the console;
+    // Main caps it there, and a size the user dragged replaces it
+    readonly property real fittedHeight: 2 + 32 + graphsColumn.implicitHeight
     readonly property bool allFolded: collapsed[""] === true && names.every(function(name) { return root.collapsed[name] === true })
     function choicesOf(name) {
         const choices = {}
@@ -112,6 +115,7 @@ FloatingPanel {
             contentWidth: availableWidth
 
             ColumnLayout {
+                id: graphsColumn
                 width: scroll.availableWidth
                 spacing: 8
 
@@ -122,7 +126,9 @@ FloatingPanel {
                     Layout.rightMargin: 8
                     residuals: true
                     collapsed: root.collapsed[""] === true
+                    curveChoices: root.choicesOf("")
                     onToggled: root.collapseChanged("", !collapsed)
+                    onCurveToggled: function(curve, shown) { root.curveChoiceChanged("/" + curve, shown) }
                 }
                 Repeater {
                     model: root.names

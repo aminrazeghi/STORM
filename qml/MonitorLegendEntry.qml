@@ -8,13 +8,15 @@ import "."
 Rectangle {
     id: root
 
-    // {name, color, unit, location}
+    // {name, label (shown instead of the name, as a residual's symbol), color, dashed, unit, location}
     property var curve: ({})
     property bool shown: true
     property string value: ""
+    // No wider than its graph: a long name is cut short, whole in the tooltip
+    property real maximumWidth: 1e6
     signal clicked()
 
-    implicitWidth: row.implicitWidth + 10
+    implicitWidth: Math.min(row.implicitWidth + 10, maximumWidth)
     implicitHeight: 20
     radius: 3
     color: mouse.containsMouse ? Style.hoverColor : "transparent"
@@ -25,9 +27,19 @@ Rectangle {
         id: row
         anchors.centerIn: parent
         spacing: 4
-        Rectangle { implicitWidth: 10; implicitHeight: 3; color: root.curve.color || Style.mutedText }
+        // Its line: solid, or dashed where colours repeat
+        Row {
+            spacing: 2
+            Repeater {
+                model: root.curve.dashed ? 3 : 1
+                Rectangle { width: root.curve.dashed ? 3 : 10; height: 3; color: root.curve.color || Style.mutedText }
+            }
+        }
         Text {
-            text: root.curve.name + (root.value !== "" ? "  " + root.value : "")
+            id: label
+            Layout.maximumWidth: root.maximumWidth - 30
+            elide: Text.ElideRight
+            text: (root.curve.label || root.curve.name) + (root.value !== "" ? "  " + root.value : "")
                   + (root.curve.location ? qsTr(" at %1").arg(root.curve.location) : "")
             color: Style.textColor
             font.pixelSize: 10
@@ -40,7 +52,8 @@ Rectangle {
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
     }
-    ToolTip.text: (root.shown ? qsTr("Hide") : qsTr("Show")) + (root.curve.unit ? " · " + root.curve.unit : "")
+    ToolTip.text: (label.truncated ? label.text + "\n" : "") + (root.shown ? qsTr("Hide") : qsTr("Show"))
+                  + (root.curve.unit ? " · " + root.curve.unit : "")
     ToolTip.visible: mouse.containsMouse
     ToolTip.delay: 500
 }
