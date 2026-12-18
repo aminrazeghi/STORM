@@ -207,7 +207,7 @@ website. Only say "open source" once the code is public. It is licensed MIT or A
 ### Don't say
 
 - **"Windows":** the installer has not been run on Windows.
-- **A temperature for the enclosure's CPU:** the run was still warming (371 K at 300 iterations). Show the colours and
+- **A temperature for the enclosure's CPU:** the run was still warming (370 K at 300 iterations). Show the colours and
   leave the number out.
 - **"ESI and Foundation" for conjugate heat transfer:** the CHT solvers are ESI only. The single-region solvers run on
   both.

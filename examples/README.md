@@ -167,10 +167,10 @@ sink. From a STEP assembly of 42 parts.
 | Patches | `inlet` (both fans), `outlet` (the nine slots), `walls`; the CPU's face on the board, `CPU` |
 | Mesh | snappyHexMesh in three regions from about 4 mm cells, level 2 at the surfaces and features, on 8 processes, split by splitMeshRegions: 1,861,247 cells in 2.5 min |
 | Materials | Air (k-ω SST, gravity along -z); a silicon CPU (k 148 W/m/K, ρ 2330, Cp 712); an aluminium heat sink |
-| Conditions | 3 m/s into both fans at 25 °C, the slots at 1 bar, walls adiabatic; 100 W into the CPU from the board; the interfaces coupled |
+| Conditions | 3 m/s into both fans at 25 °C, the slots at 1 bar, walls adiabatic; 100 W released evenly in the CPU's volume (a heat source, `constant/CPU/fvOptions`), its face on the board insulated; the interfaces coupled |
 | Run | 300 iterations written every 100 (the last two kept), on 8 processes: 10 min |
 | Monitors | The CPU's maximum temperature, the outlet's mean temperature |
-| Checked | At 300 iterations the CPU is at 371.1 K at most and still warming (322 K at 50, 357 K at 200), and the air leaves 2.7 K above the inlet where 100 W would heat it by about 7.8 K at steady state: run on with Continue for the steady temperatures |
+| Checked | At 300 iterations the CPU is at 370.2 K at most and still warming (321 K at 50, 357 K at 200), and the air leaves 2.7 K above the inlet where 100 W would heat it by about 7.8 K at steady state: run on with Continue for the steady temperatures |
 | Source | The user's own model `build_enclosure.py` (FreeCAD) |
 
 ## Mixer Vessel

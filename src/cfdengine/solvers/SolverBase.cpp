@@ -4,6 +4,7 @@
 #include "../ResidualHistory.h"
 
 #include "BlueprintInterpreter.h"
+#include "Condition.h"
 #include "DictTemplate.h"
 #include "FieldWriter.h"
 #include "ForkAdapter.h"
@@ -240,6 +241,10 @@ QList<Issue> SolverBase::writeAddons(const EffectiveRegion &region, const ICaseL
       const QJsonArray forks = contribution.value(QStringLiteral("forks")).toArray();
       if (!forks.isEmpty() && !forks.contains(QJsonValue(m_adapter.forkKey())))
         continue;
+      // Or for some of its settings only, such as a total or a volumetric heat source
+      if (!conditionHolds(contribution.value(QStringLiteral("when")).toObject(),
+                          [&addon](const QString &key) { return addon.params.value(key); }))
+        continue;
       const QString target = contribution.value(QStringLiteral("target")).toString();
       const QString logical = m_adapter.targetFile(target);
       if (logical.isEmpty()) {
@@ -362,7 +367,8 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
     steps.add({QStringLiteral("mesh:%1:%2").arg(i).arg(command.program), QStringLiteral("mesh"), command, {}, {}});
   }
 
-  const auto catalogStep = [&](const QString &id, const QString &stepId, const QString &region, const QStringList &extraInputs) {
+  const auto catalogStep = [&](const QString &id, const QString &stepId, const QString &region, const QStringList &extraInputs,
+                               const QString &stage = {}) {
     const QJsonObject step = m_catalog.step(id);
     Command command{step.value(QStringLiteral("command")).toString(), {}, {}, false};
     for (const QJsonValue &argument : step.value(QStringLiteral("args")).toArray())
@@ -372,7 +378,7 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
     QStringList inputs;
     for (const QJsonValue &input : step.value(QStringLiteral("inputs")).toArray())
       inputs << layout->pathFor(input.toString(), region);
-    steps.add({stepId, step.value(QStringLiteral("stage")).toString(), command, inputs + extraInputs, {}});
+    steps.add({stepId, stage.isEmpty() ? step.value(QStringLiteral("stage")).toString() : stage, command, inputs + extraInputs, {}});
   };
 
   // Each patch's type in the mesh as its role needs it: wall functions need a wall, and
@@ -399,8 +405,16 @@ StepPipeline SolverBase::pipeline(const EffectiveCase &effective, const QList<Co
     }
   }
 
-  if (InitializationWriter::needsTopoSet(effective))
-    catalogStep(QStringLiteral("topoSet"), QStringLiteral("topoSet"), {}, {});
+  // A multi-region case's zones are made in each region's mesh, once it is split: in the
+  // whole mesh, splitMeshRegions would take them for regions
+  for (const EffectiveRegion &region : effective.regions) {
+    if (!InitializationWriter::needsTopoSet(region))
+      continue;
+    if (multiRegion)
+      catalogStep(QStringLiteral("topoSet"), QStringLiteral("topoSet:") + region.name, region.name, {}, QStringLiteral("init"));
+    else
+      catalogStep(QStringLiteral("topoSet"), QStringLiteral("topoSet"), {}, {});
+  }
   // 0 as STORM wrote it, from 0.orig, before the first step that rewrites it; its inputs
   // are every starting field, so a changed one makes the run start again from here
   const bool restores = restoresInitialFields(effective);

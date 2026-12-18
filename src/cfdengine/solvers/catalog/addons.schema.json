@@ -29,7 +29,8 @@
         "category": { "enum": ["monitor"], "description": "monitor: listed in the Run tab's Monitors, its output read for the graphs" },
         "order": { "enum": ["last"], "description": "last: written after every other addon, as it reads their results (valueAverage)" },
         "multiplicity": { "enum": ["single", "list"] },
-        "requires": { "type": "array", "items": { "enum": ["cellZones"] } },
+        "about": { "type": "string", "description": "What it adds, in plain language" },
+        "requires": { "type": "array", "items": { "enum": ["cellZones"] }, "description": "cellZones: a cell zone, named or made from a selector, unless the cellZone parameter's visibleIf does not hold" },
         "params": { "$ref": "common.schema.json#/$defs/parameters" },
         "addsFields": { "$ref": "common.schema.json#/$defs/stringList" },
         "contributes": {
@@ -41,6 +42,7 @@
             "properties": {
               "target": { "enum": ["controlDict", "fvSchemes", "fvSolution", "MRFProperties", "fvModels"] },
               "path": { "type": "string" },
+              "when": { "$ref": "common.schema.json#/$defs/condition", "description": "Written only while the instance's parameters hold this, as a total or a volumetric heat source" },
               "forks": { "type": "array", "items": { "enum": ["esi", "foundation"] }, "description": "Written only for these forks; for every fork when absent" },
               "entries": { "$ref": "common.schema.json#/$defs/template" }
             }

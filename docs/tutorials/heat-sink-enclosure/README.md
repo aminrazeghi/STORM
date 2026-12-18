@@ -1,7 +1,7 @@
 # Tutorial: cooling a CPU in an electronics enclosure
 
 Two fans blow air through a 300 × 200 × 100 mm box, over a main board, four daughter cards and their components,
-and over a CPU under a finned aluminium heat sink. The CPU gives off 100 W. This is conjugate heat transfer: the air,
+and over a CPU under a finned aluminium heat sink. The CPU gives off 100 W, released evenly in its volume. This is conjugate heat transfer: the air,
 the heat sink, and the CPU are three regions of one mesh, solved together, so heat flows from the CPU into the
 heat sink and from there into the air. It is STORM's **Heat Sink in an Enclosure** example, built here from the CAD
 file:
@@ -11,7 +11,8 @@ file:
 - takes the CPU and the heat sink from the assembly as solid parts;
 - names the air's patches `inlet` and `outlet` instead of the `port_0` to `port_10` the extraction gives;
 - meshes the three regions with snappyHexMesh and looks inside the mesh with a slice;
-- sets up chtMultiRegionSimpleFoam with k-ω SST, a silicon CPU, and an aluminium heat sink;
+- sets up chtMultiRegionSimpleFoam with k-ω SST, a silicon CPU with a volumetric heat source, and an aluminium heat
+  sink;
 - monitors the CPU's hottest point and the air leaving, and looks at the temperature on a plane through the fins.
 
 It takes about three quarters of an hour; meshing takes a few minutes and the run about ten on 8 processes.
@@ -21,7 +22,7 @@ a **green** one is something to look at.
 
 ## What you need
 
-- STORM 0.2.1 or newer, built with fluidx (the release packages are).
+- STORM newer than 0.2.1 (0.2.1 has no heat sources), built with fluidx (the release packages are).
 - The assembly, `heatsink_enclosure.step`, from STORM's sources (`data/cad/heatsink_enclosure.step`). Save it
   anywhere, for example in `Downloads/`.
 - 8 cores or more is best; the mesh has 1.9 million cells. With fewer, choose fewer processes in step 1.
@@ -34,7 +35,8 @@ a **green** one is something to look at.
 | | | `outlet` (the nine slots) | 1 bar |
 | | | `walls` (the box, the boards, the components) | no slip, insulated |
 | `HeatSink` | aluminium (200 W/m/K) | | coupled to the air and the CPU |
-| `CPU` | silicon (148 W/m/K) | `CPU` (its face on the board) | 100 W into it |
+| `CPU` | silicon (148 W/m/K) | | 100 W released in its volume |
+| | | `CPU` (its face on the board) | insulated |
 | | | | coupled to the air and the heat sink |
 
 Gravity points down (−z). The case is steady: 300 iterations of SIMPLE.
@@ -236,103 +238,109 @@ Gravity points down (−z). The case is steady: 300 iterations of SIMPLE.
 70. 👁 air: a perfect gas of Air's values. Leave it.
 
 
-## 10. Boundary conditions
+## 10. The CPU's heat
 
-![heat-power](images/34-heat-power.png)
+![add-heat-source](images/34-add-heat-source.png)
 
-71. Open Boundary Conditions. Choose CPU, and its patch CPU: its face on the board.
-72. Choose the preset Heat Power,
-73. type 100 W,
-74. and click Apply preset.
+71. Click Heat Sources and choose CPU.
+72. Click Add Heat Source.
 
-![cpu-applied](images/35-cpu-applied.png)
+![heat-source](images/35-heat-source.png)
 
-75. 👁 The patch's letter is H, for heat.
-76. 👁 T is Heat Power: 100 W into the CPU. The other two patches are interfaces, coupled by STORM.
+73. Set the power to 100 W.
+74. 👁 The whole region: the 100 W are spread evenly over the CPU's volume.
 
-![inlet](images/36-inlet.png)
+
+## 11. Boundary conditions
+
+![cpu-wall](images/36-cpu-wall.png)
+
+75. Open Boundary Conditions, and choose CPU and its patch CPU, the face on the board.
+76. 👁 Zero Gradient: no heat passes into the board. Leave it. The other two patches are interfaces, coupled by STORM.
+
+![inlet](images/37-inlet.png)
 
 77. Choose air,
-78. then inlet. Its preset is Velocity Inlet:
+78. then inlet, and Preset... by its name below. Its preset is Velocity Inlet:
 79. type 3 m/s,
 80. and click Apply preset.
 
-![inlet-t](images/37-inlet-t.png)
+![inlet-t](images/38-inlet-t.png)
 
 81. In the Energy tab,
 82. set T to 298.15 K (25 °C).
 
-![outlet](images/38-outlet.png)
+![outlet](images/39-outlet.png)
 
 83. Choose outlet. Pressure Outlet is its preset:
 84. set the static pressure to 100000 Pa (1 bar),
 85. and click Apply preset.
 
 
-## 11. Starting temperature and iterations
+## 12. Starting temperature and iterations
 
-![initial](images/39-initial.png)
+![initial](images/40-initial.png)
 
 86. Click Initial Conditions, and set T to 298.15 K in each region.
 87. The starting T.
 
-![controls](images/40-controls.png)
+![controls](images/41-controls.png)
 
 88. Open the Run tab.
 89. In Controls, set the iterations to 300.
 
 
-## 12. Monitor the temperatures
+## 13. Monitor the temperatures
 
-![add-monitor](images/41-add-monitor.png)
+![add-monitor](images/42-add-monitor.png)
 
 90. Click Monitors. Each monitor belongs to a region: choose CPU.
 91. Click Add Monitor...
 92. and choose Patch field value. Name it cpuMaxT.
 
-![cpu-max-t](images/42-cpu-max-t.png)
+![cpu-max-t](images/43-cpu-max-t.png)
 
 93. Patch CPU, field T, value Maximum: the CPU's hottest point.
 
-![outlet-t](images/43-outlet-t.png)
+![outlet-t](images/44-outlet-t.png)
 
 94. Choose air and add another, outletT: patch outlet, field T, area average.
 
 
-## 13. Run
+## 14. Run
 
-![run](images/44-run.png)
+![run](images/45-run.png)
 
 95. Click Run,
 96. then the Run button. STORM writes the case and runs it on 8 processes.
 
-![done](images/45-done.png)
+![done](images/46-done.png)
 
-97. 👁 After 300 iterations the CPU is at 371.1 K at its hottest, and still warming.
+97. 👁 After 300 iterations the CPU is at 370.2 K at its hottest, and still warming.
 98. 👁 The air leaves 2.7 K warmer than it came in.
 
 
-## 14. Look at the temperature
+## 15. Look at the temperature
 
-![contour](images/46-contour.png)
+![contour](images/47-contour.png)
 
 99. Open Postprocessing and click Contour.
 100. Tick Show the contour plane,
 101. colour it by T,
-102. and put its point at 0.19 0.08 0.03, normal along z: through the CPU and the fins.
+102. and put its point at 0.19 0.08 0.03, normal along z: through the fins.
 
-![top](images/47-top.png)
+![top](images/48-top.png)
 
 103. In Fields, untick Show the patches.
 104. Click the gizmo's Z to look from above.
 
-![legend](images/48-legend.png)
+![legend](images/49-legend.png)
 
 105. Click Colours & Legend.
 106. Put the legend horizontal,
 107. at the bottom.
 
-![result](images/49-result.png)
+![result](images/50-result.png)
 
 108. 👁 The plane cuts the heat sink's fins, the hottest part at this height (the CPU is below them, at z = 12 to 15 mm). The fans' air flows between the fins and carries their heat on towards the slots.
 
@@ -340,14 +348,16 @@ Gravity points down (−z). The case is steady: 300 iterations of SIMPLE.
 
 - `heatSinkEnclosure/case` is an ordinary OpenFOAM case of three regions: `constant/air`, `constant/HeatSink`, and
   `constant/CPU`, each with its own mesh and properties, and `system/<region>/` with each region's numerics.
+  `constant/CPU/fvOptions` is the heat source: 100 W over the whole region (`volumeMode absolute`).
   `postProcessing/CPU/cpuMaxT/0/` and `postProcessing/air/outletT/0/` hold the monitors at every iteration.
-- After 300 iterations the CPU is at 371.1 K (98 °C) at its hottest, and still warming. The air leaves 2.7 K
+- After 300 iterations the CPU is at 370.2 K (97 °C) at its hottest, and still warming. The air leaves 2.7 K
   warmer than it came in. At steady state 100 W would warm it by about 7.8 K, so the run is not converged yet:
   Continue runs it on from iteration 300. Falling residuals do not by themselves show the answer is right, and
   the CPU's temperature also depends on the mesh: a finer mesh at the CPU and the fins would show how much.
-- Turning the walls of the components and boards into heat sources, or the enclosure's walls into a convective
-  boundary (Convection preset, h and the room's temperature), are the next steps for a real design.
+- For a real design, the next steps are to take other components from the assembly as solid parts with heat
+  sources of their own, and to let the enclosure's walls lose heat to the room (the Convection preset, with h and
+  the room's temperature).
 - STORM's **Heat Sink in an Enclosure** example on the Start screen is this same case.
 
-Screenshots: STORM 0.2.1 on Linux, OpenFOAM v2606. The file dialog in step 5 is your system's own and will look
+Screenshots: STORM 0.2.1 (from step 60 on, the version after it) on Linux, OpenFOAM v2606. The file dialog in step 5 is your system's own and will look
 different.

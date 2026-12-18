@@ -233,7 +233,11 @@ TEST(ExampleProjectsTest, TheHeatSinkEnclosureExampleBringsItsAirAndSolids) {
   QTemporaryDir dir;
   ProjectManager project;
   project.setExamplesRoot(kExamples);
+  // The tree is told of its CAD, not only once it is opened again
+  qsizetype told = 0;
+  QObject::connect(&project, &ProjectManager::cadChanged, [&] { told = project.cadItems().size(); });
   ASSERT_TRUE(project.newProjectFromExample(dir.path(), "heatSinkEnclosure"));
+  EXPECT_EQ(told, 4);
   EXPECT_EQ(project.solver(), "chtMultiRegionSimpleFoam");
   const QString geometry = dir.path() + "/heatSinkEnclosure/geometry/";
   EXPECT_EQ(project.geometryFiles(), (QStringList{geometry + "air.stl", geometry + "CPU.stl", geometry + "HeatSink.stl"}));
@@ -247,6 +251,10 @@ TEST(ExampleProjectsTest, TheHeatSinkEnclosureExampleBringsItsAirAndSolids) {
   EXPECT_EQ(model.stlPatches.value("air")[2].parts.size(), 9);
   EXPECT_EQ(model.snappy.regions.size(), 3);
   EXPECT_EQ(model.setup.values.value("regions/CPU/material").toString(), QStringLiteral("Silicon"));
+  // 100 W released in the CPU's volume, and nothing into its face on the board
+  EXPECT_EQ(model.setup.tree.regions.first().collections.value("addons.heatSource"), QStringList{"cpuPower"});
+  EXPECT_EQ(model.setup.values.value("regions/CPU/addons.heatSource/cpuPower/Q").toDouble(), 100);
+  EXPECT_FALSE(model.setup.values.contains("regions/CPU/patches/CPU/T/type"));
   QFile file(project.filePath());
   ASSERT_TRUE(file.open(QIODevice::ReadOnly));
   EXPECT_FALSE(file.readAll().contains("/home/"));

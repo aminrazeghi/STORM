@@ -437,6 +437,9 @@
             "CPU_to_air"
           ],
           "collections": {
+            "addons.heatSource": [
+              "cpuPower"
+            ],
             "addons.patchValue": [
               "cpuMaxT"
             ]
@@ -478,10 +481,7 @@
       "regions/air/material": "Air",
       "regions/air/modules/turbulence/model": "kOmegaSST",
       "regions/CPU/patches/CPU/role": "wall",
-      "regions/CPU/patches/CPU/T/type": "externalWallHeatPower",
-      "regions/CPU/patches/CPU/T/Q": 100,
-      "regions/CPU/patches/CPU/preset/kind": "heatPowerWall",
-      "regions/CPU/patches/CPU/preset/Q": 100,
+      "regions/CPU/addons.heatSource/cpuPower/Q": 100,
       "regions/air/patches/walls/role": "wall",
       "regions/air/patches/inlet/role": "inlet",
       "regions/air/patches/inlet/U/type": "surfaceNormalFixedValue",

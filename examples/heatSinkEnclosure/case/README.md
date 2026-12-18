@@ -20,7 +20,8 @@ CPU under a finned aluminium heat sink, and out through nine slots in the other 
   million cells.
 - Air (k-ω SST, gravity along -z): 3 m/s into both fans at 25 °C, the slots at 1 bar; walls
   adiabatic.
-- CPU: silicon (k 148, rho 2330, Cp 712) with 100 W into its face on the board; the heat sink
-  aluminium; the interfaces coupled.
+- CPU: silicon (k 148, rho 2330, Cp 712) with 100 W released evenly in its volume
+  (`constant/CPU/fvOptions`) and its face on the board insulated; the heat sink aluminium; the
+  interfaces coupled.
 - chtMultiRegionSimpleFoam, 300 iterations written every 100 (the last two kept).
 - Monitors: the CPU's maximum temperature, and the mean temperature at the outlet.

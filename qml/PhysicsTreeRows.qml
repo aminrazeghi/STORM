@@ -86,6 +86,19 @@ ColumnLayout {
             active: root.isChosen("physics", "transport")
             onTapped: root.itemChosen(root.section("physics", "transport"))
         }
+        Repeater {
+            model: ((root.view.addons || {}).heatSource || {}).instances || []
+            PatchTableRow {
+                required property var modelData
+                width: parent.width
+                indent: 30
+                badge: "HEAT"
+                editable: false
+                name: modelData.item
+                active: root.isChosen("physics", "heat-sources")
+                onTapped: root.itemChosen(root.section("physics", "heat-sources"))
+            }
+        }
     }
 
     TreeHeader {

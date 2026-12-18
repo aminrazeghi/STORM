@@ -144,6 +144,7 @@ Dialog {
             if (what === "patches") { tab = "boundaries"; tool = "patches"; patch = parts[3] || "" }
             else if (what === "initialFields" || what === "initialization") { tab = "boundaries"; tool = "initial" }
             else if (what === "numerics") { tab = "numerics"; tool = "advanced" }
+            else if (what === "addons.heatSource") { tool = "heat-sources" }
             else if (what.indexOf("addons.") === 0) { tab = "run"; tool = "monitors" }
             else if (what === "operating") { tool = "operating" }
             else if (what === "phases" || what === "pairs") { tool = "phases" }

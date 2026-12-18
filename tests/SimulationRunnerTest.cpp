@@ -118,6 +118,37 @@ TEST_F(SimulationRunnerTest, WritingTheCaseReplacesMeshingsPlaceholdersButAsksBe
   EXPECT_TRUE(readFile(casePath("system/fvSolution")).contains("// mine"));
 }
 
+// A source the settings no longer have is deleted from the case, where the solver would
+// still read it; one edited outside STORM is asked about first, and undoing brings it back
+TEST_F(SimulationRunnerTest, ARemovedHeatSourceLeavesTheCase) {
+  ASSERT_TRUE(m_physics.setSolver("buoyantSimpleFoam"));
+  m_project.setSetup(cases::buoyantCavity());
+  const QString collection = "regions/fluid/addons.heatSource";
+  ASSERT_TRUE(m_physics.addItem(collection, "heater"));
+  ASSERT_TRUE(m_physics.setValue(collection + "/heater/Q", 50));
+  ASSERT_TRUE(m_simulation.writeCase()) << m_errors.join('\n').toStdString();
+  const QString sources = casePath("constant/fvOptions");
+  EXPECT_TRUE(readFile(sources).contains("(50 0)")) << readFile(sources).toStdString();
+
+  ASSERT_TRUE(m_physics.removeItem(collection, "heater"));
+  ASSERT_TRUE(m_simulation.writeCase());
+  EXPECT_FALSE(QFile::exists(sources));
+  EXPECT_FALSE(m_project.caseModel().generatedFiles.contains("constant/fvOptions"));
+  ASSERT_TRUE(m_history.undo());
+  EXPECT_TRUE(readFile(sources).contains("(50 0)"));
+
+  // Put back by the undo, it is STORM's again; edited, it is kept until confirmed
+  QFile edited(sources);
+  ASSERT_TRUE(edited.open(QIODevice::Append));
+  edited.write("// mine\n");
+  edited.close();
+  EXPECT_FALSE(m_simulation.writeCase());
+  EXPECT_TRUE(m_conflicts.contains("constant/fvOptions")) << m_conflicts.join(' ').toStdString();
+  EXPECT_TRUE(QFile::exists(sources));
+  m_simulation.confirmOverwrite();
+  EXPECT_FALSE(QFile::exists(sources));
+}
+
 // The case's files refer to the parameters, kept in system/caseParameters; edited there
 // by hand, they are taken into the project when the case is next written
 TEST_F(SimulationRunnerTest, ParametersAreWrittenAsReferencesAndTheirFileEditedByHandIsTakenIn) {

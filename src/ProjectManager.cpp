@@ -206,6 +206,7 @@ bool ProjectManager::createProject(const QString &parentDir,
     emit filePathChanged();
     emit solverChanged();
     emit isModifiedChanged();
+    emit cadChanged();  // an example brings its CAD; the last project's goes
     emit projectOpened();
     Logger::info(QStringLiteral("Project created: ") + path);
     Logger::info(QStringLiteral("OpenFOAM case: ") + caseDir);

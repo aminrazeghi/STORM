@@ -324,6 +324,22 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
       changes << QStringLiteral("── %1\n%2").arg(path, change);
     }
   }
+  // Sources and rotating zones the settings no longer have: the solver reads these files
+  // whenever they are there, so one left behind would still heat or turn. One edited
+  // outside STORM is asked about, as a replaced file is
+  QStringList removed;
+  const QStringList optionalFiles = {QStringLiteral("fvOptions"), QStringLiteral("fvModels"), QStringLiteral("MRFProperties")};
+  const QMap<QString, QString> generated = m_project->caseModel().generatedFiles;
+  for (auto file = generated.cbegin(); file != generated.cend(); ++file) {
+    if (texts.contains(file.key()) || !optionalFiles.contains(file.key().section(QLatin1Char('/'), -1)))
+      continue;
+    QFile onDisk(QDir(caseDirectory).filePath(file.key()));
+    if (onDisk.open(QIODevice::ReadOnly) && contentHash(onDisk.readAll()) != file.value()) {
+      conflicts << file.key();
+      changes << tr("── %1\nThe settings no longer have what it holds: it would be deleted.").arg(file.key());
+    }
+    removed << file.key();
+  }
   if (!conflicts.isEmpty() && !overwrite) {
     if (sync) {
       setCaseStatus(tr("Not updated: %1 changed outside STORM. Write Case Only replaces them, after asking.")
@@ -338,12 +354,14 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
   QString copyError;
   if (!InitializationSurfaces::copy(effective, m_project->projectDirectory(), caseDirectory, &copyError))
     return refuse(copyError);
-  if (contents.isEmpty())
+  if (contents.isEmpty() && removed.isEmpty())
     return true;
 
   QJsonArray files;
   for (auto it = contents.cbegin(); it != contents.cend(); ++it)
     files.append(it.key());
+  for (const QString &path : removed)
+    files.append(path);
   const auto action = [&] {
     QString error;
     for (auto it = contents.cbegin(); it != contents.cend(); ++it) {
@@ -352,6 +370,14 @@ bool SimulationRunner::write(bool overwrite, bool sync) {
         return false;
       }
       m_project->recordGeneratedFile(it.key(), contentHash(it.value()));
+    }
+    for (const QString &path : removed) {
+      QFile file(QDir(caseDirectory).filePath(path));
+      if (file.exists() && !file.remove()) {
+        emit errorOccurred(tr("Could not delete %1: %2").arg(path, file.errorString()));
+        return false;
+      }
+      m_project->recordGeneratedFile(path, {});
     }
     return m_project->saveProject();
   };

@@ -505,6 +505,7 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
     }
     const QString reason = addonReason(id, *region);
     addons.insert(id, QVariantMap{{QStringLiteral("label"), addon.value(QStringLiteral("label")).toString()},
+                                  {QStringLiteral("about"), addon.value(QStringLiteral("about")).toString()},
                                   {QStringLiteral("multiplicity"), addon.value(QStringLiteral("multiplicity")).toString()},
                                   {QStringLiteral("available"), reason.isEmpty()},
                                   {QStringLiteral("reason"), reason},
@@ -616,7 +617,8 @@ QVariantMap PhysicsSetup::regionView(const QString &name) const {
           {QStringLiteral("materialKind"), region->materialKind},
           // laplacianFoam's DT, from the material: 0 where it lacks a property
           {QStringLiteral("thermalDiffusivity"),
-           region->hasModule(QStringLiteral("solidEnergy")) ? SolidEnergyModule::thermalDiffusivity(region->material) : 0.0},
+           region->hasModule(QStringLiteral("solidEnergy")) || region->hasModule(QStringLiteral("solidThermo"))
+               ? SolidEnergyModule::thermalDiffusivity(region->material) : 0.0},
           {QStringLiteral("material"), QVariantMap{{QStringLiteral("name"), region->materialName},
                                                    {QStringLiteral("path"), regionPath + QStringLiteral("/material")},
                                                    {QStringLiteral("user"), userMaterial},

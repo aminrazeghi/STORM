@@ -86,7 +86,8 @@ saved as `.foam`, still open, and are renamed to `.storm` as they do.
   multiphaseInterFoam, laplacianFoam (heat conduction in a solid), and chtMultiRegionSimpleFoam
   and chtMultiRegionFoam (conjugate heat transfer between fluid and solid regions) write complete
   cases.
-  Turbulence (RANS and LES), materials, gravity, phases, and the reference pressure.
+  Turbulence (RANS and LES), materials, gravity, phases, the reference pressure, and volumetric heat
+  sources (W or W/m³, in a region or a part of it).
 - **Boundary and initial conditions:** each patch by its role (inlet, outlet, wall, ...) with
   presets (Atmosphere for a free surface), every field's condition editable, uniform initial
   values, potentialFoam initialisation, and setFields regions (a liquid filled to a level, level

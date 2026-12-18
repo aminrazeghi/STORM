@@ -162,6 +162,7 @@ qt_add_qml_module(appSTORM
         icons/tool-turbulence.svg
         icons/tool-viscosity.svg
         icons/tool-energy.svg
+        icons/tool-heat.svg
         icons/tool-gravity.svg
         icons/tool-phases.svg
         icons/tool-regions.svg

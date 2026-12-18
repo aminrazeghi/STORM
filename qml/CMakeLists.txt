@@ -62,6 +62,8 @@ set(APP_QML_SOURCES
     qml/NumberField.qml
     qml/OverwriteDialog.qml
     qml/PatchNames.qml
+    qml/AddonCard.qml
+    qml/AddonList.qml
     qml/AboutDialog.qml
     qml/Console.qml
     qml/ErrorDialog.qml

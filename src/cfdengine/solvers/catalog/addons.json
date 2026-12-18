@@ -35,6 +35,41 @@
       ],
       "_todo": "verify: Foundation 12 MRFProperties keywords"
     },
+    "heatSource": {
+      "label": "Heat source",
+      "about": "Heat released inside the volume, such as a chip's power, spread evenly over the cells. A negative value takes heat out.",
+      "appliesTo": { "modules": ["energy", "solidThermo"] },
+      "multiplicity": "list",
+      "requires": ["cellZones"],
+      "params": [
+        { "key": "mode", "type": "enum", "label": "Given as", "default": "total", "level": "basic",
+          "enum": [{ "value": "total", "label": "Total power" }, { "value": "specific", "label": "Power per volume" }] },
+        { "key": "Q", "type": "number", "label": "Power", "unit": "W", "default": 1, "level": "basic", "visibleIf": { "mode": "total" },
+          "description": "The whole source's, whatever the volume of its cells" },
+        { "key": "q", "type": "number", "label": "Power per volume", "unit": "W/m³", "default": 1000, "level": "basic", "visibleIf": { "mode": "specific" } },
+        { "key": "where", "type": "enum", "label": "In", "default": "region", "level": "basic",
+          "enum": [{ "value": "region", "label": "The whole region" }, { "value": "zone", "label": "A part of it" }] },
+        { "key": "cellZone", "type": "word", "label": "Cell zone", "default": "", "level": "basic", "visibleIf": { "where": "zone" },
+          "description": "A cell zone the mesh has; leave it empty to make one from a shape" },
+        { "key": "selector", "type": "selector", "label": "Or make the zone from", "default": null, "level": "basic", "visibleIf": { "where": "zone" } }
+      ],
+      "contributes": [
+        { "target": "fvModels", "path": "${item}", "forks": ["esi"], "entries": { "type": "scalarSemiImplicitSource" } },
+        { "target": "fvModels", "path": "${item}", "forks": ["esi"], "when": { "where": "region" }, "entries": { "selectionMode": "all" } },
+        { "target": "fvModels", "path": "${item}", "forks": ["esi"], "when": { "where": "zone" },
+          "entries": { "selectionMode": "cellZone", "cellZone": "${cellZone}" } },
+        { "target": "fvModels", "path": "${item}", "forks": ["esi"], "when": { "mode": "total" },
+          "entries": { "volumeMode": "absolute", "sources": { "h": "(${Q} 0)" } } },
+        { "target": "fvModels", "path": "${item}", "forks": ["esi"], "when": { "mode": "specific" },
+          "entries": { "volumeMode": "specific", "sources": { "h": "(${q} 0)" } } },
+        { "target": "fvModels", "path": "${item}", "forks": ["foundation"], "entries": { "type": "heatSource" } },
+        { "target": "fvModels", "path": "${item}", "forks": ["foundation"], "when": { "where": "region" }, "entries": { "select": "all" } },
+        { "target": "fvModels", "path": "${item}", "forks": ["foundation"], "when": { "where": "zone" },
+          "entries": { "select": "cellZone", "cellZone": "${cellZone}" } },
+        { "target": "fvModels", "path": "${item}", "forks": ["foundation"], "when": { "mode": "total" }, "entries": { "Q": "${Q}" } },
+        { "target": "fvModels", "path": "${item}", "forks": ["foundation"], "when": { "mode": "specific" }, "entries": { "q": "${q}" } }
+      ]
+    },
     "porosity": {
       "label": "Porous zone",
       "appliesTo": { "modules": ["incompressibleFlow"] },

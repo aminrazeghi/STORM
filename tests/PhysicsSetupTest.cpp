@@ -142,6 +142,8 @@ TEST_F(PhysicsSetupTest, ASolidsPatchesAreWallsWithTemperaturePresets) {
   EXPECT_EQ(sorted(presets), (QStringList{"fixedTemperature", "insulated", "temperatureGradient"}));
   EXPECT_EQ(view.value("roles").toStringList().first(), "wall");
   EXPECT_FALSE(view.value("roles").toStringList().contains("inlet"));
+  // It solves T with DT, so a power has nowhere to go
+  EXPECT_FALSE(view.value("addons").toMap().value("heatSource").toMap().value("available").toBool());
   // The starter solid, aluminium: 200 / (2700 × 900)
   EXPECT_NEAR(view.value("thermalDiffusivity").toDouble(), 200.0 / (2700 * 900), 1e-12);
 
@@ -778,6 +780,16 @@ TEST_F(PhysicsSetupTest, ASplitMeshsRegionsAreTheCasesRegions) {
   m_setup.setCurrentRegion("tubes");
   EXPECT_EQ(m_setup.regionView().value("name").toString(), "tubes");
   EXPECT_EQ(m_setup.regionView().value("type").toString(), "solid");
+  EXPECT_NEAR(m_setup.regionView().value("thermalDiffusivity").toDouble(), 200.0 / (2700 * 900), 1e-12);
+  // Heat sources are offered in either, and each region lists its own
+  const auto sources = [&] { return m_setup.regionView().value("addons").toMap().value("heatSource").toMap(); };
+  EXPECT_TRUE(sources().value("available").toBool()) << sources().value("reason").toString().toStdString();
+  EXPECT_EQ(sources().value("collection").toString(), "regions/tubes/addons.heatSource");
+  ASSERT_TRUE(m_setup.addItem("regions/tubes/addons.heatSource", "heater"));
+  EXPECT_EQ(sources().value("instances").toList().size(), 1);
+  m_setup.setCurrentRegion("water");
+  EXPECT_TRUE(sources().value("available").toBool());
+  EXPECT_TRUE(sources().value("instances").toList().isEmpty());
   // The interface couples T, and nothing in the case is an error
   QStringList errors;
   for (const QVariant &issue : m_setup.issues()) {

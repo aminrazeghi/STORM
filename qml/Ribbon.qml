@@ -47,6 +47,8 @@ FloatingPanel {
                 { id: "operating", label: qsTr("Operating"), icon: icon("tool-location"), enabled: uses(["incompressibleFlow", "compressibleFlow"]) },
                 { id: "phases", label: qsTr("Phases"), icon: icon("tool-phases"), enabled: uses(["vof", "driftFlux", "multiphaseEuler"]) },
                 { id: "energy", label: qsTr("Energy"), icon: icon("tool-energy"), enabled: uses(["energy", "solidEnergy"]) },
+                { id: "heat-sources", label: qsTr("Heat Sources"), icon: icon("tool-heat"), enabled: uses(["energy", "solidThermo"]),
+                  hint: qsTr("Heat released inside a region's volume, such as a chip's power") },
                 { id: "regions", label: qsTr("Regions"), icon: icon("tool-regions"), enabled: PhysicsSetup.solverInfo.family === "multiRegion" },
                 parameters
             ],

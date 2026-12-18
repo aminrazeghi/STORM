@@ -23,8 +23,8 @@ QList<Issue> writeSetFields(const EffectiveRegion &region, const ICaseLayout &la
 // topoSetDict for every zone an addon makes from a selector: a cell set, then the zone
 QList<Issue> writeTopoSet(const EffectiveCase &effective, const ICaseLayout &layout, const IForkAdapter &adapter,
                           DictBuilder &builder);
-// Whether the case needs topoSet before the solver
-bool needsTopoSet(const EffectiveCase &effective);
+// Whether the region needs topoSet before the solver
+bool needsTopoSet(const EffectiveRegion &region);
 
 } // namespace InitializationWriter
 

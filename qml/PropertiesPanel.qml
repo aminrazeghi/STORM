@@ -65,6 +65,7 @@ FloatingPanel {
         "turbulence": qsTr("Turbulence"),
         "rheology": qsTr("Viscosity"),
         "energy": qsTr("Energy"),
+        "heat-sources": qsTr("Heat Sources"),
         "gravity": qsTr("Gravity"),
         "phases": qsTr("Phases"),
         "regions": qsTr("Regions"),

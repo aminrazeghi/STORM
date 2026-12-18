@@ -8,7 +8,7 @@ import "."
 ColumnLayout {
     id: root
 
-    // "solver", "turbulence", "transport", "gravity", "operating", "phases", "energy", or "regions"
+    // "solver", "turbulence", "transport", "gravity", "operating", "phases", "energy", "heat-sources", or "regions"
     property string tool: "solver"
 
     readonly property var info: PhysicsSetup.solverInfo
@@ -205,6 +205,17 @@ ColumnLayout {
                         model: parent.vofOptions
                         ParameterField { required property var modelData; Layout.fillWidth: true; spec: modelData; siblings: root.moduleValues(modelData.module || "") }
                     }
+                }
+
+                // ── Heat released in the region's volume ──
+                AddonList {
+                    Layout.fillWidth: true
+                    visible: root.tool === "heat-sources"
+                    view: root.view
+                    addonId: "heatSource"
+                    title: qsTr("Heat sources")
+                    addText: qsTr("Add Heat Source")
+                    emptyText: qsTr("No heat source in %1: heat only enters through its boundaries.").arg(root.view.name || qsTr("this region"))
                 }
 
                 // ── What the solver solves, for inputs not editable yet ──

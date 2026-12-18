@@ -385,6 +385,11 @@ void Run::addons(const RegionScope &scope, EffectiveRegion &region) {
       error(QStringLiteral("A region takes one %1; %2 has %3.").arg(addon.value(QStringLiteral("label")).toString(), scope.name)
                 .arg(items.size()));
     const bool needsZone = strings(addon.value(QStringLiteral("requires"))).contains(QStringLiteral("cellZones"));
+    QJsonObject zoneCondition;
+    for (const QJsonValue &param : addon.value(QStringLiteral("params")).toArray()) {
+      if (param.toObject().value(QStringLiteral("key")).toString() == QLatin1String("cellZone"))
+        zoneCondition = param.toObject().value(QStringLiteral("visibleIf")).toObject();
+    }
     for (const QString &item : items) {
       EffectiveAddon instance;
       instance.addon = id;
@@ -397,7 +402,9 @@ void Run::addons(const RegionScope &scope, EffectiveRegion &region) {
             it.value() = QStringLiteral("alpha.") + phases->items.first().name;
         }
       }
-      if (needsZone && instance.params.value(QStringLiteral("cellZone")).toString().isEmpty()) {
+      // A heat source of the whole region needs no zone
+      const bool usesZone = needsZone && conditionHolds(zoneCondition, [&instance](const QString &key) { return instance.params.value(key); });
+      if (usesZone && instance.params.value(QStringLiteral("cellZone")).toString().isEmpty()) {
         const QJsonValue selector = instance.params.value(QStringLiteral("selector"));
         if (selector.isObject() && m_catalog.selectorErrors(selector).isEmpty()) {
           // topoSet makes a zone of the instance's name from the selector

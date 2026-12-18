@@ -4,6 +4,8 @@
 #include "ICaseLayout.h"
 #include "Selector.h"
 
+#include <algorithm>
+
 namespace {
 
 QString valueLine(const EffectiveField &field, const QJsonValue &value) {
@@ -62,25 +64,19 @@ QList<Issue> writeSetFields(const EffectiveRegion &region, const ICaseLayout &la
   return issues;
 }
 
-bool needsTopoSet(const EffectiveCase &effective) {
-  for (const EffectiveRegion &region : effective.regions) {
-    for (const EffectiveAddon &addon : region.addons) {
-      if (addon.zoneFromSelector)
-        return true;
-    }
-  }
-  return false;
+bool needsTopoSet(const EffectiveRegion &region) {
+  return std::any_of(region.addons.cbegin(), region.addons.cend(), [](const EffectiveAddon &addon) { return addon.zoneFromSelector; });
 }
 
 QList<Issue> writeTopoSet(const EffectiveCase &effective, const ICaseLayout &layout, const IForkAdapter &adapter,
                           DictBuilder &builder) {
-  if (!needsTopoSet(effective))
-    return {};
   QList<Issue> issues;
-  // Zones are made on the whole mesh, before it is split into regions
-  const QString path = layout.pathFor(CaseFile::topoSetDict());
-  DictNode &root = builder.file(path, QStringLiteral("dictionary"), CaseFile::location(path)).root;
   for (const EffectiveRegion &region : effective.regions) {
+    if (!needsTopoSet(region))
+      continue;
+    // A multi-region case's are made in the region's own mesh
+    const QString path = layout.pathFor(CaseFile::topoSetDict(), layout.multiRegion() ? region.name : QString());
+    DictNode &root = builder.file(path, QStringLiteral("dictionary"), CaseFile::location(path)).root;
     for (const EffectiveAddon &addon : region.addons) {
       if (!addon.zoneFromSelector)
         continue;

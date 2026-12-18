@@ -10,11 +10,13 @@
 #include "cfdengine/solvers/Selector.h"
 #include "cfdengine/solvers/BlueprintInterpreter.h"
 #include "cfdengine/solvers/SolverRegistry.h"
+#include "cfdengine/solvers/catalog/Catalog.h"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -2256,4 +2258,197 @@ TEST(CaseSliceInstallTest, PowerLawFlowInAPipeOnFoundation) {
     GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
   runCase(bashrc, FoamEnvironment::Variant::Foundation, "simpleFoam", powerLawPipe(), STORM_TEST_BENCHMARKS_DIR "/powerLawPipe",
           "system/controlDict", {}, {}, checkPowerLawPipe);
+}
+
+namespace {
+
+void addHeatSource(CaseSetup &setup, int region, const QString &name, const QJsonObject &params) {
+  RegionScope &scope = setup.tree.regions[region];
+  scope.collections["addons.heatSource"] << name;
+  for (auto it = params.begin(); it != params.end(); ++it)
+    setup.values.set(QStringLiteral("regions/%1/addons.heatSource/%2/%3").arg(scope.name, name, it.key()), it.value());
+}
+
+QJsonObject boxSelector(const QJsonArray &min, const QJsonArray &max) { return {{"type", "box"}, {"min", min}, {"max", max}}; }
+
+} // namespace
+
+// A heat source: fvOptions' scalarSemiImplicitSource on h, or Foundation's heatSource, by
+// its whole power or by its volume, in the region or in a zone of it
+TEST(CaseSliceTest, AHeatSourceIsWrittenForEachFork) {
+  SolverRegistry registry;
+  for (const auto &adapter : {esi(), foundation()}) {
+    const bool onEsi = adapter->forkKey() == QLatin1String("esi");
+    SCOPED_TRACE(adapter->forkKey().toStdString());
+    const auto solver = registry.createSolver("buoyantSimpleFoam", *adapter);
+    CaseSetup setup = buoyantCavity();
+    addHeatSource(setup, 0, "people", {{"Q", 50}});
+    addHeatSource(setup, 0, "lamp", {{"mode", "specific"}, {"q", 2000}, {"where", "zone"}, {"selector", boxSelector({0, 0, 0}, {0.01, 1, 0.1})}});
+    addHeatSource(setup, 0, "coil", {{"Q", -5}, {"where", "zone"}, {"cellZone", "coils"}});
+    const EffectiveCase effective = solver->interpret(setup);
+    DictBuilder builder;
+    const QList<Issue> issues = solver->generate(effective, builder);
+    ASSERT_TRUE(errorsOf(issues).isEmpty()) << errorsOf(issues).join('\n').toStdString();
+    const QString file = onEsi ? "constant/fvOptions" : "constant/fvModels";
+    if (onEsi) {
+      EXPECT_EQ(entry(builder, file, {"people"}, "type"), "scalarSemiImplicitSource");
+      EXPECT_EQ(entry(builder, file, {"people"}, "selectionMode"), "all");
+      EXPECT_EQ(entry(builder, file, {"people"}, "volumeMode"), "absolute");
+      EXPECT_EQ(entry(builder, file, {"people", "sources"}, "h"), "(50 0)");
+      EXPECT_EQ(entry(builder, file, {"lamp"}, "selectionMode"), "cellZone");
+      EXPECT_EQ(entry(builder, file, {"lamp"}, "volumeMode"), "specific");
+      EXPECT_EQ(entry(builder, file, {"lamp", "sources"}, "h"), "(2000 0)");
+      EXPECT_EQ(entry(builder, file, {"coil", "sources"}, "h"), "(-5 0)");
+    } else {
+      EXPECT_EQ(entry(builder, file, {"people"}, "type"), "heatSource");
+      EXPECT_EQ(entry(builder, file, {"people"}, "select"), "all");
+      EXPECT_EQ(entry(builder, file, {"people"}, "Q"), "50");
+      EXPECT_TRUE(entry(builder, file, {"people"}, "q").isEmpty());
+      EXPECT_EQ(entry(builder, file, {"lamp"}, "q"), "2000");
+      EXPECT_TRUE(entry(builder, file, {"lamp"}, "Q").isEmpty());
+    }
+    EXPECT_TRUE(entry(builder, file, {"people"}, "cellZone").isEmpty());
+    EXPECT_EQ(entry(builder, file, {"coil"}, "cellZone"), "coils");
+    // The zone made from a shape is topoSet's
+    EXPECT_TRUE(builder.contains("system/topoSetDict"));
+    EXPECT_TRUE(text(builder, "system/topoSetDict").contains(entry(builder, file, {"lamp"}, "cellZone")));
+  }
+}
+
+// In a solid of a multi-region case the source is the region's own file, and its zone is
+// made in the region's mesh, after the whole mesh is split
+TEST(CaseSliceTest, ASolidsHeatSourceAndItsZoneAreTheRegions) {
+  SolverRegistry registry;
+  const auto adapter = esi();
+  const auto solver = registry.createSolver("chtMultiRegionSimpleFoam", *adapter);
+  CaseSetup setup = heatedPipe();
+  addHeatSource(setup, 1, "core", {{"Q", 100}, {"where", "zone"}, {"selector", boxSelector({0, 0, 0}, {1, 1, 1})}});
+  const EffectiveCase effective = solver->interpret(setup);
+  DictBuilder builder;
+  const QList<Issue> issues = solver->generate(effective, builder);
+  ASSERT_TRUE(errorsOf(issues).isEmpty()) << errorsOf(issues).join('\n').toStdString();
+  EXPECT_EQ(entry(builder, "constant/solid/fvOptions", {"core", "sources"}, "h"), "(100 0)");
+  EXPECT_FALSE(builder.contains("constant/fluid/fvOptions"));
+  EXPECT_TRUE(builder.contains("system/solid/topoSetDict"));
+  EXPECT_FALSE(builder.contains("system/topoSetDict"));
+  QStringList commands;
+  for (const Command &command : solver->runSteps(effective))
+    commands << command.program + ' ' + command.arguments.join(' ');
+  const int split = commands.indexOf(QRegularExpression("^splitMeshRegions.*"));
+  const int zones = commands.indexOf(QRegularExpression("^topoSet -region solid$"));
+  EXPECT_GE(split, 0) << commands.join('\n').toStdString();
+  EXPECT_GT(zones, split) << commands.join('\n').toStdString();
+
+  // A part of the region without a zone or a shape is refused; laplacianFoam has no source
+  setup.values.remove("regions/solid/addons.heatSource/core/selector");
+  EXPECT_FALSE(errorsOf(solver->interpret(setup).issues).isEmpty());
+}
+
+namespace {
+
+// A closed room of air, 10 x 5 x 10 m, every wall adiabatic
+CaseSetup adiabaticRoom() {
+  CaseSetup setup = hotRoom("laminar");
+  for (const char *patch : {"floor", "ceiling"})
+    setup.values.remove(QStringLiteral("regions/fluid/patches/%1/T/type").arg(patch));
+  setup.values.set("regions/fluid/initialFields/T", 300);
+  setup.values.set("case/write/writeFormat", "ascii");
+  setup.values.set("case/write/writePrecision", 12);
+  // At 1 s steps the uniform start's settling alone warms the mean by 0.1 to 0.2 K
+  setup.values.set("case/time/deltaT", 0.1);
+  return setup;
+}
+
+double meanOf(const QString &path) {
+  const QVector<double> values = internalValues(path, false);
+  double sum = 0;
+  for (const double value : values)
+    sum += value;
+  return values.isEmpty() ? 0 : sum / values.size();
+}
+
+// The room's air takes up the power it is given: at constant volume its temperature rises
+// by P t / (m cv), with the whole power given to the region or to a box of it alike
+void runHeatSources(const QString &bashrc, FoamEnvironment::Variant variant) {
+  const bool esi = variant == FoamEnvironment::Variant::Esi;
+  const QString tutorial = esi ? "heatTransfer/buoyantPimpleFoam/hotRoom" : "fluid/hotRoom";
+  const double gas = 8314.46 / 28.96;
+  const double mass = 1e5 / (gas * 300) * 500;
+  const double expected = 50000.0 * 4 / (mass * (1004.4 - gas));
+  const auto check = [&](const QDir &dir) {
+    const double rise = meanOf(dir.filePath("4/T")) - 300;
+    std::cout << "  mean T rise " << rise << " K, exact " << expected << " K\n";
+    EXPECT_NEAR(rise, expected, 0.03 * expected);
+  };
+  const QList<QJsonObject> sources = {{{"Q", 50000}},
+                                      {{"mode", "specific"}, {"q", 100}},
+                                      {{"Q", 50000}, {"where", "zone"}, {"selector", boxSelector({2, 0, 2}, {8, 5, 8})}}};
+  for (const QJsonObject &source : sources) {
+    CaseSetup setup = adiabaticRoom();
+    addHeatSource(setup, 0, "heater", source);
+    runCase(bashrc, variant, "buoyantPimpleFoam", setup, tutorial, "4/T", {}, {}, check);
+  }
+}
+
+} // namespace
+
+TEST(CaseSliceInstallTest, HeatSourcesHeatTheAirOnEsi) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
+  runHeatSources(bashrc, FoamEnvironment::Variant::Esi);
+}
+
+TEST(CaseSliceInstallTest, HeatSourcesHeatTheAirOnFoundation) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_FOUNDATION_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_FOUNDATION_BASHRC is not set";
+  runHeatSources(bashrc, FoamEnvironment::Variant::Foundation);
+}
+
+// A steel block under still air, heated in half of it (a zone made in the solid's mesh
+// after the split): nearly all the heat stays in the steel over two seconds
+TEST(CaseSliceInstallTest, AHeatSourceInASolidOfAMultiRegionCaseHeatsItOnEsi) {
+  const QString bashrc = qEnvironmentVariable("STORM_TEST_BASHRC");
+  if (bashrc.isEmpty())
+    GTEST_SKIP() << "STORM_TEST_BASHRC is not set";
+  QTemporaryDir mesh;
+  QDir(mesh.path()).mkpath("system");
+  QFile dict(mesh.filePath("system/blockMeshDict"));
+  ASSERT_TRUE(dict.open(QIODevice::WriteOnly));
+  dict.write(R"(FoamFile { version 2.0; format ascii; class dictionary; object blockMeshDict; }
+scale 0.01;
+vertices ((0 0 0) (10 0 0) (10 10 0) (0 10 0) (0 0 2) (10 0 2) (10 10 2) (0 10 2) (0 0 10) (10 0 10) (10 10 10) (0 10 10));
+blocks (hex (0 1 2 3 4 5 6 7) solid (10 10 4) simpleGrading (1 1 1)
+        hex (4 5 6 7 8 9 10 11) fluid (10 10 10) simpleGrading (1 1 1));
+boundary
+(
+    outerWall { type wall; faces ((0 3 2 1) (0 1 5 4) (1 2 6 5) (2 3 7 6) (3 0 4 7)); }
+    box { type wall; faces ((8 9 10 11) (4 5 9 8) (5 6 10 9) (6 7 11 10) (7 4 8 11)); }
+);
+)");
+  dict.close();
+  CaseSetup setup = heatedPipe();
+  setup.tree.regions[0].patches = {"box", "fluid_to_solid"};
+  setRole(setup, "fluid", "box", "wall");
+  for (const char *region : {"fluid", "solid"})
+    setup.values.set(QStringLiteral("regions/%1/initialFields/T").arg(region), 300);
+  setup.values.set("regions/fluid/modules/turbulence/model", "laminar");
+  addHeatSource(setup, 1, "core", {{"Q", 1000}, {"where", "zone"}, {"selector", boxSelector({0, 0, 0}, {0.05, 0.1, 0.02})}});
+  setup.values.set("case/time/deltaT", 0.01);
+  setup.values.set("case/time/endTime", 2);
+  setup.values.set("case/time/writeInterval", 2);
+  setup.values.set("case/write/writeFormat", "ascii");
+  setup.values.set("case/write/writePrecision", 12);
+  SolverRegistry registry;
+  const QJsonObject steel = registry.catalog().material("Steel", "solid").value("properties").toObject();
+  const double expected = 1000.0 * 2 / (steel.value("rho").toDouble() * steel.value("Cp").toDouble() * 0.1 * 0.1 * 0.02);
+  runCase(bashrc, FoamEnvironment::Variant::Esi, "chtMultiRegionFoam", setup, mesh.path(), "2/solid/T", {}, {}, [&](const QDir &dir) {
+    const double rise = meanOf(dir.filePath("2/solid/T")) - 300;
+    std::cout << "  mean T rise " << rise << " K, exact " << expected << " K\n";
+    EXPECT_NEAR(rise, expected, 0.02 * expected);
+    // Heated in its half at x < 0.05, so not evenly
+    const QVector<double> values = internalValues(dir.filePath("2/solid/T"), false);
+    EXPECT_GT(*std::max_element(values.cbegin(), values.cend()), 300 + 1.5 * expected);
+  });
 }
