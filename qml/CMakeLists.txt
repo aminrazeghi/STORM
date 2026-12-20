@@ -70,6 +70,19 @@ set(APP_QML_SOURCES
     qml/ErrorDialog.qml
     qml/ExportDialog.qml
     qml/PreferencesDialog.qml
+    qml/PrefsNavItem.qml
+    qml/PrefsSection.qml
+    qml/PrefsRow.qml
+    qml/PrefsNote.qml
+    qml/PrefsRadio.qml
+    qml/PrefsPathField.qml
+    qml/PrefsThemeCard.qml
+    qml/PrefsInstallRow.qml
+    qml/PrefsGeneralPage.qml
+    qml/PrefsAppearancePage.qml
+    qml/PrefsGraphicsPage.qml
+    qml/PrefsOpenFoamPage.qml
+    qml/PrefsParaViewPage.qml
     qml/SettingRow.qml
     qml/ReportRow.qml
     qml/MeshQualityReport.qml

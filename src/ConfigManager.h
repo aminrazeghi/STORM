@@ -38,6 +38,11 @@ class ConfigManager : public QObject
     Q_PROPERTY(QString paraviewPath READ paraviewPath WRITE setParaviewPath NOTIFY paraviewPathChanged)
     // Where new projects go. An empty value goes back to the default, ~/STORM-Projects
     Q_PROPERTY(QString projectsDirectory READ projectsDirectory WRITE setProjectsDirectory NOTIFY projectsDirectoryChanged)
+    // The defaults Preferences' Restore page defaults goes back to
+    Q_PROPERTY(QString defaultProjectsDirectory READ defaultProjectsDirectory CONSTANT)
+    Q_PROPERTY(bool frameRateByDefault READ frameRateByDefault CONSTANT)
+    // Where these settings are saved
+    Q_PROPERTY(QString configFilePath READ configFilePath CONSTANT)
 
 public:
     explicit ConfigManager(QObject *parent = nullptr);
@@ -55,6 +60,9 @@ public:
     bool installedOpenFoamAllowed() const;
     // Whether the shipped OpenFOAM is in use
     bool showFrameRate() const { return m_showFrameRate; }
+    static bool frameRateByDefault() { return kFrameRateByDefault; }
+    QString configFilePath() const { return m_configFilePath; }
+    static QString defaultProjectsDirectory();
     void setShowFrameRate(bool show);
     bool checkForUpdates() const { return m_checkForUpdates; }
     void setCheckForUpdates(bool check);

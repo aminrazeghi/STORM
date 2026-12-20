@@ -1,756 +1,470 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.impl
 import QtQuick.Layouts
-import QtQuick.Dialogs
 import AppConfig
-import Updates
-import FileAssociation
+import "."
 
+// Preferences, as a window of its own: pages in a sidebar (General; Look: Appearance,
+// Graphics; Tools: OpenFOAM, ParaView), each a list of sections that fold, and a search
+// over every section. Changes show at once; Cancel (or ✕, or Esc) puts back what was
+// there when the window opened or at the last Apply, and OK keeps them.
 Window {
-    id: preferencesWindow
+    id: root
     title: qsTr("Preferences")
-    width: 780
-    height: 460
-    minimumWidth: 600
-    minimumHeight: 380
+    width: 960
+    height: 680
+    minimumWidth: 760
+    minimumHeight: 480
     visible: false
-    flags: Qt.Dialog
+    flags: Qt.Dialog | Qt.FramelessWindowHint
     modality: Qt.ApplicationModal
-    color: Style.backgroundColor
+    color: "transparent"
 
-    // ── helpers ──────────────────────────────────────────────────────────────
-    function extractVersion(path) {
-        var m;
-        m = path.match(/OpenFOAM-v(\d+)/i);  if (m) return "v" + m[1];
-        m = path.match(/OpenFOAM-(\d+)/i);    if (m) return m[1];
-        m = path.match(/openfoam(\d+)/i);     if (m) return m[1];
-        return "—";
+    property string page: "general"
+    property string query: ""
+
+    readonly property var pages: [
+        { id: "general", title: qsTr("General"), group: "", icon: "../icons/app-settings.svg",
+          subtitle: qsTr("Where projects go, how .storm files open, and updates.") },
+        { id: "appearance", title: qsTr("Appearance"), group: qsTr("Look"), icon: "../icons/pref-appearance.svg",
+          subtitle: qsTr("The theme of the window and the 3D view.") },
+        { id: "graphics", title: qsTr("Graphics"), group: qsTr("Look"), icon: "../icons/pref-graphics.svg",
+          subtitle: qsTr("How the 3D view draws.") },
+        { id: "openfoam", title: qsTr("OpenFOAM"), group: qsTr("Tools"), icon: "../icons/pref-openfoam.svg",
+          subtitle: qsTr("The OpenFOAM STORM meshes and solves with.") },
+        { id: "paraview", title: qsTr("ParaView"), group: qsTr("Tools"), icon: "../icons/pref-paraview.svg",
+          subtitle: qsTr("The program Open in ParaView starts.") }
+    ]
+    // Every section, with the words a search finds it by
+    readonly property var sections: [
+        { page: "general", title: qsTr("Projects"), words: "folder directory location new projects examples default" },
+        { page: "general", title: qsTr("Project files"), words: ".storm file association double click open system mime launcher" },
+        { page: "general", title: qsTr("Updates"), words: "update check github release version appimage installer" },
+        { page: "appearance", title: qsTr("Theme"), words: "theme dark light colour color palette look" },
+        { page: "graphics", title: qsTr("3D view"), words: "frame rate fps render debug view triangles performance" },
+        { page: "openfoam", title: qsTr("In use"), words: "openfoam shipped installed version esi opencfd foundation validate check" },
+        { page: "openfoam", title: qsTr("Installations found"), words: "openfoam detected installed versions list" },
+        { page: "openfoam", title: qsTr("Another installation"), words: "openfoam path bashrc browse custom folder directory" },
+        { page: "paraview", title: qsTr("Program"), words: "paraview executable path results postprocessing program" }
+    ]
+
+    function pageTitle(id) {
+        for (const p of pages)
+            if (p.id === id) return p.title
+        return ""
+    }
+    function matches(section) {
+        const text = (section.title + " " + section.words + " " + pageTitle(section.page)).toLowerCase()
+        return query.toLowerCase().split(/\s+/).every(function(word) { return word === "" || text.indexOf(word) >= 0 })
+    }
+    function sectionShown(page, title) {
+        if (query.trim() === "")
+            return page === root.page
+        for (const s of sections)
+            if (s.page === page && s.title === title) return matches(s)
+        return false
+    }
+    function pageShown(id) {
+        return query.trim() === "" ? id === page : pageMatches(id)
+    }
+    function pageMatches(id) {
+        return sections.some(function(s) { return s.page === id && matches(s) })
+    }
+    readonly property int found: query.trim() === "" ? 0 : sections.filter(matches).length
+    readonly property var current: pages.find(function(p) { return p.id === root.page }) || pages[0]
+
+    function showMessage(title, text) {
+        messageDialog.title = title
+        messageLabel.text = text
+        messageDialog.open()
     }
 
-    function extractType(path) {
-        if (/OpenFOAM-v\d+/i.test(path))                        return "ESI / OpenFOAM.com";
-        if (/openfoam\d+/i.test(path) && !/OpenFOAM-/i.test(path)) return "ESI (system package)";
-        if (/OpenFOAM-\d+/i.test(path))                         return "OpenFOAM Foundation";
-        return "Unknown";
-    }
-
-    function shortLabel(path) {
-        var ver  = extractVersion(path);
-        var type = extractType(path);
-        return type.includes("Foundation")
-            ? "OpenFOAM " + ver
-            : "OpenFOAM " + ver + " (ESI)";
-    }
-
-    // Strip /etc/bashrc suffix to show the install root
-    function basePath(path) {
-        return path.replace(/\/etc\/bashrc$/, "");
-    }
-
-    readonly property bool usingShipped: ConfigManager.useShippedOpenFoam
-    readonly property string activePath: ConfigManager.activeOpenFoamPath
-
-    // ── state ─────────────────────────────────────────────────────────────
-    property string selectedTool: "openfoam"
-
-    // ── root layout ───────────────────────────────────────────────────────
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 10
-        spacing: 8
-
-        // Tab bar
-        TabBar {
-            id: tabBar
-            Layout.fillWidth: true
-            background: Rectangle { color: Style.panelColor }
-
-            TabButton {
-                text: qsTr("Theme")
-                contentItem: Text {
-                    text: parent.text; font: parent.font; color: Style.textColor
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: parent.checked ? Style.highlightColor : Style.panelColor
-                    opacity: parent.checked ? 0.3 : 1.0
-                }
-            }
-            TabButton {
-                text: qsTr("Tools")
-                contentItem: Text {
-                    text: parent.text; font: parent.font; color: Style.textColor
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: parent.checked ? Style.highlightColor : Style.panelColor
-                    opacity: parent.checked ? 0.3 : 1.0
-                }
-            }
-            TabButton {
-                text: qsTr("Projects")
-                contentItem: Text {
-                    text: parent.text; font: parent.font; color: Style.textColor
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: parent.checked ? Style.highlightColor : Style.panelColor
-                    opacity: parent.checked ? 0.3 : 1.0
-                }
-            }
+    // ── What Cancel goes back to ──────────────────────────────────────────
+    property var saved: ({})
+    function settings() {
+        return {
+            theme: ConfigManager.theme,
+            useShippedOpenFoam: ConfigManager.useShippedOpenFoam,
+            openFoamPath: ConfigManager.openFoamPath,
+            paraviewPath: ConfigManager.paraviewPath,
+            projectsDirectory: ConfigManager.projectsDirectory,
+            showFrameRate: ConfigManager.showFrameRate,
+            checkForUpdates: ConfigManager.checkForUpdates
         }
+    }
+    readonly property bool changed: {
+        const now = settings()
+        for (const key in saved)
+            if (saved[key] !== now[key]) return true
+        return false
+    }
+    function keep() { saved = settings() }
+    function putBack() {
+        for (const key in saved)
+            if (ConfigManager[key] !== saved[key]) ConfigManager[key] = saved[key]
+    }
+    function cancel() { putBack(); close() }
 
-        StackLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            currentIndex: tabBar.currentIndex
+    function restorePageDefaults() {
+        switch (page) {
+        case "general":
+            ConfigManager.projectsDirectory = ConfigManager.defaultProjectsDirectory
+            ConfigManager.checkForUpdates = true
+            break
+        case "appearance":
+            ConfigManager.theme = "storm-dark"
+            break
+        case "graphics":
+            ConfigManager.showFrameRate = ConfigManager.frameRateByDefault
+            break
+        case "openfoam":
+            if (ConfigManager.shippedOpenFoamPath !== "")
+                ConfigManager.useShippedOpenFoam = true
+            else if (ConfigManager.openFoamPaths.length > 0)
+                ConfigManager.openFoamPath = ConfigManager.openFoamPaths[0]
+            break
+        case "paraview":
+            ConfigManager.paraviewPath = ""
+            break
+        }
+    }
 
-            // ── Theme tab ─────────────────────────────────────────────────
-            Item {
-                id: themeTab
-                readonly property var themes: [
-                    { id: "storm-dark",  label: "STORM Dark",  dark: true,  swatches: ["#1f232b","#242a33","#3988e8","#e7ebf1"] },
-                    { id: "storm-light", label: "STORM Light", dark: false, swatches: ["#e9ecf1","#f6f7f9","#2f7de1","#1f2630"] },
-                ]
+    onVisibleChanged: {
+        if (!visible)
+            return
+        keep()
+        query = ""
+        search.text = ""
+        // A frameless window is placed by us: centred on the one it belongs to
+        if (transientParent) {
+            x = transientParent.x + (transientParent.width - width) / 2
+            y = transientParent.y + Math.max(0, (transientParent.height - height) / 2)
+        }
+        requestActivate()
+    }
 
-                ScrollView {
+    Shortcut { sequence: "Ctrl+F"; onActivated: search.forceActiveFocus() }
+    Shortcut { sequence: "Esc"; onActivated: search.activeFocus && search.text !== "" ? search.clear() : root.cancel() }
+
+    Rectangle {
+        anchors.fill: parent
+        radius: 10
+        color: Style.backgroundColor
+        border.color: Style.handleColor
+        clip: true
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 1
+            spacing: 0
+
+            // ── Header: the title, which moves the window, the search, and ✕ ──
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 54
+                color: Style.titleBarColor
+                radius: 10
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 10; color: parent.color }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Style.handleColor }
+                DragHandler { target: null; onActiveChanged: if (active) root.startSystemMove() }
+
+                RowLayout {
                     anchors.fill: parent
-                    anchors.margins: 12
-                    clip: true
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 12
+                    spacing: 10
+                    IconImage { sourceSize: Qt.size(20, 20); source: "../icons/app-settings.svg"; color: Style.highlightColor }
+                    Text { text: qsTr("Preferences"); color: Style.white; font.pixelSize: 16; font.bold: true }
+                    Item { Layout.fillWidth: true }
+                    TextField {
+                        id: search
+                        Layout.preferredWidth: 300
+                        implicitHeight: 34
+                        leftPadding: 34
+                        rightPadding: 62
+                        placeholderText: qsTr("Search preferences")
+                        placeholderTextColor: Style.mutedText
+                        color: Style.white
+                        font.pixelSize: 13
+                        selectByMouse: true
+                        onTextChanged: root.query = text
+                        background: Rectangle {
+                            radius: 6
+                            color: Style.fieldColor
+                            border.color: search.activeFocus ? Style.highlightColor : Style.handleColor
+                            IconImage {
+                                x: 11
+                                anchors.verticalCenter: parent.verticalCenter
+                                sourceSize: Qt.size(16, 16)
+                                source: "../icons/pref-search.svg"
+                                color: Style.mutedText
+                            }
+                            Rectangle {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 7
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: keyText.implicitWidth + 12
+                                height: 20
+                                radius: 4
+                                color: Style.hoverColor
+                                border.color: Style.handleColor
+                                Text {
+                                    id: keyText
+                                    anchors.centerIn: parent
+                                    text: search.text !== "" ? "Esc" : "Ctrl F"
+                                    color: Style.textColor
+                                    font.family: "monospace"
+                                    font.pixelSize: 11
+                                }
+                            }
+                        }
+                    }
+                    ToolButton {
+                        implicitWidth: 34
+                        implicitHeight: 34
+                        icon.source: "../icons/app-close.svg"
+                        icon.color: Style.textColor
+                        icon.width: 16
+                        icon.height: 16
+                        onClicked: root.cancel()
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Close without keeping the changes")
+                        ToolTip.delay: 400
+                    }
+                }
+            }
 
-                    Column {
-                    width: themeTab.width - 24
-                    spacing: 16
-                    Flow {
-                        width: parent.width
-                        spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 0
+
+                // ── Sidebar: the pages, grouped, and where settings are saved ──
+                Rectangle {
+                    Layout.preferredWidth: 236
+                    Layout.fillHeight: true
+                    color: Style.panelColor
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 2
 
                         Repeater {
-                            model: themeTab.themes
-
-                            delegate: Rectangle {
-                                // Any name from an older version is the dark one
-                                property bool isSelected: (ConfigManager.theme === "storm-light") === (modelData.id === "storm-light")
-                                width: 148; height: 86
-                                color: modelData.swatches[0]
-                                radius: 8
-                                border.color: isSelected ? Style.highlightColor : Style.handleColor
-                                border.width: isSelected ? 2 : 1
-
-                                // checkmark
-                                Rectangle {
-                                    visible: isSelected
-                                    anchors.top: parent.top; anchors.right: parent.right
-                                    anchors.margins: 5
-                                    width: 18; height: 18; radius: 9
-                                    color: Style.highlightColor
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "✓"; color: "#ffffff"
-                                        font.pixelSize: 11; font.bold: true
-                                    }
-                                }
-
-                                Column {
-                                    anchors.fill: parent
-                                    anchors.margins: 10
-                                    spacing: 8
-
-                                    // colour swatches row
-                                    Row {
-                                        spacing: 5
-                                        Repeater {
-                                            model: modelData.swatches
-                                            delegate: Rectangle {
-                                                width: 20; height: 20; radius: 4
-                                                color: modelData
-                                                border.color: Qt.rgba(0,0,0,0.2)
-                                                border.width: 1
-                                            }
-                                        }
-                                    }
-
-                                    // theme name + dark/light badge
-                                    Row {
-                                        spacing: 6
-                                        Text {
-                                            text: modelData.label
-                                            color: modelData.dark ? "#ffffff" : "#1a1a1a"
-                                            font.pixelSize: 11; font.bold: true
-                                            verticalAlignment: Text.AlignVCenter
-                                        }
-                                        Rectangle {
-                                            width: badgeText.width + 8; height: 14; radius: 3
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            color: modelData.dark
-                                                ? Qt.rgba(0,0,0,0.35)
-                                                : Qt.rgba(1,1,1,0.45)
-                                            Text {
-                                                id: badgeText
-                                                anchors.centerIn: parent
-                                                text: modelData.dark ? "dark" : "light"
-                                                color: modelData.dark ? "#aaaaaa" : "#444444"
-                                                font.pixelSize: 9
-                                            }
-                                        }
-                                    }
-                                }
-
-                                HoverHandler { id: cardHover }
-                                Rectangle {
-                                    anchors.fill: parent; radius: parent.radius
-                                    color: cardHover.hovered && !isSelected
-                                        ? Qt.rgba(1,1,1,0.06) : "transparent"
-                                }
-                                TapHandler {
-                                    onTapped: ConfigManager.theme = modelData.id
-                                }
-                            }
-                        }
-                    }
-                    Column {
-                        width: parent.width
-                        spacing: 4
-                        Label { text: qsTr("3D view"); color: Style.white; font.pixelSize: 12; font.bold: true }
-                        AppCheckBox {
-                            text: qsTr("Show the frame rate")
-                            checked: ConfigManager.showFrameRate
-                            onToggled: ConfigManager.showFrameRate = checked
-                        }
-                        Label {
-                            width: parent.width
-                            wrapMode: Text.Wrap
-                            color: Style.mutedText
-                            font.pixelSize: 11
-                            text: qsTr("For debugging: frames per second, each frame's render time, and the triangles drawn, in the view's lower right corner.")
-                        }
-                    }
-                    Column {
-                        width: parent.width
-                        spacing: 4
-                        Label { text: qsTr("Updates"); color: Style.white; font.pixelSize: 12; font.bold: true }
-                        AppCheckBox {
-                            text: qsTr("Check for updates when STORM starts")
-                            checked: ConfigManager.checkForUpdates
-                            onToggled: ConfigManager.checkForUpdates = checked
-                        }
-                        Label {
-                            width: parent.width
-                            wrapMode: Text.Wrap
-                            color: Style.mutedText
-                            font.pixelSize: 11
-                            text: qsTr("Asks GitHub (%1) for the latest release, without any details of you or your projects; a newer one shows as Update in the title bar. Help → Check for Updates asks at any time.").arg(Updates.repository)
-                        }
-                    }
-                    }
-                }
-            }
-
-            // ── Tools tab (3-panel layout) ─────────────────────────────────
-            Item {
-                // outer border
-                Rectangle {
-                    anchors.fill: parent
-                    color: "transparent"
-                    border.color: Style.headerColor
-                    border.width: 1
-                    radius: 4
-                }
-
-                Row {
-                    anchors.fill: parent
-
-                    // ── LEFT: tool selector ──────────────────────────────
-                    Rectangle {
-                        width: 130
-                        height: parent.height
-                        color: Style.panelColor
-
-                        Column {
-                            anchors.fill: parent
-                            anchors.topMargin: 4
-
-                            // panel header
-                            Rectangle {
-                                width: parent.width
-                                height: 28
-                                color: Style.headerColor
-                                Label {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: parent.left; anchors.leftMargin: 10
-                                    text: "Tools"; font.bold: true; font.pixelSize: 11
-                                    color: Style.white
-                                }
-                            }
-
-                            Repeater {
-                                model: [
-                                    { id: "openfoam", label: "OpenFOAM",
-                                      badge: ConfigManager.openFoamPaths.length + (ConfigManager.shippedOpenFoamPath !== "" ? 1 : 0) },
-                                    { id: "paraview", label: "ParaView", badge: -1 },
-                                ]
-
-                                delegate: Rectangle {
-                                    width: 130
-                                    height: 48
-                                    color: selectedTool === modelData.id
-                                        ? Qt.rgba(0.51, 0.91, 0.54, 0.18)
-                                        : (hoverHandler.hovered ? Qt.rgba(1,1,1,0.05) : "transparent")
-
-                                    // left accent bar
-                                    Rectangle {
-                                        width: 3; height: parent.height; anchors.left: parent.left
-                                        color: Style.highlightColor
-                                        visible: selectedTool === modelData.id
-                                    }
-
-                                    Column {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        anchors.left: parent.left; anchors.leftMargin: 14
-                                        spacing: 2
-
-                                        Label {
-                                            text: modelData.label
-                                            color: selectedTool === modelData.id
-                                                ? Style.highlightColor : Style.white
-                                            font.pixelSize: 12
-                                            font.bold: selectedTool === modelData.id
-                                        }
-                                        Label {
-                                            visible: modelData.badge >= 0
-                                            text: modelData.badge + " detected"
-                                            color: Style.textColor; font.pixelSize: 9
-                                        }
-                                    }
-
-                                    HoverHandler { id: hoverHandler }
-                                    TapHandler { onTapped: selectedTool = modelData.id }
-                                }
-                            }
-                        }
-                    }
-
-                    // separator
-                    Rectangle { width: 1; height: parent.height; color: Style.headerColor }
-
-                    // ── MIDDLE: versions list ────────────────────────────
-                    Rectangle {
-                        width: 190
-                        height: parent.height
-                        color: Style.backgroundColor
-
-                        Column {
-                            anchors.fill: parent
-
-                            Rectangle {
-                                width: parent.width; height: 28
-                                color: Style.headerColor
-                                Label {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: parent.left; anchors.leftMargin: 10
-                                    text: selectedTool === "openfoam" ? "Installed" : "Version"
-                                    font.bold: true; font.pixelSize: 11; color: Style.white
-                                }
-                            }
-
-                            // OpenFOAM list
-                            ListView {
-                                visible: selectedTool === "openfoam"
-                                width: parent.width
-                                height: parent.parent.height - 28
-                                clip: true
-                                model: ConfigManager.openFoamPaths
-
-                                // placeholder when nothing detected
-                                Label {
-                                    visible: ConfigManager.openFoamPaths.length === 0
-                                    anchors.centerIn: parent
-                                    text: ConfigManager.installedOpenFoamAllowed
-                                        ? qsTr("None detected")
-                                        : qsTr("This build only uses the shipped OpenFOAM")
-                                    color: Style.textColor; font.pixelSize: 11
-                                    wrapMode: Text.Wrap; width: parent.width - 20
-                                    horizontalAlignment: Text.AlignHCenter
-                                }
-
-                                delegate: Rectangle {
-                                    width: ListView.view.width
-                                    height: 52
-                                    property bool isActive: !usingShipped && modelData === ConfigManager.openFoamPath
-                                    color: isActive
-                                        ? Qt.rgba(0.51, 0.91, 0.54, 0.15)
-                                        : (itemHover.hovered ? Qt.rgba(1,1,1,0.05) : "transparent")
-
-                                    Rectangle {
-                                        width: 3; height: parent.height; anchors.left: parent.left
-                                        color: Style.highlightColor; visible: isActive
-                                    }
-
-                                    Column {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        anchors.left: parent.left; anchors.leftMargin: 12
-                                        anchors.right: parent.right; anchors.rightMargin: 6
-                                        spacing: 2
-                                        Label {
-                                            text: shortLabel(modelData)
-                                            color: isActive ? Style.highlightColor : Style.white
-                                            font.pixelSize: 12; font.bold: isActive
-                                            elide: Text.ElideRight; width: parent.width
-                                        }
-                                        Label {
-                                            text: extractType(modelData)
-                                            color: Style.textColor; font.pixelSize: 9
-                                            elide: Text.ElideRight; width: parent.width
-                                        }
-                                    }
-
-                                    HoverHandler { id: itemHover }
-                                    TapHandler {
-                                        onTapped: {
-                                            ConfigManager.openFoamPath = modelData
-                                            ConfigManager.useShippedOpenFoam = false
-                                        }
-                                    }
-                                }
-                            }
-
-                            // ParaView placeholder
-                            Item {
-                                visible: selectedTool === "paraview"
-                                width: parent.width
-                                height: parent.parent.height - 28
-
-                                Rectangle {
-                                    anchors.top: parent.top; anchors.topMargin: 4
-                                    width: parent.width; height: 52
-                                    color: Qt.rgba(0.51, 0.91, 0.54, 0.15)
-
-                                    Rectangle {
-                                        width: 3; height: parent.height; anchors.left: parent.left
-                                        color: Style.highlightColor
-                                    }
-                                    Label {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        anchors.left: parent.left; anchors.leftMargin: 12
-                                        text: "ParaView"
-                                        color: Style.highlightColor
-                                        font.pixelSize: 12; font.bold: true
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // separator
-                    Rectangle { width: 1; height: parent.height; color: Style.headerColor }
-
-                    // ── RIGHT: details ───────────────────────────────────
-                    Item {
-                        width: parent.width - 130 - 190 - 2  // fill remaining
-                        height: parent.height
-
-                        // OpenFOAM details
-                        ColumnLayout {
-                            visible: selectedTool === "openfoam"
-                            anchors.fill: parent
-                            anchors.margins: 16
-                            spacing: 10
-
+                            model: root.pages
                             ColumnLayout {
-                                spacing: 0
-                                RadioButton {
-                                    id: shippedOption
-                                    enabled: ConfigManager.shippedOpenFoamPath !== ""
-                                    checked: usingShipped
-                                    text: ConfigManager.shippedOpenFoamPath !== ""
-                                        ? qsTr("Shipped with STORM (%1)").arg(ConfigManager.shippedOpenFoamVersion)
-                                        : qsTr("Shipped with STORM (not in this build)")
-                                    contentItem: Text {
-                                        text: shippedOption.text; font: shippedOption.font; color: Style.white
-                                        opacity: shippedOption.enabled ? 1 : 0.5
-                                        leftPadding: shippedOption.indicator.width + shippedOption.spacing
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-                                    onToggled: ConfigManager.useShippedOpenFoam = true
-                                }
-                                RadioButton {
-                                    id: installedOption
-                                    visible: ConfigManager.installedOpenFoamAllowed
-                                    checked: !usingShipped
-                                    text: qsTr("Installed on this computer")
-                                    contentItem: Text {
-                                        text: installedOption.text; font: installedOption.font; color: Style.white
-                                        leftPadding: installedOption.indicator.width + installedOption.spacing
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-                                    onToggled: ConfigManager.useShippedOpenFoam = false
-                                }
-                            }
-
-                            Label {
-                                text: usingShipped ? "OpenFOAM " + ConfigManager.shippedOpenFoamVersion + " (ESI)"
-                                    : activePath !== "" ? shortLabel(activePath)
-                                    : "No installation selected"
-                                font.bold: true; font.pixelSize: 14
-                                color: Style.white
-                            }
-
-                            // key-value grid
-                            GridLayout {
-                                columns: 2
-                                columnSpacing: 12; rowSpacing: 6
-
-                                Label { text: "Version:"; color: Style.textColor; font.pixelSize: 11 }
-                                Label {
-                                    text: usingShipped ? ConfigManager.shippedOpenFoamVersion
-                                        : activePath !== "" ? extractVersion(activePath) : "—"
-                                    color: Style.white; font.pixelSize: 11
-                                }
-
-                                Label { text: "Type:"; color: Style.textColor; font.pixelSize: 11 }
-                                Label {
-                                    text: usingShipped ? "ESI (shipped)"
-                                        : activePath !== "" ? extractType(activePath) : "—"
-                                    color: Style.white; font.pixelSize: 11
-                                }
-
-                                Label { text: "Path:"; color: Style.textColor; font.pixelSize: 11 }
-                                Label {
-                                    text: activePath !== "" ? basePath(activePath) : "—"
-                                    color: Style.white; font.pixelSize: 11
-                                    elide: Text.ElideMiddle
-                                    Layout.fillWidth: true
-                                }
-                            }
-
-                            // editable path override
-                            Label {
-                                visible: !usingShipped
-                                text: "Custom path:"; color: Style.textColor; font.pixelSize: 11
-                            }
-							ColumnLayout {
-								RowLayout {
-									visible: !usingShipped
-									Layout.fillWidth: true
-									spacing: 6
-									TextField {
-										id: foamPathField
-										Layout.fillWidth: true
-										text: basePath(ConfigManager.openFoamPath)
-										color: Style.white
-										font.pixelSize: 11
-										placeholderText: "/path/to/OpenFOAM-12"
-										background: Rectangle {
-											color: Style.consoleBackground
-											border.color: Style.panelColor; radius: 3
-										}
-										onEditingFinished: ConfigManager.openFoamPath = text
-										Connections {
-											target: ConfigManager
-											function onOpenFoamPathChanged() {
-												foamPathField.text = basePath(ConfigManager.openFoamPath);
-											}
-										}
-									}
-									Button {
-										text: qsTr("Browse…")
-										contentItem: Text {
-											text: parent.text; font: parent.font; color: Style.textColor
-											horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-										}
-										background: Rectangle { color: parent.down ? Style.highlightColor : Style.panelColor; radius: 4 }
-										onClicked: openFoamFolderDialog.open()
-									}
-								}
-								Button {
-									text: qsTr("Validate OpenFOAM Installation")
-									contentItem: Text {
-										text: parent.text; font: parent.font; color: Style.textColor
-										horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-									}
-									background: Rectangle { color: parent.down ? Style.highlightColor : Style.panelColor; radius: 4 }
-									onClicked: {
-										var error = ConfigManager.validateOpenFoamPath(activePath);
-										validationDialog.title = error ? qsTr("Invalid OpenFOAM Path") : qsTr("Validation Successful");
-										validationDialog.text = error || ConfigManager.describeOpenFoam(activePath);
-										validationDialog.open();
-									}
-								}
-							}
-
-                            Item { Layout.fillHeight: true }
-                        }
-
-                        // ParaView details
-                        ColumnLayout {
-                            visible: selectedTool === "paraview"
-                            anchors.fill: parent
-                            anchors.margins: 16
-                            spacing: 10
-
-                            Label {
-                                text: "ParaView"
-                                font.bold: true; font.pixelSize: 14; color: Style.white
-                            }
-
-                            GridLayout {
-                                columns: 2
-                                columnSpacing: 12; rowSpacing: 6
-
-                                Label { text: "Executable:"; color: Style.textColor; font.pixelSize: 11 }
-                                Label {
-                                    text: ConfigManager.paraviewPath !== ""
-                                        ? ConfigManager.paraviewPath : "—"
-                                    color: Style.white; font.pixelSize: 11
-                                    elide: Text.ElideMiddle; Layout.fillWidth: true
-                                }
-                            }
-
-                            Label { text: "Executable path:"; color: Style.textColor; font.pixelSize: 11 }
-                            RowLayout {
+                                id: entry
+                                required property var modelData
+                                required property int index
+                                readonly property bool groupStarts: modelData.group !== ""
+                                    && (index === 0 || root.pages[index - 1].group !== modelData.group)
                                 Layout.fillWidth: true
-                                spacing: 6
-                                TextField {
-                                    id: pvPathField
-                                    Layout.fillWidth: true
-                                    text: ConfigManager.paraviewPath
-                                    color: Style.white; font.pixelSize: 11
-                                    placeholderText: "/usr/bin/paraview"
-                                    background: Rectangle {
-                                        color: Style.consoleBackground
-                                        border.color: Style.panelColor; radius: 3
-                                    }
-                                    onEditingFinished: ConfigManager.paraviewPath = text
-                                    Connections {
-                                        target: ConfigManager
-                                        function onParaviewPathChanged() {
-                                            pvPathField.text = ConfigManager.paraviewPath;
-                                        }
-                                    }
+                                spacing: 2
+                                Text {
+                                    visible: entry.groupStarts
+                                    Layout.topMargin: 16
+                                    Layout.bottomMargin: 4
+                                    Layout.leftMargin: 12
+                                    text: entry.modelData.group.toUpperCase()
+                                    color: Style.mutedText
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    font.letterSpacing: 1
                                 }
-                                Button {
-                                    text: qsTr("Browse…")
-                                    contentItem: Text {
-                                        text: parent.text; font: parent.font; color: Style.textColor
-                                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                PrefsNavItem {
+                                    Layout.fillWidth: true
+                                    label: entry.modelData.title
+                                    iconSource: entry.modelData.icon
+                                    selected: root.query.trim() === "" && root.page === entry.modelData.id
+                                    matches: root.query.trim() === "" || root.pageMatches(entry.modelData.id)
+                                    onClicked: {
+                                        search.clear()
+                                        root.page = entry.modelData.id
+                                        pageView.contentY = 0
                                     }
-                                    background: Rectangle { color: parent.down ? Style.highlightColor : Style.panelColor; radius: 4 }
-                                    onClicked: paraviewFileDialog.open()
                                 }
                             }
-
-                            Item { Layout.fillHeight: true }
                         }
+                        Item { Layout.fillHeight: true }
+
+                        // Where these settings live
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: savedIn.implicitHeight + 20
+                            radius: 6
+                            color: savedHover.hovered ? Style.hoverColor : Style.backgroundColor
+                            border.color: Style.handleColor
+                            ColumnLayout {
+                                id: savedIn
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                spacing: 2
+                                Text { text: qsTr("SAVED IN"); color: Style.mutedText; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1 }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: ConfigManager.configFilePath.replace(/^\/home\/[^\/]+/, "~")
+                                    color: Style.white
+                                    font.pixelSize: 11
+                                    elide: Text.ElideMiddle
+                                }
+                            }
+                            HoverHandler { id: savedHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: Qt.openUrlExternally("file://" + ConfigManager.configFilePath.replace(/\/[^\/]*$/, ""))
+                            }
+                            ToolTip.visible: savedHover.hovered
+                            ToolTip.text: qsTr("%1\nSaved as each setting changes. Click to open its folder.").arg(ConfigManager.configFilePath)
+                            ToolTip.delay: 400
+                        }
+                    }
+                    Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Style.handleColor }
+                }
+
+                // ── The page, or what a search found ──
+                Flickable {
+                    id: pageView
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    contentWidth: width
+                    contentHeight: pageColumn.implicitHeight + 48
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar { policy: pageView.contentHeight > pageView.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
+
+                    ColumnLayout {
+                        id: pageColumn
+                        x: 30
+                        y: 24
+                        width: pageView.width - 60
+                        spacing: 0
+
+                        Text {
+                            text: root.query.trim() === "" ? root.current.title : qsTr("Search")
+                            color: Style.white
+                            font.pixelSize: 22
+                            font.bold: true
+                        }
+                        Text {
+                            Layout.topMargin: 4
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: root.query.trim() === "" ? root.current.subtitle
+                                  : root.found === 0 ? qsTr("Nothing matches “%1”.").arg(root.query.trim())
+                                  : root.found === 1 ? qsTr("1 section matches “%1”.").arg(root.query.trim())
+                                  : qsTr("%1 sections match “%2”.").arg(root.found).arg(root.query.trim())
+                            color: Style.textColor
+                            font.pixelSize: 13
+                        }
+                        Item { implicitHeight: 6 }
+
+                        PrefsGeneralPage { prefs: root }
+                        PrefsAppearancePage { prefs: root }
+                        PrefsGraphicsPage { prefs: root }
+                        PrefsOpenFoamPage { prefs: root }
+                        PrefsParaViewPage { prefs: root }
                     }
                 }
             }
 
-            // ── Projects tab ──────────────────────────────────────────────
-            ColumnLayout {
-                spacing: 8
-                Label { text: qsTr("New projects are created in:"); color: Style.textColor; font.pixelSize: 11 }
-                ProjectsFolderField { Layout.fillWidth: true }
+            // ── Footer ──
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 60
+                color: Style.titleBarColor
+                radius: 10
+                Rectangle { anchors.top: parent.top; width: parent.width; height: 10; color: parent.color }
+                Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Style.handleColor }
 
-                Label { Layout.topMargin: 14; text: qsTr("Project files"); color: Style.white; font.pixelSize: 12; font.bold: true }
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Style.textColor
-                    font.pixelSize: 11
-                    text: !FileAssociation.supported
-                          ? qsTr("Projects are saved as .storm files. This system's file types cannot be set from STORM.")
-                          : FileAssociation.registered
-                            ? qsTr("Projects are saved as .storm files, which open with this STORM when double-clicked: %1").arg(FileAssociation.launcher)
-                            : qsTr("Projects are saved as .storm files. Let the system open them with this STORM when they are double-clicked (for you only; no administrator rights needed).")
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    spacing: 10
+                    AppButton {
+                        implicitWidth: 170
+                        implicitHeight: 34
+                        font.pixelSize: 12
+                        enabled: root.query.trim() === ""
+                        text: qsTr("Restore Page Defaults")
+                        onClicked: root.restorePageDefaults()
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: root.changed
+                        text: qsTr("Changes show at once; Cancel puts them back.")
+                        color: Style.mutedText
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
+                    Item { Layout.fillWidth: !root.changed }
+                    AppButton {
+                        implicitWidth: 84
+                        implicitHeight: 34
+                        font.pixelSize: 12
+                        text: qsTr("Cancel")
+                        onClicked: root.cancel()
+                    }
+                    AppButton {
+                        implicitWidth: 84
+                        implicitHeight: 34
+                        font.pixelSize: 12
+                        enabled: root.changed
+                        text: qsTr("Apply")
+                        onClicked: root.keep()
+                    }
+                    AppButton {
+                        implicitWidth: 96
+                        implicitHeight: 34
+                        font.pixelSize: 12
+                        primary: true
+                        text: qsTr("OK")
+                        onClicked: { root.keep(); root.close() }
+                    }
                 }
-                AppButton {
-                    visible: FileAssociation.supported
-                    text: FileAssociation.registered ? qsTr("Register Again") : qsTr("Open .storm Files with STORM")
-                    onClicked: FileAssociation.registerFileType()
-                }
-                Item { Layout.fillHeight: true }
             }
         }
-
-        // dialog buttons
-        RowLayout {
-            Layout.alignment: Qt.AlignRight
-            spacing: 10
-
-            Button {
-                text: qsTr("Close")
-                contentItem: Text {
-                    text: parent.text; font: parent.font; color: Style.textColor
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle { color: parent.down ? Style.highlightColor : Style.panelColor; radius: 4 }
-                onClicked: preferencesWindow.close()
-            }
-        }
+        WindowEdges { anchors.fill: parent; window: root }
     }
 
-    // ── validation error dialog ───────────────────────────────────────────
+    // ── A refused installation, or a check's result ──
     Connections {
         target: ConfigManager
-        function onOpenFoamPathValidationFailed(error) {
-            validationDialog.text = error;
-            validationDialog.open();
-        }
+        function onOpenFoamPathValidationFailed(error) { root.showMessage(qsTr("Invalid OpenFOAM Installation"), error) }
     }
-
     Dialog {
-        id: validationDialog
-        property alias text: validationLabel.text
-        title: qsTr("Invalid OpenFOAM Path")
+        id: messageDialog
         modal: true
         anchors.centerIn: parent
-
+        padding: 18
+        header: Text {
+            padding: 18
+            bottomPadding: 0
+            text: messageDialog.title
+            color: Style.white
+            font.pixelSize: 14
+            font.bold: true
+        }
         contentItem: ColumnLayout {
-            spacing: 10
+            spacing: 14
             Label {
-                id: validationLabel
-                color: Style.textColor; wrapMode: Text.WordWrap
-                Layout.preferredWidth: 380
+                id: messageLabel
+                Layout.preferredWidth: 440
+                color: Style.textColor
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
             }
-            Button {
-                text: qsTr("OK")
+            AppButton {
                 Layout.alignment: Qt.AlignRight
-                contentItem: Text {
-                    text: parent.text; font: parent.font; color: Style.textColor
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle { color: parent.down ? Style.highlightColor : Style.panelColor; radius: 4 }
-                onClicked: validationDialog.close()
+                implicitWidth: 80
+                primary: true
+                text: qsTr("OK")
+                onClicked: messageDialog.close()
             }
         }
-        background: Rectangle {
-            color: Style.backgroundColor; border.color: Style.headerColor; radius: 8
-        }
-    }
-
-    // ── file / folder dialogs ─────────────────────────────────────────────
-    FolderDialog {
-        id: openFoamFolderDialog
-        title: qsTr("Select OpenFOAM Installation Directory")
-        currentFolder: ConfigManager.openFoamPath
-            ? Qt.resolvedUrl(ConfigManager.openFoamPath)
-            : StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
-        onAccepted: {
-            var path = ConfigManager.localPath(selectedFolder);
-            ConfigManager.openFoamPath = path;
-        }
-    }
-
-    FileDialog {
-        id: paraviewFileDialog
-        title: qsTr("Select ParaView Executable")
-        currentFolder: ConfigManager.paraviewPath
-            ? Qt.resolvedUrl(ConfigManager.paraviewPath)
-            : StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
-        nameFilters: ["Executables (*)"]
-        onAccepted: {
-            var path = ConfigManager.localPath(selectedFile);
-            ConfigManager.paraviewPath = path;
-        }
+        background: Rectangle { color: Style.panelColor; border.color: Style.handleColor; radius: 8 }
     }
 }

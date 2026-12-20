@@ -182,6 +182,12 @@ qt_add_qml_module(appSTORM
         icons/app-undo.svg
         icons/app-export.svg
         icons/app-settings.svg
+        icons/pref-search.svg
+        icons/pref-appearance.svg
+        icons/pref-graphics.svg
+        icons/pref-openfoam.svg
+        icons/pref-paraview.svg
+        icons/pref-chevron.svg
         icons/project-settings.svg
         icons/app-help.svg
         icons/app-minimize.svg

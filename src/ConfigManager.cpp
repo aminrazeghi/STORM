@@ -236,9 +236,14 @@ void ConfigManager::setParaviewPath(const QString &path)
     }
 }
 
+QString ConfigManager::defaultProjectsDirectory()
+{
+    return QDir::homePath() + QStringLiteral("/STORM-Projects");
+}
+
 void ConfigManager::setProjectsDirectory(const QString &directory)
 {
-    const QString chosen = directory.trimmed().isEmpty() ? QDir::homePath() + QStringLiteral("/STORM-Projects")
+    const QString chosen = directory.trimmed().isEmpty() ? defaultProjectsDirectory()
                                                          : QDir::cleanPath(directory.trimmed());
     if (m_projectsDirectory == chosen)
         return;
