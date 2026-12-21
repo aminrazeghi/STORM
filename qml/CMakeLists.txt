@@ -53,6 +53,7 @@ set(APP_QML_SOURCES
     qml/CfMeshSurfaces.qml
     qml/CfMeshImprove.qml
     qml/ConfirmDialog.qml
+    qml/UnsavedChangesDialog.qml
     qml/DomainTable.qml
     qml/MeshPanel.qml
     qml/MeshImportSection.qml

@@ -210,6 +210,7 @@ bool ProjectManager::createProject(const QString &parentDir,
     const QStringList pendingCad = std::exchange(m_pendingCad, QStringList());
     for (const QString &source : pendingCad)
         storeCad(source);
+    checkpoint();
 
     emit projectNameChanged();
     emit filePathChanged();
@@ -318,6 +319,7 @@ bool ProjectManager::openProject(const QString &filePath) {
     m_modified = false;
     m_pendingGeometry.clear();
     m_pendingCad.clear();
+    checkpoint();
 
     emit projectNameChanged();
     emit filePathChanged();
@@ -348,9 +350,87 @@ bool ProjectManager::saveProject() {
 
     m_modified = false;
     emit isModifiedChanged();
+    setChangedSinceSave(comparableDocument() != m_checkpoint);
     emit projectSaved();
     Logger::info(QStringLiteral("Project saved: ") + m_filePath);
     return true;
+}
+
+bool ProjectManager::saveChanges() {
+    if (!saveProject())
+        return false;
+    checkpoint();
+    return true;
+}
+
+bool ProjectManager::discardChanges() {
+    if (m_filePath.isEmpty())
+        return false;
+    if (!m_changedSinceSave && !m_modified)
+        return true;
+    // What describes the files on disk is the document's now
+    QJsonObject restored = m_checkpoint;
+    const QJsonObject now = toJson();
+    for (const QString &key : diskStateKeys())
+        if (now.contains(key))
+            restored[key] = now.value(key);
+    const QJsonValue pipeline = now.value(QStringLiteral("physics")).toObject().value(QStringLiteral("pipeline"));
+    if (restored.contains(QStringLiteral("physics")) && !pipeline.isUndefined()) {
+        QJsonObject physics = restored.value(QStringLiteral("physics")).toObject();
+        physics[QStringLiteral("pipeline")] = pipeline;
+        restored[QStringLiteral("physics")] = physics;
+    }
+    const QString previousName = m_projectName;
+    const CaseModel previousCase = m_case;
+    const QJsonObject previousDocument = m_document;
+    if (!fromJson(restored))
+        return false;
+    if (!writeToFile(m_filePath)) {
+        m_projectName = previousName;
+        m_case = previousCase;
+        m_document = previousDocument;
+        return false;
+    }
+    Logger::info(QStringLiteral("Changes not saved: ") + m_filePath + QStringLiteral(" is as it was when last saved"));
+    m_modified = false;
+    emit isModifiedChanged();
+    checkpoint();
+    emit solverChanged();
+    emit geometryChanged();
+    emit cadChanged();
+    emit expressionsChanged();
+    return true;
+}
+
+QStringList ProjectManager::diskStateKeys() {
+    return {QStringLiteral("generatedFiles"), QStringLiteral("meshMethod"), QStringLiteral("importedMesh")};
+}
+
+QJsonObject ProjectManager::comparableDocument() const {
+    // Less the time of saving and what follows the files on disk (a case written, a mesh
+    // made): those are not changes Don't Save could take back
+    QJsonObject document = toJson();
+    document.remove(QStringLiteral("modified"));
+    for (const QString &key : diskStateKeys())
+        document.remove(key);
+    if (document.contains(QStringLiteral("physics"))) {
+        QJsonObject physics = document.value(QStringLiteral("physics")).toObject();
+        physics.remove(QStringLiteral("pipeline"));
+        document[QStringLiteral("physics")] = physics;
+    }
+    return document;
+}
+
+void ProjectManager::checkpoint() {
+    m_checkpoint = comparableDocument();
+    setChangedSinceSave(false);
+}
+
+void ProjectManager::setChangedSinceSave(bool changed) {
+    if (m_changedSinceSave == changed)
+        return;
+    m_changedSinceSave = changed;
+    emit hasChangesSinceSaveChanged();
 }
 
 bool ProjectManager::saveProjectAs(const QString &givenPath) {
@@ -382,6 +462,7 @@ bool ProjectManager::saveProjectAs(const QString &givenPath) {
     if (pathChanged)
         emit filePathChanged();
     emit isModifiedChanged();
+    checkpoint();
     emit projectSaved();
     Logger::info(QStringLiteral("Project saved as: ") + filePath);
     return true;
@@ -1065,4 +1146,5 @@ void ProjectManager::markModified() {
         m_modified = true;
         emit isModifiedChanged();
     }
+    setChangedSinceSave(true);
 }

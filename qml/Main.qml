@@ -24,7 +24,7 @@ ApplicationWindow {
     visible: true
     flags: Qt.Window | Qt.FramelessWindowHint
     title: ProjectManager.hasProject
-        ? "STORM — " + ProjectManager.projectName + (ProjectManager.isModified ? " •" : "")
+        ? "STORM — " + ProjectManager.projectName + (ProjectManager.hasChangesSinceSave ? " •" : "")
         : "STORM"
     // Seen between the panels, as part of the 3D view
     color: Style.viewBackground
@@ -578,6 +578,34 @@ ApplicationWindow {
     StlUnitDialog {
         id: stlUnitDialog
         onClosed: mainWindow.showPendingClosureNotice()
+    }
+
+    // Closing over changes since the project was opened or last saved by the user asks
+    // first (most edits are saved at once, so Don't Save puts the project file back);
+    // once answered, the window closes
+    property bool closeAnswered: false
+    onClosing: function(close) {
+        if (closeAnswered || !ProjectManager.hasProject || !ProjectManager.hasChangesSinceSave)
+            return
+        close.accepted = false
+        unsavedChangesDialog.open()
+    }
+    UnsavedChangesDialog {
+        id: unsavedChangesDialog
+        onSaveChosen: {
+            // A failed save is shown by ErrorDialog, and the window stays
+            if (!ProjectManager.saveChanges())
+                return
+            mainWindow.closeAnswered = true
+            mainWindow.close()
+        }
+        onDiscardChosen: {
+            // A failed write is shown by ErrorDialog, and the window stays
+            if (!ProjectManager.discardChanges())
+                return
+            mainWindow.closeAnswered = true
+            mainWindow.close()
+        }
     }
 
     ConfirmDialog {

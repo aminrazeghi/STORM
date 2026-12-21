@@ -25,9 +25,12 @@ protected:
   void SetUp() override {
     ASSERT_TRUE(m_configRoot.isValid());
     qputenv("XDG_CONFIG_HOME", m_configRoot.path().toLocal8Bit());
+    ASSERT_TRUE(m_cacheRoot.isValid());
+    qputenv("XDG_CACHE_HOME", m_cacheRoot.path().toLocal8Bit());
   }
   void TearDown() override {
     qunsetenv("XDG_CONFIG_HOME");
+    qunsetenv("XDG_CACHE_HOME");
     qunsetenv("STORM_SHIPPED_OPENFOAM");
     if (m_previousHome.isEmpty())
       qunsetenv("HOME");
@@ -49,6 +52,7 @@ protected:
   }
 
   QTemporaryDir m_configRoot;
+  QTemporaryDir m_cacheRoot;
   QTemporaryDir m_home;
   QByteArray m_previousHome;
 };
@@ -104,6 +108,50 @@ TEST_F(ConfigManagerTest, PreviousProjectsAreFoundOrRememberedNewestFirstWithThe
   EXPECT_TRUE(projects[0].toMap()["preview"].toString().startsWith("file:"));
   EXPECT_EQ(projects[1].toMap()["file"].toString(), found);
   EXPECT_TRUE(projects[1].toMap()["preview"].toString().isEmpty());
+}
+
+TEST_F(ConfigManagerTest, ProjectsSavedElsewhereAreRememberedInTheCacheAndAnOlderListCarriedOver) {
+  useHomeWithInstalls({});
+  const auto touch = [](const QString &path) {
+    QDir().mkpath(QFileInfo(path).path());
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("{}");
+  };
+  // An older config held the list itself
+  const QString older = m_home.filePath("old/place/place.storm");
+  touch(older);
+  QDir().mkpath(m_configRoot.filePath("STORM"));
+  {
+    QFile file(m_configRoot.filePath("STORM/config.json"));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("{\"recentProjects\": [\"" + older.toUtf8() + "\"]}");
+  }
+  ConfigManager config;
+  EXPECT_EQ(config.recentProjectsFilePath(), m_cacheRoot.filePath("STORM/recent-projects.json"));
+  EXPECT_TRUE(QFile::exists(config.recentProjectsFilePath()));
+
+  const QString elsewhere = m_home.filePath("Desktop/wing/wing.storm");
+  touch(elsewhere);
+  config.addRecentProject(elsewhere);
+  config.save();
+  QFile saved(m_configRoot.filePath("STORM/config.json"));
+  ASSERT_TRUE(saved.open(QIODevice::ReadOnly));
+  EXPECT_FALSE(saved.readAll().contains("recentProjects"));
+
+  // Another STORM's addition is kept when this one adds
+  ConfigManager other;
+  const QString third = m_home.filePath("third/third.storm");
+  touch(third);
+  other.addRecentProject(third);
+  config.addRecentProject(elsewhere);
+
+  QStringList files;
+  for (const QVariant &project : ConfigManager().previousProjects())
+    files << project.toMap()["file"].toString();
+  EXPECT_TRUE(files.contains(older));
+  EXPECT_TRUE(files.contains(elsewhere));
+  EXPECT_TRUE(files.contains(third));
 }
 
 TEST_F(ConfigManagerTest, DetectsHomeInstallsNewestFirstWithEsiBeforeFoundation) {

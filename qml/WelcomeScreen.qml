@@ -79,6 +79,7 @@ Rectangle {
     Connections {
         target: ConfigManager
         function onProjectsDirectoryChanged() { root.refresh() }
+        function onRecentProjectsChanged() { root.refresh() }
     }
     Keys.onEscapePressed: if (ProjectManager.hasProject) root.visible = false
 
@@ -140,7 +141,7 @@ Rectangle {
                     label: qsTr("Save")
                     shortcut: "Ctrl+S"
                     available: ProjectManager.hasProject
-                    onClicked: ProjectManager.saveProject()
+                    onClicked: ProjectManager.saveChanges()
                 }
                 WelcomeSideItem {
                     label: qsTr("Save As")

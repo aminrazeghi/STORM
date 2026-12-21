@@ -10,6 +10,7 @@
 #include <QDebug>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSaveFile>
 
 namespace {
 
@@ -60,6 +61,8 @@ void ConfigManager::init()
         dir.mkpath(".");
     }
     m_configFilePath = configDir + "/config.json";
+    m_recentFilePath = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+                       + QStringLiteral("/STORM/recent-projects.json");
 
     m_shippedOpenFoamPath = findShippedOpenFoam();
 
@@ -259,12 +262,54 @@ bool ConfigManager::ensureProjectsDirectory() const
 
 void ConfigManager::addRecentProject(const QString &filePath)
 {
+    if (filePath.isEmpty())
+        return;
     const QString file = QFileInfo(filePath).absoluteFilePath();
-    if (filePath.isEmpty() || (!m_recentProjects.isEmpty() && m_recentProjects.first() == file))
+    // Another STORM may have added some since
+    loadRecentProjects({});
+    if (!m_recentProjects.isEmpty() && m_recentProjects.first() == file)
         return;
     m_recentProjects.removeAll(file);
     m_recentProjects.prepend(file);
-    save();
+    // Kept even while missing (a drive not mounted), up to a limit
+    constexpr int kMaxRecentProjects = 500;
+    while (m_recentProjects.size() > kMaxRecentProjects)
+        m_recentProjects.removeLast();
+    saveRecentProjects();
+    emit recentProjectsChanged();
+}
+
+void ConfigManager::loadRecentProjects(const QStringList &fromConfig)
+{
+    QFile file(m_recentFilePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (!fromConfig.isEmpty()) {
+            m_recentProjects = fromConfig;
+            saveRecentProjects();
+        }
+        return;
+    }
+    const QJsonArray list = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("projects")).toArray();
+    m_recentProjects.clear();
+    for (const QJsonValue &project : list) {
+        if (const QString path = project.toString(); !path.isEmpty() && !m_recentProjects.contains(path))
+            m_recentProjects << path;
+    }
+}
+
+void ConfigManager::saveRecentProjects() const
+{
+    QDir().mkpath(QFileInfo(m_recentFilePath).path());
+    QSaveFile file(m_recentFilePath);
+    if (!file.open(QIODevice::WriteOnly)) {
+        qWarning() << "Could not save the recent projects to" << m_recentFilePath;
+        return;
+    }
+    QJsonObject json;
+    json[QStringLiteral("projects")] = QJsonArray::fromStringList(m_recentProjects);
+    file.write(QJsonDocument(json).toJson());
+    if (!file.commit())
+        qWarning() << "Could not save the recent projects to" << m_recentFilePath;
 }
 
 QVariantList ConfigManager::previousProjects() const
@@ -314,7 +359,6 @@ void ConfigManager::save()
     jsonObj["checkForUpdates"] = m_checkForUpdates;
     jsonObj["paraviewPath"] = m_paraviewPath;
     jsonObj["projectsDirectory"] = m_projectsDirectory;
-    jsonObj["recentProjects"] = QJsonArray::fromStringList(m_recentProjects);
 
     QJsonDocument jsonDoc(jsonObj);
     QFile file(m_configFilePath);
@@ -328,6 +372,7 @@ void ConfigManager::save()
 
 void ConfigManager::load()
 {
+    QStringList fromConfig;
     QFile file(m_configFilePath);
     if (file.open(QIODevice::ReadOnly)) {
         QByteArray data = file.readAll();
@@ -363,9 +408,10 @@ void ConfigManager::load()
             m_projectsDirectory = jsonObj["projectsDirectory"].toString();
             emit projectsDirectoryChanged();
         }
-        m_recentProjects.clear();
+        // Kept in the cache now; an older config's list is carried over
         for (const QJsonValue &project : jsonObj["recentProjects"].toArray())
-            m_recentProjects << project.toString();
+            fromConfig << project.toString();
         file.close();
     }
+    loadRecentProjects(fromConfig);
 }

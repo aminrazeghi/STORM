@@ -82,8 +82,10 @@ public:
     void setProjectsDirectory(const QString &directory);
     // Creates it if it is missing. False if it cannot be
     Q_INVOKABLE bool ensureProjectsDirectory() const;
-    // Remembers a project opened or saved, wherever it is
+    // Remembers a project opened or saved, wherever it is, in
+    // <cache>/STORM/recent-projects.json (~/.cache/STORM on Linux)
     Q_INVOKABLE void addRecentProject(const QString &filePath);
+    QString recentProjectsFilePath() const { return m_recentFilePath; }
     // Newest first, as {name, file, preview (a URL, empty if there is no screenshot),
     // modified}: remembered projects that still exist, and any
     // <projectsDirectory>/<name>/<name>.storm (or an older project's .foam)
@@ -107,6 +109,7 @@ signals:
     void openFoamPathsChanged();
     void paraviewPathChanged();
     void projectsDirectoryChanged();
+    void recentProjectsChanged();
     void openFoamPathValidationFailed(const QString &error);
 
 private:
@@ -127,8 +130,12 @@ private:
     QString m_projectsDirectory;
     QStringList m_recentProjects;
     QString m_configFilePath;
+    QString m_recentFilePath;
 
     void init();
+    // The cache's list, or the config's from before it, carried over
+    void loadRecentProjects(const QStringList &fromConfig);
+    void saveRecentProjects() const;
 };
 
 #endif // CONFIGMANAGER_H

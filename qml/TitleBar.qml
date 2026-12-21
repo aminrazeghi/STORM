@@ -79,7 +79,7 @@ Rectangle {
             tip: qsTr("Save (Ctrl+S)")
             enabled: ProjectManager.hasProject
             opacity: enabled ? 1 : 0.4
-            onClicked: ProjectManager.saveProject()
+            onClicked: ProjectManager.saveChanges()
         }
         TitleBarButton {
             icon.source: "../icons/app-undo.svg"
@@ -100,7 +100,7 @@ Rectangle {
             Text {
                 id: projectName
                 anchors.centerIn: parent
-                text: ProjectManager.projectName + (ProjectManager.isModified ? " •" : "")
+                text: ProjectManager.projectName + (ProjectManager.hasChangesSinceSave ? " •" : "")
                 color: Style.white
                 font.pixelSize: 12
                 font.bold: true
@@ -146,7 +146,7 @@ Rectangle {
         width: 340
         ShortcutMenuItem { hint: "Ctrl+N"; text: qsTr("&New Project"); onTriggered: root.newProjectRequested() }
         ShortcutMenuItem { hint: "Ctrl+O"; text: qsTr("&Open Project"); onTriggered: root.chooseProject() }
-        ShortcutMenuItem { hint: "Ctrl+S"; text: qsTr("&Save"); enabled: ProjectManager.hasProject; onTriggered: ProjectManager.saveProject() }
+        ShortcutMenuItem { hint: "Ctrl+S"; text: qsTr("&Save"); enabled: ProjectManager.hasProject; onTriggered: ProjectManager.saveChanges() }
         MenuItem { text: qsTr("Save &As…"); enabled: ProjectManager.hasProject; onTriggered: root.chooseSaveAs() }
         MenuItem { text: qsTr("&Welcome Screen"); onTriggered: root.welcomeRequested() }
         MenuSeparator {}
@@ -233,6 +233,6 @@ Rectangle {
     }
     Shortcut {
         sequence: "Ctrl+S"
-        onActivated: if (ProjectManager.hasProject) ProjectManager.saveProject()
+        onActivated: if (ProjectManager.hasProject) ProjectManager.saveChanges()
     }
 }

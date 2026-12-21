@@ -21,6 +21,9 @@ class ProjectManager : public QObject {
     Q_PROPERTY(QString projectName READ projectName NOTIFY projectNameChanged)
     Q_PROPERTY(QString filePath    READ filePath    NOTIFY filePathChanged)
     Q_PROPERTY(bool    isModified  READ isModified  NOTIFY isModifiedChanged)
+    // Changed since it was opened, created, or saved by the user (Save, Save As), though
+    // most edits are saved at once: what closing asks about
+    Q_PROPERTY(bool    hasChangesSinceSave READ hasChangesSinceSave NOTIFY hasChangesSinceSaveChanged)
     Q_PROPERTY(bool    hasProject  READ hasProject  NOTIFY filePathChanged)
     Q_PROPERTY(QString solver      READ solver      NOTIFY solverChanged)
     Q_PROPERTY(QString caseDirectory READ caseDirectory NOTIFY filePathChanged)
@@ -46,6 +49,7 @@ public:
     QString projectName() const { return m_projectName; }
     QString filePath()    const { return m_filePath; }
     bool    isModified()  const { return m_modified; }
+    bool    hasChangesSinceSave() const { return m_changedSinceSave; }
     bool    hasProject()  const { return !m_filePath.isEmpty(); }
     QString solver()      const { return m_case.solver; }
     // Absolute path of the project's OpenFOAM case; empty if it has none
@@ -199,6 +203,12 @@ public:
     Q_INVOKABLE bool deleteProject(const QString &filePath, bool permanently = false);
     Q_INVOKABLE bool saveProject();
     Q_INVOKABLE bool saveProjectAs(const QString &filePath);
+    // The user's Save: saves, and what closing compares with is now this
+    Q_INVOKABLE bool saveChanges();
+    // Don't Save: the project file as it was when opened, created, or last saved by the
+    // user, keeping what describes the files on disk (generatedFiles, meshMethod,
+    // importedMesh, the steps' hashes), as the case and mesh written since stay
+    Q_INVOKABLE bool discardChanges();
     Q_INVOKABLE void setSolver(const QString &solver);
 
     Q_INVOKABLE bool isDebugBuild() const;
@@ -210,6 +220,7 @@ signals:
     void projectNameChanged();
     void filePathChanged();
     void isModifiedChanged();
+    void hasChangesSinceSaveChanged();
     void solverChanged();
     void projectOpened();
     void projectSaved();
@@ -234,6 +245,11 @@ private:
     bool        fromJson(const QJsonObject &obj);
     bool        writeToFile(const QString &path);
     void        markModified();
+    // The document less its time of saving, to tell whether anything changed
+    QJsonObject comparableDocument() const;
+    static QStringList diskStateKeys();
+    void        checkpoint();
+    void        setChangedSinceSave(bool changed);
     // The expressions of meshing settings follow an edit of them
     void        followMeshSettings(const CaseModel &before);
     // commit: save the project and emit geometryChanged; a batch does that once after
@@ -255,6 +271,8 @@ private:
     QJsonObject m_document;   // as last read: keeps entries this version doesn't know
     QDateTime m_createdAt;
     bool      m_modified = false;
+    QJsonObject m_checkpoint;       // comparableDocument() at open, creation, or the user's save
+    bool      m_changedSinceSave = false;
     History  *m_history = nullptr;
 };
 

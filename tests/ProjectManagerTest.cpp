@@ -342,3 +342,50 @@ TEST_F(ProjectManagerTest, SaveAsAlwaysWritesAStormFile) {
   ASSERT_TRUE(m_manager.saveProjectAs(m_dir.filePath("again.foam")));
   EXPECT_EQ(m_manager.filePath(), m_dir.filePath("again.foam.storm"));
 }
+
+// Most edits are saved at once, so closing compares with the project as opened or as the
+// user last saved it: Don't Save puts that back, less what follows the files on disk
+TEST_F(ProjectManagerTest, ChangesSinceTheUsersSaveAreAskedAboutAndCanBeTakenBack) {
+  ASSERT_TRUE(m_manager.newProject(m_dir.path(), "wing", "simpleFoam"));
+  EXPECT_FALSE(m_manager.hasChangesSinceSave());
+
+  // An edit saved at once is still a change since the user's save
+  BlockMeshSettings block = m_manager.caseModel().blockMesh;
+  block.hasDomain = true;
+  block.max = {1, 1, 1};
+  block.cells = {30, 20, 20};
+  m_manager.setBlockMesh(block);
+  ASSERT_TRUE(m_manager.saveProject());
+  EXPECT_FALSE(m_manager.isModified());
+  EXPECT_TRUE(m_manager.hasChangesSinceSave());
+
+  // The user's Save makes it the state to come back to
+  ASSERT_TRUE(m_manager.saveChanges());
+  EXPECT_FALSE(m_manager.hasChangesSinceSave());
+
+  // A case written or a mesh made since is not a change Don't Save takes back
+  m_manager.recordGeneratedFile("system/blockMeshDict", "abc");
+  m_manager.setMeshMethod("blockMesh");
+  ASSERT_TRUE(m_manager.saveProject());
+  EXPECT_FALSE(m_manager.hasChangesSinceSave());
+
+  block.cells = {40, 20, 20};
+  m_manager.setBlockMesh(block);
+  ASSERT_TRUE(m_manager.saveProject());
+  EXPECT_TRUE(m_manager.hasChangesSinceSave());
+  EXPECT_EQ(readJson(m_manager.filePath())["blockMesh"].toObject()["cells"].toArray().first().toInt(), 40);
+
+  ASSERT_TRUE(m_manager.discardChanges());
+  EXPECT_FALSE(m_manager.hasChangesSinceSave());
+  EXPECT_EQ(m_manager.caseModel().blockMesh.cells[0], 30);
+  const QJsonObject saved = readJson(m_manager.filePath());
+  EXPECT_EQ(saved["blockMesh"].toObject()["cells"].toArray().first().toInt(), 30);
+  EXPECT_EQ(saved["meshMethod"].toString(), QStringLiteral("blockMesh"));
+  EXPECT_EQ(saved["generatedFiles"].toObject()["system/blockMeshDict"].toString(), QStringLiteral("abc"));
+
+  // Reopened, nothing has changed yet
+  ProjectManager reopened;
+  ASSERT_TRUE(reopened.openProject(m_manager.filePath()));
+  EXPECT_FALSE(reopened.hasChangesSinceSave());
+  EXPECT_TRUE(m_errors.isEmpty()) << m_errors.join('\n').toStdString();
+}
